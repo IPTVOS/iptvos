@@ -53,7 +53,7 @@ dieselben Einträge als Tabs über der Seite.
 | | **Playlist & API** | Nachrichten an Kunden, Playlist-Links, Limits | 7 |
 | | **Set-Top-Boxen** | MAG-Portal und Box-Sicherheit | 10 |
 | | **Logos** | Logo-Bibliothek, Kapitel [EPG & Logos](./epg-und-logos.md) | – |
-| **Sicherheit** | **Schutz**, **Origin-Schutz**, **Gesperrte IPs**, **Gesperrte Netze**, **Nie sperren**, **User-Agents**, **Temporäre Sperren** | Kapitel [Sicherheit](./sicherheit.md) | – |
+| **Sicherheit** | **Schutz**, **Origin-Schutz**, **Länder**, **Gesperrte IPs**, **Gesperrte Netze**, **Nie sperren**, **User-Agents**, **Temporäre Sperren**, **Netze** | Kapitel [Sicherheit](./sicherheit.md) | – |
 | **Nachrichten** | **E-Mail** | Versand, Vorlagen, Ticket-Postfach | 8 |
 | | **Benachrichtigungen** | Telegram, E-Mail, Webhook, Kanalbericht | 9 |
 | **System** | **Status** | Panel, Hauptserver, Datenbank und Cache im Moment | 12 |
@@ -191,6 +191,21 @@ dauert dann länger. **Metadaten erneuern alle** (Vorgabe 0 = aus) holt jeden
 Titel nach so vielen Tagen neu; ist es aus, bekommt ein Titel seine Metadaten
 einmal, und die Schaltfläche **TMDB** auf **Bibliothek › Filme** und **Serien**
 holt sie von Hand neu.
+
+**Zuordnungsregeln** helfen, wenn eine Datei oder ein Playlist-Eintrag einen
+Titel hat, den TMDB nicht findet. Trag den **Titel der Datei oder des
+Playlist-Eintrags** so ein, wie er im Dateinamen oder in der Playlist steht: Das
+Panel liest ihn wie beim Import, `Quiet Valley (2018)`,
+`Quiet.Valley.2018.1080p.mkv` und `DE | Quiet Valley (2018)` sind also dieselbe
+Regel, und bei einer Serie genügt der Name einer ihrer Folgen. Eine Regel mit
+Jahr gilt nur für den Titel dieses Jahres, ohne Jahr für jedes. Groß- und
+Kleinschreibung, Akzente und Satzzeichen spielen keine Rolle. Wähle unter
+**Suchen nach** entweder **Suchtitel** und trag den Titel ein, nach dem
+stattdessen gesucht wird (er darf eine Zahl sein, etwa `1917`), oder **TMDB-ID**
+und trag die Nummer des richtigen Titels ein. Wähle **Film** oder **Serien** und
+klick **Regel hinzufügen**. Ein Name, in dem kein Titel steht, wird abgelehnt.
+Eine Regel wirkt, wenn ein neuer Titel zugeordnet wird; bereits zugeordnete
+Titel bleiben, wie sie sind.
 
 ---
 
@@ -438,12 +453,45 @@ Die drei Arten von **Stream-Links in Playlists**:
 |---|---|---|
 | **Verschlüsselt (empfohlen)** | `/play/<token>/m3u8` | Kein Benutzername oder Passwort im Link, nicht erratbar. Wird ungültig, wenn sich das Line-Passwort ändert. |
 | **Legacy (Benutzername/Passwort im Link)** | `/live/<user>/<password>/<id>.m3u8` | Für jeden lesbar, der die Playlist sieht. Nur für alte Player. |
-| **Verschlüsselt, ablaufend** | `/play/<token>/m3u8` | Wie die verschlüsselten Links, sie lassen sich aber nur für die **Gültigkeit der Playlist-Links** öffnen (Kapitel [Sicherheit](./sicherheit.md)). Danach muss der Player die Playlist neu laden. |
+| **Verschlüsselt, ablaufend** | `/play/<token>/m3u8` | Wie die verschlüsselten Links, sie lassen sich aber nur für die **Gültigkeit der Playlist-Links** öffnen (Kapitel [Sicherheit](./sicherheit.md)). Danach muss der Player die Playlist neu laden. Ausnahme: Die Kanäle in den Listen von Receivern (**Weitere Geräte**, Enigma2) behalten Links, die weder ablaufen noch an eine Verbindung gebunden sind, weil ein Receiver seine Liste nur einmal lädt. |
 
 Bei **Format der Playlist-Links** wählst du **Neues Format (Standard)**
 (`/playlist/<user>/<password>/m3u_plus`) oder **Legacy (get.php)**
 (`/get.php?username=…`). Das zweite nur für Player, die das neue Format nicht
 öffnen können.
+
+#### Adressen älterer Panels
+
+„Receiver, Enigma2-Plugins und alte Apps, die an einem anderen Panel eingerichtet
+wurden, fragen weiter unter diesen Adressen an. Schalte nur ein, was noch benutzt
+wird: Jede ist eine weitere Adresse, die Benutzername und Passwort einer Line
+annimmt.“
+
+| Schalter | Vorgabe | Bedeutung |
+|---|---|---|
+| **/panel_api.php** | aus | „Line, Server und der ganze Katalog in einer Antwort, für alte Apps. Jede Anfrage zählt als Playlist-Download.“ Das Limit ist **M3U-Downloads**. |
+| **/enigma2.php** | aus | „Kanal- und Filmlisten für Enigma2-Plugins. Antwortet nur, solange der M3U-Download erlaubt ist.“ |
+| **/epg/&lt;user&gt;/&lt;password&gt;** | aus | „Der EPG (xmltv.php) mit den Zugangsdaten in der Adresse; mit /gz am Ende als gepackte Datei.“ |
+| **/player_api/&lt;user&gt;/&lt;password&gt;/&lt;action&gt;** | aus | „Die Player-API (player_api.php) mit den Zugangsdaten in der Adresse.“ |
+
+Alle vier sind nach der Installation und nach dem Update aus: Ein Panel, das nie
+Kunden eines anderen Panels hatte, braucht keine davon. Unter jedem Schalter
+siehst du, wie oft die Adresse angefragt wurde, zum Beispiel „12 Anfragen in den
+letzten 30 Tagen“ oder „Keine Anfragen in den letzten 30 Tagen“. „Gezählt werden
+Anfragen von Lines, die sich angemeldet haben, auch solange eine Adresse
+ausgeschaltet ist.“ So siehst du nach einem Umzug in wenigen Tagen, welche deine
+Kunden noch brauchen, und später, welche du wieder ausschalten kannst.
+
+Eine Anfrage über eine dieser Adressen wird behandelt wie eine über die Adresse,
+für die sie steht: Es gelten dieselbe Anmeldung, dieselben Sperren, Limits,
+Regeln für Erwachseneninhalte und Einschränkungen der Line. Solange eine Adresse
+aus ist, antwortet sie jedem mit „Diese Adresse ist auf diesem Server
+ausgeschaltet.“, und ein Receiver, der dort mit einem alten Passwort weiter
+anfragt, sperrt keine Line und lässt keine Adresse sperren.
+
+`epg` und `player_api` lassen sich nicht als neuer Zugangscode wählen. Ein Panel,
+dessen Zugangscode schon einer davon ist, behält ihn, und er öffnet weiter das
+Panel; die gleichnamige Adresse lässt sich auf diesem Panel dann nicht nutzen.
 
 ---
 
@@ -694,6 +742,7 @@ Stunden automatisch gelöscht.“
 | **Geschlossene Problemmeldungen** | 90 Tage |
 | **Wiedergabe-Verlauf der Lines** | 7 Tage, aus |
 | **IP-Verlauf der Lines** | 30 Tage |
+| **Abweisungen** | 30 Tage |
 | **Statistiken (Server)** | 400 Tage |
 | **Statistiken (Kanäle)** | 400 Tage |
 | **Statistiken (Filme und Serien)** | 400 Tage |
@@ -701,7 +750,8 @@ Stunden automatisch gelöscht.“
 Pro Zeile stehen Anzahl, Größe und der älteste Eintrag. Unter **Aufbewahren**
 stellst du 0 bis 3650 Tage ein; „0 Tage = für immer behalten.“ Die drei
 Statistik-Zeilen teilen sich einen Wert: Änderst du eine, ändern sich die anderen
-mit.
+mit. **Abweisungen** (Kapitel [Sicherheit](./sicherheit.md), Abschnitt 5.9) nimmt
+1 bis 365 Tage.
 
 **Wiedergabe-Verlauf der Lines** hat einen Schalter, **Aufzeichnen**, und ist
 zuerst aus. Ist er an, zeichnet das Panel auf, welchen Sender, Film oder welche

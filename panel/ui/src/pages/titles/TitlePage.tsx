@@ -7,7 +7,7 @@ import { useI18n } from '../../lib/i18n';
 import { useAuth } from '../../lib/auth';
 import { fmtBytes, fmtDate, fixed } from '../../lib/format';
 import { useCategories, useLibraries, useRefreshItem, useSetItemCategory, useTMDBSearch, useTMDBStatus, useVODItem } from '../../lib/queries';
-import type { TitleDetail, VODEpisode, VODFile, VODItem } from '../../lib/types';
+import type { TitleDetail, VODEpisode, VODFile, VODItem, VODSeason } from '../../lib/types';
 import {
   Alert, BackLink, Badge, Button, Card, CardBody, CardHeader, DangerModal, EmptyState, Menu, Modal, SearchInput, Select, Skeleton, Tabs, cn, useConfirmAction, useToast,
   type MenuItem } from '../../components/ui';
@@ -17,6 +17,7 @@ import { ReplaceFileModal } from '../EngineVODCard';
 import { useTitleServerNames } from '../ServerPicker';
 import { Poster, resLabel } from '../vod/Poster';
 import { EditLinkModal, LibraryModal, ServersModal, SplitModal } from './TitleDialogs';
+import { EditDetailsModal, EditEpisodeModal, EditSeasonModal } from './TitleEdit';
 import { Languages, PlayModal, streamLine } from './TitlePlaces';
 
 function FixMatchDrawer({ item, language, onClose }: { item: VODItem; language: string; onClose: () => void }) {
@@ -179,16 +180,24 @@ function SourceRow({ f, last, onPlay, onEdit, onSame, onPlaylistLink, onRemove, 
 }
 
 /** The episodes of a season, each with its links and files. */
-function Episodes({ episodes, sources }: { episodes: VODEpisode[]; sources: (episode: number) => React.ReactNode }) {
+function Episodes({ episodes, sources, details, onEdit, onEditSeason }: { episodes: VODEpisode[]; sources: (episode: number) => React.ReactNode;
+  /** the seasons' own names */ details: VODSeason[]; /** none: the role may not edit */ onEdit?: (e: VODEpisode) => void; onEditSeason?: (season: number) => void }) {
   const { t, lang } = useI18n();
   const seasons = [...new Set(episodes.map((e) => e.season))];
+  const nameOf = (s: number) => details.find((d) => d.season === s)?.name || (s === 0 ? t('admin.specials') : t('admin.season_n', { n: s }));
   const [season, setSeason] = useState('');
   const current = seasons.includes(Number(season)) && season !== '' ? season : String(seasons[0] ?? 1);
   if (episodes.length === 0) return <EmptyState title={t('admin.no_episodes')} />;
   return (
     <>
       <Tabs value={current} onChange={setSeason} className="mb-3 px-1"
-        items={seasons.map((s) => ({ value: String(s), label: s === 0 ? t('admin.specials') : t('admin.season_n', { n: s }), count: episodes.filter((e) => e.season === s).length }))} />
+        items={seasons.map((s) => ({ value: String(s), label: nameOf(s), count: episodes.filter((e) => e.season === s).length }))} />
+      {onEditSeason && (
+        <div className="mb-3 flex items-start justify-between gap-3 px-1">
+          <p className="line-clamp-2 min-w-0 text-xs text-text-2">{details.find((d) => d.season === Number(current))?.overview}</p>
+          <Button size="sm" className="shrink-0" icon={<Pencil />} onClick={() => onEditSeason(Number(current))}>{t('admin.te_season')}</Button>
+        </div>
+      )}
       <div className="divide-y divide-border">
         {episodes.filter((e) => String(e.season) === current).map((e) => (
           <div key={e.id} className="space-y-2 py-3">
@@ -202,10 +211,12 @@ function Episodes({ episodes, sources }: { episodes: VODEpisode[]; sources: (epi
                   {e.files === 0 && <Badge>{t('admin.t_state_empty')}</Badge>}
                   {e.reused && <Badge tone="danger">{t('admin.tt_reused')}</Badge>}
                   {e.missing && !e.reused && <Badge tone="warning">{t('admin.t_state_missing')}</Badge>}
+                  {(e.own_fields ?? []).length > 0 && <span title={t('admin.te_own_hint')}><Badge tone="info">{t('admin.te_own')}</Badge></span>}
                 </div>
                 <p className="line-clamp-2 text-xs text-text-2">{e.overview}</p>
                 <div className="text-xs text-muted">{e.air_date && fmtDate(e.air_date, lang)}{e.runtime > 0 && `${e.air_date ? ' · ' : ''}${t('admin.runtime_min', { n: e.runtime })}`}</div>
               </div>
+              {onEdit && <Button size="icon-sm" variant="ghost" icon={<Pencil />} aria-label={t('admin.te_edit')} title={t('admin.te_edit')} onClick={() => onEdit(e)} />}
             </div>
             <div className="space-y-2">{sources(e.id)}</div>
           </div>
@@ -237,7 +248,7 @@ function PlaysFrom({ files, onChange }: { files: VODFile[]; onChange?: () => voi
 
 export const titlePath = (kind: 'movie' | 'series', id: number) => `/${kind === 'movie' ? 'movies' : 'series'}/${id}`;
 
-type Dialog = 'match' | 'servers' | 'library' | 'split' | 'delete';
+type Dialog = 'match' | 'servers' | 'library' | 'split' | 'delete' | 'details';
 
 /** A movie or series by its own id: what it is, its links and files, its episodes, where it plays from and where the players find it. */
 export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
@@ -258,6 +269,8 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [replace, setReplace] = useState<{ id: number; name: string } | null>(null);
   const [edit, setEdit] = useState<VODFile | null>(null);
+  const [editEpisode, setEditEpisode] = useState<VODEpisode | null>(null);
+  const [editSeason, setEditSeason] = useState<number | null>(null);
   // files being checked: looked at until the server's answer differs, or for two minutes
   const [watch, setWatch] = useState<FaultWatch[]>([]);
   const changed = useCallback(() => ['vod-item', 'title-detail', 'titles', 'titles-stats', 'vod-libraries', 'vod-overview'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })), [qc]);
@@ -309,7 +322,9 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
         action: async () => { await api('DELETE', `/api/admin/engine/vod/${f.replacing_id}`); changed(); } })} />
   );
   const loose = series ? files.filter((f) => !f.episode_id) : files;
+  const language = q.data.language ?? lib?.language ?? '';
   const menu: (MenuItem | 'separator')[] = [
+    { label: t('admin.te_edit'), icon: <Pencil />, onSelect: () => setDialog('details') },
     { label: t('admin.tt_fix_match'), icon: <Link2 />, onSelect: () => setDialog('match') },
     { label: t('admin.refresh_metadata'), icon: <RefreshCw />, onSelect: () => void refresh.mutateAsync({ id: item.id }).then(() => toast(t('admin.metadata_queued')), (e) => toast((e as Error).message, 'error')) },
     ...((libs.data ?? []).some((l) => l.kind === item.kind && l.id !== item.library_id) ? [{ label: t('admin.tt_move'), icon: <ArrowLeftRight />, onSelect: () => setDialog('library') }] : []),
@@ -339,6 +354,7 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
               {item.runtime > 0 && <Badge><Clock className="size-3" />{t('admin.runtime_min', { n: item.runtime })}</Badge>}
               {series && <Badge tone="info">{t('admin.n_seasons', { n: item.seasons })} · {t('admin.n_episodes', { n: item.episodes })}</Badge>}
               {item.genres.map((g) => <Badge key={g}>{g}</Badge>)}
+              {item.own_fields.length > 0 && <span title={t('admin.te_own_hint')}><Badge tone="info">{t('admin.te_own_n', { n: item.own_fields.length })}</Badge></span>}
             </div>
             <p className="max-w-3xl text-sm leading-relaxed text-text-2">{item.overview || <span className="text-muted">{item.metadata_at || !tmdbConfigured ? t('admin.no_overview') : t('admin.metadata_loading')}</span>}</p>
             {!item.metadata_at && !tmdbConfigured && (
@@ -348,6 +364,7 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
               {item.director && <><dt className="text-muted">{series ? t('admin.created_by') : t('admin.director')}</dt><dd>{item.director}</dd></>}
               {item.actors && <><dt className="text-muted">{t('admin.cast')}</dt><dd>{item.actors.split(', ').slice(0, 8).join(', ')}</dd></>}
               {item.release_date && <><dt className="text-muted">{t('admin.release')}</dt><dd>{fmtDate(item.release_date, lang)}</dd></>}
+              {item.country && <><dt className="text-muted">{t('admin.country')}</dt><dd>{item.country}</dd></>}
               {(!!item.tmdb_id || !!item.imdb_id || !!item.tvdb_id || !!item.trailer) && <>
                 <dt className="text-muted">{t('admin.external_ids')}</dt>
                 <dd className="flex flex-wrap gap-3">
@@ -377,7 +394,8 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
             {series && (
               <Card>
                 <CardHeader icon={<ListVideo />} title={t('admin.episodes')} />
-                <CardBody><Episodes episodes={episodes} sources={(e) => files.filter((f) => f.episode_id === e).map(sourceRow)} /></CardBody>
+                <CardBody><Episodes episodes={episodes} sources={(e) => files.filter((f) => f.episode_id === e).map(sourceRow)} details={q.data.seasons ?? []}
+                  onEdit={canWrite ? setEditEpisode : undefined} onEditSeason={canWrite ? setEditSeason : undefined} /></CardBody>
               </Card>
             )}
             {(!series || loose.length > 0) && (
@@ -411,6 +429,9 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
         onClose={() => setDialog(null)} onConfirm={async () => { await api('DELETE', `/api/admin/vod/items/${id}`); navigate(list, { replace: true }); ['titles', 'titles-stats', 'vod-libraries'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); }}>
         <p className="text-sm text-text-2">{t('admin.tt_delete_desc')}</p>
       </DangerModal>}
+      {dialog === 'details' && <EditDetailsModal item={item} found={q.data.found ?? {}} language={language} onDone={changed} onClose={() => setDialog(null)} />}
+      {editEpisode && <EditEpisodeModal itemId={id} episode={editEpisode} language={language} onDone={changed} onClose={() => setEditEpisode(null)} />}
+      {editSeason !== null && <EditSeasonModal itemId={id} season={editSeason} details={(q.data.seasons ?? []).find((s) => s.season === editSeason)} onDone={changed} onClose={() => setEditSeason(null)} />}
       {replace && <ReplaceFileModal file={replace} onDone={changed} onClose={() => setReplace(null)} />}
       {edit && <EditLinkModal file={edit} onDone={changed} onClose={() => setEdit(null)} />}
       {play && <PlayModal itemId={id} episodeId={play.episodeId} fileId={play.fileId} title={play.label} onClose={() => setPlay(null)} />}

@@ -127,6 +127,7 @@ type Handler struct {
 	tpl            *mailtpl.Service   // the customer e-mails as templates (mailtemplates.go)
 	openAs         CustomerAreaOpener // "view as customer"
 	geo            *geoip.Service     // client IP -> country
+	networks       networkCache       // Security › Networks (refusals.go)
 	an             *analytics.Service // the shop's visitors
 	doms           *domains.Service   // domains of the installation
 	dns            *dns.Service       // their records at Cloudflare
@@ -226,10 +227,12 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	h.registerSettings(mux)
 	h.registerSettingsStatus(mux)
 	h.registerSecurity(mux)
+	h.registerRefusals(mux)
 	h.registerDomains(mux)
 	h.registerOrigin(mux)
 	h.registerTrials(mux)
 	h.registerAltcha(mux)
+	h.registerLegacyUsage(mux)
 	h.registerMedia(mux)
 	h.registerVOD(mux)
 	mux.HandleFunc("GET /api/admin/health", h.protect(h.health))

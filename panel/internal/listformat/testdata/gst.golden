@@ -1,0 +1,7 @@
+I: http://tv.example.test:8080/play/tok1/ts Demo One: HD
+I: http://tv.example.test:8080/play/tok2/ts Demo, Two {x} } { [URL]
+I: http://tv.example.test:8080/play/tok3/ts Evil  #EXTINF:-1,Injected http://bad.example.test/x y
+I: http://tv.example.test:8080/play/tok4/ts Say "hi" <b> & 'bye'
+I: http://tv.example.test:8080/play/tok5/ts IPTVOS_LIST_END
+I: http://tv.example.test:8080/play/tok6/ts $(touch canary) `touch canary`; touch canary #
+I: http://tv.example.test:8080/play/tok7/ts '; touch canary; '

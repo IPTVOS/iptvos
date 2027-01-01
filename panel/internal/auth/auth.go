@@ -91,6 +91,8 @@ type Service struct {
 	c        *cache.Cache
 	geo      Countries
 	net      NetworkGuard
+	panel    PanelRule
+	refusals RefusalLog
 	obs      Observer
 	sink     edge.Sink // ISP locks, connection counts
 	previews *secure.Previews
@@ -217,6 +219,7 @@ func (s *Service) AuthenticateFrom(ctx context.Context, username, password, ip s
 	u, err := s.userByName(ctx, username)
 	if errors.Is(err, store.ErrNotFound) {
 		_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(password))
+		s.RefusedRequest("unknown_line", ip) // counted without the name: it may be a password in the wrong field
 		return nil, ErrInvalidCredentials
 	}
 	if err != nil {
@@ -238,6 +241,25 @@ func (s *Service) AuthenticateFrom(ctx context.Context, username, password, ip s
 		return u, err
 	}
 	return u, nil
+}
+
+// Peek tells whether password is the password of the line username, and
+// gives the line. It is a look only: nothing is remembered, no refusal kept,
+// and the line's status and rules are not checked. For a caller that must
+// not let a wrong guess count (an address that is switched off).
+func (s *Service) Peek(ctx context.Context, username, password string) (*store.User, bool) {
+	if username == "" || password == "" {
+		return nil, false
+	}
+	u, err := s.userByName(ctx, username)
+	if err != nil {
+		return nil, false
+	}
+	sum := sha256.Sum256([]byte(username + "\x00" + password + "\x00" + u.PasswordHash))
+	if s.c.CredVerified(ctx, hex.EncodeToString(sum[:])) {
+		return u, true
+	}
+	return u, bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(password)) == nil
 }
 
 // ActiveConnections: the line's open connections on the panel's own servers
@@ -352,13 +374,41 @@ func (s *Service) Refused(ctx context.Context, u *store.User, err error, ip stri
 	s.deny(ctx, u, err, ip)
 }
 
-// deny remembers why a line was refused (tickets and the line's IP history
-// show it).
+// RefusalLog counts refused requests for Monitor › Refusals (line 0: none).
+type RefusalLog interface {
+	Add(reason string, line int64, ip string)
+}
+
+// SetRefusalLog counts every refusal over all lines (nil = none).
+func (s *Service) SetRefusalLog(l RefusalLog) { s.refusals = l }
+
+// RefusedRequest counts a refusal that belongs to no line: an unknown user
+// name, an address or a client refused before any sign-in.
+func (s *Service) RefusedRequest(reason, ip string) {
+	if s != nil && s.refusals != nil {
+		s.refusals.Add(reason, 0, ip)
+	}
+}
+
+// RefusedLine counts a refusal of a line that is no error of its sign-in
+// (more playlists than it may fetch in an hour): for Monitor › Refusals only.
+func (s *Service) RefusedLine(reason string, u *store.User, ip string) {
+	if s != nil && s.refusals != nil && u != nil { // a handler without sign-ins (tests) has no service
+		s.refusals.Add(reason, u.ID, ip)
+	}
+}
+
+// deny remembers why a line was refused: the line's last refusals (tickets
+// and its IP history show them) and the count over all lines.
 func (s *Service) deny(ctx context.Context, u *store.User, err error, ip string) {
-	if u == nil || s.c == nil {
+	r := denialReason(err)
+	if u == nil || r == "" {
 		return
 	}
-	if r := denialReason(err); r != "" {
+	if s.refusals != nil {
+		s.refusals.Add(r, u.ID, ip)
+	}
+	if s.c != nil {
 		s.c.RecordDenial(context.WithoutCancel(ctx), u.ID, r, ip)
 	}
 }

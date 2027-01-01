@@ -26,6 +26,13 @@ const (
 // Countries answers the country of an IP ("" = unknown).
 type Countries interface{ Country(ip string) string }
 
+// Networks is what a Countries may also know: the network (ASN) of an IP,
+// kept with the address for Security › Networks.
+type Networks interface {
+	ASN(ip string) (uint, string)
+	ASNReady() bool
+}
+
 type Service struct {
 	st     *store.Store
 	c      *cache.Cache
@@ -54,10 +61,16 @@ func (s *Service) Seen(ctx context.Context, u *store.User, ip, ua string) {
 		return
 	}
 	country := ""
+	var asn *int64
 	if s.geo != nil {
 		country = s.geo.Country(ip)
+		if n, ok := s.geo.(Networks); ok && n.ASNReady() {
+			a, _ := n.ASN(ip)
+			asn = new(int64)
+			*asn = int64(a)
+		}
 	}
-	if err := s.st.TouchLineIP(ctx, u.ID, ip, country, ua); err != nil {
+	if err := s.st.TouchLineIP(ctx, u.ID, ip, country, ua, asn); err != nil {
 		return
 	}
 	s.check(ctx, u)
@@ -104,4 +117,56 @@ func (s *Service) check(ctx context.Context, u *store.User) {
 	_ = s.st.InsertAudit(ctx, store.AuditEntry{Actor: "system", Role: "system", Action: "lines.sharing", TargetType: "lines",
 		TargetID: strconv.FormatInt(u.ID, 10), TargetName: u.Username, Status: 200, Details: details})
 	alert.Send(s.notify, alert.Event{Type: alert.TypeSecurity, Level: level, Key: key, Args: args, Link: "/lines/" + strconv.FormatInt(u.ID, 10) + "/edit"})
+}
+
+// networkDays: Security › Networks shows this many days, so only addresses
+// seen in them get their network filled in. Older rows stay untouched.
+const (
+	networkDays  = 30
+	networkBatch = 500
+	networkPause = 250 * time.Millisecond
+)
+
+// RunNetworks fills in the network of the addresses stored before it was
+// kept with them (or while the network database was missing): once per
+// start, those of the last 30 days only, in small batches with pauses, as
+// soon as the database is there.
+func (s *Service) RunNetworks(ctx context.Context) {
+	n, ok := s.geo.(Networks)
+	if !ok {
+		return
+	}
+	wait := func(d time.Duration) bool {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(d):
+			return true
+		}
+	}
+	for !n.ASNReady() {
+		if !wait(time.Minute) {
+			return
+		}
+	}
+	since := time.Now().AddDate(0, 0, -networkDays)
+	for {
+		keys, next, err := s.st.LineIPsWithoutNetwork(ctx, since, networkBatch)
+		if err != nil || len(keys) == 0 {
+			return
+		}
+		asns := make([]int64, len(keys))
+		for i, k := range keys {
+			a, _ := n.ASN(k.IP)
+			asns[i] = int64(a)
+		}
+		filled, err := s.st.SetLineIPNetworks(ctx, keys, asns)
+		if err != nil || (filled == 0 && !next.After(since)) { // nothing moves: give up rather than turn in place
+			return
+		}
+		since = next
+		if !wait(networkPause) { // leave room for the viewers' own writes
+			return
+		}
+	}
 }

@@ -47,11 +47,13 @@ hat eine eigene Adresse, die du als Lesezeichen speichern kannst:
 |---|---|---|
 | **Schutz** | `/settings#protection` | ALTCHA, Brute-Force-Schutz, Abmelden nach Inaktivität, Account-Sharing, VPN-Sperre |
 | **Origin-Schutz** | `/settings#origin` | Cloudflare, Playlist-Links, Leak-Check |
+| **Länder** | `/settings#countries` | eine Länderregel für alle Lines |
 | **Gesperrte IPs** | `/settings#blocked-ips` | IPs und CIDR-Netze, die abgewiesen werden |
 | **Gesperrte Netze** | `/settings#blocked-networks` | ganze Netze über ihre AS-Nummer |
 | **Nie sperren** | `/settings#never-block` | Ausnahmen, die nie gesperrt werden |
 | **User-Agents** | `/settings#user-agents` | Clients, die an ihrem User-Agent erkannt werden |
 | **Temporäre Sperren** | `/settings#bans` | IPs, die der Brute-Force-Schutz gerade sperrt |
+| **Netze** | `/settings#networks` | die Netze, aus denen deine Lines kamen |
 
 Neben jeder Liste steht, wie viele Einträge gerade wirken. Die alte Adresse
 `/settings#security` öffnet **Schutz**. „Einstellungen durchsuchen…“ oben auf der
@@ -277,7 +279,9 @@ Gut zu wissen, bevor du es einschaltest:
 - Verkürzt du die Gültigkeit, müssen Playlists, die älter sind, sofort neu geladen
   werden. Was ein Kunde in den letzten zwölf Stunden geöffnet hat, läuft weiter.
 - Sonst nicht erfasst sind Apps, die sich mit dem Benutzernamen anmelden (Xtream Codes
-  API), und Enigma2-Bouquets: Sie nutzen keine Playlist-Links.
+  API), und die Kanäle in den Listen von Receivern (**Weitere Geräte**,
+  Enigma2-Bouquets): Ein Receiver lädt seine Liste einmal, ihre Links bleiben
+  deshalb. Filme und Serien in einer solchen Liste sind erfasst.
 - Mit **Legacy (Benutzername/Passwort im Link)** unter **Playlist & API** hat die
   Option keine Wirkung; die Seite sagt es dann.
 
@@ -329,15 +333,31 @@ prüft das Panel nicht, ob deine eigene IP im Netz liegt.
 ### 5.3 Nie sperren
 
 „Hier eingetragene IPs, Netze und ASNs werden nie gesperrt – weder durch die
-Listen, Sperren, den Brute-Force-Schutz noch die VPN-Sperre.“ Beim Hinzufügen
+Listen, Sperren, den Brute-Force-Schutz, die VPN-Sperre noch die Länderregel.“ Beim Hinzufügen
 wählst du den **Typ**: **IP / Netz** oder **ASN**. Hierhin gehören z. B. dein
 Büro, deine eigenen Server oder ein Partner, der viele Lines über eine Adresse
 nutzt.
 
 ### 5.4 User-Agents
 
-„Clients, deren User-Agent einen Eintrag enthält, werden abgewiesen (ohne
-Groß-/Kleinschreibung); &lt;empty&gt; sperrt Clients ohne User-Agent.“
+„Clients, deren User-Agent einen Eintrag enthält oder als Ganzes einem Eintrag
+vom Typ „Genau“ entspricht, werden abgewiesen (ohne Groß-/Kleinschreibung);
+&lt;empty&gt; sperrt Clients ohne User-Agent.“
+
+Beim Hinzufügen wählst du den **Typ**:
+
+- **Enthält**: Der Eintrag ist ein Teil des User-Agents. `curl/` weist jeden
+  Client ab, dessen User-Agent irgendwo `curl/` enthält.
+- **Genau**: Der Eintrag ist der ganze User-Agent, so wie der Client ihn sendet.
+  Nimm ihn, wenn ein Teil auch Player treffen würde, die du behalten willst.
+
+Neben jedem Eintrag steht sein Typ. Einträge aus der Zeit vor dieser Wahl sind
+**Enthält** und wirken wie bisher.
+
+Über der Liste steht der Schalter **Clients ohne User-Agent abweisen**: „Apps und
+Player senden einen; Skripte oft nicht. Adressen auf der Liste „Nie sperren“
+werden nicht abgewiesen.“ Er ist zunächst aus. Der Eintrag `<empty>` bewirkt
+dasselbe und gilt weiter.
 
 **Empfohlene Liste hinzufügen** trägt typische Skript-Werkzeuge ein, z. B. `curl/`,
 `wget`, `python-requests` und `<empty>`. Prüfe vorher, ob einer deiner Kunden
@@ -375,6 +395,105 @@ entfernst sie auf einmal, **Liste leeren** entfernt alles.
 Neue Einträge wirken nach spätestens etwa 30 Sekunden auf allen Servern.
 Abgelaufene bleiben mit dem Kennzeichen **Abgelaufen** stehen, bis du sie löschst;
 fügst du einen solchen Eintrag erneut hinzu, wirkt er wieder.
+
+### 5.7 Länder
+
+„Von wo Zuschauer schauen dürfen, für jede Line. Die eigenen erlaubten Länder
+einer Line und die Liste „Nie sperren“ gehen vor. Zuschauer, deren Land unbekannt
+ist, kommen durch.“
+
+Unter **Regel** wählst du:
+
+| Regel | Wirkung |
+|---|---|
+| **Aus** | Keine Länderregel für das Panel. |
+| **Nur diese erlauben** | Zuschauer aus jedem anderen Land werden abgewiesen. |
+| **Diese sperren** | Zuschauer aus diesen Ländern werden abgewiesen. |
+
+Unter **Länder** wählst du die Länder. Eine Regel ohne Länder weist niemanden ab.
+Die Regel gilt für alles, was eine Line nutzt: Player-API, Playlists, EPG,
+Live-Streams, Filme, Serien, Catch-up und das Portal. Ein abgewiesener Zuschauer
+sieht das Statusvideo „blocked“; die Abweisung hat den Grund „Land nicht
+erlaubt“.
+
+Drei Dinge gehen der Regel vor:
+
+- Eine Line mit eigenen **Erlaubten Ländern** (Kapitel [Lines](./lines.md))
+  folgt nur ihrer eigenen Liste.
+- IPs, Netze und ASNs auf **Nie sperren** kommen immer durch.
+- Ein Zuschauer, dessen Land das Panel nicht erkennt, kommt durch, ebenso jeder,
+  solange die Länderdatenbank nicht geladen ist.
+
+Vor dem Speichern zählt das Panel aus dem IP-Verlauf der Lines: „{refused} von
+{active} Lines, die in den letzten 7 Tagen genutzt wurden, wären abgewiesen
+worden.“ Eine Line zählt, wenn eine ihrer Adressen abgewiesen worden wäre. Dann
+drückst du **Speichern**. Wer in diesem Moment schaut, behält seine laufende
+Verbindung; die Regel gilt ab seiner nächsten Anfrage.
+
+### 5.8 Netze, aus denen deine Lines kamen
+
+„Die Netze, aus denen in den letzten 30 Tagen die meisten Lines genutzt wurden,
+aus dem IP-Verlauf der Lines.“ Die Tabelle hat die Spalten **Netz** (Name und
+AS-Nummer), **Lines** und **Abweisungen** (abgewiesene Anfragen aus diesem Netz
+im selben Zeitraum). **Hosting** kennzeichnet ein Rechenzentrums- oder
+Hosting-Netz laut der Liste des Panels; Zuschauer zu Hause kommen selten aus
+einem solchen. Die Tabelle wird alle fünf Minuten neu berechnet.
+
+Das Menü am Ende einer Zeile hat **Sperren** (trägt das Netz unter **Gesperrte
+Netze** ein) und **Nie sperren**. Ein Netz, das auf einer der Listen steht, zeigt
+**Gesperrt** oder **Nie gesperrt**.
+
+Das Netz einer Adresse ist bekannt, sobald die Netzdatenbank geladen ist.
+Adressen der letzten 30 Tage, die vorher erfasst wurden, erhalten ihr Netz im
+Hintergrund.
+
+### 5.9 Abweisungen
+
+**Überwachung › Abweisungen** zeigt die Anfragen, die das Panel abgewiesen hat,
+über alle Lines: „eine Zählung pro Stunde, Grund, Line und Adresse“. Eine Zeile
+steht für alle abgewiesenen Anfragen einer Line von einer Adresse mit einem Grund
+innerhalb einer Stunde; eine Flut von Anfragen ist also eine Zeile mit einer
+hohen Zahl unter **Versuche**.
+
+- Die Kacheln oben zählen nach Grund; ein Klick filtert die Tabelle.
+- Filter: das Suchfeld („Adresse, AS-Nummer oder Benutzername“), der Grund und
+  der Zeitraum (**Diese Stunde**, **Letzte 24 Stunden**, **Letzte 7 Tage**,
+  **Letzte 30 Tage**). Gezählt wird pro voller Stunde: Ein Zeitraum umfasst die
+  laufende Stunde und die vollen Stunden davor. Bis 24 Stunden aktualisiert
+  sich die Seite von selbst; längere Zeiträume werden gelesen, wenn du sie
+  wählst.
+- **Häufigste Adressen** und **Häufigste Netze** zeigen, woher im gewählten
+  Zeitraum die meisten abgewiesenen Anfragen kamen.
+- Das Menü einer Zeile hat **IP sperren**, **Nie sperren** und **Line öffnen**.
+- Eine IPv6-Adresse zählt als ihr /64-Netz (ein Anschluss zu Hause), und
+  **IP sperren** sperrt dann dieses Netz.
+- Teammitglieder ohne Zugriff auf **Lines** sehen die Nummer einer Line statt
+  ihres Benutzernamens und können nicht nach Benutzernamen suchen.
+
+Gezählt wird, was das Panel selbst dort abweist, wo Zuschauer hereinkommen
+(Player-API, Playlists, EPG, Portal, Kundenbereich, Streams und verschlüsselte
+Links):
+
+- eine gesperrte Adresse, ein gesperrtes Netz oder ein gesperrter User-Agent
+  und zu viele Anfragen;
+- ein falsches Passwort, ein unbekannter Benutzername und ein Benutzername, der
+  nach zu vielen falschen Passwörtern gesperrt ist;
+- eine Line, die abgelaufen oder deaktiviert ist oder an ihren eigenen Regeln
+  oder der Länderregel scheitert;
+- eine Set-Top-Box, die nicht angenommen wird;
+- mehr Playlists oder EPG-Abrufe pro Stunde als erlaubt;
+- ein Link, der nicht öffnet.
+
+Benutzernamen, die zu keiner Line passen, Links und Passwörter werden nie
+gespeichert.
+
+Nicht gezählt: was ein Stream-Server von sich aus abweist (ein Zuschauer-Link,
+der zweimal benutzt wurde, abgelaufen ist oder von einer anderen Adresse kam)
+und Anmeldungen am Admin- und Reseller-Panel.
+
+Abweisungen werden 30 Tage aufbewahrt (**Einstellungen › Daten & Logs**, Zeile
+**Abweisungen**). Eine Stunde fasst höchstens 10.000 verschiedene Zeilen; weitere
+werden nur nach ihrem Grund gezählt. Reseller sehen diese Seite nicht.
 
 ### Beispiel: den Scraper und die geteilte Line stoppen
 

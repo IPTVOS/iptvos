@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router';
-import { Activity, ArrowLeftRight, Ban, Bell, Bot, Clock, Database, EyeOff, Globe, Image, Link2, Lock, Mail, Megaphone, Network, Plug, Radio, RotateCcw, Send, Settings2, ShieldCheck, ShieldPlus, Store, Tv, UserRound, Users, UsersRound } from 'lucide-react';
-import { SecurityListView, useSecurityCounts, type ListView } from './SecurityPage';
+import { Activity, ArrowLeftRight, Ban, Bell, Bot, Clock, Database, EyeOff, Globe, History, Image, Link2, Lock, Mail, Megaphone, Network, Plug, Radio, RotateCcw, Send, Settings2, ShieldCheck, ShieldPlus, Store, Tv, UserRound, Users, UsersRound } from 'lucide-react';
+import { CountryRule, LineNetworks, SecurityListView, UserAgentSwitch, useSecurityCounts, type ListView } from './SecurityPage';
 import { useI18n } from '../lib/i18n';
 import { LANGUAGES } from '../lib/languages';
 import { useAuth } from '../lib/auth';
@@ -22,6 +22,7 @@ import { AccessCodes } from './AccessCodes';
 import { DomainsSettings } from './DomainsSettings';
 import { OriginSettings } from './OriginSettings';
 import { AltchaStats } from './AltchaStats';
+import { LegacyUses, useLegacyUsage } from './LegacyUsage';
 import { VpnSettings } from './VpnSettings';
 import { ShopSettingsLinks } from './ShopSettingsLinks';
 import { StreamingSettings } from './StreamingSettings';
@@ -41,7 +42,7 @@ const TABS = ['general', 'integrations', 'domains', 'status-page', 'streaming', 
 const EXTRA = ['shop', 'account', 'reseller-groups', 'system', 'changed', 'transfer'] as const;
 type Extra = (typeof EXTRA)[number];
 // Sections of the security tab; each has its own address (#protection, #blocked-ips …).
-const SEC_SECTIONS = ['protection', 'origin', 'blocked-ips', 'blocked-networks', 'never-block', 'user-agents', 'bans'] as const;
+const SEC_SECTIONS = ['protection', 'origin', 'countries', 'blocked-ips', 'blocked-networks', 'never-block', 'user-agents', 'bans', 'networks'] as const;
 type SecSection = (typeof SEC_SECTIONS)[number];
 const SEC_LIST: Partial<Record<SecSection, ListView>> = { 'blocked-ips': 'ips', 'blocked-networks': 'asns', 'never-block': 'allow', 'user-agents': 'uas', bans: 'bans' };
 type Tab = (typeof TABS)[number];
@@ -50,7 +51,7 @@ const isSection = (h: string): h is Section => (TABS.includes(h as Tab) && h !==
 const toSection = (h: string): Section => (h === 'security' ? 'protection' : isSection(h) ? h : 'general');
 // Settings keys per tab, for the "unsaved" dot on the tab; keys that match no tab are on "general".
 const TAB_KEYS: Partial<Record<Tab, RegExp>> = {
-  playlist: /^(broadcast_message|expiry_notice_days|reseller_expiry_mail|playlist_|api_per_minute)/,
+  playlist: /^(broadcast_message|expiry_notice_days|reseller_expiry_mail|playlist_|api_per_minute|legacy_)/,
   security: /^(altcha_enabled|bruteforce_|idle_timeout_min|customer_idle_timeout_min|share_|cf_mode|token_ttl_hours|bind_token_ip|vpn_block|vpn_detection)/, // vpn_block*: the VPN/proxy block of lines
   stb: /^(portal_|stb_|mag_portal_host$)/,
   streaming: /^(stream_ts_output|stream_check_seconds|health_|title_sync_hours)/, // the output format, stream health, title sync
@@ -60,6 +61,8 @@ const TAB_KEYS: Partial<Record<Tab, RegExp>> = {
 };
 const tabsOf = (k: string): Section[] => {
   const hits = (Object.keys(TAB_KEYS) as Tab[]).filter((tb) => TAB_KEYS[tb]!.test(k));
+  if (/^country_/.test(k)) return ['countries']; // security sections with settings of their own
+  if (k === 'ua_refuse_empty') return ['user-agents'];
   return (hits.length ? hits : ['general' as Tab]).flatMap((tb): Section[] => (tb === 'security' ? ['protection', 'origin'] : [tb]));
 };
 
@@ -80,6 +83,7 @@ export function SettingsPage() {
   const [section, setSectionState] = useState<Section>(() => toSection(location.hash.slice(1)));
   const setSection = (x: Section) => { setSectionState(x); history.replaceState(history.state, '', `#${x}`); };
   const secCounts = useSecurityCounts();
+  const legacy = useLegacyUsage(section === 'playlist');
   const groups = useResellerGroups();
   // Links into the page (/settings#mail, the old #security …) also work while it is open.
   const loc = useLocation();
@@ -143,11 +147,13 @@ export function SettingsPage() {
         { label: t('admin.settings_tab_security'), items: [
           { value: 'protection', label: t('admin.sec_group_protection'), icon: <ShieldCheck />, alert: dirtyIn('protection') },
           { value: 'origin', label: t('admin.or_nav'), icon: <EyeOff />, alert: dirtyIn('origin') },
+          { value: 'countries', label: t('admin.sec_tab_countries'), icon: <Globe />, alert: dirtyIn('countries') },
           { value: 'blocked-ips', label: t('admin.sec_tab_ips'), icon: <Ban />, count: secCounts.ips },
           { value: 'blocked-networks', label: t('admin.sec_tab_asns'), icon: <Network />, count: secCounts.asns },
           { value: 'never-block', label: t('admin.sec_tab_allow'), icon: <ShieldPlus />, count: secCounts.allow },
-          { value: 'user-agents', label: t('admin.sec_tab_uas'), icon: <Bot />, count: secCounts.uas },
+          { value: 'user-agents', label: t('admin.sec_tab_uas'), icon: <Bot />, count: secCounts.uas, alert: dirtyIn('user-agents') },
           { value: 'bans', label: t('admin.sec_tab_bans'), icon: <Clock />, count: secCounts.bans },
+          { value: 'networks', label: t('admin.sec_tab_networks'), icon: <Network /> },
         ] },
         { label: t('admin.setg_messages'), items: [
           { value: 'mail', label: t('admin.settings_tab_mail'), icon: <Mail /> },
@@ -274,6 +280,23 @@ export function SettingsPage() {
             </div>
           </CardBody>
         </Card>
+
+        <Card className="col-span-full">
+          <CardHeader icon={<History />} accent="slate" title={t('admin.legacy_title')} description={t('admin.legacy_sub')} />
+          <CardBody className="space-y-5">
+            <div className="grid items-start gap-x-8 gap-y-5 md:grid-cols-2">
+              <Switch checked={v.legacy_panel_api} onChange={set('legacy_panel_api')} disabled={ro} label={t('admin.legacy_panel_api')}
+                description={<>{t('admin.legacy_panel_api_desc')}<br /><LegacyUses usage={legacy.data} name="panel_api" /></>} />
+              <Switch checked={v.legacy_enigma2} onChange={set('legacy_enigma2')} disabled={ro} label={t('admin.legacy_enigma2')}
+                description={<>{t('admin.legacy_enigma2_desc')}<br /><LegacyUses usage={legacy.data} name="enigma2" /></>} />
+              <Switch checked={v.legacy_epg_path} onChange={set('legacy_epg_path')} disabled={ro} label={t('admin.legacy_epg_path')}
+                description={<>{t('admin.legacy_epg_path_desc')}<br /><LegacyUses usage={legacy.data} name="epg_path" /></>} />
+              <Switch checked={v.legacy_player_path} onChange={set('legacy_player_path')} disabled={ro} label={t('admin.legacy_player_path')}
+                description={<>{t('admin.legacy_player_path_desc')}<br /><LegacyUses usage={legacy.data} name="player_path" /></>} />
+            </div>
+            <p className="text-xs text-muted">{t('admin.legacy_uses_hint')}</p>
+          </CardBody>
+        </Card>
       </CardGrid>
       )}
 
@@ -320,7 +343,10 @@ export function SettingsPage() {
       </div>
       )}
       {section === 'origin' && <OriginSettings v={v} set={set} ro={ro} />}
+      {section === 'countries' && <CountryRule v={v} set={set} ro={ro} />}
+      {section === 'user-agents' && <div className="mb-5"><UserAgentSwitch v={v} set={set} ro={ro} /></div>}
       {SEC_LIST[section as SecSection] && <SecurityListView view={SEC_LIST[section as SecSection]!} />}
+      {section === 'networks' && <LineNetworks />}
 
       {section === 'domains' && <DomainsSettings />}
       {section === 'status-page' && <StatusPageSettings v={v} set={set} ro={ro} />}

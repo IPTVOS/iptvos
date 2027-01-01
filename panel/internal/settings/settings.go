@@ -57,6 +57,7 @@ type Values struct {
 	CFMode bool `json:"cf_mode"`
 	// Security rules (Security page, table net_rules): one entry per line.
 	UABlocklist          string `json:"-"`                      // blocked user agents, substring match
+	UAExactList          string `json:"-"`                      // blocked user agents, the whole text
 	IPBlocklist          string `json:"-"`                      // blocked IPs / CIDRs
 	AllowIPs             string `json:"-"`                      // never blocked: IPs / CIDRs
 	BlockASNs            string `json:"-"`                      // blocked networks (every request refused)
@@ -65,6 +66,24 @@ type Values struct {
 	BruteforceBanMinutes int    `json:"bruteforce_ban_minutes"` // temporary IP ban
 	APIPerMinute         int    `json:"api_per_minute"`         // player API + playlist requests per IP (0 = off)
 	PlaylistPerHour      int    `json:"playlist_per_hour"`      // M3U downloads per line (0 = off)
+	// UARefuseEmpty refuses clients that send no user agent (off: they pass,
+	// unless the rule "<empty>" is on the list).
+	UARefuseEmpty bool `json:"ua_refuse_empty"`
+	// The panel's country rule (Security › Countries): off | allow (only the
+	// listed countries) | block (the listed countries). CountryList: ISO codes,
+	// "DE,AT". A line's own countries and the never-block list win; an
+	// unknown country passes.
+	CountryMode string `json:"country_mode"`
+	CountryList string `json:"country_list"`
+
+	// Addresses of older panels that receivers, plugins and old apps saved
+	// (xtream/legacy.go), each with its own switch. Off unless the operator
+	// needs one: every one of them is one more address that takes a line's
+	// user name and password.
+	LegacyPanelAPI   bool `json:"legacy_panel_api"`   // /panel_api.php
+	LegacyEnigma2    bool `json:"legacy_enigma2"`     // /enigma2.php
+	LegacyEPGPath    bool `json:"legacy_epg_path"`    // /epg/<user>/<password>[/gz]
+	LegacyPlayerPath bool `json:"legacy_player_path"` // /player_api/<user>/<password>[/<action>]
 
 	RequestsEnabled bool `json:"requests_enabled"` // resellers / lines may request titles
 	RequestsPerDay  int  `json:"requests_per_day"` // per requester (0 = unlimited); requests always wait for the owner or an admin
@@ -131,6 +150,7 @@ type Values struct {
 	RetainReportsDays   int `json:"retain_reports_days"`
 	RetainIPHistoryDays int `json:"retain_ip_history_days"`
 	RetainStatsDays     int `json:"retain_stats_days"`
+	RetainRefusalsDays  int `json:"retain_refusals_days"`
 
 	// WatchHistory keeps what each line watched (store.AddLineHistory), for
 	// so many days; off unless the operator wants it.
@@ -193,6 +213,8 @@ type Values struct {
 	loc      *time.Location
 
 	uaList    []string
+	uaExact   map[string]bool
+	countries map[string]bool
 	ipList    []netip.Prefix
 	allowList []netip.Prefix
 	asnBlock  map[int64]bool
@@ -205,7 +227,7 @@ var defaultAdminPath = "admin"
 // SetDefaultAdminPath sets the access code used while none is stored in the
 // settings (install.sh writes a random one to .env as ADMIN_PATH).
 func SetDefaultAdminPath(p string) {
-	if ValidAccessCode(p) && p != "reseller" {
+	if savedAccessCode(p) && p != "reseller" { // the installation's code: it exists
 		defaultAdminPath = p
 	}
 }
@@ -224,7 +246,7 @@ func defaults() Values {
 		RequestsEnabled: true, RequestsPerDay: 10,
 		AutoUpdateAgents: true, AutoUpdateMain: true, EPGAutoMap: true, DefaultAdultMode: "allow",
 		PortalColor: "#3b82f6", StbLockSerial: true, StbBoxesOnly: false, StbPortalPerLine: true, TrialsPerDay: 5, TrialsMaxActive: 20, IdleTimeoutMin: 20, CustomerIdleTimeoutMin: 20, AltchaEnabled: true, StatusPage: true, StatusCheckMinutes: 5, StatusOutageMinutes: 10, TicketsAutoCloseDays: 3, TicketsReopenDays: 14, TicketsPerDay: 5, TicketsFileMB: 5,
-		RetainAuditDays: 90, RetainRequestsDays: 180, RetainReportsDays: 90, RetainIPHistoryDays: 30, RetainStatsDays: 400, RetainWatchHistoryDays: 7,
+		RetainAuditDays: 90, RetainRequestsDays: 180, RetainReportsDays: 90, RetainIPHistoryDays: 30, RetainStatsDays: 400, RetainWatchHistoryDays: 7, RetainRefusalsDays: 30, CountryMode: "off",
 		ShareMaxIPs: 10, ShareMaxCountries: 2, ShareAction: "notify", RestreamMaxIPs: 100,
 		ExpiryNoticeDays: 7, ResellerExpiryMail: true, ResellerAPI: true, VPNDetection: "builtin", HealthWindowHours: 6, HealthUnstableFails: 10, StreamCheckSeconds: 15, TitleSyncHours: 1, CreditRefundMinutes: 30, PlanGraceDays: 3, TMDBRate: 10,
 		StreamTSOutput: "ts", StreamHLSMode: "hls",
@@ -286,14 +308,7 @@ func (s *Service) Allowed(ip string) bool {
 // Blocked reports whether ip is on the blocklist, in a blocked network or
 // temporarily banned – unless it is never blocked.
 func (s *Service) Blocked(ctx context.Context, ip string) bool {
-	if s.Allowed(ip) {
-		return false
-	}
-	v := s.Get()
-	if v.IPBlocked(ip) || (s.banned != nil && s.banned(ctx, ip)) {
-		return true
-	}
-	return len(v.asnBlock) > 0 && s.asnOf != nil && v.ASNBlocked(s.asnOf(ip))
+	return s.BlockReason(ctx, ip) != ""
 }
 
 // ruleStrings turns the rules into the lists the snapshot compiles.
@@ -325,11 +340,12 @@ func (s *Service) Load(ctx context.Context) error {
 	}
 	rs := ruleStrings(rules)
 	v.IPBlocklist, v.UABlocklist, v.AllowIPs, v.BlockASNs, v.AllowASNs = rs["block_ip"], rs["block_ua"], rs["allow_ip"], rs["block_asn"], rs["allow_asn"]
+	v.UAExactList = rs["block_ua_exact"]
 	// Never lock the operator out with a broken access code.
-	if !ValidAccessCode(v.AdminPath) {
+	if !savedAccessCode(v.AdminPath) {
 		v.AdminPath = defaultAdminPath
 	}
-	if !ValidAccessCode(v.ResellerPath) || v.ResellerPath == v.AdminPath {
+	if !savedAccessCode(v.ResellerPath) || v.ResellerPath == v.AdminPath {
 		v.ResellerPath = "reseller"
 		if v.AdminPath == "reseller" {
 			v.ResellerPath = "resellers"
@@ -377,6 +393,9 @@ func (s *Service) Update(ctx context.Context, patch map[string]any) (*Values, er
 	str := map[string]string{}
 	for k, raw := range patch {
 		val, err := normalize(k, raw)
+		if t, ok := raw.(string); ok && err != nil && sameAccessCode(k, t, &next) {
+			val, err = strings.ToLower(strings.TrimSpace(t)), nil // the code in use is sent back unchanged
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -458,6 +477,10 @@ var fields = map[string]struct {
 	"bruteforce_ban_minutes":    {kInt, 1, 7 * 24 * 60},
 	"api_per_minute":            {kInt, 0, 100000},
 	"playlist_per_hour":         {kInt, 0, 10000},
+	"legacy_panel_api":          {k: kBool},
+	"legacy_enigma2":            {k: kBool},
+	"legacy_epg_path":           {k: kBool},
+	"legacy_player_path":        {k: kBool},
 	"requests_enabled":          {k: kBool},
 	"requests_per_day":          {kInt, 0, 1000},
 	"auto_update_agents":        {k: kBool},
@@ -468,6 +491,10 @@ var fields = map[string]struct {
 	"retain_reports_days":       {kInt, 0, 3650},
 	"retain_ip_history_days":    {kInt, 0, 3650},
 	"retain_stats_days":         {kInt, 0, 3650},
+	"retain_refusals_days":      {kInt, 1, 365},
+	"ua_refuse_empty":           {k: kBool},
+	"country_mode":              {k: kText},
+	"country_list":              {k: kText},
 	"watch_history":             {k: kBool},
 	"retain_watch_history_days": {kInt, 1, 365},
 	"share_max_ips":             {kInt, 0, 1000},
@@ -532,8 +559,25 @@ var reservedPaths = map[string]bool{
 	"healthz": true, "brand": true, "stream": true, "t": true, "v": true, "play": true, "playlist": true, "xmltv": true, "get.php": true, "player_api.php": true, "xmltv.php": true, "favicon.ico": true, "robots.txt": true,
 }
 
-// ValidAccessCode reports whether s can be a panel's first path segment.
-func ValidAccessCode(s string) bool { return accessRe.MatchString(s) && !reservedPaths[s] }
+// reservedLater are first path segments the panel took into use when access
+// codes already existed (the addresses of older panels, xtream/legacy.go).
+// No new access code may be one of them, but a code that is saved goes on
+// working: the panels answer their code before any other route (web.Panels).
+var reservedLater = map[string]bool{"epg": true, "player_api": true}
+
+// ValidAccessCode reports whether s can be chosen as a panel's first path
+// segment.
+func ValidAccessCode(s string) bool { return savedAccessCode(s) && !reservedLater[s] }
+
+// sameAccessCode: a change names the access code that is in use.
+func sameAccessCode(key, val string, cur *Values) bool {
+	val = strings.ToLower(strings.TrimSpace(val))
+	return savedAccessCode(val) && (key == "admin_path" && val == cur.AdminPath || key == "reseller_path" && val == cur.ResellerPath)
+}
+
+// savedAccessCode reports whether s, an access code that is already in use,
+// can stay one.
+func savedAccessCode(s string) bool { return accessRe.MatchString(s) && !reservedPaths[s] }
 
 func normalize(key string, raw any) (string, error) {
 	f, ok := fields[key]
@@ -607,6 +651,14 @@ func normalize(key string, raw any) (string, error) {
 		if key == "vpn_detection" && t != "builtin" && t != "proxycheck" {
 			return "", ErrInvalid{key}
 		}
+		if key == "country_mode" && t != "off" && t != "allow" && t != "block" {
+			return "", ErrInvalid{key}
+		}
+		if key == "country_list" {
+			if t, ok = NormCountries(t); !ok {
+				return "", ErrInvalid{key}
+			}
+		}
 		if key == "share_action" && t != "notify" && t != "disable" {
 			return "", ErrInvalid{key}
 		}
@@ -670,6 +722,10 @@ func (v *Values) apply(m map[string]string, lenient bool) {
 	i("bruteforce_ban_minutes", &v.BruteforceBanMinutes)
 	i("api_per_minute", &v.APIPerMinute)
 	i("playlist_per_hour", &v.PlaylistPerHour)
+	b("legacy_panel_api", &v.LegacyPanelAPI)
+	b("legacy_enigma2", &v.LegacyEnigma2)
+	b("legacy_epg_path", &v.LegacyEPGPath)
+	b("legacy_player_path", &v.LegacyPlayerPath)
 	b("requests_enabled", &v.RequestsEnabled)
 	i("requests_per_day", &v.RequestsPerDay)
 	b("auto_update_agents", &v.AutoUpdateAgents)
@@ -681,6 +737,10 @@ func (v *Values) apply(m map[string]string, lenient bool) {
 	i("retain_ip_history_days", &v.RetainIPHistoryDays)
 	i("retain_watch_history_days", &v.RetainWatchHistoryDays)
 	i("retain_stats_days", &v.RetainStatsDays)
+	i("retain_refusals_days", &v.RetainRefusalsDays)
+	b("ua_refuse_empty", &v.UARefuseEmpty)
+	t("country_mode", &v.CountryMode)
+	t("country_list", &v.CountryList)
 	i("share_max_ips", &v.ShareMaxIPs)
 	i("restream_max_ips", &v.RestreamMaxIPs)
 	i("share_max_countries", &v.ShareMaxCountries)
@@ -741,6 +801,16 @@ func (v *Values) compile() error {
 	v.uaList = nil // never reuse the previous snapshot's array
 	for _, l := range lines(v.UABlocklist) {
 		v.uaList = append(v.uaList, strings.ToLower(l))
+	}
+	v.uaExact = map[string]bool{}
+	for _, l := range lines(v.UAExactList) {
+		v.uaExact[strings.ToLower(l)] = true
+	}
+	v.countries = map[string]bool{}
+	for _, c := range strings.Split(v.CountryList, ",") {
+		if c != "" {
+			v.countries[c] = true
+		}
 	}
 	v.ipList = nil
 	var bad error
@@ -837,12 +907,85 @@ func inList(list []netip.Prefix, ip string) bool {
 // ParsePrefix reads an IP or a CIDR network as a prefix (an IP is a /32 or /128).
 func ParsePrefix(s string) (netip.Prefix, error) { return parsePrefix(strings.TrimSpace(s)) }
 
-// UABlocked reports whether the user agent contains a blocked substring.
+// NormCountries reads a list of ISO country codes ("de, at") as "AT,DE":
+// upper case, sorted, each once; false when an entry is not two letters.
+func NormCountries(s string) (string, bool) {
+	var out []string
+	for _, c := range strings.FieldsFunc(strings.ToUpper(s), func(r rune) bool { return r == ',' || r == ' ' || r == '\n' }) {
+		if len(c) != 2 || c[0] < 'A' || c[0] > 'Z' || c[1] < 'A' || c[1] > 'Z' {
+			return "", false
+		}
+		if !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	slices.Sort(out)
+	return strings.Join(out, ","), true
+}
+
+// CountryRule reports whether the panel's country rule is on.
+func (v *Values) CountryRule() bool {
+	return (v.CountryMode == "allow" || v.CountryMode == "block") && len(v.countries) > 0
+}
+
+// CountryRefused reports whether the panel's country rule refuses viewers
+// from country (an ISO code; "" = unknown, which passes).
+func (v *Values) CountryRefused(country string) bool {
+	return CountryRuleRefuses(v.CountryMode, v.countries, country)
+}
+
+// CountryRuleRefuses is the country rule itself: allow refuses every country
+// that is not listed, block the listed ones.
+func CountryRuleRefuses(mode string, list map[string]bool, country string) bool {
+	if country == "" || len(list) == 0 {
+		return false
+	}
+	switch mode {
+	case "allow":
+		return !list[strings.ToUpper(country)]
+	case "block":
+		return list[strings.ToUpper(country)]
+	}
+	return false
+}
+
+// CountryRule and CountryRefused of the current settings (auth.PanelRule).
+func (s *Service) CountryRule() bool                  { return s.Get().CountryRule() }
+func (s *Service) CountryRefused(country string) bool { return s.Get().CountryRefused(country) }
+
+// BlockReason names why ip is refused before any sign-in: "ip_blocked" (the
+// blocklist), "network_blocked" (its network) or "ip_banned" (a temporary
+// ban); "" when it is not. Never-block addresses are never refused.
+func (s *Service) BlockReason(ctx context.Context, ip string) string {
+	if s.Allowed(ip) {
+		return ""
+	}
+	v := s.Get()
+	switch {
+	case v.IPBlocked(ip):
+		return "ip_blocked"
+	case s.banned != nil && s.banned(ctx, ip):
+		return "ip_banned"
+	case len(v.asnBlock) > 0 && s.asnOf != nil && v.ASNBlocked(s.asnOf(ip)):
+		return "network_blocked"
+	}
+	return ""
+}
+
+// UABlocked reports whether the user agent is refused: it contains a blocked
+// part, is a blocked user agent as a whole (both without regard to case), or
+// is empty while clients without one are refused.
 func (v *Values) UABlocked(ua string) bool {
-	if len(v.uaList) == 0 {
+	if v.UARefuseEmpty && strings.TrimSpace(ua) == "" {
+		return true
+	}
+	if len(v.uaList) == 0 && len(v.uaExact) == 0 {
 		return false
 	}
 	ua = strings.ToLower(ua)
+	if v.uaExact[strings.TrimSpace(ua)] {
+		return true
+	}
 	for _, b := range v.uaList {
 		if b == "<empty>" {
 			if strings.TrimSpace(ua) == "" {
@@ -886,6 +1029,8 @@ func (v Values) RetainDays(key string) int {
 		return v.RetainWatchHistoryDays
 	case "stats", "stats_channels", "stats_vod":
 		return v.RetainStatsDays
+	case "refusals":
+		return v.RetainRefusalsDays
 	}
 	return 0
 }

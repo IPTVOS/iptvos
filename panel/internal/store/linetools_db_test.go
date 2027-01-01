@@ -87,7 +87,7 @@ func TestLinesForTheTools(t *testing.T) {
 		t.Fatalf("unused lines older than half a day: %v %v", own(got), err)
 	}
 	// a first use is remembered on the line: it outlives the history of its addresses
-	if err := st.TouchLineIP(ctx, young, "192.0.2.9", "", ""); err != nil {
+	if err := st.TouchLineIP(ctx, young, "192.0.2.9", "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	exec(`DELETE FROM line_ips WHERE user_id = $1`, young)

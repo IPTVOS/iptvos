@@ -52,7 +52,7 @@ appear as tabs above the page.
 | | **Playlist & API** | Messages to customers, playlist links, limits | 7 |
 | | **Set-top boxes** | MAG portal and box security | 10 |
 | | **Logos** | Logo library, chapter [EPG & logos](./epg-and-logos.md) | – |
-| **Security** | **Protection**, **Origin protection**, **Blocked IPs**, **Blocked networks**, **Never block**, **User agents**, **Temporary bans** | chapter [Security](./security.md) | – |
+| **Security** | **Protection**, **Origin protection**, **Countries**, **Blocked IPs**, **Blocked networks**, **Never block**, **User agents**, **Temporary bans**, **Networks** | chapter [Security](./security.md) | – |
 | **Messages** | **E-mail** | Sending, templates, ticket mailbox | 8 |
 | | **Notifications** | Telegram, e-mail, webhook, channel report | 9 |
 | **System** | **Status** | Panel, main server, database and cache right now | 12 |
@@ -185,6 +185,19 @@ metadata is fetched; lower is gentler on TMDB, a large library then takes
 longer. **Refresh metadata every** (default 0 = off) fetches every title again
 after that many days; off, a title gets its metadata once and the **TMDB**
 button on **Library › Movies** and **Series** fetches it again by hand.
+
+**Matching rules** help where a file or playlist entry has a title TMDB does not
+find. Enter the **Title of the file or playlist entry** as it stands in the file
+name or the playlist: the panel reads it as the import does, so
+`Quiet Valley (2018)`, `Quiet.Valley.2018.1080p.mkv` and
+`DE | Quiet Valley (2018)` are the same rule, and for a series one of its
+episodes' names will do. A rule with a year is for the title of that year only;
+without one it is for every year. Case, accents and punctuation do not matter.
+Under **Look it up by** choose **Search title** and enter the title to search
+for instead (it may be a number, like `1917`), or **TMDB id** and enter the
+number of the right title. Choose **Movie** or **Series** and click **Add
+rule**. A name with no title in it is refused. A rule is used when a new title
+is matched; titles that are matched already stay as they are.
 
 ---
 
@@ -428,12 +441,42 @@ The three kinds of **Stream links in playlists**:
 |---|---|---|
 | **Encrypted (recommended)** | `/play/<token>/m3u8` | No username or password in the link, cannot be guessed. Dies when the line password changes. |
 | **Legacy (username/password in the link)** | `/live/<user>/<password>/<id>.m3u8` | Readable by anyone who sees the playlist. Only for old players. |
-| **Encrypted, expiring** | `/play/<token>/m3u8` | Like the encrypted links, but they can only be opened for the **Playlist link lifetime** (chapter [Security](./security.md)). After that the player has to load the playlist again. |
+| **Encrypted, expiring** | `/play/<token>/m3u8` | Like the encrypted links, but they can only be opened for the **Playlist link lifetime** (chapter [Security](./security.md)). After that the player has to load the playlist again. Exception: the channels in the lists of receivers (**More devices**, Enigma2) keep links that neither expire nor are bound to a connection, because a receiver loads its list once. |
 
 Under **Playlist link style** you choose **New style (default)**
 (`/playlist/<user>/<password>/m3u_plus`) or **Legacy (get.php)**
 (`/get.php?username=…`). Use the second only for players that cannot open the new
 style.
+
+#### Addresses of older panels
+
+"Receivers, Enigma2 plugins and old apps that were set up on another panel go on
+asking under these addresses. Switch on only what is still used: each one is
+another address that takes a line's user name and password."
+
+| Switch | Default | Meaning |
+|---|---|---|
+| **/panel_api.php** | off | "The line, the server and the whole catalogue in one answer, for old apps. Each request counts as a playlist download." The limit is **M3U downloads**. |
+| **/enigma2.php** | off | "Lists of channels and movies for Enigma2 plugins. Answers only while M3U download is allowed." |
+| **/epg/&lt;user&gt;/&lt;password&gt;** | off | "The EPG (xmltv.php) with the login in the address; with /gz at the end as a packed file." |
+| **/player_api/&lt;user&gt;/&lt;password&gt;/&lt;action&gt;** | off | "The player API (player_api.php) with the login in the address." |
+
+All four are off after the installation and after the update: a panel that never
+had customers of another panel needs none of them. Under each switch you see how
+often it was asked, for example "12 requests in the last 30 days" or "No requests
+in the last 30 days". "Counted are requests of lines that signed in, also while an
+address is off." So after a move you see within a few days which ones your
+customers still need, and later which ones you can switch off again.
+
+A request over one of these addresses is treated like one over the address it
+stands for: the same sign-in, bans, limits, adult content rules and restrictions
+of the line apply. While an address is off it answers "This address is switched
+off on this server." to everybody, and a receiver that goes on asking there with
+an old password locks no line and gets no address banned.
+
+`epg` and `player_api` cannot be chosen as a new access code. A panel whose
+access code already is one of them keeps it, and it goes on opening the panel;
+the address of the same name then cannot be used on that panel.
 
 ---
 
@@ -677,13 +720,15 @@ every 6 hours."
 | **Closed problem reports** | 90 days |
 | **Watch history of the lines** | 7 days, off |
 | **Line IP history** | 30 days |
+| **Refusals** | 30 days |
 | **Statistics (servers)** | 400 days |
 | **Statistics (channels)** | 400 days |
 | **Statistics (movies and series)** | 400 days |
 
 Each row shows the number of entries, the size and the oldest entry. Under
 **Keep** you set 0 to 3650 days; "0 days = keep forever." The three statistics
-rows share one value: change one and the others change with it.
+rows share one value: change one and the others change with it. **Refusals**
+(chapter [Security](./security.md), section 5.9) takes 1 to 365 days.
 
 **Watch history of the lines** has a switch, **Record**, and is off at first. Once on, the
 panel records which channel, movie or episode each line watches, when it began

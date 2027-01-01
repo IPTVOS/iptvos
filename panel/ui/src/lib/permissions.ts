@@ -15,6 +15,7 @@ const routeArea: Record<string, Area | 'monitor' | 'self'> = {
   adult: 'vod', vod: 'vod', movies: 'vod', series: 'vod', libraries: 'vod', playout: 'vod',
   requests: 'support', reports: 'support', tickets: 'support',
   connections: 'connections',
+  refusals: 'settings', // what the security rules refused (its API is the security prefix)
   servers: 'servers', system: 'servers', incidents: 'servers',
   accounts: 'accounts', team: 'accounts', resellers: 'accounts', 'reseller-reports': 'accounts',
   billing: 'billing', orders: 'billing', 'shop-settings': 'billing', 'shop-stats': 'billing', storefronts: 'storefronts',

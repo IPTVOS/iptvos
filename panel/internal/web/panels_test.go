@@ -164,3 +164,19 @@ func TestPanelAPIOverHTTP(t *testing.T) {
 		t.Errorf("without HTTPS: %d", got)
 	}
 }
+
+// An access code that was saved before the panel took the word into use for
+// a route of its own (/epg/…, /player_api/…) goes on opening the panel: the
+// panels answer their code before the router sees the request.
+func TestPanelsAnswerASavedCodeBeforeTheRouter(t *testing.T) {
+	panelIndex = asset{Data: []byte("<html><head></head><body></body></html>"), CType: "text/html"}
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	h := Panels(next, "", func() (string, string) { return "epg", "player_api" }, testHosts, nil)
+	for path, kind := range map[string]string{"/epg/": "admin", "/epg/lines/12": "admin", "/player_api/": "reseller", "/player_api/lines/12": "reseller"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"kind":"`+kind+`"`) {
+			t.Errorf("%s: %d %s", path, rec.Code, rec.Body)
+		}
+	}
+}

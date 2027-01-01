@@ -123,3 +123,70 @@ func TestTextLimits(t *testing.T) {
 		t.Error("portal_logo: 501 letters taken")
 	}
 }
+
+// A user agent rule is a part of the user agent or the whole of it; clients
+// without a user agent pass unless the switch (or the old "<empty>" rule) says no.
+func TestUARules(t *testing.T) {
+	v := defaults()
+	v.UABlocklist = "curl/"
+	v.UAExactList = "VLC\nLavf/58.76.100"
+	_ = v.compile()
+	for ua, want := range map[string]bool{
+		"curl/8.1": true, "libCURL/7": true, // a part, as before
+		"vlc": true, " VLC ": true, "VLC/3.0.20 LibVLC/3.0.20": false, // the whole text only
+		"lavf/58.76.100": true, "Lavf/58.76.1000": false,
+		"": false, "TiviMate/5.1": false,
+	} {
+		if got := v.UABlocked(ua); got != want {
+			t.Errorf("%q: blocked %v, want %v", ua, got, want)
+		}
+	}
+	v.UARefuseEmpty = true
+	if !v.UABlocked("") || !v.UABlocked("  ") || v.UABlocked("TiviMate/5.1") {
+		t.Error("refuse clients without a user agent")
+	}
+	e := defaults()
+	e.UARefuseEmpty = true
+	_ = e.compile()
+	if !e.UABlocked("") || e.UABlocked("x") {
+		t.Error("the switch works without any rule")
+	}
+}
+
+func TestCountryRule(t *testing.T) {
+	if got, ok := NormCountries(" de, AT\nde,ch "); !ok || got != "AT,CH,DE" {
+		t.Errorf("NormCountries: %q %v", got, ok)
+	}
+	for _, bad := range []string{"DEU", "D", "D1", "de;at"} {
+		if _, ok := NormCountries(bad); ok {
+			t.Errorf("NormCountries took %q", bad)
+		}
+	}
+	v := defaults()
+	_ = v.compile()
+	if v.CountryRule() || v.CountryRefused("US") {
+		t.Error("off by default")
+	}
+	v.CountryMode, v.CountryList = "allow", "AT,DE"
+	_ = v.compile()
+	if !v.CountryRule() || v.CountryRefused("DE") || v.CountryRefused("de") || !v.CountryRefused("US") || v.CountryRefused("") {
+		t.Error("allow only these")
+	}
+	v.CountryMode = "block"
+	_ = v.compile()
+	if !v.CountryRefused("DE") || v.CountryRefused("US") || v.CountryRefused("") {
+		t.Error("block these")
+	}
+	v.CountryList = "" // "allow only" nothing would refuse everybody: the rule is off
+	v.CountryMode = "allow"
+	_ = v.compile()
+	if v.CountryRule() || v.CountryRefused("US") {
+		t.Error("a rule without countries is off")
+	}
+	if _, err := normalize("country_mode", "maybe"); err == nil {
+		t.Error("country_mode takes anything")
+	}
+	if got, err := normalize("country_list", "de , fr"); err != nil || got != "DE,FR" {
+		t.Errorf("country_list: %q %v", got, err)
+	}
+}

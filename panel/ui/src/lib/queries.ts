@@ -5,7 +5,7 @@ import type { StoreModule, StorePageData } from './store';
 import type {
   HealthData, ProviderAccountInfo, ShopCategory, StartAttempt, StreamHealthInfo, StreamQuality, LookupHit, MediaRequest, ProblemReport, ProviderAutoResult,
   Health, StreamLive, PlayoutChannel, PlayoutDetail, PlayoutItemInput, AuditEntry, AuditSummary, LogStats,
-  TMDBHit, VODEpisode, VODFile, VODItem, VODLibrary, LibraryTitle,
+  TMDBHit, VODEpisode, VODFile, VODItem, VODLibrary, VODSeason, LibraryTitle,
   EPGChannel, EPGMapResult, EPGProgramme, EPGSource, LibraryLogo, LogoAssignResult, LogoStatus,
   Admin, Bouquet, CatalogContent, OwnTemplate, Category, Connection, CreditEntry, ResellerGroup, Dashboard, ImportAction, ImportGroup, ImportResult, ImportSavedMapping, LineAccess, CatalogEntries, Package, ProbeResult, Provider, ProviderEntries, Role, SettingsResponse, SettingsValues, Stats, Stream, SystemSnapshot, User, LineIP, BillingSetup, CreditPack, BillingOffer, Order, Coupon, Currencies, UnlimitedPlan, AccountPlan, ShopText, PlayScheme } from './types';
 import type { Denial } from './tickets';
@@ -966,7 +966,7 @@ export const useVODItemPages = (library: number, q: string) =>
 export const useVODItem = (id: number, poll = true) =>
   useQuery({
     queryKey: ['vod-item', id],
-    queryFn: () => api<{ item: VODItem; files: VODFile[]; episodes: VODEpisode[]; category_id: number | null }>('GET', `/api/admin/vod/items/${id}`),
+    queryFn: () => api<{ item: VODItem; files: VODFile[]; episodes: VODEpisode[]; category_id: number | null; found?: Record<string, unknown>; seasons?: VODSeason[]; language?: string }>('GET', `/api/admin/vod/items/${id}`),
     refetchInterval: (q) => (poll && q.state.data && !q.state.data.item.metadata_at ? 5000 : false),
   });
 

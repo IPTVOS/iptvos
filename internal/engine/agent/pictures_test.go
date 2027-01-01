@@ -254,6 +254,7 @@ func TestPicturesOverTheLink(t *testing.T) {
 	jpg := testJPEG(t)
 	r := newLBRig(t, m, 7, uplink.Policy{}, func(a *Agent) {
 		a.ff.FFmpeg = exe // there, and never run
+		a.pics.busy = 101 // also while the tests keep this machine busy
 		a.pics.decode = func(_ context.Context, frame []byte) ([]byte, error) {
 			if len(frame) == 0 {
 				t.Error("an empty frame")

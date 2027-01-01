@@ -1,0 +1,8 @@
+<NETDBS_TXT_VER_1>
+IPTV: { Demo One: HD } { http://tv.example.test:8080/play/tok1/ts } -HIDE_URL
+IPTV: { Demo, Two (x) ) ( [URL] } { http://tv.example.test:8080/play/tok2/ts } -HIDE_URL
+IPTV: { Evil  #EXTINF:-1,Injected http://bad.example.test/x y } { http://tv.example.test:8080/play/tok3/ts } -HIDE_URL
+IPTV: { Say "hi" <b> & 'bye' } { http://tv.example.test:8080/play/tok4/ts } -HIDE_URL
+IPTV: { IPTVOS_LIST_END } { http://tv.example.test:8080/play/tok5/ts } -HIDE_URL
+IPTV: { $(touch canary) `touch canary`; touch canary # } { http://tv.example.test:8080/play/tok6/ts } -HIDE_URL
+IPTV: { '; touch canary; ' } { http://tv.example.test:8080/play/tok7/ts } -HIDE_URL
