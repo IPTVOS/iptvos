@@ -474,12 +474,13 @@ type SubList struct {
 type SubFile struct {
 	Name     string `json:"name"`
 	Language string `json:"language,omitempty"`
+	Forced   bool   `json:"forced,omitempty"`
 }
 
 func subsList(subs []ingest.Subtitle) SubList {
 	out := SubList{Subtitles: []SubFile{}}
 	for _, s := range subs {
-		out.Subtitles = append(out.Subtitles, SubFile{Name: s.File, Language: s.Language})
+		out.Subtitles = append(out.Subtitles, SubFile{Name: s.File, Language: s.Language, Forced: s.Forced})
 	}
 	return out
 }
@@ -807,7 +808,7 @@ func (n *Node) WantedMedia(max int) []Media {
 		p := *j.Output.Probe // subtitles are files of their own beside vod.mp4
 		p.Streams = slices.DeleteFunc(slices.Clone(p.Streams), func(s ffx.Stream) bool { return s.Type == "subtitle" })
 		for i, s := range j.Output.Subtitles {
-			p.Streams = append(p.Streams, ffx.Stream{Index: i, Type: "subtitle", Codec: s.Codec, Language: s.Language})
+			p.Streams = append(p.Streams, ffx.Stream{Index: i, Type: "subtitle", Codec: s.Codec, Language: s.Language, Forced: s.Forced})
 		}
 		if out = append(out, Media{ID: id, Probe: &p}); len(out) >= max {
 			break

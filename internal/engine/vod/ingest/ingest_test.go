@@ -410,6 +410,10 @@ func TestFFmpegImport(t *testing.T) {
 	}
 	mpeg2 := filepath.Join(dir, "in", "b.mpg")
 	ffxtest.Source(t, r, mpeg2, 3, 320, 240, "mpeg2video", "mp2")
+	// subtitle files next to the first one
+	write(t, filepath.Join(dir, "in", "a.tr.srt"), []byte("1\n00:00:00,500 --> 00:00:02,000\nMerhaba \xfe\n"))
+	write(t, filepath.Join(dir, "in", "a.tr.forced.srt"), []byte("1\n00:00:01,000 --> 00:00:02,000\nTabela\n"))
+	write(t, filepath.Join(dir, "in", "a.en.srt"), []byte("nothing"))
 	m := &FFmedia{R: r, Make: Derivatives{HLS: true, Trickplay: true, Poster: true, Subtitles: true, TrickInterval: 1, TrickWidth: 64}}
 	p, err := Open(Config{StateDir: filepath.Join(dir, "state"), LibraryDir: filepath.Join(dir, "lib")}, m, ffx.NewSlots(2, 1), nil)
 	if err != nil {
@@ -441,8 +445,15 @@ func TestFFmpegImport(t *testing.T) {
 		t.Fatalf("encoded %+v", v)
 	}
 	o := ja.Output
-	if !o.HLS || !o.Trickplay || !o.Poster || len(o.Subtitles) != 1 || o.Subtitles[0].Language != "deu" || o.NeedsVariant {
+	if !o.HLS || !o.Trickplay || !o.Poster || len(o.Subtitles) != 3 || o.Subtitles[0].Language != "deu" || o.NeedsVariant {
 		t.Fatalf("%+v", o)
+	}
+	if !o.Subtitles[1].Forced || o.Subtitles[2].Forced || o.Subtitles[2].Language != "tur" || o.Subtitles[2].Codec != "subrip" ||
+		len(o.Skipped) != 1 || !strings.Contains(o.Skipped[0], "a.en.srt") {
+		t.Fatalf("subtitle files: %+v, skipped %v", o.Subtitles, o.Skipped)
+	}
+	if b, _ := os.ReadFile(filepath.Join(o.Dir, o.Subtitles[2].File)); !strings.Contains(string(b), "Merhaba ş") {
+		t.Fatalf("a.tr.srt became %s", b)
 	}
 	idx, _ := os.ReadFile(filepath.Join(o.Dir, "hls", "index.m3u8"))
 	if !strings.Contains(string(idx), "#EXT-X-PLAYLIST-TYPE:VOD") || !strings.Contains(string(idx), "seg00000.ts") || !strings.Contains(string(idx), "#EXT-X-ENDLIST") {
@@ -457,6 +468,10 @@ func TestFFmpegImport(t *testing.T) {
 	if !strings.Contains(string(master), `#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="deu",LANGUAGE="deu",DEFAULT=NO,AUTOSELECT=YES,URI="sub0.m3u8"`) ||
 		!strings.Contains(string(master), `SUBTITLES="subs"`) {
 		t.Fatalf("master without the subtitle:\n%s", master)
+	}
+	if !strings.Contains(string(master), `NAME="tur (forced)",LANGUAGE="tur",FORCED=YES,DEFAULT=NO,AUTOSELECT=YES,URI="sub1.m3u8"`) ||
+		!strings.Contains(string(master), `NAME="tur",LANGUAGE="tur",DEFAULT=NO`) {
+		t.Fatalf("master without the subtitle files:\n%s", master)
 	}
 	if bm, _ := os.ReadFile(filepath.Join(jb.Output.Dir, "hls", "master.m3u8")); strings.Contains(string(bm), "SUBTITLES") {
 		t.Fatalf("a file without subtitles has a rendition:\n%s", bm)

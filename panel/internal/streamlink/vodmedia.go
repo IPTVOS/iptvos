@@ -30,7 +30,7 @@ func mediaOf(p *ffx.Probe) *mediainfo.Info {
 		m.Audio = append(m.Audio, mediainfo.Audio{Codec: audioCodec(a.Codec), Lang: lang(a.Language), Channels: a.Channels, Default: a.Default})
 	}
 	for _, s := range p.Of("subtitle") {
-		m.Subs = append(m.Subs, mediainfo.Sub{Codec: subCodec(s.Codec), Lang: lang(s.Language)})
+		m.Subs = append(m.Subs, mediainfo.Sub{Codec: subCodec(s.Codec), Lang: lang(s.Language), Forced: s.Forced})
 	}
 	if m.Video == nil && len(m.Audio) == 0 {
 		return nil

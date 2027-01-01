@@ -544,7 +544,7 @@ func (v *vodImporter) fetchSubs(ctx context.Context, im *vodImp, src, dir string
 		if err := os.WriteFile(p, b, 0o640); err != nil {
 			return nil, err
 		}
-		out = append(out, ingest.Subtitle{File: p, Language: s.Language, Codec: "webvtt"})
+		out = append(out, ingest.Subtitle{File: p, Language: s.Language, Codec: "webvtt", Forced: s.Forced})
 	}
 	return out, nil
 }
