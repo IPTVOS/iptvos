@@ -18,6 +18,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"path"
 	"strings"
@@ -88,6 +89,9 @@ type Error struct {
 }
 
 func (e *Error) Error() string {
+	if Empty(e) {
+		return fmt.Sprintf("%s: status %d without any data", e.Kind, e.Status)
+	}
 	if e.Status != 0 {
 		return fmt.Sprintf("%s: status %d", e.Kind, e.Status)
 	}
@@ -98,6 +102,18 @@ func (e *Error) Error() string {
 }
 
 func (e *Error) Unwrap() error { return e.Err }
+
+var errEmpty = errors.New("the answer had no data")
+
+// Empty tells whether a session ended because the source answered that all
+// is well and then sent nothing at all: a transient error with a status of
+// success (so it is the same after it crossed from a worker process). Once
+// may be a hiccup; a source that does it again refuses in its own way, and
+// trying it a third time only keeps the viewers from the next one.
+func Empty(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Kind == KindTransient && e.Status >= 200 && e.Status <= 299
+}
 
 // KindOf returns the kind of a session error.
 func KindOf(err error) Kind {
@@ -356,7 +372,14 @@ func (r *Reader) Run(ctx context.Context, spec Spec, stall func() time.Duration,
 	if err != nil {
 		return &Error{Kind: KindDead, Err: err}
 	}
-	resp, err := client.Do(req)
+	// The session's own cookie jar: a cookie that an answer on the way sets
+	// (a login that redirects to the stream) goes with the requests that
+	// follow it, to the hosts it is meant for by the jar's rules. The
+	// source's own Cookie header is sent as before: the standard library
+	// leaves it out when a redirect leads to another domain.
+	session := *client
+	session.Jar, _ = cookiejar.New(nil)
+	resp, err := session.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return &Error{Kind: KindStopped, Err: ctx.Err()}
@@ -375,7 +398,7 @@ func (r *Reader) Run(ctx context.Context, spec Spec, stall func() time.Duration,
 		if err != nil || len(body) > maxPlaylist {
 			return &Error{Kind: KindTransient, Err: errors.New("playlist could not be read")}
 		}
-		return r.runHLS(ctx, spec, stall, sink, batchN, &hlsFetched{url: resp.Request.URL, body: body})
+		return r.runHLS(ctx, spec, stall, sink, batchN, &hlsFetched{url: resp.Request.URL, body: body, jar: session.Jar})
 	}
 
 	began := time.Now() // monotonic: a step of the server's clock is no silence
@@ -399,24 +422,23 @@ func (r *Reader) Run(ctx context.Context, spec Spec, stall func() time.Duration,
 	}()
 
 	bufSize := r.ReadBuffer
-	if bufSize < 2*ts.PacketSize {
+	if bufSize < 4*ts.MaxStride { // the aligner may keep two packets back
 		bufSize = 64 * 1024
 	}
 	buf := make([]byte, bufSize)
 	have := 0
 	var lead ts.Lead
 	var rate governor
+	al := newCounting(ctx)
+	empty := true // nothing came yet
 	for {
 		n, rerr := resp.Body.Read(buf[have:])
 		have += n
-		// align: find a sync byte followed by another one a packet later
-		start := 0
-		for start < have && !(buf[start] == ts.SyncByte && (start+ts.PacketSize >= have || buf[start+ts.PacketSize] == ts.SyncByte)) {
-			start++
-		}
-		whole := (have - start) / ts.PacketSize
-		if whole > 0 {
-			data, now := buf[start:start+whole*ts.PacketSize], time.Now()
+		empty = empty && have == 0
+		data, used := al.Align(buf[:have])
+		al.tell()
+		if len(data) > 0 {
+			now := time.Now()
 			lead.Add(data, now)
 			burst.Store(int64(lead.Burst()))
 			last.Store(int64(now.Sub(began)))
@@ -427,7 +449,6 @@ func (r *Reader) Run(ctx context.Context, spec Spec, stall func() time.Duration,
 				data = data[k*ts.PacketSize:]
 			}
 		}
-		used := start + whole*ts.PacketSize
 		have = copy(buf, buf[used:have])
 		for d := rate.hold(&lead); d > 0 && ctx.Err() == nil; { // steps: the watchdog must not take the wait for silence
 			step := min(d, 200*time.Millisecond)
@@ -441,6 +462,8 @@ func (r *Reader) Run(ctx context.Context, spec Spec, stall func() time.Duration,
 				return &Error{Kind: KindStall}
 			case ctx.Err() != nil:
 				return &Error{Kind: KindStopped, Err: ctx.Err()}
+			case rerr == io.EOF && empty:
+				return &Error{Kind: KindTransient, Status: resp.StatusCode, Err: errEmpty}
 			case rerr == io.EOF:
 				return &Error{Kind: KindTransient, Err: io.ErrUnexpectedEOF}
 			}

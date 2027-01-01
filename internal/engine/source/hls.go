@@ -202,6 +202,7 @@ func (r *Reader) hlsTransport(spec Spec) (http.RoundTripper, error) {
 type hlsFetched struct {
 	url  *url.URL // the address that answered
 	body []byte
+	jar  http.CookieJar // the cookies set on the way to it
 }
 
 type hlsSession struct {
@@ -249,6 +250,7 @@ type hlsTrack struct {
 	wake    chan struct{}
 
 	// the producer's own
+	al        *counting // for segments that are MPEG-TS
 	remux     *hlsRemux // for segments that are not MPEG-TS
 	initID    string    // the EXT-X-MAP initData is from
 	initData  []byte
@@ -281,7 +283,12 @@ type hlsOpened struct {
 // runHLS reads an HLS source; first is the playlist when the TS reader
 // already fetched it.
 func (r *Reader) runHLS(ctx context.Context, spec Spec, stall func() time.Duration, sink func([]byte), batchN int, first *hlsFetched) error {
-	jar, _ := cookiejar.New(nil)
+	var jar http.CookieJar
+	if first != nil {
+		jar = first.jar
+	} else {
+		jar, _ = cookiejar.New(nil)
+	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	s := &hlsSession{r: r, spec: spec, ctx: ctx, end: cancel, stall: stall, batchN: batchN, keys: map[string][]byte{}}
@@ -1085,24 +1092,30 @@ func (t *hlsTrack) segment(seg hlsSegment, out chan<- hlsChunk) (started bool, e
 	}
 	buf := make([]byte, 64*1024)
 	have := 0
-	for {
-		n, rerr := r.Read(buf[have:])
-		have += n
-		start := 0
-		for start < have && !(buf[start] == ts.SyncByte && (start+ts.PacketSize >= have || buf[start+ts.PacketSize] == ts.SyncByte)) {
-			start++
-		}
-		whole := (have - start) / ts.PacketSize
-		data := buf[start : start+whole*ts.PacketSize]
+	al := t.aligner()
+	send := func(data []byte) bool {
+		al.tell()
 		for len(data) > 0 {
 			k := min(len(data)/ts.PacketSize, s.batchN)
 			if !t.batch(out, append(GetBatch(s.batchN), data[:k*ts.PacketSize]...)) {
-				return started, s.ctx.Err()
+				return false
 			}
 			started = true
 			data = data[k*ts.PacketSize:]
 		}
-		have = copy(buf, buf[start+whole*ts.PacketSize:have])
+		return true
+	}
+	for {
+		n, rerr := r.Read(buf[have:])
+		have += n
+		data, used := al.Align(buf[:have])
+		if !send(data) {
+			return started, s.ctx.Err()
+		}
+		have = copy(buf, buf[used:have])
+		if rerr == io.EOF && !send(al.End(buf[:have])) {
+			return started, s.ctx.Err()
+		}
 		if rerr != nil {
 			if rerr == io.EOF {
 				select {
@@ -1120,6 +1133,17 @@ func (t *hlsTrack) segment(seg hlsSegment, out chan<- hlsChunk) (started bool, e
 			return started, segErr(body.failed(rerr))
 		}
 	}
+}
+
+// aligner is the track's aligner, ready for a new segment: every segment is
+// found and counted on its own (packagers that start the continuity counters
+// again with each segment lose nothing; a segment that is missing is a joint).
+func (t *hlsTrack) aligner() *counting {
+	if t.al == nil {
+		t.al = newCounting(t.s.ctx)
+	}
+	t.al.Reset()
+	return t.al
 }
 
 // remuxer is the track's converter for segments that are not MPEG-TS.
