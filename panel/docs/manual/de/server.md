@@ -495,7 +495,7 @@ VOD-Festplatte, mit der Agent-Version). Die Festplatte ist ab 85 % gelb und ab
 
 | Karte | Inhalt |
 |---|---|
-| **Kanäle** | Die Kanäle, die gerade auf dem Server laufen. Filter **Alle**, **Läuft**, **Startet**, **Ausgefallen** und die Suche **Kanäle suchen**. Spalten: **Kanal**, **Status**, **Quelle** (**Hauptquelle** oder **Backup {n}**), **Laufzeit**, **Neustarts (24 h)**, **Zuschauer**, **Bitrate**, **Prozess** (**Agent** oder **Worker {pid}**). Ein Klick öffnet den Kanal. |
+| **Kanäle** | Die Kanäle, die gerade auf dem Server laufen. Filter **Alle**, **Läuft**, **Startet**, **Ausgefallen** und die Suche **Kanäle suchen**. Spalten: **Kanal**, **Status**, **Quelle** (**Hauptquelle** oder **Backup {n}**), **Laufzeit**, **Neustarts (24 h)**, **Erstes Bild** (so lange hat es beim letzten Start des Kanals gedauert), **Zuschauer**, **Bitrate**, **Prozess** (**Agent** oder **Worker {pid}**). Ein Klick öffnet den Kanal. |
 | **Prozesse** | „Der Agent und die Worker-Prozesse, die verschlüsselte Quellen lesen.“ Mit **PID**, **Kanäle**, **Quellverbindungen** und **Speicher**. |
 | **Importe (FFmpeg)** | „Filme und Episoden, die dieser Server importiert.“ Mit **Datei**, **Schritt** und **Status** (**Läuft**, **Wartet**, **Fehlgeschlagen**). |
 

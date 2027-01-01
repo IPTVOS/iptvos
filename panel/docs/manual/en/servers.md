@@ -470,7 +470,7 @@ version). The disk turns amber at 85 % and red at 97 %.
 
 | Card | Content |
 |---|---|
-| **Channels** | The channels running on the server now. Filters **All**, **Running**, **Starting**, **Down** and the search **Search channels**. Columns: **Channel**, **Status**, **Source** (**Primary** or **Backup {n}**), **Uptime**, **Restarts (24 h)**, **Viewers**, **Bitrate**, **Process** (**Agent** or **Worker {pid}**). A click opens the channel. |
+| **Channels** | The channels running on the server now. Filters **All**, **Running**, **Starting**, **Down** and the search **Search channels**. Columns: **Channel**, **Status**, **Source** (**Primary** or **Backup {n}**), **Uptime**, **Restarts (24 h)**, **First picture** (how long it took when the channel was last started), **Viewers**, **Bitrate**, **Process** (**Agent** or **Worker {pid}**). A click opens the channel. |
 | **Processes** | "The agent and the worker processes that read encrypted sources." With **PID**, **Channels**, **Source connections** and **Memory**. |
 | **Imports (FFmpeg)** | "Movies and episodes this server is importing." With **File**, **Stage** and **Status** (**Running**, **Waiting**, **Failed**). |
 

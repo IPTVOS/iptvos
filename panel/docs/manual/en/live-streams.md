@@ -281,6 +281,10 @@ the channel runs on a backup, the server checks the main source every 5 minutes
 and switches back as soon as it delivers a picture, without breaking the
 running picture. Viewers stay connected through every switch.
 
+A channel that nobody watches stops. When its main source delivered nothing just
+before, its next start begins with the backup at once, for 5 minutes after the
+failure. **Start** and **Restart** try the main source first in any case.
+
 For that check the server needs a connection of its own at the main source's
 provider, beside the one of the running backup. When the provider has none free,
 the backup goes on, the server tries again 5 minutes later, and the main source

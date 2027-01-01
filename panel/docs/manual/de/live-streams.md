@@ -287,6 +287,10 @@ schaut, gilt als hängend. Läuft der Kanal über ein Backup, prüft der Server 
 Hauptquelle und wechselt zurück, sobald sie ein Bild liefert, ohne dass das
 laufende Bild abreißt. Die Zuschauer bleiben bei jedem Wechsel verbunden.
 
+Ein Kanal, den niemand schaut, stoppt. Hat seine Hauptquelle kurz zuvor nichts
+geliefert, beginnt sein nächster Start sofort mit dem Backup, bis 5 Minuten nach
+dem Ausfall. **Starten** und **Neu starten** versuchen immer zuerst die Hauptquelle.
+
 Für diese Prüfung braucht der Server eine eigene Verbindung beim Provider der
 Hauptquelle, neben der des laufenden Backups. Ist dort keine frei, läuft das
 Backup weiter, der Server versucht es 5 Minuten später wieder, und endet das

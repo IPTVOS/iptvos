@@ -5,11 +5,11 @@ import { Activity, Cable, Cpu, Download, FileVideo, Globe, HardDrive, KeyRound, 
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
-import { fmtBytes, fmtRelative, fmtUptime } from '../lib/format';
+import { fixed, fmtBytes, fmtRelative, fmtUptime } from '../lib/format';
 import { linkSpeed } from '../lib/viz';
 import { useListParams } from '../lib/listState';
 import {
-  PROC_FILTERS, countProcStates, filterProcChannels, fmtBps, reasonKey, sourceText,
+  PROC_FILTERS, countProcStates, filterProcChannels, fmtBps, medianFirstPicture, reasonKey, sourceText,
   type ProcChannel, type ProcFilter, type ProcJob, type ProcProcess, type ProcessView,
 } from '../lib/engineStatus';
 import {
@@ -62,6 +62,7 @@ function ServerProcesses({ id }: { id: string }) {
   const counts = countProcStates(v?.channels ?? []);
   const rows = filterProcChannels(v?.channels ?? [], l.f as ProcFilter, l.q);
   const memory = (v?.processes ?? []).reduce((a, p) => a + (p.rss_bytes ?? 0), 0);
+  const median = medianFirstPicture(v?.channels ?? []);
   const live = s?.state === 'up' || s?.state === 'draining';
 
   const chCols: Column<ProcChannel>[] = [
@@ -77,6 +78,9 @@ function ServerProcesses({ id }: { id: string }) {
     { key: 'restarts', header: <span title={t('admin.proc_restarts_hint')}>{t('admin.proc_col_restarts')}</span>, title: t('admin.proc_col_restarts'),
       align: 'right', hideBelow: 'md', sortValue: (c) => c.restarts_24h,
       cell: (c) => <span className={c.restarts_24h > 0 ? 'tabular-nums text-warning' : 'tabular-nums text-text-2'} title={c.last_failure || undefined}>{c.restarts_24h}</span> },
+    { key: 'first', header: <span title={t('admin.proc_first_hint')}>{t('admin.proc_col_first')}</span>, title: t('admin.proc_col_first'),
+      align: 'right', hideBelow: 'md', sortValue: (c) => c.first_picture_ms ?? 0,
+      cell: (c) => <span className="tabular-nums text-text-2">{c.first_picture_ms ? `${fixed(c.first_picture_ms / 1000, 1)} s` : '–'}</span> },
     { key: 'viewers', header: t('admin.col_viewers'), align: 'right', sortValue: (c) => c.viewers, cell: (c) => <span className="tabular-nums">{c.viewers}</span> },
     { key: 'bitrate', header: t('admin.col_bitrate'), align: 'right', hideBelow: 'lg', sortValue: (c) => c.in_bps,
       cell: (c) => <span className="tabular-nums text-text-2">{c.state === 'running' ? fmtBps(c.in_bps) : '–'}</span> },
@@ -116,7 +120,8 @@ function ServerProcesses({ id }: { id: string }) {
       </div>
 
       <Card>
-        <CardHeader icon={<Tv />} title={t('admin.proc_channels')} description={t('admin.proc_channels_desc')} />
+        <CardHeader icon={<Tv />} title={t('admin.proc_channels')} description={median == null ? t('admin.proc_channels_desc')
+          : `${t('admin.proc_channels_desc')} ${t('admin.proc_first_median', { s: fixed(median / 1000, 1) })}`} />
         <Toolbar>
           <Segmented<ProcFilter> value={l.f as ProcFilter} onChange={l.setF} fit options={PROC_FILTERS.map((f) => ({
             value: f, count: counts[f], label: f === 'all' ? t('admin.proc_f_all') : t(`admin.ch2_${f}`) }))} />
