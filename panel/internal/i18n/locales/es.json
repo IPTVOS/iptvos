@@ -9421,5 +9421,14 @@
   "error.trailer_invalid": "El tráiler debe ser la dirección de un vídeo de YouTube o su clave.",
   "error.match_rule_exists": "Ya existe una regla para este título.",
   "error.match_rule_title": "No se puede leer ningún título en este nombre.",
-  "log.title_pictures_swept": "Limpieza: se han eliminado {files} imágenes de títulos subidas que ya no muestra ningún título"
+  "log.title_pictures_swept": "Limpieza: se han eliminado {files} imágenes de títulos subidas que ya no muestra ningún título",
+  "error.title_work_kind": "Una película y una serie no pueden ser el mismo título, y un título de una biblioteca para adultos solo va con títulos de bibliotecas para adultos.",
+  "error.title_work_none": "Este título no tiene ninguna otra versión.",
+  "error.title_works_busy": "Hay una ejecución en curso o esta ya no se puede deshacer. Espere a que termine la que está en curso.",
+  "log.title_work_joined": "El título {item} es ahora una versión de la misma película o serie que el título {other} (por {by})",
+  "log.title_work_separated": "Título {item} separado de sus otras versiones (por {by})",
+  "log.title_work_primary": "El título {item} es ahora la versión principal de su película o serie (por {by})",
+  "log.title_works_started": "Un título por película: ejecución {batch} iniciada (por {by})",
+  "log.title_works_undone": "Un título por película: se está deshaciendo la ejecución {batch} (por {by})",
+  "log.title_works_failed": "No se pudieron agrupar las versiones de películas y series: {error}"
 }

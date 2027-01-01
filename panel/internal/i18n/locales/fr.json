@@ -9421,5 +9421,14 @@
   "error.trailer_invalid": "La bande-annonce doit être l’adresse d’une vidéo YouTube ou sa clé.",
   "error.match_rule_exists": "Il existe déjà une règle pour ce titre.",
   "error.match_rule_title": "Aucun titre ne peut être lu dans ce nom.",
-  "log.title_pictures_swept": "Nettoyage : {files} images de titres téléversées qu’aucun titre n’affiche plus ont été supprimées"
+  "log.title_pictures_swept": "Nettoyage : {files} images de titres téléversées qu’aucun titre n’affiche plus ont été supprimées",
+  "error.title_work_kind": "Un film et une série ne peuvent pas être le même titre, et un titre d'une bibliothèque adulte ne va qu'avec des titres de bibliothèques adultes.",
+  "error.title_work_none": "Ce titre n'a pas d'autre version.",
+  "error.title_works_busy": "Une exécution est en cours ou celle-ci ne peut plus être annulée. Attendez la fin de l'exécution en cours.",
+  "log.title_work_joined": "Le titre {item} est désormais une version du même film ou de la même série que le titre {other} (par {by})",
+  "log.title_work_separated": "Titre {item} séparé de ses autres versions (par {by})",
+  "log.title_work_primary": "Le titre {item} est désormais la version principale de son film ou de sa série (par {by})",
+  "log.title_works_started": "Un titre par film : exécution {batch} lancée (par {by})",
+  "log.title_works_undone": "Un titre par film : annulation de l'exécution {batch} (par {by})",
+  "log.title_works_failed": "Échec du regroupement des versions de films et de séries : {error}"
 }

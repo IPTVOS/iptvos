@@ -9421,5 +9421,14 @@
   "error.trailer_invalid": "Fragman bir YouTube videosunun adresi veya anahtarı olmalıdır.",
   "error.match_rule_exists": "Bu başlık için zaten bir kural var.",
   "error.match_rule_title": "Bu addan bir başlık okunamıyor.",
-  "log.title_pictures_swept": "Temizlik: artık hiçbir başlığın göstermediği {files} yüklenmiş başlık görseli kaldırıldı"
+  "log.title_pictures_swept": "Temizlik: artık hiçbir başlığın göstermediği {files} yüklenmiş başlık görseli kaldırıldı",
+  "error.title_work_kind": "Bir film ile bir dizi aynı içerik olamaz; yetişkin kütüphanesindeki bir içerik yalnızca yetişkin kütüphanelerindeki içeriklerle bir araya gelir.",
+  "error.title_work_none": "Bu içeriğin başka sürümü yok.",
+  "error.title_works_busy": "Bir çalıştırma sürüyor ya da bu çalıştırma artık geri alınamıyor. Sürmekte olan bitene kadar bekleyin.",
+  "log.title_work_joined": "{item} numaralı içerik artık {other} numaralı içerikle aynı filmin ya da dizinin bir sürümü ({by})",
+  "log.title_work_separated": "{item} numaralı içerik diğer sürümlerinden ayrıldı ({by})",
+  "log.title_work_primary": "{item} numaralı içerik artık filminin ya da dizisinin ana sürümü ({by})",
+  "log.title_works_started": "Film başına tek içerik: {batch} numaralı çalıştırma başlatıldı ({by})",
+  "log.title_works_undone": "Film başına tek içerik: {batch} numaralı çalıştırma geri alınıyor ({by})",
+  "log.title_works_failed": "Film ve dizi sürümlerinin gruplanması başarısız oldu: {error}"
 }

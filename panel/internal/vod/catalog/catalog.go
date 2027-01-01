@@ -25,6 +25,13 @@ type Catalog struct {
 	cat   map[int]*Lib
 	load  singleflight.Group // one load per library and state, however many lines ask
 	gen   atomic.Int64
+	works *works // the works with several versions, read when a line lists one per title
+}
+
+type works struct {
+	gen int64
+	at  time.Time
+	idx *store.WorkIndex
 }
 
 func New(st *store.Store) *Catalog {
@@ -85,6 +92,34 @@ func (s *Catalog) read(ctx context.Context, libID int, gen int64) (*Lib, error) 
 	s.cat[libID] = c
 	s.catMu.Unlock()
 	return c, nil
+}
+
+// Works returns the cached index of the works that have several versions
+// (store.WorkIndex): read once for all lines, like a library's catalog.
+func (s *Catalog) Works(ctx context.Context) (*store.WorkIndex, error) {
+	s.catMu.Lock()
+	w := s.works
+	s.catMu.Unlock()
+	if w != nil && w.gen == s.gen.Load() && time.Since(w.at) < catalogTTL {
+		return w.idx, nil
+	}
+	gen := s.gen.Load()
+	v, err, _ := s.load.Do(fmt.Sprintf("works/%d", gen), func() (any, error) {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		idx, err := s.st.WorkIndex(ctx)
+		if err != nil {
+			return nil, err
+		}
+		s.catMu.Lock()
+		s.works = &works{gen: gen, at: time.Now(), idx: idx}
+		s.catMu.Unlock()
+		return idx, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return v.(*store.WorkIndex), nil
 }
 
 func (c *Lib) Items() []store.VODItem               { return c.items }

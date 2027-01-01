@@ -9421,5 +9421,14 @@
   "error.trailer_invalid": "Der Trailer muss die Adresse eines YouTube-Videos oder sein Schlüssel sein.",
   "error.match_rule_exists": "Für diesen Titel gibt es bereits eine Regel.",
   "error.match_rule_title": "Aus diesem Namen lässt sich kein Titel lesen.",
-  "log.title_pictures_swept": "Bereinigung: {files} hochgeladene Titelbilder entfernt, die kein Titel mehr zeigt"
+  "log.title_pictures_swept": "Bereinigung: {files} hochgeladene Titelbilder entfernt, die kein Titel mehr zeigt",
+  "error.title_work_kind": "Ein Film und eine Serie können nicht derselbe Titel sein, und ein Titel einer Erwachsenenbibliothek gehört nur mit Titeln aus Erwachsenenbibliotheken zusammen.",
+  "error.title_work_none": "Dieser Titel hat keine weitere Version.",
+  "error.title_works_busy": "Ein Lauf ist im Gang, oder dieser Lauf lässt sich nicht mehr rückgängig machen. Warten Sie, bis der laufende fertig ist.",
+  "log.title_work_joined": "Titel {item} ist jetzt eine Version desselben Films oder derselben Serie wie Titel {other} (von {by})",
+  "log.title_work_separated": "Titel {item} von seinen anderen Versionen getrennt (von {by})",
+  "log.title_work_primary": "Titel {item} ist jetzt die Hauptversion seines Films oder seiner Serie (von {by})",
+  "log.title_works_started": "Ein Titel pro Film: Lauf {batch} gestartet (von {by})",
+  "log.title_works_undone": "Ein Titel pro Film: Lauf {batch} wird rückgängig gemacht (von {by})",
+  "log.title_works_failed": "Gruppieren der Versionen von Filmen und Serien fehlgeschlagen: {error}"
 }

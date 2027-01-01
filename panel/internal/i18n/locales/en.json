@@ -9421,5 +9421,14 @@
   "error.trailer_invalid": "The trailer must be the address of a YouTube video or its key.",
   "error.match_rule_exists": "There is already a rule for this title.",
   "error.match_rule_title": "No title can be read from this name.",
-  "log.title_pictures_swept": "Cleanup: {files} uploaded title pictures that no title shows any more were removed"
+  "log.title_pictures_swept": "Cleanup: {files} uploaded title pictures that no title shows any more were removed",
+  "error.title_work_kind": "A film and a series cannot be the same title, and a title of an adult library only goes together with titles of adult libraries.",
+  "error.title_work_none": "This title has no other version.",
+  "error.title_works_busy": "A run is in progress or this run cannot be undone any more. Wait until the running one is finished.",
+  "log.title_work_joined": "Title {item} is now a version of the same film or series as title {other} (by {by})",
+  "log.title_work_separated": "Title {item} separated from its other versions (by {by})",
+  "log.title_work_primary": "Title {item} is now the main version of its film or series (by {by})",
+  "log.title_works_started": "One title per film: run {batch} started (by {by})",
+  "log.title_works_undone": "One title per film: run {batch} is being undone (by {by})",
+  "log.title_works_failed": "Grouping the versions of films and series failed: {error}"
 }
