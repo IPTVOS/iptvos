@@ -12,6 +12,9 @@ export function fmtBytes(n: number | undefined | null): string {
 export const fmtRate = (n: number) => `${fmtBytes(n)}/s`;
 
 /** A bitrate from kbit/s: "850 kbit/s", "5.2 Mbit/s", "1.3 Gbit/s"; "–" for none. */
+/** Data sent, from GB as the statistics count it. */
+export const fmtGB = (gb: number) => (gb >= 1000 ? `${fixed(gb / 1000, 1)} TB` : `${fixed(gb, gb < 10 ? 1 : 0)} GB`);
+
 export function fmtKbps(k?: number | null): string {
   if (!k) return '–';
   if (k >= 1_000_000) return `${fixed(k / 1_000_000, 1)} Gbit/s`;

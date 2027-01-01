@@ -1202,3 +1202,29 @@ func (s *Store) SetupCounts(ctx context.Context) (SetupCounts, error) {
 		Scan(&c.Channels, &c.Packages, &c.Lines, &c.Nodes, &c.VOD, &c.Categories, &c.Bouquets, &c.Providers, &c.Played)
 	return c, err
 }
+
+// LinesDue counts the lines to be renewed, as the list's filter does: no
+// trial, neither disabled nor banned, ending within d or ended in the last d;
+// a running line whose owner's lines are paused is left out.
+func (s *Store) LinesDue(ctx context.Context, d time.Duration, paused func(owner int64) bool) (int, error) {
+	rows, err := s.pool.Query(ctx, `SELECT COALESCE(owner_id, 0), count(*) FILTER (WHERE exp_date > now()), count(*) FILTER (WHERE exp_date <= now())
+		FROM users WHERE NOT is_trial AND status NOT IN ('disabled', 'banned') AND exp_date > now() - $1::interval AND exp_date < now() + $1::interval
+		GROUP BY 1`, d)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var owner int64
+		var running, ended int
+		if err := rows.Scan(&owner, &running, &ended); err != nil {
+			return 0, err
+		}
+		n += ended
+		if owner == 0 || paused == nil || !paused(owner) {
+			n += running
+		}
+	}
+	return n, rows.Err()
+}

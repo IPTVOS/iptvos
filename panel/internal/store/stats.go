@@ -98,7 +98,7 @@ func (s *Store) StatSeries(ctx context.Context, since time.Time, bucket time.Dur
 	return out, names, rows.Err()
 }
 
-// StatTotals summarises a period on the main server.
+// StatTotals is a period on the main server.
 type StatTotals struct {
 	PeakViewers int     `json:"peak_viewers"`
 	PeakAt      *string `json:"peak_at"`
@@ -108,20 +108,33 @@ type StatTotals struct {
 	PeakTxKbps  int     `json:"peak_tx_kbps"`
 }
 
-func (s *Store) StatTotals(ctx context.Context, since time.Time) (StatTotals, error) {
+// StatDayBefore summarises the 24 hours before since; nil when they were not
+// counted nearly whole (samples come every 5 minutes): a comparison would mislead.
+func (s *Store) StatDayBefore(ctx context.Context, since time.Time) (*StatTotals, error) {
+	from := since.Add(-24 * time.Hour)
+	var n int
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM stat_samples WHERE server = 'main' AND t >= $1 AND t < $2`, from, since).Scan(&n); err != nil || n < 24*12*9/10 {
+		return nil, err
+	}
+	t, err := s.StatTotals(ctx, from, since)
+	return &t, err
+}
+
+// StatTotals summarises the samples from since until before until.
+func (s *Store) StatTotals(ctx context.Context, since, until time.Time) (StatTotals, error) {
 	var t StatTotals
 	err := s.pool.QueryRow(ctx, `SELECT COALESCE(max(viewers), 0), COALESCE(avg(viewers), 0), COALESCE(max(lines), 0),
-			(SELECT to_char(t AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') FROM stat_samples WHERE server = 'main' AND t >= $1 ORDER BY viewers DESC, t DESC LIMIT 1)
-		FROM stat_samples WHERE server = 'main' AND t >= $1`, since).Scan(&t.PeakViewers, &t.AvgViewers, &t.PeakLines, &t.PeakAt)
+			(SELECT to_char(t AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') FROM stat_samples WHERE server = 'main' AND t >= $1 AND t < $2 ORDER BY viewers DESC, t DESC LIMIT 1)
+		FROM stat_samples WHERE server = 'main' AND t >= $1 AND t < $2`, since, until).Scan(&t.PeakViewers, &t.AvgViewers, &t.PeakLines, &t.PeakAt)
 	if err != nil {
 		return t, err
 	}
 	// kbit/s averaged over 5 minutes -> GB: kbps * 300 s / 8 / 1e6
-	err = s.pool.QueryRow(ctx, `SELECT COALESCE(sum(tx_kbps)::float8 * 300 / 8 / 1e6, 0) FROM stat_samples WHERE t >= $1`, since).Scan(&t.DataOutGB)
+	err = s.pool.QueryRow(ctx, `SELECT COALESCE(sum(tx_kbps)::float8 * 300 / 8 / 1e6, 0) FROM stat_samples WHERE t >= $1 AND t < $2`, since, until).Scan(&t.DataOutGB)
 	if err != nil {
 		return t, err
 	}
-	err = s.pool.QueryRow(ctx, `SELECT COALESCE(max(total), 0) FROM (SELECT sum(tx_kbps) AS total FROM stat_samples WHERE t >= $1 GROUP BY t) x`, since).Scan(&t.PeakTxKbps)
+	err = s.pool.QueryRow(ctx, `SELECT COALESCE(max(total), 0) FROM (SELECT sum(tx_kbps) AS total FROM stat_samples WHERE t >= $1 AND t < $2 GROUP BY t) x`, since, until).Scan(&t.PeakTxKbps)
 	return t, err
 }
 

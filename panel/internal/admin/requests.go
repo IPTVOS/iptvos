@@ -5,8 +5,10 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
+	"github.com/IPTVOS/iptvos/panel/internal/auth"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/requests"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
@@ -276,6 +278,11 @@ func (h *Handler) inbox(w http.ResponseWriter, r *http.Request) {
 			out["nomatch_movies"], out["nomatch_series"], out["nomatch_files"] = nm.Movies, nm.Series, nm.Files
 		}
 		// orders waiting (manual payments to confirm, payments in progress): the count beside Customers & Sales › Orders
+		if p.Sees("lines") { // the list's filter "Due for renewal"
+			if n, err := h.st.LinesDue(r.Context(), 7*24*time.Hour, auth.SuspendedOwner); err == nil {
+				out["due"] = n
+			}
+		}
 		if p.Sees("billing") {
 			if n, err := h.st.WaitingOrders(r.Context(), nil); err == nil {
 				out["orders"] = n

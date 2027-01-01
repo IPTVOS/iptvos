@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 import { Activity, ArrowRight, CalendarClock, Clapperboard, Inbox, Coins, Network, Server, Tv, Users, Sparkles } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { useConnections, useDashboard, useMyPlan, useEPGSources, useInbox, usePlayoutList, useProviders, useRecentVOD, useStats, useTitleTotals } from '../lib/queries';
+import { DayCards } from './DayCards';
 import { HealthBanner } from './HealthWidgets';
 import { EngineHealth, useEngineDashboard } from './EngineDashboard';
 import { MostWatched } from './Ranking';
@@ -55,6 +56,7 @@ function StaffOverview() {
       <AccountLinkNudge className="mb-5" />
       {v2 ? <EngineHealth d={v2} /> : dash.isLoading ? <Skeleton className="mb-5 h-16" /> : <HealthBanner />}
       <SetupChecklist className="mb-5" />
+      <DayCards />
 
       <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-5">
         <StatCard

@@ -88,7 +88,19 @@ The panel also opens the **Incidents** from the problems in the banner
 (chapter [Incidents & restream](./incidents-and-restream.md)); high network
 usage is a warning on the dashboard only, without an incident.
 
-### 2.2 The tiles
+### 2.2 The last 24 hours, and what waits for you
+
+- **Last 24 hours**: the most viewers at once with the average, and the peak
+  bandwidth with the data sent, each with its course over the day. The
+  percentage compares with the 24 hours before; it appears once two full days
+  were counted. **Statistics** opens the page with the charts.
+- **Waiting for you**: provider accounts that have expired, expire within 7 days
+  or use all their connections, orders waiting for their payment, open tickets
+  and reports, lines due for renewal, and requests for movies and series. Each
+  entry opens its page. You see only what your account may open, and the card
+  is gone when nothing waits.
+
+### 2.3 The tiles
 
 Most numbers reload every 5 to 15 seconds. The first five come from the
 stream servers' reports:
@@ -114,7 +126,7 @@ server's last report. Open one to see what runs on it." Columns: **Name**,
 Servers still waiting for enrollment are one line below it ("1 server is
 waiting for enrollment").
 
-### 2.3 The cards below
+### 2.4 The cards below
 
 - **Most watched streams**: the top 10 of the **Last 7 days**, with the tabs
   **Live**, **Custom Channels** and VOD (the last two only when there are

@@ -996,7 +996,7 @@ export const useTitleTotals = (kind: 'movie' | 'series') =>
   useQuery({ queryKey: ['titles-stats', kind, 0, 0], queryFn: () => api<TitleTotals>('GET', `/api/admin/titles/stats?kind=${kind}&library_id=0&node_id=0`), refetchInterval: 60_000 });
 
 export const useInbox = (enabled = true) =>
-  useQuery({ queryKey: ['inbox'], queryFn: () => api<{ requests: number; reports: number; nomatch_movies?: number; nomatch_series?: number; nomatch_files?: number; orders?: number }>('GET', '/api/admin/inbox'), refetchInterval: POLL.slow, enabled });
+  useQuery({ queryKey: ['inbox'], queryFn: () => api<{ requests: number; reports: number; nomatch_movies?: number; nomatch_series?: number; nomatch_files?: number; orders?: number; due?: number }>('GET', '/api/admin/inbox'), refetchInterval: POLL.slow, enabled });
 
 // ---- requests & reports ---------------------------------------------------------------
 
@@ -1145,15 +1145,18 @@ export const useLineIPs = (id: number | null) =>
 
 export type StatRange = '24h' | '7d' | '30d' | '90d';
 export interface StatPoint { t: string; viewers: number; lines: number; vod: number; tx_kbps: number; cpu: number }
+export interface StatTotals { peak_viewers: number; peak_at: string | null; avg_viewers: number; peak_lines: number; data_out_gb: number; peak_tx_kbps: number }
 export interface Statistics {
   range: StatRange; bucket_sec: number; since: string;
   servers: { id: string; name: string; points: StatPoint[] }[];
-  totals: { peak_viewers: number; peak_at: string | null; avg_viewers: number; peak_lines: number; data_out_gb: number; peak_tx_kbps: number };
+  totals: StatTotals;
+  /** 24h: the day before; null while it was not counted whole */
+  previous: StatTotals | null;
   top_channels: { id: number; name: string; logo_url: string; viewer_minutes: number; peak: number }[];
   days: { day: string; lines: number; credits: number }[];
 }
-export const useStatistics = (range: StatRange) =>
-  useQuery({ queryKey: ['statistics', range], queryFn: () => api<Statistics>('GET', `/api/admin/statistics?range=${range}`), refetchInterval: POLL.idle, placeholderData: (prev) => prev });
+export const useStatistics = (range: StatRange, enabled = true) =>
+  useQuery({ queryKey: ['statistics', range], enabled, queryFn: () => api<Statistics>('GET', `/api/admin/statistics?range=${range}`), refetchInterval: POLL.idle, placeholderData: (prev) => prev });
 
 // ---- personal API keys ---------------------------------------------------------------------
 

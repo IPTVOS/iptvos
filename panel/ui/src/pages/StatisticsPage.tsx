@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Activity, Database, Gauge, TrendingUp, Users } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
-import { fmtKbps, fixed } from '../lib/format';
+import { fmtGB, fmtKbps, fixed } from '../lib/format';
 import { useStatistics, type StatRange } from '../lib/queries';
 import { ViewingRanking } from './Ranking';
 import { Alert, Card, CardBody, CardHeader, EmptyState, PageHeader, Segmented, Skeleton, StatCard } from '../components/ui';
@@ -17,7 +17,6 @@ export const mbitTick = (kbps: number) => {
   if (m >= 10 || m === 0) return String(Math.round(m));
   return m >= 1 ? fixed(m, 1) : fixed(m, 2);
 };
-const fmtGB = (gb: number) => (gb >= 1000 ? `${fixed(gb / 1000, 1)} TB` : `${fixed(gb, gb < 10 ? 1 : 0)} GB`);
 
 /** Tooltip in the panel's own look (text never wears the series color). */
 function ChartTip({ active, label, payload, fmtLabel, fmtValue }: {
