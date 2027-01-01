@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -82,6 +83,8 @@ type Service struct {
 	// emailCheck: is a customer's e-mail fit for a free trial (the panel's own
 	// throwaway-address lists; nil: no check)
 	emailCheck func(ctx context.Context, email string) error
+	trialMu    sync.Mutex  // a reseller's trial limits: counted and used by one at a time
+	oldCheck   atomic.Bool // checkOld runs
 }
 
 // SetEmailCheck: free trials only for e-mail addresses this accepts.
@@ -906,7 +909,12 @@ func (s *Service) Run(ctx context.Context) {
 			if err := s.closeUnpaidManual(ctx); err != nil && ctx.Err() == nil {
 				s.log.Warn("log.request_failed", "method", "", "path", "unpaid manual orders", "error", err.Error())
 			}
-			s.checkOld(ctx, s.check)
+			if s.oldCheck.CompareAndSwap(false, true) { // beside the loop: many old orders do not hold up new ones
+				go func() {
+					defer s.oldCheck.Store(false)
+					s.checkOld(ctx, s.check)
+				}()
+			}
 			s.sendReminders(ctx)
 			s.recoverCheckouts(ctx)
 			if cfg := s.Rewards(ctx); cfg.Enabled && cfg.ExpireDays > 0 {

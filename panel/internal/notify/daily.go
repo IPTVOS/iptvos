@@ -8,6 +8,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/mailer"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"html"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -294,10 +295,45 @@ func (s *Service) WatchDaily(ctx context.Context, tz func() *time.Location) {
 	}
 }
 
+// endDeleted: a channel deleted while it was down is not down any more. It is
+// in this report a last time.
+func (s *Service) endDeleted(ctx context.Context, now time.Time) {
+	if s.st == nil {
+		return
+	}
+	g := s.dg
+	g.mu.Lock()
+	links := map[int64]string{}
+	for link, c := range g.day {
+		id, ok := strings.CutPrefix(link, "/channels/")
+		if n, err := strconv.ParseInt(id, 10, 64); ok && err == nil && !c.downSince.IsZero() {
+			links[n] = link
+		}
+	}
+	g.mu.Unlock()
+	if len(links) == 0 {
+		return
+	}
+	gone, err := s.st.StreamsGone(ctx, slices.Collect(maps.Keys(links)))
+	if err != nil {
+		return // the next report
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, id := range gone {
+		if c := g.day[links[id]]; c != nil && !c.downSince.IsZero() {
+			c.downFor += now.Sub(c.downSince)
+			c.downSince = time.Time{}
+			g.touched(links[id])
+		}
+	}
+}
+
 // sendDaily e-mails the day's report to the e-mail channels with channel
 // events. The day is over when one of them took it, or when there is none;
 // false: nobody did, and the day goes on.
 func (s *Service) sendDaily(ctx context.Context, now time.Time) bool {
+	s.endDeleted(ctx, now)
 	lines, day := s.dg.takeDay(now)
 	if len(lines) == 0 || s.st == nil {
 		return true

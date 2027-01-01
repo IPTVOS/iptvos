@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/IPTVOS/iptvos/panel/internal/store"
@@ -50,6 +52,31 @@ func TestShopTrialLimits(t *testing.T) {
 	limits(10, 2)
 	if err := try(front); !errors.Is(err, ErrTrialsFull) {
 		t.Errorf("a third trial at the same time: %v", err)
+	}
+	// six people at the same moment, one place left
+	limits(10, 3)
+	people := make([]*store.Customer, 6)
+	for i := range people {
+		c, err := e.s.st.CreateCustomer(e.ctx, fmt.Sprintf("crowd%d@example.test", i), "", "x", "en", true, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		people[i] = c
+	}
+	var wg sync.WaitGroup
+	var got atomic.Int32
+	for i, c := range people {
+		wg.Go(func() {
+			if _, err := e.s.Trial(storefront.With(e.ctx, front), c, "line", "", fmt.Sprintf("203.0.113.%d", i), 0); err == nil {
+				got.Add(1)
+			} else if !errors.Is(err, ErrTrialsFull) {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if got.Load() != 1 {
+		t.Errorf("%d trials for one place", got.Load())
 	}
 	limits(10, 0)
 	if err := try(front); err != nil {

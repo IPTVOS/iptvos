@@ -104,4 +104,13 @@ func TestDailyReportKept(t *testing.T) {
 	if since, day, err := st.DailyChannels(ctx); err != nil || len(day) != 0 || time.Since(since) > time.Minute {
 		t.Errorf("after the report: since %s, %d channels, %v", since, len(day), err)
 	}
+
+	// a channel deleted while it was down: in one more report, then gone
+	s.count(ev("notify.stream_down", "Demo Four", "/channels/987654", LevelCritical))
+	if !s.sendDaily(ctx, time.Now()) || len(mails) != 2 || !strings.Contains(mails[1], "Demo Four") {
+		t.Fatalf("the deleted channel: %d mails", len(mails))
+	}
+	if !s.sendDaily(ctx, time.Now()) || len(mails) != 2 {
+		t.Errorf("the deleted channel is reported again: %d mails", len(mails))
+	}
 }

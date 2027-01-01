@@ -100,6 +100,8 @@ func (s *Service) Trial(ctx context.Context, c *store.Customer, kind, mac, ip st
 		return nil, ErrTrialUsed
 	}
 	if owner != nil {
+		s.trialMu.Lock()
+		defer s.trialMu.Unlock()
 		if err := s.trialLeft(ctx, *owner); err != nil {
 			return nil, err
 		}

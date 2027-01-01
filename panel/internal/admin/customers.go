@@ -208,6 +208,9 @@ func (h *Handler) getCustomer(w http.ResponseWriter, r *http.Request) {
 	for i := range lines {
 		ids, _ := h.st.LineBouquetIDs(r.Context(), lines[i].ID)
 		views[i] = h.view(&lines[i], ids, h.auth.ActiveConnections(r.Context(), lines[i].ID))
+		if seesPins(r) {
+			views[i].ParentPin = &lines[i].ParentPin
+		}
 	}
 	orders, err := h.st.ListOrders(r.Context(), store.OrderFilter{CustomerID: &c.ID, Limit: 100})
 	if err != nil {
