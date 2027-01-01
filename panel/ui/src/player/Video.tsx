@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react';
 import { fixed, formatLocale } from '../lib/format';
 import type Hls from 'hls.js';
-import { Check, Info, Languages, Loader2, Maximize, Minimize, PictureInPicture2, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import { Check, Info, Languages, Loader2, Maximize, Minimize, PictureInPicture2, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import { toggleFullscreen } from '../lib/fullscreen';
 import { useI18n } from '../lib/i18n';
 import { trackBitrate } from '../lib/hlsRate';
@@ -71,12 +71,29 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
     const [audio, setAudio] = useState(-1);
     const [lists, setLists] = useState<{ audio: Track[]; subs: Track[] }>({ audio: [], subs: [] });
 
+    const [held, setHeld] = useState(false); // paused, or the browser wants a click before it plays
+    const lost = useRef(false); // the error was the connection: worth another try when it is back
+
     const now = () => video.current?.currentTime ?? 0;
     const total = () => tracks?.duration || video.current?.duration || 0;
     const seekTo = (pos: number) => {
       const v = video.current;
       if (v && src && !src.live) v.currentTime = Math.max(0, Math.min(pos, (total() || Infinity) - 1));
     };
+
+    const begin = (v: HTMLVideoElement) => { v.play().catch((e: unknown) => { if ((e as DOMException)?.name === 'NotAllowedError') setHeld(true); }); };
+    /** Plays on after a pause; a live channel at what is on air now. */
+    const goOn = () => {
+      const v = video.current;
+      if (!v) return;
+      if (src?.live) {
+        const edge = hls.current ? hls.current.liveSyncPosition : v.seekable.length ? v.seekable.end(v.seekable.length - 1) - 6 : null;
+        if (edge != null && isFinite(edge) && edge > v.currentTime + 1) v.currentTime = edge;
+      }
+      begin(v);
+    };
+    const control = useRef({ goOn });
+    control.current = { goOn };
 
     const chooseSpeed = (n: number) => { setSpeed(n); saveSpeed(n); };
     // A new source sets the speed back to the default one, so both are set. Live plays as it comes.
@@ -87,7 +104,7 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
     useImperativeHandle(ref, () => ({
       toggleFullscreen: () => toggleFullscreen(box.current, video.current),
       toggleMute: () => setMuted((m) => !m),
-      togglePlay: () => { const v = video.current; if (v) (v.paused ? v.play() : v.pause()); },
+      togglePlay: () => { const v = video.current; if (v) { if (v.paused) goOn(); else v.pause(); } },
       seek: (d) => seekTo(now() + d),
       toggleStats: () => setStats((s) => !s),
       speed: (dir) => { if (src && !src.live) { chooseSpeed(stepSpeed(speed, dir)); wake(); } },
@@ -105,7 +122,7 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
       try { if (src.image) artwork = [{ src: new URL(src.image, location.href).href }]; } catch { /* no picture */ }
       ms.metadata = new MediaMetadata({ title: src.title, artist: src.subtitle ?? '', artwork });
       const act: [MediaSessionAction, MediaSessionActionHandler | null][] = [
-        ['play', () => { video.current?.play().catch(() => {}); }],
+        ['play', () => control.current.goOn()],
         ['pause', () => video.current?.pause()],
         ['seekbackward', src.live ? null : (d) => skip.current.seekTo(now() - (d.seekOffset || 10))],
         ['seekforward', src.live ? null : (d) => skip.current.seekTo(now() + (d.seekOffset || 10))],
@@ -131,6 +148,7 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
       if (!v || !src) { setState('idle'); return; }
       if (!tracksReady) { setState('loading'); return; } // HLS or the file?
       let cancelled = false;
+      const gone = new AbortController();
       const retries = new Retries();
       // Live: reconnect a few times with back-off before giving up.
       const reconnect = (message: string, refused = false) => {
@@ -149,29 +167,28 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
       };
       setState('loading');
       setError('');
+      setHeld(false);
+      lost.current = false;
       setSub(-1);
       setAudio(-1);
       setLists({ audio: [], subs: [] });
       if (at.current.url !== src.url) at.current = { url: src.url, pos: src.startAt ?? 0 };
       const hlsURL = src.live || isHLS(src.url) ? src.url : tracks?.hls ? src.hls : undefined;
-      const playFile = () => {
-        v.src = src.url;
-        if (at.current.pos > 0) v.addEventListener('loadedmetadata', () => { v.currentTime = at.current.pos; }, { once: true });
-        v.play().catch(() => { /* autoplay blocked: user presses play */ });
+      /** The browser's own player, from where the film was. */
+      const playNative = (url: string) => {
+        v.src = url;
+        if (at.current.pos > 0) v.addEventListener('loadedmetadata', () => { v.currentTime = at.current.pos; }, { once: true, signal: gone.signal });
+        begin(v);
       };
       const start = async () => {
         hls.current?.destroy();
         hls.current = null;
         v.removeAttribute('src');
-        if (!hlsURL) { playFile(); return; }
+        if (!hlsURL) { playNative(src.url); return; }
         const { default: HlsCtor } = await import('hls.js');
         if (cancelled) return;
         if (!src.live) {
-          if (!HlsCtor.isSupported()) { // Safari on iOS: its own HLS, with its own track menu
-            v.src = hlsURL;
-            v.play().catch(() => { /* autoplay blocked */ });
-            return;
-          }
+          if (!HlsCtor.isSupported()) { playNative(hlsURL); return; } // Safari on iOS: its own HLS, with its own track menu
           const h = new HlsCtor({ startPosition: at.current.pos, /* a running programme's catch-up too starts at its beginning */ backBufferLength: 30, manifestLoadingTimeOut: 30000 });
           hls.current = h;
           rate.current = trackBitrate(h, HlsCtor);
@@ -195,7 +212,8 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
             if (d.type === HlsCtor.ErrorTypes.MEDIA_ERROR && recovered++ < 2) { h.recoverMediaError(); return; }
             h.destroy();
             hls.current = null;
-            if (hlsURL !== src.url) { setLists({ audio: [], subs: [] }); playFile(); return; } // the file itself is there too
+            if (hlsURL !== src.url) { setLists({ audio: [], subs: [] }); playNative(src.url); return; } // the file itself is there too
+            lost.current = d.type === HlsCtor.ErrorTypes.NETWORK_ERROR && d.response?.code !== 403 && d.response?.code !== 401;
             setState('error');
             setError(d.response?.code === 403 || d.response?.code === 401 ? t('ui.err_forbidden') : `${d.details}${d.response?.code ? ` (HTTP ${d.response.code})` : ''}`);
           });
@@ -222,11 +240,12 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
         } else {
           v.src = src.url; // Safari / iOS native HLS
         }
-        v.play().catch(() => { /* autoplay blocked: user presses play */ });
+        begin(v);
       };
       start();
       return () => {
         cancelled = true;
+        gone.abort();
         hls.current?.destroy();
         hls.current = null;
         if (!src.live) { v.removeAttribute('src'); v.load(); }
@@ -286,6 +305,8 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
         <video ref={video} className="size-full" muted={muted} playsInline controls={!!src && !src.live}
           controlsList="nofullscreen" /* the button above takes what lies over the picture along */
           onLoadedMetadata={applySpeed}
+          onPlay={() => setHeld(false)}
+          onPause={() => setHeld(true)}
           onPlaying={() => { setState('playing'); onPlaying?.(); }}
           onTimeUpdate={(e) => {
             if (e.currentTarget.currentTime <= 0) return;
@@ -308,7 +329,12 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
             <span className="text-xs text-white/40">{t('ui.shortcuts_hint')}</span>
           </div>
         )}
-        {src && state === 'loading' && (
+        {src?.live && held && state !== 'error' && (
+          <button type="button" aria-label={t('ui.play')} title={t('ui.play')} onClick={goOn} className="group/play absolute inset-0 flex items-center justify-center bg-black/30">
+            <span className="flex size-16 items-center justify-center rounded-full bg-black/60 text-white group-hover/play:bg-black/80"><Play className="size-8 fill-current" /></span>
+          </button>
+        )}
+        {src && state === 'loading' && !held && (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 text-sm text-white/80">
             <Loader2 className="size-9 animate-spin" />{t('ui.starting_stream')}
           </div>

@@ -221,8 +221,9 @@ export function LiveView({ xc, onReport, adult, intent, onIntent }: { xc: XC; on
     ...Object.fromEntries([...'0123456789'].map((d) => [d, () => setDigits((x) => (x + d).replace(/^0+/, '').slice(0, 5))])),
     ...(digits ? { Enter: goNumber, Escape: () => setDigits(''), Backspace: () => setDigits((x) => x.slice(0, -1)) } : { Backspace: goLast }),
     l: goLast,
+    ...(current && { ' ': () => player.current?.togglePlay(), k: () => player.current?.togglePlay() }),
     ...(catchup && {
-      ' ': () => player.current?.togglePlay(), k: () => player.current?.togglePlay(), ArrowLeft: () => player.current?.seek(-10), ArrowRight: () => player.current?.seek(10),
+      ArrowLeft: () => player.current?.seek(-10), ArrowRight: () => player.current?.seek(10),
       '<': () => player.current?.speed(-1), '>': () => player.current?.speed(1),
     }),
     ArrowUp: () => zap(-1), ArrowDown: () => zap(1), PageUp: () => zap(-1), PageDown: () => zap(1),
