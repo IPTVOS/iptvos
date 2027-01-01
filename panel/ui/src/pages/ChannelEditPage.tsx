@@ -45,6 +45,7 @@ import { ChannelStreams, newestTracks } from './ChannelStreams';
 import { ChannelEngineServers, type ServersHandle } from './ChannelEngineServers';
 import { ServerPicker, usePickableServers } from './ServerPicker';
 import { foldIn, headersFor, playsOn, type SourceHeaders, type SourceRow } from '../lib/channelForm';
+import { KeepProgramme } from './KeepProgramme';
 import { MinuteDelayFields, RecordServer2, maxDelay, saveChannelDelay, useChannelDelay, type ChannelDelay } from './ChannelMinuteDelay';
 
 export const slugify = (s: string) =>
@@ -831,6 +832,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
                   <CardBody className="space-y-4">
                     {/* the stream servers record on the channel's timeshift server */}
                     {delay && <RecordServer2 info={delay} />}
+                    {stream && delay && <KeepProgramme streamId={stream.id} disabled={!canWrite} />}
                     {f.delay && <MinuteDelayFields value={f.delay} onChange={(d) => set('delay', d)} archiveDays={f.archiveDays} disabled={!canWrite} />}
                     <Alert tone="warning">
                       {t('admin.archive_warn_connection')}

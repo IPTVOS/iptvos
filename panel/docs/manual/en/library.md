@@ -258,7 +258,7 @@ sent, with the reason.
 
 | Column | Content |
 |---|---|
-| **Title** | Title or file name, below it where it came from: **from a URL**, **from the server**, **uploaded** or **Watch Folder** |
+| **Title** | Title or file name, below it where it came from: **from a URL**, **from the server**, **uploaded**, **Watch Folder** or **from a recording** |
 | **State** | See below; below it the step ("Step: …") or the error |
 | **Server** | The home server, "Away, last seen {time}" when it cannot be reached, and "Mirror: {names}" |
 | **Size**, **Added** | |

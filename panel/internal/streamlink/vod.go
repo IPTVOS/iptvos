@@ -374,7 +374,7 @@ func (e *Engine) vodFollow(ctx context.Context, f *VODFile, srv map[uint32]vodSr
 	if f.Home != nil && vodHomeLost(*f, rows, days, now) && !e.vodImportElsewhere(f, srv) {
 		return
 	}
-	if f.Home == nil && f.FileID != nil && (f.Source == "path" || f.Source == "watch") {
+	if f.Home == nil && (f.FileID != nil && (f.Source == "path" || f.Source == "watch") || f.Source == "record") {
 		f.Stage = "home lost: the source is on that server" // its server was deleted
 		return
 	}
@@ -551,6 +551,11 @@ func (e *Engine) vodRequest(f VODFile) uplink.VODImport {
 		r.Path = f.SourceRef
 	case "upload":
 		r.URL = e.vodUploadURL(f.ID)
+	case "record":
+		r.Record = &uplink.VODRecord{}
+		if err := json.Unmarshal([]byte(f.SourceRef), r.Record); err != nil {
+			e.log.Error("a kept programme without its time", "id", f.ID, "err", err)
+		}
 	default:
 		r.URL = f.SourceRef
 	}
@@ -634,7 +639,10 @@ func (e *Engine) vodTitle(ctx context.Context, f *VODFile) error {
 	runtime := int(f.Duration / 60)
 	src := vodSourceURL(f.ID)
 	var t store.RemoteTitle
-	if f.Kind == "series" {
+	var kept keptRef
+	if f.Source == "record" && json.Unmarshal([]byte(f.SourceRef), &kept) == nil && kept.Title != "" {
+		t = kept.title(f, store.RemoteEpisode{URL: src, Container: "mp4", Runtime: runtime, Key: "ep"})
+	} else if f.Kind == "series" {
 		ep, ok := vodparse.EpisodeName(name)
 		if !ok {
 			return vodNameError("no season and episode in the file name")
@@ -649,7 +657,9 @@ func (e *Engine) vodTitle(ctx context.Context, f *VODFile) error {
 		}
 		t = store.RemoteTitle{Title: title, Year: year, TMDB: info.TMDB, IMDB: info.IMDB, URL: src, Container: "mp4", Runtime: runtime}
 	}
-	t.Key = store.RemoteKey(t.Title, t.Year)
+	if t.Key == "" {
+		t.Key = store.RemoteKey(t.Title, t.Year)
+	}
 	if t.TMDB > 0 { // the title the library has under this TMDB id, whatever its name
 		var folder string
 		if err := e.o.Pool.QueryRow(ctx, `SELECT folder FROM vod_items WHERE library_id = $1 AND tmdb_id = $2 ORDER BY id LIMIT 1`,

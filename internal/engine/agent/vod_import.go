@@ -81,6 +81,8 @@ type vodImp struct {
 	// Files: the video files of a folder import (Path a folder), below it;
 	// the first is imported, Main asks for the others itself
 	Files []string `json:"files,omitempty"`
+	// Record: a part of a recording on this node
+	Record *uplink.VODRecord `json:"record,omitempty"`
 
 	bytes  int64
 	cancel context.CancelFunc
@@ -221,7 +223,7 @@ func (v *vodImporter) handle(reqs []uplink.VODImport) {
 			if r.Ref == "" || v.m[r.Ref] != nil {
 				continue // known: Main sends its requests again after a reconnect
 			}
-			im := &vodImp{Ref: r.Ref, Kind: r.Kind, URL: r.URL, Path: r.Path, Name: r.Name, Max: r.MaxBytes, Origin: r.Origin, Largest: r.Largest}
+			im := &vodImp{Ref: r.Ref, Kind: r.Kind, URL: r.URL, Path: r.Path, Name: r.Name, Max: r.MaxBytes, Origin: r.Origin, Largest: r.Largest, Record: r.Record}
 			v.m[r.Ref] = im
 			v.start(im)
 		}
@@ -249,6 +251,9 @@ func (v *vodImporter) start(im *vodImp) {
 		return
 	}
 	u, err := url.Parse(im.URL)
+	if im.Record != nil {
+		u, err = &url.URL{Scheme: "http", Host: "recording", Path: "/recording.ts"}, nil
+	}
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		im.State, im.Error = impFailed, "the URL must be http or https"
 		return
@@ -332,7 +337,12 @@ func (v *vodImporter) watched(p string) (string, error) {
 
 func (v *vodImporter) download(ctx context.Context, im *vodImp, src, dst string) {
 	v.waitCatchup(ctx, im.Ref)
-	err := v.fetch(ctx, im, src, dst)
+	var err error
+	if im.Record != nil {
+		err = v.keep(ctx, im, dst)
+	} else {
+		err = v.fetch(ctx, im, src, dst)
+	}
 	if err != nil {
 		if gone := v.gone(); gone != nil {
 			err = gone
@@ -379,6 +389,110 @@ func (v *vodImporter) waitCatchup(ctx context.Context, ref string) {
 		case <-time.After(catchupWait):
 		}
 	}
+}
+
+// errNothingRecorded: the recording has nothing of the wanted time (any more).
+var errNothingRecorded = errors.New("nothing of this time is recorded on the server")
+
+// errPartDeleted: the start of the wanted time went with the oldest recordings.
+var errPartDeleted = errors.New("the start of this time has been deleted from the recording")
+
+// wholePart tells whether recs are the wanted part: what is recorded of it
+// now still begins with it (the oldest recordings are deleted first, also
+// while the copy waits for the disk), and no more than a tenth is missing
+// (Main's rule too, keepGap). first is the oldest the recording has.
+func wholePart(first int64, recs []record.Rec, from, to int64) error {
+	if len(recs) == 0 {
+		return errNothingRecorded
+	} else if first > from {
+		return errPartDeleted
+	}
+	var have int64
+	for _, r := range recs {
+		have += max(0, min(r.End(), to)-max(r.Start, from))
+	}
+	if missing := to - from - have; missing > (to-from)/10 {
+		return fmt.Errorf("%d minutes of this time are not recorded", (missing+59_999)/60_000)
+	}
+	return nil
+}
+
+// keep copies a part of a recording to dst. The oldest recordings may be
+// deleted meanwhile: then the copy fails rather than begin in the middle.
+func (v *vodImporter) keep(ctx context.Context, im *vodImp, dst string) error {
+	arch := v.a.recr().kept(im.Record.Channel, im.Record.Num)
+	if arch == nil && im.Record.Channel != "" {
+		arch = v.a.recr().kept("", im.Record.Num)
+	}
+	if arch == nil {
+		return errNothingRecorded
+	}
+	recs, err := arch.Range(im.Record.From, im.Record.To)
+	if err != nil {
+		return err
+	}
+	first, _, _ := arch.Span() // after Range: deletions go on
+	if err := wholePart(first, recs, im.Record.From, im.Record.To); err != nil {
+		return err
+	}
+	var size int64
+	for _, r := range recs {
+		size += r.Size
+	}
+	if size == 0 {
+		return errNothingRecorded
+	}
+	limit := im.Max
+	if limit <= 0 {
+		limit = maxDownload
+	}
+	if size > limit {
+		return tooBig(size, limit)
+	}
+	if err := v.room(size); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o640)
+	if err != nil {
+		return err
+	}
+	_, err = arch.Copy(&keepWriter{ctx: ctx, v: v, im: im, f: f}, recs)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return errNothingRecorded
+	case errors.Is(err, syscall.ENOSPC):
+		return fmt.Errorf("%s: the disk is full", uplink.VODErrNoSpace)
+	}
+	return err
+}
+
+// keepWriter writes a copy, counts it for the report and ends with ctx.
+type keepWriter struct {
+	ctx     context.Context
+	v       *vodImporter
+	im      *vodImp
+	f       *os.File
+	checked int64
+}
+
+func (w *keepWriter) Write(b []byte) (int, error) {
+	if err := w.ctx.Err(); err != nil {
+		return 0, err
+	}
+	if w.checked += int64(len(b)); w.checked >= downloadCheck { // the recordings go on filling the disk
+		w.checked = 0
+		if err := w.v.room(0); err != nil {
+			return 0, err
+		}
+	}
+	n, err := w.f.Write(b)
+	w.v.mu.Lock()
+	w.im.bytes += int64(n)
+	w.v.mu.Unlock()
+	return n, err
 }
 
 // fetch downloads src to dst; a URL on Main's link port goes with the link

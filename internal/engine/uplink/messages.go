@@ -541,6 +541,17 @@ type VODImport struct {
 	// Check checks library file Ref again at once (VODStatus.Checks says
 	// the node can).
 	Check bool `json:"check,omitempty"`
+	// Record (protocol 28): the file is a part of a channel's recording on
+	// this server, instead of URL and Path.
+	Record *VODRecord `json:"record,omitempty"`
+}
+
+// VODRecord is a part of a channel's recording that becomes a library file.
+type VODRecord struct {
+	Channel string `json:"channel"` // Channel.ID
+	Num     uint64 `json:"num"`     // Channel.Num: finds the recording of a channel the server no longer carries
+	From    int64  `json:"from"`    // unix ms
+	To      int64  `json:"to"`
 }
 
 // VODStatus is a server's VOD part in its report: what it can do, its
