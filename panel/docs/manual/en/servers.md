@@ -460,6 +460,25 @@ takes over as its source server; the drained server keeps its channels for the
 viewers it still has. While its agent drains by itself for a restart or an update, the
 card says "Its agent drains on its own now (a restart or update)."
 
+The card **Its channels** has the button **Move its channels to…**: it "puts
+another server in this one's place in every channel's server list", before you
+take the server away or when it is full. Choose the other server under **Move
+to**. Nothing changes yet: the window lists "{n} channel(s) will move:" and, if
+there are any, "{n} channel(s) stay on this server:" with the reason for each:
+
+| Reason | Meaning |
+|---|---|
+| "its files are on this server" | A custom 24/7 channel whose files are on this server and not on the other one. |
+| "the other server's agent is too old for its source" | Update the other server first (section 10). |
+
+**Move {n}** does it. In each list the other server gets the same position, so
+it holds the source where this one did, and the servers that pulled from this
+one pull from it. If the other server was in a channel's list already, it is
+there once. A server the channel records on or makes its preview picture on is
+replaced there too. Running channels start anew on the other server; catch-up
+recorded on this server does not move with them. To see a server's channels
+beforehand: **Mass Edit › Streams**, filter **Server**.
+
 The card **SSH** shows the **Host**, the **SSH port** and the **Host key**, the
 SHA256 fingerprint of the key the panel checked against your fingerprint and
 saved at its first login (section 4).

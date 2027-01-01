@@ -600,6 +600,45 @@ Gut zu wissen:
 - Aktualisiere dafür deine Stream-Server (**Server → Agent aktualisieren**); ein
   älterer Agent gibt den Kanal unverändert weiter.
 
+#### Dauerhaft laufen lassen
+
+Ein Kanal startet normalerweise, wenn sein erster Zuschauer kommt, und stoppt
+eine Weile, nachdem der letzte gegangen ist. Mit **Dauerhaft laufen lassen**
+(Karte **Erweitert**, **Betrieb**) lässt sein Quellserver ihn auch ohne
+Zuschauer laufen, der erste Zuschauer bekommt das Bild also sofort: für deine
+wichtigsten Kanäle oder vor einem Spiel. Es ist aus, bis du es einschaltest.
+
+Unter **Wann** wählst du **Den ganzen Tag** oder **Zwischen zwei Uhrzeiten**:
+jeden Tag **Von** … **Bis**, in der Zeitzone des Panels (**Einstellungen ›
+Allgemein**). Das Ende darf nach Mitternacht liegen, zum Beispiel von 18:00 bis
+02:00. Außerhalb dieser Zeit läuft der Kanal wie jeder andere: nur, solange
+jemand schaut.
+
+Gut zu wissen:
+
+- „Er belegt die ganze Zeit eine Provider-Verbindung.“ Rechne diese Kanäle zu
+  den Verbindungen, die dein Provider dir gibt.
+- **Ein Zuschauer hat Vorrang.** Ist das Verbindungslimit eines Providers
+  erreicht (**Provider**, mit durchgesetztem Limit), wird ein Kanal, der nur
+  dauerhaft läuft, nicht gestartet, und einer, der ohne Zuschauer läuft, gibt
+  seine Verbindung an den Kanal eines Zuschauers ab. Er startet wieder, sobald
+  eine Verbindung frei ist. Ein Provider ohne durchgesetztes Limit wird nicht
+  gezählt.
+- **Stoppen** auf der Seite oder in der Liste des Kanals stoppt ihn, bis du ihn
+  wieder startest, wie bei jedem Kanal. **Wartung › Werkzeuge › Ausgefallene
+  Kanäle neu starten** startet die, die laufen sollten und es nicht tun.
+- Die Prüfung von Kanälen, die niemand schaut (**Einstellungen › Streaming ›
+  Stream-Zustand**), lässt ihn in Ruhe, solange er läuft: Er funktioniert
+  bekanntlich.
+- Geht mit **Direkte Quelle**. Nicht mit **Direkter Stream**: Dort hat jeder
+  Zuschauer eine eigene Provider-Verbindung.
+- Ein Kanal mit Catch-up läuft für seine Aufnahme ohnehin die ganze Zeit.
+- Aktualisiere dafür deine Stream-Server (**Server → Agent aktualisieren**); ein
+  älterer Agent startet den Kanal nur für Zuschauer.
+- Für viele Kanäle auf einmal: **Massenbearbeitung › Mehr › Erweiterte
+  Optionen** (Kapitel [Massenbearbeitung und Werkzeuge](./massenbearbeitung-und-werkzeuge.md),
+  Abschnitt 3).
+
 ### 5.7 Server
 
 Hier legst du fest, welche Stream-Server den Kanal führen und woher jeder ihn

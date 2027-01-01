@@ -86,6 +86,7 @@ selection is unclear and is cleared.
 | Category | **All categories** or a category of the chosen type |
 | Provider | **All providers**, **Own sources (no provider)** or one provider |
 | Status | **All**, **On**, **Disabled** |
+| Server | **All servers**, one stream server (the live channels whose server list names it) or **No server**. Only while the 2.0 stream engine runs. |
 | Search | **Name contains** and **Source URL contains** |
 
 ### Actions
@@ -98,7 +99,7 @@ selection is unclear and is cleared.
 | **Categories** | **Add**, **Remove** or **Replace**. The first category is the main one. |
 | **Bouquets** | **Add** or **Remove**. This only touches bouquets the channel is in on its own, not the bouquets of its category. |
 | **Servers** | "Choose the stream servers of the selected live channels". Only while the 2.0 stream engine runs. See below. |
-| **More** | **Provider**, **Title sync**, **Time offset**, **Auto restart**, **Catch-up (TV archive)** (the days to keep; a channel whose recording is off under **Advanced** is left as it is and named), **User agent of the main source**, **Referer of the main source** (empty = the provider's user agent, no referer). The last three are only for live channels with a source of their own. |
+| **More** | **Provider**, **Title sync**, **Time offset**, **Auto restart**, **Catch-up (TV archive)** (the days to keep; a channel whose recording is off under **Advanced** is left as it is and named), **User agent of the main source**, **Referer of the main source** (empty = the provider's user agent, no referer), **Advanced options** (see below; only while the 2.0 stream engine runs). The last four are only for live channels with a source of their own. |
 | **Delete** | Removes the channels for good from every bouquet and category. |
 
 ### Servers
@@ -124,6 +125,34 @@ section 5.7). The same button is in the action bar of **Live Streams**.
 The result: "Servers changed on {changed} channels; {unchanged} were already
 so." When some were skipped it adds "{n} left as they are: not live channels,
 or no server would be left."
+
+### Advanced options
+
+**More › Advanced options** sets the options of the channel editor's **Advanced**
+card for the whole selection: **Delivery**, **Transcoding profile**, **Stream all
+codecs**, **Allow recording**, **Minute Delay** with **If the recording is
+unavailable**, **Keep running**, **Restart on FPS drop**, **FPS threshold**, **Low
+latency on demand**, **Probe size**, **Generate PTS**, **Native frames**,
+**Auto-restart** and **Restart on edit** (chapter
+[Live Streams](./live-streams.md), section 5.6). The **Custom channel SID**
+belongs to one channel and is not there.
+
+"Every option stays as each channel has it until you change it here": each
+field reads **Leave as is** until you choose something else. Only what you
+changed is applied.
+
+Below the fields the panel counts before anything is changed: "{n} of {total}
+channels will change." and, if so, "{n} have these options already." Channels
+that cannot take the change are named with the reason under "{n} cannot take
+the change and stay as they are:", for example a VOD stream or custom channel
+("Only for live channels with a source of their own.") or a channel without
+catch-up when you set a **Minute Delay**. The button reads **Apply to {n}**
+with the number of channels that change.
+
+The same rules hold as in the channel editor, for every channel by itself:
+**Direct source** and **Direct stream** switch off transcoding, recording and
+catch-up, **Direct stream** also **Keep running**. A channel that already has
+everything is left alone and counted ("{n} were like this already.").
 
 > **For VOD streams use the VOD Streams page (button at the top of Library › Movies).** The **Streams** tab
 > always shows the actions for live channels: **Categories** only offers live
@@ -283,9 +312,9 @@ here:"
 
 | Tool | The list shows |
 |---|---|
-| **Restart down channels**, **Check problem sources**, **Deactivate duplicate channels** | channels with their category |
+| **Restart down channels**, **Restart channels without sound or picture**, **Check problem sources**, **Deactivate duplicate channels** | channels with their category |
 | **Delete empty live categories** | categories |
-| **Delete expired lines**, **Delete expired test lines**, **Disconnect expired and blocked lines**, **Reset ISP locks** | lines with their expiry date |
+| **Delete expired lines**, **Delete expired test lines**, **Delete test lines**, **Delete lines never used**, **Disconnect expired and blocked lines**, **Reset ISP locks** | lines with their expiry date |
 | **Update EPG now** | EPG sources |
 | **Lift temporary IP bans** | banned IPs with the reason |
 
@@ -296,8 +325,8 @@ was listed, and of that only on what is still a target: a line that was
 extended in the meantime is not deleted. **Cancel** closes the window without a
 run.
 
-- **Restart down channels** handles at most 50 per run, **Check problem
-  sources** at most 30. If there are more, the window says "One run handles at
+- **Restart down channels** and **Restart channels without sound or picture**
+  handle at most 50 per run, **Check problem sources** at most 30. If there are more, the window says "One run handles at
   most {n}; run it again for the rest."
 - The window lists at most 500 entries. Below that: "… and {n} more (Run covers
   them too)."
@@ -311,7 +340,8 @@ run.
 
 | Tool | What it does |
 |---|---|
-| **Restart down channels** | Starts active live channels with catch-up that are not running. At most 50 per run; if there are more, run it again. |
+| **Restart down channels** | Starts active live channels with catch-up or **Keep running** that are not running. At most 50 per run; if there are more, run it again. |
+| **Restart channels without sound or picture** | Restarts running channels whose picture stands still, or whose sound is missing or silent (the states **Frozen picture** and **No audio** of the channel list). At most 50 per run. |
 | **Check problem sources** | Checks the source of channels marked as not working, at most 30 per run. Each check briefly uses a provider connection. |
 | **Deactivate duplicate channels** | Streams with the same source as an older stream are deactivated, the oldest stays. This includes VOD streams. |
 | **Delete empty live categories** | Deletes live categories without a channel, even if they are in a bouquet. A category with only deactivated channels does not count as empty. |
@@ -322,6 +352,8 @@ run.
 |---|---|
 | **Delete expired lines** | Deletes lines that expired more than N days ago. You choose N next to it: 7, 30 (default), 90, 180 or 365 days. No refund. |
 | **Delete expired test lines** | Deletes every expired test line, however long ago. |
+| **Delete test lines** | Deletes all test lines, expired or not. Test lines that were paid for or have a credit history stay. |
+| **Delete lines never used** | Deletes lines created more than N days ago that were never used: no connection, nothing watched, no box or app ever seen. You choose N next to it. Lines that were paid for or have a credit history stay, and so do lines that start on first use (activation codes). The panel notes a line's first use for good; a line made before it did so is taken only while the connection history still covers it (**Settings › Data & logs**). |
 | **Disconnect expired and blocked lines** | Disconnects lines that are expired, disabled or banned but still connected. |
 | **Reset ISP locks** | Lines with an ISP lock bind to the internet provider of their next use again, e.g. after customers changed provider. |
 

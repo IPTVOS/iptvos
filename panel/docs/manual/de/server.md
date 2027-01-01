@@ -485,6 +485,27 @@ noch hat. Leert sein Agent selbst
 für einen Neustart oder ein Update, steht in der Karte „Sein Agent leert gerade
 selbst (ein Neustart oder Update).“
 
+Die Karte **Seine Kanäle** hat die Schaltfläche **Seine Kanäle verschieben
+nach …**: Sie „setzt in der Serverliste jedes Kanals einen anderen Server an die
+Stelle von diesem“, bevor du den Server entfernst oder wenn er voll ist. Wähle
+den anderen Server unter **Verschieben nach**. Noch ändert sich nichts: Das
+Fenster listet „{n} Kanal/Kanäle werden verschoben:“ und gegebenenfalls „{n}
+Kanal/Kanäle bleiben auf diesem Server:“ mit dem Grund je Kanal:
+
+| Grund | Bedeutung |
+|---|---|
+| „seine Dateien liegen auf diesem Server“ | Ein eigener 24/7-Kanal, dessen Dateien auf diesem Server liegen und nicht auf dem anderen. |
+| „der Agent des anderen Servers ist zu alt für seine Quelle“ | Aktualisiere zuerst den anderen Server (Abschnitt 10). |
+
+**{n} verschieben** führt es aus. In jeder Liste bekommt der andere Server
+dieselbe Position, hält also die Quelle, wo dieser sie hielt, und die Server,
+die von diesem gezogen haben, ziehen von ihm. Stand der andere Server schon in
+der Liste eines Kanals, steht er danach einmal darin. Auch als Server, auf dem
+der Kanal aufnimmt oder sein Vorschaubild erzeugt, wird er eingesetzt. Laufende
+Kanäle starten auf dem anderen Server neu; Catch-up, das auf diesem Server
+aufgenommen wurde, zieht nicht mit um. Um die Kanäle eines Servers vorher zu
+sehen: **Massenbearbeitung › Streams**, Filter **Server**.
+
 Die Karte **SSH** zeigt **Host**, **SSH-Port** und **Host-Schlüssel**, den
 SHA256-Fingerabdruck des Schlüssels, den das Panel bei der ersten Anmeldung
 mit deinem Fingerabdruck verglichen und gespeichert hat (Abschnitt 4). Ändern kannst du sie hier nicht. Ein mit dem
