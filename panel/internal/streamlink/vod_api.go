@@ -97,7 +97,7 @@ type VODServerView struct {
 	Queue    []uplink.VODJob `json:"queue"`
 	// State in words for the card (#71): ok, low_space (less than
 	// vodLowSpace beyond the headroom), library_gone (none of its files is
-	// there: its disk is not mounted), no_library (VOD without one, or an
+	// there: its disk is not mounted, nothing is imported or deleted), no_library (VOD without one, or an
 	// agent without VOD: it gets one with its next update), no_ffmpeg,
 	// error (VOD could not start: Error says why).
 	State      string `json:"state"`
@@ -359,6 +359,9 @@ func (e *Engine) vodTarget(ctx context.Context, libraryID int, serverID uint32, 
 		if !ok || (s.st != nil && !s.st.Library) {
 			return *lib, nil, errBadVOD
 		}
+		if s.st != nil && s.st.LibraryGone {
+			return *lib, nil, e.vodGone(serverID)
+		}
 		if size > 0 && s.st != nil && s.st.Capacity > 0 &&
 			s.st.Free-2*size < int64(float64(s.st.Capacity)*place.Headroom) {
 			return *lib, nil, noRoom(s)
@@ -371,7 +374,7 @@ func (e *Engine) vodTarget(ctx context.Context, libraryID int, serverID uint32, 
 	if size > 0 { // homes there, none with room: the one with the most says so
 		var best *vodSrv
 		for _, s := range srv {
-			if s.usable && s.st.Library && (best == nil || s.st.Free > best.st.Free) {
+			if s.usable && s.st.Library && !s.st.LibraryGone && (best == nil || s.st.Free > best.st.Free) {
 				best = &s
 			}
 		}
@@ -380,6 +383,13 @@ func (e *Engine) vodTarget(ctx context.Context, libraryID int, serverID uint32, 
 		}
 	}
 	return *lib, nil, nil
+}
+
+// vodGone refuses an import to, or a delete from, a library whose disk is away.
+func (e *Engine) vodGone(server uint32) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return &vodError{http.StatusConflict, "error.engine_vod_library_gone", []string{"server", e.servers[server].Name}}
 }
 
 func (a api) vodImport(w http.ResponseWriter, r *http.Request) {
@@ -600,6 +610,12 @@ func (a api) vodDelete(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.fail(w, r, err)
 		return
+	}
+	if f.State == vodReady && f.Home != nil {
+		if s := a.e.vodServers(time.Now())[*f.Home]; s.st != nil && s.st.LibraryGone {
+			a.vodFail(w, r, a.e.vodGone(*f.Home)) // the file would stay on its disk
+			return
+		}
 	}
 	if err := a.e.d.dropVODTitle(ctx, f); err != nil {
 		a.fail(w, r, err)

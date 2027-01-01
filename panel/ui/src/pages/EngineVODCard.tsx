@@ -33,7 +33,7 @@ interface VODServer {
 interface VODList { files: VODFile[]; libraries: VODLibrary[]; servers: VODServer[]; max_bytes: number; move_days: number }
 
 /** Import errors the panel words itself: the code before the first ":" (vod.go, uplink.VODErr*). */
-const ERR_CODES = ['no_library', 'upload_cut', 'too_big', 'no_space'];
+const ERR_CODES = ['no_library', 'upload_cut', 'too_big', 'no_space', 'library_gone'];
 function useErrText() {
   const { t } = useI18n();
   return (e: string) => {
@@ -41,6 +41,9 @@ function useErrText() {
     return ERR_CODES.includes(code) ? t(`admin.evod_err_${code}`) : e;
   };
 }
+
+/** The stage of an import whose server's library disk is away (vodStageGone). */
+const GONE = "waiting for the library's disk";
 
 const KEY = ['engine-vod'];
 
@@ -205,6 +208,7 @@ function moveStep(stage: string, t: (k: string) => string): string {
   if (stage.startsWith('copy failed')) return t('admin.evod_move_step_failed');
   if (stage.startsWith('copying')) return t('admin.evod_move_step_copying');
   if (stage.startsWith('importing')) return t('admin.evod_move_step_importing');
+  if (stage === GONE) return t('admin.evod_waits_disk');
   if (stage === 'waiting for the server') return t('admin.evod_move_step_waiting_server');
   return t('admin.evod_move_step_waiting_copy');
 }
@@ -269,7 +273,7 @@ export function EngineVODCard() {
       <StateBadge f={f} />
       {f.state !== 'ready' && (f.error || f.stage) && <p className={cn('max-w-72 truncate text-xs', f.error ? 'text-danger' : 'text-muted')}
         title={f.error ? (errText(f.error) === f.error ? f.error : `${errText(f.error)} (${f.error})`) : f.stage}>
-        {f.error ? errText(f.error) : t('admin.evod_stage', { stage: f.stage })}</p>}
+        {f.error ? errText(f.error) : f.stage === GONE ? t('admin.evod_waits_disk') : t('admin.evod_stage', { stage: f.stage })}</p>}
       {f.state === 'ready' && f.fault && <p className="max-w-72 text-xs whitespace-normal text-danger" title={f.fault_detail}>{faultText(f.fault, f.fault_detail, t)}</p>}
       {f.state === 'ready' && !f.item_id && <p className="text-xs text-muted">{f.library_id ? f.error : t('admin.evod_no_library')}</p>}
       {f.state === 'ready' && f.move_to && <p className="max-w-72 truncate text-xs text-muted" title={f.stage}>

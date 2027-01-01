@@ -131,6 +131,39 @@ func TestVODFaultyFile(t *testing.T) {
 	}
 	film = r.vodFile(used.ID)
 
+	// the library's disk away: no import to it and no delete from it, in words,
+	// and its files are not marked
+	gone := func(want bool) {
+		t.Helper()
+		waitUntil(t, fmt.Sprintf("library gone %v", want), 10*time.Second, func() bool {
+			check(second) // the node looks when it is asked
+			for _, s := range r.e.VODServers() {
+				if s.ID == home.id {
+					return (s.State == "library_gone") == want
+				}
+			}
+			return false
+		})
+	}
+	home.a.VOD().LibraryGone() // writes the marker, as the node does every minute
+	if err := os.Rename(cfg.Library, cfg.Library+".away"); err != nil {
+		t.Fatal(err)
+	}
+	gone(true)
+	if c := r.call("DELETE", fmt.Sprintf("/api/admin/engine/vod/%d", film.ID), nil, nil); c != http.StatusConflict {
+		t.Fatalf("delete without the disk: %d", c)
+	}
+	if c := r.call("POST", "/api/admin/engine/vod", map[string]any{"library_id": lib, "server_id": home.id, "url": src.URL + "/Other.Name.mkv"}, nil); c != http.StatusConflict {
+		t.Fatalf("import without the disk: %d", c)
+	}
+	if v := r.vodFile(second.ID); v.Fault != "" || v.State != vodReady {
+		t.Fatalf("its files: %+v", v)
+	}
+	if err := os.Rename(cfg.Library+".away", cfg.Library); err != nil {
+		t.Fatal(err)
+	}
+	gone(false)
+
 	// a new file, whatever its name, takes the title over; the old one goes
 	repl := imp(map[string]any{"replace": film.ID, "url": src.URL + "/Other.Name.mkv"})
 	if *repl.ItemID != *film.ItemID || *repl.LibraryID != lib {
