@@ -3671,7 +3671,7 @@
   "admin.ed_adult": "Yetişkin içeriği – kategorilerinden belirlenir.",
   "admin.ed_quality": "Kalite",
   "admin.ed_input": "Kaynak verisi",
-  "admin.ed_input_counts": "{lost} paket eksik, {dropped} paket hasarlı olduğu için atıldı, {flagged} paket kaynak tarafından bozuk işaretlendi, {realigned} yeniden eşitleme (son 60 saniye)",
+  "admin.ed_input_counts": "Eksik paket: {lost} · hasarlı olduğu için atılan: {dropped} · kaynağın bozuk işaretlediği: {flagged} · yeniden eşitleme: {realigned} (son 60 saniye)",
   "admin.ed_dropouts": "Kesintiler",
   "admin.ed_last_error": "Son hata",
   "admin.ed_xc_urls": "Oynatma URL’leri (XC)",

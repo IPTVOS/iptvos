@@ -3671,7 +3671,7 @@
   "admin.ed_adult": "Erwachseneninhalt – ergibt sich aus den Kategorien.",
   "admin.ed_quality": "Qualität",
   "admin.ed_input": "Quelldaten",
-  "admin.ed_input_counts": "{lost} Pakete fehlen, {dropped} als beschädigt verworfen, {flagged} von der Quelle als defekt markiert, {realigned} Neusynchronisierungen (letzte 60 Sekunden)",
+  "admin.ed_input_counts": "Fehlende Pakete: {lost} · als beschädigt verworfen: {dropped} · von der Quelle als defekt markiert: {flagged} · Neusynchronisierungen: {realigned} (letzte 60 Sekunden)",
   "admin.ed_dropouts": "Ausfälle",
   "admin.ed_last_error": "Letzter Fehler",
   "admin.ed_xc_urls": "Wiedergabe-URLs (XC)",

@@ -3671,7 +3671,7 @@
   "admin.ed_adult": "Adult content – set by its categories.",
   "admin.ed_quality": "Quality",
   "admin.ed_input": "Source data",
-  "admin.ed_input_counts": "{lost} packets missing, {dropped} dropped as damaged, {flagged} marked broken by the source, {realigned} resyncs (last 60 seconds)",
+  "admin.ed_input_counts": "Packets missing: {lost} · dropped as damaged: {dropped} · marked broken by the source: {flagged} · resyncs: {realigned} (last 60 seconds)",
   "admin.ed_dropouts": "Dropouts",
   "admin.ed_last_error": "Last error",
   "admin.ed_xc_urls": "Playback URLs (XC)",

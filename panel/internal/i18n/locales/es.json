@@ -3671,7 +3671,7 @@
   "admin.ed_adult": "Contenido adulto – determinado por sus categorías.",
   "admin.ed_quality": "Calidad",
   "admin.ed_input": "Datos de la fuente",
-  "admin.ed_input_counts": "{lost} paquetes perdidos, {dropped} descartados por estar dañados, {flagged} marcados como defectuosos por la fuente, {realigned} resincronizaciones (últimos 60 segundos)",
+  "admin.ed_input_counts": "Paquetes perdidos: {lost} · descartados por estar dañados: {dropped} · marcados como defectuosos por la fuente: {flagged} · resincronizaciones: {realigned} (últimos 60 segundos)",
   "admin.ed_dropouts": "Cortes",
   "admin.ed_last_error": "Último error",
   "admin.ed_xc_urls": "URL de reproducción (XC)",

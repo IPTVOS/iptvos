@@ -3671,7 +3671,7 @@
   "admin.ed_adult": "Contenu adulte – déterminé par ses catégories.",
   "admin.ed_quality": "Qualité",
   "admin.ed_input": "Données de la source",
-  "admin.ed_input_counts": "{lost} paquets manquants, {dropped} écartés car endommagés, {flagged} marqués comme défectueux par la source, {realigned} resynchronisations (60 dernières secondes)",
+  "admin.ed_input_counts": "Paquets manquants : {lost} · écartés car endommagés : {dropped} · marqués comme défectueux par la source : {flagged} · resynchronisations : {realigned} (60 dernières secondes)",
   "admin.ed_dropouts": "Coupures",
   "admin.ed_last_error": "Dernière erreur",
   "admin.ed_xc_urls": "URL de lecture (XC)",
