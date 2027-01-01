@@ -41,6 +41,10 @@ Filtern kannst du nach:
 - Besitzer: **Alle Besitzer**, **Inhaber (Panel)** oder ein bestimmter Reseller,
 - **Suchen…**: Benutzername, Notizen, E-Mail des Kunden, MAC-Adresse.
 
+Die Liste lädt immer nur eine Seite; Suche, Filter und Sortierung gelten für alle
+Lines. Das Kästchen im Tabellenkopf markiert die Lines der Seite, **Alle …
+auswählen** darüber alle, die zum Filter passen.
+
 **Ansichten** merkt sich Filter und Suche unter einem Namen: Wähle
 **Diese Ansicht speichern** und öffne sie später im selben Menü. Mit **Ansichten
 verwalten** benennst du sie um oder löschst sie. Jedes Konto hat seine eigenen

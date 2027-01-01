@@ -34,6 +34,10 @@ import (
 // extend them through packages, paying with credits.
 //
 //	GET    /api/admin/lines                 list (scoped)
+//	                                        ?page=&per_page=&q=&sort=&dir=&state=&type=&owner=: {items, page, per_page, total, counts};
+//	                                        state: due | active | expired | disabled, type: line | mag, owner: an account's id | none,
+//	                                        sort: username | status | expires | conns | owner
+//	GET    /api/admin/lines/ids             {ids}: every line of the same filter
 //	POST   /api/admin/lines                 create (resellers: package required, credits charged);
 //	                                        {kind: "mag", macs: [...]} creates a MAG line (boxes only)
 //	PATCH  /api/admin/lines/{id}            update
@@ -57,6 +61,7 @@ func (h *Handler) registerLines(mux *http.ServeMux) {
 		mux.HandleFunc("DELETE "+base+"/{id}", h.guard.ProtectAny(h.deleteLine))
 		mux.HandleFunc("GET "+base+"/{id}/refund", h.guard.ProtectAny(h.lineRefund))
 	}
+	mux.HandleFunc("GET /api/admin/lines/ids", h.guard.ProtectAny(h.lineIDs))
 	mux.HandleFunc("GET /api/admin/lines/username", h.guard.ProtectAny(h.lineUsername))
 	mux.HandleFunc("POST /api/admin/lines/{id}/extend", h.guard.ProtectAny(h.extendLine))
 	mux.HandleFunc("POST /api/admin/lines/{id}/package", h.guard.ProtectAny(h.changeLinePackage))
@@ -223,6 +228,10 @@ func (h *Handler) listLines(w http.ResponseWriter, r *http.Request) {
 	scope, err := h.guard.Scope(r.Context(), principal(r))
 	if err != nil {
 		h.fail(w, r, err)
+		return
+	}
+	if r.URL.Query().Has("page") {
+		h.linePage(w, r, scope)
 		return
 	}
 	users, err := h.st.ListUsers(r.Context(), scope)

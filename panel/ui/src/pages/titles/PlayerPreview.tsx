@@ -3,8 +3,9 @@ import { useQuery } from '@tanstack/react-query';
 import { Clapperboard, Eye, Tv } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
-import { useBouquets, useLibraries, useUsers } from '../../lib/queries';
-import { Alert, Badge, Card, CardBody, EmptyState, Field, MultiSelect, PageHeader, Segmented, Select, Skeleton } from '../../components/ui';
+import type { User } from '../../lib/types';
+import { searchLines, useBouquets, useLibraries, useLine } from '../../lib/queries';
+import { Alert, Badge, Card, CardBody, ComboBox, EmptyState, Field, MultiSelect, PageHeader, Segmented, Skeleton } from '../../components/ui';
 import { Poster } from '../vod/Poster';
 
 type PreviewCategory = {
@@ -21,7 +22,7 @@ export function PlayerPreview() {
   const userId = Number(sp.get('user') || 0);
   const bouquetIds = (sp.get('bouquets') ?? '').split(',').map(Number).filter((n) => n > 0);
   const set = (k: string, v: string) => { const n = new URLSearchParams(sp); if (v) n.set(k, v); else n.delete(k); setSp(n, { replace: true }); };
-  const users = useUsers({ enabled: as === 'line', live: false });
+  const line = useLine(as === 'line' && userId > 0 ? String(userId) : undefined);
   const bouquets = useBouquets();
   const libs = useLibraries();
   const ready = as === 'all' || (as === 'line' ? userId > 0 : bouquetIds.length > 0);
@@ -33,7 +34,7 @@ export function PlayerPreview() {
     queryFn: () => api<{ categories: PreviewCategory[] }>('GET', `/api/admin/vod/preview?${params}`),
     enabled: ready,
   });
-  const user = (users.data ?? []).find((u) => u.id === userId);
+  const user = line.data;
   const seen = as === 'line' ? (user?.bouquet_ids ?? []) : as === 'bouquets' ? bouquetIds : [];
   // libraries of this kind the selection does not reach (the usual reason for an empty list)
   const missing = (libs.data ?? []).filter((l) => l.kind === kind && l.enabled && seen.length > 0 && !l.bouquet_ids.some((b) => seen.includes(b)));
@@ -55,10 +56,9 @@ export function PlayerPreview() {
             ]} />}
           </Field>
           {as === 'line' && <Field label={t('admin.pp_line')}>
-            {(id) => <Select id={id} value={userId} onChange={(e) => set('user', e.target.value === '0' ? '' : e.target.value)}>
-              <option value={0}>{t('admin.pp_pick_line')}</option>
-              {(users.data ?? []).map((u) => <option key={u.id} value={u.id}>{u.username}</option>)}
-            </Select>}
+            {(id) => <ComboBox<User> id={id} value={user ?? null} onChange={(u) => set('user', u ? String(u.id) : '')} search={(q) => searchLines(q, 25)}
+              getKey={(u) => u.id} getLabel={(u) => u.username} placeholder={t('admin.pp_pick_line')} minCharsLabel={t('admin.tk_channel_min', { n: 2 })} emptyLabel={t('admin.no_results')}
+              loadingLabel={t('admin.tk_channel_searching')} errorLabel={t('admin.tk_channel_failed')} clearLabel={t('admin.remove')} />}
           </Field>}
           {as === 'bouquets' && <Field label={t('admin.nav_bouquets')}>
             {() => <MultiSelect value={bouquetIds} onChange={(ids) => set('bouquets', ids.join(','))} placeholder={t('admin.add_bouquet')} emptyLabel={t('admin.no_results')} removeLabel={t('admin.remove')}

@@ -30,6 +30,10 @@ export const useConnections = (live = true) =>
 export const useUsers = ({ enabled = true, live = true } = {}) =>
   useQuery({ queryKey: ['users'], queryFn: () => api<User[]>('GET', '/api/admin/lines'), refetchInterval: live ? POLL.slow : false, enabled });
 
+/** Lines whose name, notes, customer or MAC holds `q`, the first `n` by name. */
+export const searchLines = (q: string, n: number) =>
+  api<{ items: User[] }>('GET', `/api/admin/lines?${new URLSearchParams({ page: '1', per_page: String(n), q })}`).then((r) => r.items);
+
 /** One line, read anew each time a page opens it (its form starts from what the line is now). */
 export const useLine = (id: string | undefined) =>
   useQuery({ queryKey: ['line', id], queryFn: () => api<User>('GET', `/api/admin/lines/${id}`), enabled: !!id, gcTime: 0, staleTime: Infinity, refetchOnWindowFocus: false, retry: false });
