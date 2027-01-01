@@ -15,6 +15,10 @@ import (
 // priced by the panel – the same function prices the checkout page (quote)
 // and the order, so the page never shows another amount than is charged.
 
+// ErrLineKind: the package is not for this kind of line (lines with a user
+// name and password, or MAG lines).
+var ErrLineKind = errors.New("this package is not for this kind of line")
+
 // ErrFirstOnly: the package is for a customer's first order only.
 var ErrFirstOnly = errors.New("this package is for your first order only")
 
@@ -205,8 +209,13 @@ func (s *Service) draft(ctx context.Context, c *store.Customer, u *store.User, r
 	if err != nil {
 		return nil, nil, err
 	}
-	if u == nil && !pkg.AllowsKind(o.LineKind) { // a package for the other kind of line only
-		return nil, nil, ErrNotOffered
+	// A package for the other kind of line only: not for a new line of this
+	// kind, and not for a line that has another package (its own renews it).
+	if u == nil && !pkg.AllowsKind(o.LineKind) {
+		return nil, nil, ErrLineKind
+	}
+	if u != nil && (u.PackageID == nil || *u.PackageID != pkg.ID) && !pkg.AllowsKind(u.Kind) {
+		return nil, nil, ErrLineKind
 	}
 	// The period: one the storefront sells the package for (none asked: its first).
 	per := pkg.Periods[0]

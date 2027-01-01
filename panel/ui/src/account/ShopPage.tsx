@@ -30,6 +30,7 @@ export interface ShopPlan {
   id: number; kind: 'line' | 'restream'; name: string; duration_days?: number; max_connections: number; price_cents: number;
   featured: boolean; features: string[]; channels: number;
   extra_conn_cents?: number; extra_conn_max?: number; // line packages: extra connections in the checkout
+  line_kinds?: 'line' | 'mag'; // a line package for one kind of line only: no choice of device in the checkout
   restream_kind?: 'live' | 'vod'; trial_days?: number; // restream: live or VOD, paid trial (days)
   badge?: string; tagline?: string; compare_cents?: number; first_only?: boolean; // presentation
   vod_discount?: number; // live restream: % off the VOD add-on

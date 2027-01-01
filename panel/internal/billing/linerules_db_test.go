@@ -45,9 +45,20 @@ func TestSoldLinesTakePackageRules(t *testing.T) {
 	want("renewed with another package", e.user(*bought.UserID), []string{}, false)
 
 	// a package for lines only sells no MAG box
-	if _, err := e.s.ShopOrder(e.ctx, e.c, CheckoutRequest{Kind: "mag", MAC: "00:1A:79:10:20:30", PackageID: home}, Pay{Method: "manual"}, "", "198.51.100.9"); !errors.Is(err, ErrNotOffered) {
+	if _, err := e.s.ShopOrder(e.ctx, e.c, CheckoutRequest{Kind: "mag", MAC: "00:1A:79:10:20:30", PackageID: home}, Pay{Method: "manual"}, "", "198.51.100.9"); !errors.Is(err, ErrLineKind) {
 		t.Errorf("a MAG box with a package for lines: %v", err)
 	}
+
+	// a renewal with another package: it has to be for the line's kind; the line's own always renews it
+	boxes := e.pkg("Boxes", 30, 1, 1000, 0)
+	rules(boxes, "{}", false, "mag")
+	line := e.user(*bought.UserID) // in World by now
+	if _, err := e.s.Renew(e.ctx, line, CheckoutRequest{PackageID: boxes}, Pay{Method: "manual"}, "https://shop.example.test", "198.51.100.9"); !errors.Is(err, ErrLineKind) {
+		t.Errorf("a line renewed with a package for MAG lines: %v", err)
+	}
+	rules(world, "{}", false, "mag")
+	e.confirm(e.renew(line, CheckoutRequest{PackageID: world}))
+	rules(world, "{}", false, "all")
 
 	// the free trial
 	trial := e.pkg("Test", 1, 1, 0, 0)
@@ -55,7 +66,7 @@ func TestSoldLinesTakePackageRules(t *testing.T) {
 	f := externalFront()
 	f.TrialPackageIDs = []int{trial}
 	ctx := storefront.With(e.ctx, f)
-	if _, err := e.s.Trial(ctx, e.c, "mag", "00:1A:79:10:20:31", "198.51.100.61", 0); !errors.Is(err, ErrNotOffered) {
+	if _, err := e.s.Trial(ctx, e.c, "mag", "00:1A:79:10:20:31", "198.51.100.61", 0); !errors.Is(err, ErrLineKind) {
 		t.Errorf("a MAG trial with a package for lines: %v", err)
 	}
 	u, err := e.s.Trial(ctx, e.c, "line", "", "198.51.100.61", 0)

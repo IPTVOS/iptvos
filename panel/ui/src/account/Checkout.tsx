@@ -70,9 +70,11 @@ export function CheckoutPage() {
 
   const trial = !!plan && isTrial(plan);
   const restream = plan?.kind === 'restream';
-  const [device, setDevice] = useState<'line' | 'mag'>('line');
+  const [chosen, setDevice] = useState<'line' | 'mag'>('line');
   const opt = shop.data?.options;
-  useEffect(() => { if (opt?.no_app) setDevice('mag'); else if (opt?.no_mag) setDevice('line'); }, [opt?.no_app, opt?.no_mag]);
+  // the shop sells one kind of line only, or the package is for one kind only: no choice
+  const onlyDevice = plan?.line_kinds ?? (opt?.no_app ? 'mag' : opt?.no_mag ? 'line' : null);
+  const device = onlyDevice ?? chosen;
   const [mac, setMac] = useState('');
   const [extra, setExtra] = useState(0);
   const [months, setMonths] = useState(1);
@@ -199,7 +201,7 @@ export function CheckoutPage() {
                     </Select>
                   )}
                 </Field>
-                {!restream && !opt?.no_mag && !opt?.no_app && (
+                {!restream && !onlyDevice && (
                   <Field label={t('account.co_device')}>
                     {() => <Segmented value={device} onChange={setDevice} options={[{ value: 'line', label: t('account.co_device_app') }, { value: 'mag', label: t('account.co_device_mag') }]} />}
                   </Field>

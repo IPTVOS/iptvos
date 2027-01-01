@@ -801,6 +801,9 @@ func (h *Handler) linePackages(r *http.Request, u *store.User) []shopPackageView
 		if p.FirstOnly {
 			continue // a welcome package is not for renewals
 		}
+		if (u.PackageID == nil || *u.PackageID != p.ID) && !p.AllowsKind(u.Kind) {
+			continue // another package, for the other kind of line only
+		}
 		out = append(out, shopPackageView{ID: p.ID, Name: p.Name, DurationDays: p.DurationDays, MaxConnections: p.MaxConnections, PriceCents: p.PriceCents,
 			ExtraConnCents: p.ExtraConnCents, ExtraConnMax: p.ExtraConnMax, Months: p.Months})
 	}
