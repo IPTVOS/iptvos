@@ -13,6 +13,7 @@ import { fromFirstUse, waitingDays } from '../lib/lineStart';
 import { useAccounts, useCategories, usePackages, useProviders, useStreams, useUsers } from '../lib/queries';
 import type { Admin, Stream, User } from '../lib/types';
 import { BulkActions } from './BulkActions';
+import { useEngineLists, useEngineServers } from './ChannelEngineServers';
 import { isCreated, Logo } from './ChannelsPage';
 import {
   Alert, Badge, BulkBar, Button, Card, CardBody, CardGrid, CardHeader, Checkbox, DataTable, Field, Input, PageHeader, SearchInput, Select, Tabs, Toolbar,
@@ -60,6 +61,9 @@ function StreamsTab() {
   const [cat, setCat] = useState(0);
   const [prov, setProv] = useState(0);
   const [state, setState] = useState('all');
+  const [server, setServer] = useState(0); // a stream server's id; -1: channels without a server
+  const engineServers = useEngineServers();
+  const lists = useEngineLists();
   const [name, setName] = useState('');
   const [src, setSrc] = useState('');
   const { setSelected, selection, ids: selectedIds, clear: clearSelection, select, count } = useSelection();
@@ -73,7 +77,9 @@ function StreamsTab() {
     (!cat || s.category_ids.includes(cat)) &&
     (!prov || (prov === -1 ? !s.provider_id : s.provider_id === prov)) &&
     (state === 'all' || (state === 'enabled') === s.enabled) &&
-    contains(`${s.name} ${s.stream_slug}`, name) && contains(s.source_url, src)), [streams.data, type, cat, prov, state, name, src]);
+    // the servers of a channel's own list; only live channels have one
+    (!server || !lists || (s.stream_type === 'live' && (server === -1 ? !lists.get(s.id)?.length : !!lists.get(s.id)?.includes(server)))) &&
+    contains(`${s.name} ${s.stream_slug}`, name) && contains(s.source_url, src)), [streams.data, type, cat, prov, state, server, lists, name, src]);
   const columns: Column<Stream>[] = [
     { key: 'name', header: t('admin.col_name'), sortValue: (s) => s.name, cell: (s) => <span className="flex items-center gap-2"><Logo url={s.logo_url} size={22} /><span className="truncate">{s.name}</span></span> },
     { key: 'type', header: t('admin.col_type'), cell: (s) => <Badge>{isCreated(s) ? t('admin.created_channel') : s.stream_type === 'vod' ? t(vodKind(s) === 'vod_series' ? 'admin.me_type_vod_series' : 'admin.me_type_vod_movies') : t('admin.type_live')}</Badge> },
@@ -109,6 +115,13 @@ function StreamsTab() {
           <option value="enabled">{t('admin.enabled')}</option>
           <option value="disabled">{t('admin.disabled_flag')}</option>
         </Select>
+        {lists && engineServers && engineServers.length > 0 && (
+          <Select value={server} onChange={(e) => setServer(Number(e.target.value))} className="w-44!" aria-label={t('admin.col_server')} title={t('admin.mass_server_hint')}>
+            <option value={0}>{t('admin.mass_all_servers')}</option>
+            {engineServers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            <option value={-1}>{t('admin.mass_no_server')}</option>
+          </Select>
+        )}
         <SearchInput value={name} onChange={setName} placeholder={t('admin.mass_name_contains')} />
         <SearchInput value={src} onChange={setSrc} placeholder={t('admin.mass_source_contains')} />
       </Toolbar>
