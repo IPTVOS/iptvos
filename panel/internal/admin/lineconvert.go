@@ -19,13 +19,16 @@ import (
 //	POST /api/admin/lines/{id}/convert               {to, mac?, confirm_package?} → {line, sessions_ended}
 //
 // The line keeps its package, expiry, bouquets, owner, customer, rules,
-// credits and history. A MAG line is one box with one connection (owner's
+// credits and history; apps paired with it and its allowed apps end with
+// the way to MAG. A MAG line is one box with one connection (owner's
 // rule), so the way to MAG asks for the MAC and ends with one connection;
 // the way back makes a user name and a password, read from the line's access
 // data like those of a new line. The line's open sessions end either way.
 //
-// Refused where money would be lost: a line with extra connections that were
-// paid for, and a restream line. A package that is not for the other kind
+// Refused where money would be lost: a line with extra connections, a line
+// an open order buys extra connections for (the order is cancelled or paid
+// first), and a restream line. The store decides that again on the locked
+// row, so an order paid meanwhile is not lost. A package that is not for the other kind
 // stops the change too; the team can confirm it (confirm_package), a reseller
 // cannot, and changes only lines whose package is for both kinds. Nothing is
 // charged and nothing is paid back.
@@ -73,6 +76,8 @@ func (h *Handler) planConvert(r *http.Request, u *store.User, to string) (*conve
 		plan.Refused = "error.line_banned"
 	case to == "mag" && u.ExtraConnections > 0: // paid for on top of the package, and a box has one connection
 		plan.Refused = "error.convert_extra_connections"
+	case to == "mag" && h.lineOrdersExtras(r, u.ID):
+		plan.Refused = "error.convert_open_order"
 	case !p.IsStaff() && (pkg == nil || pkg.LineKinds != "all"):
 		plan.Refused = "error.convert_package_kind"
 	case pkg != nil && !pkg.AllowsKind(to):
@@ -104,6 +109,13 @@ func (h *Handler) planConvert(r *http.Request, u *store.User, to string) (*conve
 		}
 	}
 	return plan, nil
+}
+
+// lineOrdersExtras: an open order buys extra connections for the line. An
+// error counts as none: the store asks again before it changes anything.
+func (h *Handler) lineOrdersExtras(r *http.Request, id int64) bool {
+	ordered, err := h.st.LineOrdersExtras(r.Context(), id)
+	return err == nil && ordered
 }
 
 func convertTarget(to string) bool { return to == "mag" || to == "line" }
@@ -192,8 +204,15 @@ func (h *Handler) convertLine(w http.ResponseWriter, r *http.Request) {
 			u, boxes, err = h.st.MAGToLine(r.Context(), u0.ID, name, hash, sealed)
 		}
 	}
-	if errors.Is(err, store.ErrLineKind) { // changed meanwhile
+	switch { // changed meanwhile
+	case errors.Is(err, store.ErrLineKind):
 		httpx.Error(w, r, h.b, http.StatusConflict, "error.convert_same_kind")
+		return
+	case errors.Is(err, store.ErrLineExtras):
+		httpx.Error(w, r, h.b, http.StatusConflict, "error.convert_extra_connections")
+		return
+	case errors.Is(err, store.ErrLineOrder):
+		httpx.Error(w, r, h.b, http.StatusConflict, "error.convert_open_order")
 		return
 	}
 	if err != nil {

@@ -249,3 +249,133 @@ func TestLineToMAGAndBack(t *testing.T) {
 		t.Errorf("a line to a line: %v", err)
 	}
 }
+
+// TestBoxesTakeNoApps: a package's allowed apps never reach a MAG line – its
+// box signs in with the box's user agent – on none of the ways in: when it is
+// made, with another package, a renewal with another package, when the
+// defaults are applied, and when a line becomes a MAG line. Back as a line it
+// takes the package's apps. Countries and the ISP lock are for boxes too.
+func TestBoxesTakeNoApps(t *testing.T) {
+	st, pool, ctx := sfDB(t)
+	me := account(t, ctx, pool, "box-reseller", "reseller", nil, 0)
+	home := setRules(t, ctx, st, testPackage(t, ctx, st, pool, "BoxHome", 30, 2, 0), []string{"DE"}, []string{"PlayerOne"}, true, false)
+	world := setRules(t, ctx, st, testPackage(t, ctx, st, pool, "BoxWorld", 30, 2, 0), []string{"FR"}, []string{"PlayerTwo"}, false, false)
+	exp := time.Now().Add(24 * time.Hour)
+	box := func(name, mac string, p *store.Package) *store.User {
+		t.Helper()
+		u, err := st.CreateUser(ctx, store.NewUser{Username: name, PasswordHash: "x", Status: "active", LangPreference: "en", MaxConnections: 1,
+			Kind: "mag", MACs: []string{mac}, PackageID: &p.ID, OwnerID: &me, ExpDate: &exp}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	all := []string{store.RuleCountries, store.RuleApps, store.RuleISPLock, store.RuleVPN}
+	b := box("box-a", "00:1A:79:0B:00:01", home)
+	wantRules(t, "a new MAG line", b, []string{"DE"}, nil, true, false, all...)
+	l := testLine(t, ctx, st, "box-line", home, 24*time.Hour, me)
+	wantRules(t, "a new line", l, []string{"DE"}, []string{"PlayerOne"}, true, false, all...)
+
+	// nothing to apply: the box has what a box gets
+	if pre, err := st.PackageRulesPreview(ctx, home.ID); err != nil || pre.Lines != 2 || pre.Change != 0 || pre.ByHand != 0 || pre.Unchanged != 2 {
+		t.Errorf("preview with a box: %+v %v", pre, err)
+	}
+	home = setRules(t, ctx, st, home, []string{"DE", "AT"}, []string{"PlayerOne", "PlayerThree"}, true, false)
+	before := lineOf(t, ctx, st, b.ID).UpdatedAt
+	res, err := st.ApplyPackageRules(ctx, home.ID)
+	if err != nil || res.Change != 2 {
+		t.Fatalf("apply: %+v %v", res, err)
+	}
+	b = lineOf(t, ctx, st, b.ID)
+	wantRules(t, "the box after the apply", b, []string{"DE", "AT"}, nil, true, false, all...)
+	wantRules(t, "the line after the apply", lineOf(t, ctx, st, l.ID), []string{"DE", "AT"}, []string{"PlayerOne", "PlayerThree"}, true, false, all...)
+	if !b.UpdatedAt.After(before) {
+		t.Errorf("the apply did not move updated_at: %s, before %s", b.UpdatedAt, before)
+	}
+	// another package, by a change and by a renewal
+	if b, err = st.ChangeUserPackage(ctx, b.ID, world, nil); err != nil {
+		t.Fatal(err)
+	}
+	wantRules(t, "the box in another package", b, []string{"FR"}, nil, false, false, all...)
+	if b, err = st.ExtendUser(ctx, b.ID, 30, home, nil); err != nil {
+		t.Fatal(err)
+	}
+	wantRules(t, "the box renewed with another package", b, []string{"DE", "AT"}, nil, true, false, all...)
+
+	// a line with apps of its own becomes a MAG line: they go, and with them the apps paired with it
+	own := []string{"MyPlayer"}
+	if _, err := st.UpdateUser(ctx, l.ID, store.UserPatch{AllowedUAs: &own}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO app_devices (user_id, device_id, token_hash) VALUES ($1, 'box-test-device', 'box-test-hash')`, l.ID); err != nil {
+		t.Fatal(err)
+	}
+	before = lineOf(t, ctx, st, l.ID).UpdatedAt
+	m, err := st.LineToMAG(ctx, l.ID, "00:1A:79:0B:00:02", "mag001a790b0002", "h", "e")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRules(t, "a line turned into a MAG line", m, []string{"DE", "AT"}, nil, true, false, all...)
+	var paired int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM app_devices WHERE user_id = $1`, l.ID).Scan(&paired); err != nil || paired != 0 {
+		t.Errorf("%d apps stayed paired with the MAG line (%v)", paired, err)
+	}
+	if !m.UpdatedAt.After(before) {
+		t.Errorf("the change to MAG did not move updated_at")
+	}
+	back, _, err := st.MAGToLine(ctx, l.ID, "harbor77", "h", "e")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRules(t, "back as a line", back, []string{"DE", "AT"}, []string{"PlayerOne", "PlayerThree"}, true, false, all...)
+	if !back.UpdatedAt.After(m.UpdatedAt) {
+		t.Errorf("the change back did not move updated_at")
+	}
+}
+
+// TestLineToMAGKeepsPaidConnections: decided on the line as it is when the
+// change is made – extra connections, or an open order that buys some, stop
+// it; an order that is not open any more does not.
+func TestLineToMAGKeepsPaidConnections(t *testing.T) {
+	st, pool, ctx := sfDB(t)
+	me := account(t, ctx, pool, "paid-reseller", "reseller", nil, 0)
+	p := testPackage(t, ctx, st, pool, "PaidTwo", 30, 2, 0)
+	l := testLine(t, ctx, st, "paid-a", p, 24*time.Hour, me)
+	order := func(status string, extra int) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `INSERT INTO orders (ref, kind, status, user_id, package_id, description, amount_cents, currency, extra_connections)
+			VALUES ($1, 'renew', $2, $3, $4, 'test', 100, 'EUR', $5)`, "paid-"+status+time.Now().Format("150405.000000"), status, l.ID, p.ID, extra); err != nil {
+			t.Fatal(err)
+		}
+	}
+	toMAG := func() error {
+		_, err := st.LineToMAG(ctx, l.ID, "00:1A:79:0C:00:01", "mag001a790c0001", "h", "e")
+		return err
+	}
+	order("pending", 1)
+	if ordered, err := st.LineOrdersExtras(ctx, l.ID); err != nil || !ordered {
+		t.Errorf("an open order with an extra connection: %v %v", ordered, err)
+	}
+	if err := toMAG(); err != store.ErrLineOrder {
+		t.Errorf("with an open order that buys a connection: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE orders SET status = 'expired' WHERE user_id = $1`, l.ID); err != nil {
+		t.Fatal(err)
+	}
+	order("pending", 0) // a plain renewal does not stand in the way
+	if _, err := pool.Exec(ctx, `UPDATE users SET extra_connections = 1, max_connections = 3 WHERE id = $1`, l.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := toMAG(); err != store.ErrLineExtras {
+		t.Errorf("with an extra connection: %v", err)
+	}
+	if u := lineOf(t, ctx, st, l.ID); u.Kind != "line" || u.Username != "paid-a" || u.MaxConnections != 3 {
+		t.Errorf("a refused change left %+v", u)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE users SET extra_connections = 0, max_connections = 2 WHERE id = $1`, l.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := toMAG(); err != nil {
+		t.Errorf("without extra connections: %v", err)
+	}
+}

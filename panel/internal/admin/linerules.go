@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -52,8 +53,10 @@ func (h *Handler) applyPackageRules(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	for i := range res.Changed { // the next use reads the line's new rules
-		_ = h.c.DropUser(r.Context(), &res.Changed[i])
+	// The next use reads the lines' new rules. The change is saved: the
+	// cached profiles go although the caller may have left meanwhile.
+	if err := h.c.DropUsers(context.WithoutCancel(r.Context()), res.Changed); err != nil {
+		h.log.Error("log.request_failed", "method", r.Method, "path", r.URL.Path, "error", "cached lines not dropped: "+err.Error())
 	}
 	httpx.JSON(w, http.StatusOK, res)
 }
@@ -79,8 +82,18 @@ func rulesChange(in *bulkIn, staff bool) (rs Restrictions, status int, key, deta
 	return rs, 0, "", ""
 }
 
+// forKind: the rules as a line of kind takes them. A MAG line takes no apps:
+// its box signs in with the box's user agent (store/linerules.go).
+func (rs Restrictions) forKind(kind string) Restrictions {
+	if kind == "mag" {
+		rs.AllowedUAs = nil
+	}
+	return rs
+}
+
 // changes reports whether the rules rs give line l anything it does not have.
 func (rs Restrictions) changes(l store.LineRuleState) bool {
+	rs = rs.forKind(l.Kind)
 	lock := l.ISPLock
 	if rs.ISPLock != nil {
 		lock = *rs.ISPLock
@@ -118,15 +131,17 @@ func (rs Restrictions) body() map[string]any {
 
 // rulesPlan sorts the selection: the lines the rules change, the ones that
 // have all of it already, and the ids that are not lines of the caller.
-func (h *Handler) rulesPlan(r *http.Request, ids []int64, rs Restrictions) (change []int64, unchanged int, unknown []int64, err error) {
+// boxes are the MAG lines among those that change.
+func (h *Handler) rulesPlan(r *http.Request, ids []int64, rs Restrictions) (change []int64, unchanged int, unknown []int64, boxes map[int64]bool, err error) {
 	scope, err := h.guard.Scope(r.Context(), principal(r))
 	if err != nil {
-		return nil, 0, nil, err
+		return nil, 0, nil, nil, err
 	}
 	states, err := h.st.LineRuleStates(r.Context(), scope, ids)
 	if err != nil {
-		return nil, 0, nil, err
+		return nil, 0, nil, nil, err
 	}
+	boxes = map[int64]bool{}
 	byID := make(map[int64]store.LineRuleState, len(states))
 	for _, l := range states {
 		byID[l.ID] = l
@@ -138,11 +153,14 @@ func (h *Handler) rulesPlan(r *http.Request, ids []int64, rs Restrictions) (chan
 			unknown = append(unknown, id)
 		case rs.changes(l):
 			change = append(change, id)
+			if l.Kind == "mag" {
+				boxes[id] = true
+			}
 		default:
 			unchanged++
 		}
 	}
-	return change, unchanged, unknown, nil
+	return change, unchanged, unknown, boxes, nil
 }
 
 // bulkRules sets access rules on the selected lines.
@@ -152,14 +170,19 @@ func (h *Handler) bulkRules(w http.ResponseWriter, r *http.Request, in *bulkIn) 
 		httpx.Error(w, r, h.b, status, key, "detail", detail)
 		return bulkResult{}, false
 	}
-	change, _, unknown, err := h.rulesPlan(r, in.IDs, rs)
+	change, _, unknown, boxes, err := h.rulesPlan(r, in.IDs, rs)
 	if err != nil {
 		h.fail(w, r, err)
 		return bulkResult{}, false
 	}
-	body := rs.body()
+	body, box := rs.body(), rs.forKind("mag").body()
 	// ids that are no lines of the caller go through the line's PATCH too: it refuses them like any other action
-	return h.each(r, append(change, unknown...), http.MethodPatch, h.updateLine, func(int64) (any, error) { return body, nil }), true
+	return h.each(r, append(change, unknown...), http.MethodPatch, h.updateLine, func(id int64) (any, error) {
+		if boxes[id] {
+			return box, nil
+		}
+		return body, nil
+	}), true
 }
 
 // bulkLinesPreview counts what a mass edit of lines would change (the action
@@ -188,7 +211,7 @@ func (h *Handler) bulkLinesPreview(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, h.b, status, key, "detail", detail)
 		return
 	}
-	change, unchanged, unknown, err := h.rulesPlan(r, dedupe(in.IDs), rs)
+	change, unchanged, unknown, _, err := h.rulesPlan(r, dedupe(in.IDs), rs)
 	if err != nil {
 		h.fail(w, r, err)
 		return

@@ -156,7 +156,8 @@ func TestPackageRulesReachNewLines(t *testing.T) {
 	}
 	code, body := e.call(e.h.createLine, e.owner, "POST", "", `{"kind":"mag","macs":["00:1A:79:`+e.sfx[:2]+`:`+e.sfx[2:4]+`:`+e.sfx[4:6]+`"],"package_id":`+strconv.Itoa(pkg)+`}`)
 	var mag ruleLine
-	if err := json.Unmarshal([]byte(body), &mag); err != nil || code != http.StatusCreated || mag.rules() != all {
+	// a box takes everything but the apps
+	if err := json.Unmarshal([]byte(body), &mag); err != nil || code != http.StatusCreated || mag.rules() != "countries=AT,DE apps= lock=true vpn=true from=apps,countries,isp_lock,vpn" {
 		t.Errorf("a MAG line: %d %s", code, body)
 	}
 	// activation codes
@@ -569,5 +570,123 @@ func TestLineRulesRights(t *testing.T) {
 	}
 	if got := e.get(line.ID); got.Kind != "line" || got.Username != line.Username {
 		t.Errorf("the line changed: %+v", got)
+	}
+}
+
+// TestBoxesKindsAndTheTeamsRule: a MAG line never gets allowed apps (made
+// with some, or in a mass edit); another package has to be for the line's
+// kind, its own always renews it; only the team sets the VPN exemption; an
+// open order that buys extra connections stops the way to MAG.
+func TestBoxesKindsAndTheTeamsRule(t *testing.T) {
+	e := newRulesEnv(t)
+	pkg := e.pkg("bx", `,"allowed_uas":["PlayerOne"]`)
+	lineOnly := e.pkg("bxline", `,"line_kinds":"line"`)
+	mac := func(n int) string { return fmt.Sprintf("00:1A:79:%s:%s:%02X", e.sfx[4:6], e.sfx[6:8], n) }
+	makeBox := func(p *adminauth.Principal, n int, fields string) ruleLine {
+		t.Helper()
+		code, body := e.call(e.h.createLine, p, "POST", "", `{"kind":"mag","macs":["`+mac(n)+`"],"package_id":`+strconv.Itoa(pkg)+fields+`}`)
+		var l ruleLine
+		if err := json.Unmarshal([]byte(body), &l); err != nil || code != http.StatusCreated {
+			t.Fatalf("MAG line: %d %s", code, body)
+		}
+		return l
+	}
+	id := func(l ruleLine) string { return strconv.FormatInt(l.ID, 10) }
+	updated := func(l ruleLine) (at time.Time) {
+		t.Helper()
+		if err := e.h.st.Pool().QueryRow(e.ctx, `SELECT updated_at FROM users WHERE id = $1`, l.ID).Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+
+	// apps: not from the package, not from the form, not from a mass edit
+	box := makeBox(e.res, 1, `,"allowed_uas":["PlayerOne"]`)
+	if len(box.AllowedUAs) != 0 {
+		t.Errorf("a MAG line made with apps has %v", box.AllowedUAs)
+	}
+	line := e.line(e.res, "bx-a", pkg, "")
+	ids := fmt.Sprintf("[%d,%d]", line.ID, box.ID)
+	apps := `{"ids":` + ids + `,"action":"rules","rules":{"allowed_uas":["PlayerTwo"]}}`
+	if code, body := e.call(e.h.bulkLinesPreview, e.res, "POST", "", apps); code != http.StatusOK || body != `{"change":1,"refused_count":0,"unchanged":1}`+"\n" {
+		t.Errorf("preview of apps for a line and a box: %d %s", code, body)
+	}
+	before := updated(line)
+	if code, body := e.call(e.h.bulkLines, e.res, "POST", "", apps); code != http.StatusOK || !strings.Contains(body, `"ok":1`) {
+		t.Errorf("apps for a line and a box: %d %s", code, body)
+	}
+	if !updated(line).After(before) {
+		t.Errorf("the mass edit did not move updated_at")
+	}
+	both := `{"ids":` + ids + `,"action":"rules","rules":{"allowed_uas":["PlayerThree"],"isp_lock":true}}`
+	if code, body := e.call(e.h.bulkLines, e.res, "POST", "", both); code != http.StatusOK || !strings.Contains(body, `"ok":2`) {
+		t.Errorf("apps and the ISP lock for a line and a box: %d %s", code, body)
+	}
+	if got := e.get(box.ID); len(got.AllowedUAs) != 0 || !got.ISPLock {
+		t.Errorf("the box after the mass edits: %s", got.rules())
+	}
+	if got := e.get(line.ID); sorted(got.AllowedUAs) != "PlayerThree" || !got.ISPLock {
+		t.Errorf("the line after the mass edits: %s", got.rules())
+	}
+
+	// only the team sets the VPN exemption
+	for _, v := range []string{"true", "false"} {
+		if code, body := e.call(e.h.createLine, e.res, "POST", "", `{"username":"bx-vpn`+e.sfx+`","password":"pass1234","package_id":`+strconv.Itoa(pkg)+`,"allow_vpn":`+v+`}`); code != http.StatusForbidden || !strings.Contains(body, "reseller_line_fields") {
+			t.Errorf("a reseller makes a line with allow_vpn %s: %d %s", v, code, body)
+		}
+		if code, body := e.call(e.h.updateLine, e.res, "PATCH", id(line), `{"allow_vpn":`+v+`}`); code != http.StatusForbidden || !strings.Contains(body, "reseller_line_fields") {
+			t.Errorf("a reseller sets allow_vpn %s: %d %s", v, code, body)
+		}
+	}
+	if code, body := e.call(e.h.updateLine, e.owner, "PATCH", id(line), `{"allow_vpn":true}`); code != http.StatusOK || !e.get(line.ID).AllowVPN {
+		t.Errorf("the team sets allow_vpn: %d %s", code, body)
+	}
+	if code, body := e.call(e.h.updateLine, e.res, "PATCH", id(line), `{"notes":"still mine"}`); code != http.StatusOK || !e.get(line.ID).AllowVPN {
+		t.Errorf("a reseller edits a line the team exempted: %d %s", code, body)
+	}
+
+	// another package has to be for the line's kind
+	other := `{"package_id":` + strconv.Itoa(lineOnly) + `}`
+	for name, fn := range map[string]http.HandlerFunc{"renewal": e.h.extendLine, "package change": e.h.changeLinePackage} {
+		for _, p := range []*adminauth.Principal{e.res, e.owner} {
+			if code, body := e.call(fn, p, "POST", id(box), other); code != http.StatusConflict || !strings.Contains(body, "package_line_kind") {
+				t.Errorf("%s of a MAG line with a package for lines, as %s: %d %s", name, p.Role, code, body)
+			}
+		}
+	}
+	code, body := e.call(e.h.bulkLines, e.owner, "POST", "", `{"ids":`+ids+`,"action":"extend","package_id":`+strconv.Itoa(lineOnly)+`}`)
+	var res struct {
+		OK     int `json:"ok"`
+		Failed []struct {
+			ID     int64 `json:"id"`
+			Status int   `json:"status"`
+		} `json:"failed"`
+	}
+	if err := json.Unmarshal([]byte(body), &res); err != nil || code != http.StatusOK || res.OK != 1 || len(res.Failed) != 1 || res.Failed[0].ID != box.ID || res.Failed[0].Status != http.StatusConflict {
+		t.Errorf("mass renewal with a package for lines: %d %s", code, body)
+	}
+	if got := e.get(box.ID); got.PackageID == nil || *got.PackageID != pkg {
+		t.Errorf("the box changed its package: %+v", got.PackageID)
+	}
+	// its own package renews it, whatever the package is for by now
+	if code, body := e.call(e.h.updatePackage, e.owner, "PATCH", strconv.Itoa(pkg), `{"line_kinds":"line"}`); code != http.StatusOK {
+		t.Fatalf("package: %d %s", code, body)
+	}
+	if code, body := e.call(e.h.extendLine, e.res, "POST", id(box), `{"package_id":`+strconv.Itoa(pkg)+`}`); code != http.StatusOK {
+		t.Errorf("renewal of a MAG line with its own package: %d %s", code, body)
+	}
+
+	// an open order buys an extra connection: the line stays a line
+	plain := e.line(e.owner, "bx-order", lineOnly, "")
+	if _, err := e.h.st.Pool().Exec(e.ctx, `INSERT INTO orders (ref, kind, user_id, package_id, description, amount_cents, currency, extra_connections)
+		VALUES ($1, 'renew', $2, $3, 'test', 100, 'EUR', 1)`, "bx-"+e.sfx, plain.ID, lineOnly); err != nil {
+		t.Fatal(err)
+	}
+	code, body = e.call(e.h.convertLineCheck, e.owner, "GET", id(plain)+"?to=mag", "")
+	if code != http.StatusOK || !strings.Contains(body, `"refused":"error.convert_open_order"`) {
+		t.Errorf("plan with an open order: %d %s", code, body)
+	}
+	if code, body := e.call(e.h.convertLine, e.owner, "POST", id(plain), `{"to":"mag","mac":"`+mac(9)+`","confirm_package":true}`); code != http.StatusConflict || !strings.Contains(body, "convert_open_order") {
+		t.Errorf("to MAG with an open order: %d %s", code, body)
 	}
 }

@@ -50,7 +50,18 @@ func TestPackageRulesOverV1(t *testing.T) {
 	if status, body, _ := e.do(call{method: "POST", path: "/api/v1/lines", key: k, body: fmt.Sprintf(`{"package_id":%d}`, magOnly)}); status != 409 {
 		t.Errorf("a line with a package for MAG lines: %d %v", status, body)
 	}
-	if got := e.credits(shop.ID); got != 19 {
-		t.Errorf("credits %v, want 19: the refused line was charged", got)
+	// nor does the line move to it, by a package change or a renewal; its own package renews it
+	path := fmt.Sprintf("/api/v1/lines/%d", lineID(line))
+	for _, action := range []string{"/change-package", "/renew"} {
+		if status, body, _ := e.do(call{method: "POST", path: path + action, key: k, body: fmt.Sprintf(`{"package_id":%d}`, magOnly)}); status != 409 || errCode(body) != "conflict" {
+			t.Errorf("%s with a package for MAG lines: %d %v", action, status, body)
+		}
+	}
+	if _, err := e.pool.Exec(e.ctx, `UPDATE packages SET line_kinds = 'mag' WHERE id = $1`, home); err != nil {
+		t.Fatal(err)
+	}
+	e.ok(call{method: "POST", path: path + "/renew", key: k, body: fmt.Sprintf(`{"package_id":%d}`, home)}, 200)
+	if got := e.credits(shop.ID); got != 18 {
+		t.Errorf("credits %v, want 18: a refused request was charged", got)
 	}
 }

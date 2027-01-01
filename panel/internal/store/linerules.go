@@ -24,6 +24,10 @@ import (
 //	                    only the rules a line has none of its own for change
 //
 // users.package_rules holds the rules a line has no value of its own for.
+//
+// A MAG line never takes a package's apps: its box signs in with the user
+// agent of the box, which no list of apps names. For a MAG line the
+// package's default is "any app" (pkgApps), on every one of the ways above.
 
 // LineRules are the access rules a package gives its lines.
 type LineRules struct {
@@ -76,6 +80,9 @@ func startLineRules(ctx context.Context, tx pgx.Tx, u *User, in NewUser) (*User,
 			return nil, mapErr(err)
 		}
 	}
+	if u.Kind == "mag" {
+		def.AllowedUAs = nil // a box is no app (see above)
+	}
 	take := in.PackageID != nil && !in.OwnRules
 	now := LineRules{AllowedCountries: u.AllowedCountries, AllowedUAs: u.AllowedUAs, ISPLock: u.ISPLock, AllowVPN: u.AllowVPN}
 	if take && in.AllowedCountries == nil {
@@ -112,29 +119,34 @@ func startLineRules(ctx context.Context, tx pgx.Tx, u *User, in NewUser) (*User,
 		u.ID, now.AllowedCountries, now.AllowedUAs, now.ISPLock, now.AllowVPN, follows))
 }
 
+// pkgApps: the apps package p gives line u – none for a MAG line.
+const pkgApps = `(CASE WHEN u.kind = 'mag' THEN '{}'::text[] ELSE p.allowed_uas END)`
+
 // rulesFromPackage is the SET list that gives lines u the defaults of
 // package p for the rules they have none of their own for. An ISP lock that
-// goes off forgets its provider, like on a single line.
+// goes off forgets its provider, like on a single line. Readers of
+// updated_since see the line.
 const rulesFromPackage = `
 	allowed_countries = CASE WHEN 'countries' = ANY(u.package_rules) THEN p.allowed_countries ELSE u.allowed_countries END,
-	allowed_uas       = CASE WHEN 'apps' = ANY(u.package_rules) THEN p.allowed_uas ELSE u.allowed_uas END,
+	allowed_uas       = CASE WHEN 'apps' = ANY(u.package_rules) THEN ` + pkgApps + ` ELSE u.allowed_uas END,
 	isp_lock          = CASE WHEN 'isp_lock' = ANY(u.package_rules) THEN p.isp_lock ELSE u.isp_lock END,
 	isp_asn           = CASE WHEN 'isp_lock' = ANY(u.package_rules) AND NOT p.isp_lock THEN 0 ELSE u.isp_asn END,
 	isp_name          = CASE WHEN 'isp_lock' = ANY(u.package_rules) AND NOT p.isp_lock THEN '' ELSE u.isp_name END,
-	allow_vpn         = CASE WHEN 'vpn' = ANY(u.package_rules) THEN p.allow_vpn ELSE u.allow_vpn END`
+	allow_vpn         = CASE WHEN 'vpn' = ANY(u.package_rules) THEN p.allow_vpn ELSE u.allow_vpn END,
+	updated_at        = now()`
 
 // rulesDiffer: a line u has a rule from its package p that is not the
 // package's default (any more).
 const rulesDiffer = `(
 	('countries' = ANY(u.package_rules) AND NOT (u.allowed_countries <@ p.allowed_countries AND u.allowed_countries @> p.allowed_countries))
-	OR ('apps' = ANY(u.package_rules) AND NOT (u.allowed_uas <@ p.allowed_uas AND u.allowed_uas @> p.allowed_uas))
+	OR ('apps' = ANY(u.package_rules) AND NOT (u.allowed_uas <@ ` + pkgApps + ` AND u.allowed_uas @> ` + pkgApps + `))
 	OR ('isp_lock' = ANY(u.package_rules) AND u.isp_lock <> p.isp_lock)
 	OR ('vpn' = ANY(u.package_rules) AND u.allow_vpn <> p.allow_vpn))`
 
 // rulesOwn: a line u has a rule of its own that is not its package p's default.
 const rulesOwn = `(
 	(NOT 'countries' = ANY(u.package_rules) AND NOT (u.allowed_countries <@ p.allowed_countries AND u.allowed_countries @> p.allowed_countries))
-	OR (NOT 'apps' = ANY(u.package_rules) AND NOT (u.allowed_uas <@ p.allowed_uas AND u.allowed_uas @> p.allowed_uas))
+	OR (NOT 'apps' = ANY(u.package_rules) AND NOT (u.allowed_uas <@ ` + pkgApps + ` AND u.allowed_uas @> ` + pkgApps + `))
 	OR (NOT 'isp_lock' = ANY(u.package_rules) AND u.isp_lock <> p.isp_lock)
 	OR (NOT 'vpn' = ANY(u.package_rules) AND u.allow_vpn <> p.allow_vpn))`
 
@@ -187,9 +199,10 @@ func packageRulesCount(ctx context.Context, q interface {
 func (s *Store) ApplyPackageRules(ctx context.Context, pkgID int) (*RulesApplied, error) {
 	var out *RulesApplied
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		// the package stays as it is while its lines are counted and changed
+		// the package's defaults stay as they are while its lines are counted
+		// and changed; lines can be made with it meanwhile
 		var one int
-		if err := tx.QueryRow(ctx, `SELECT 1 FROM packages WHERE id = $1 FOR UPDATE`, pkgID).Scan(&one); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT 1 FROM packages WHERE id = $1 FOR NO KEY UPDATE`, pkgID).Scan(&one); err != nil {
 			return mapErr(err)
 		}
 		var err error
@@ -219,6 +232,7 @@ func (s *Store) ApplyPackageRules(ctx context.Context, pkgID int) (*RulesApplied
 // LineRuleState is a line's access rules as a mass edit compares them.
 type LineRuleState struct {
 	ID               int64
+	Kind             string
 	AllowedIPs       []string
 	AllowedCountries []string
 	AllowedUAs       []string
@@ -230,7 +244,7 @@ type LineRuleState struct {
 // LineRuleStates are the access rules of the lines ids of the owners (nil =
 // any owner's).
 func (s *Store) LineRuleStates(ctx context.Context, owners, ids []int64) ([]LineRuleState, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, allowed_ips, allowed_countries, allowed_uas, isp_lock, isp_asn, allow_vpn FROM users
+	rows, err := s.pool.Query(ctx, `SELECT id, kind, allowed_ips, allowed_countries, allowed_uas, isp_lock, isp_asn, allow_vpn FROM users
 		WHERE id = ANY($2) AND ($1::bigint[] IS NULL OR owner_id = ANY($1))`, owners, ids)
 	if err != nil {
 		return nil, err

@@ -621,7 +621,8 @@ func (h *Handler) createLine(w http.ResponseWriter, r *http.Request) {
 		PasswordEnc: h.guard.SealPassword(in.Password), MaxConnections: 1, AdultMode: h.set.Get().DefaultAdultMode,
 		Kind: in.Kind, MACs: macs, ExternalRef: strings.TrimSpace(in.ExternalRef), AdminNotes: strings.TrimSpace(in.AdminNotes),
 	}
-	if (nu.AdminNotes != "" || in.VODMode != "") && !p.IsStaff() {
+	// admin notes, the VOD mode and the exemption from the VPN block are the team's
+	if (nu.AdminNotes != "" || in.VODMode != "" || in.AllowVPN != nil) && !p.IsStaff() {
 		httpx.Error(w, r, h.b, http.StatusForbidden, "error.reseller_line_fields")
 		return
 	}
@@ -658,7 +659,7 @@ func (h *Handler) createLine(w http.ResponseWriter, r *http.Request) {
 	if in.AllowedCountries != nil {
 		nu.AllowedCountries = *in.AllowedCountries
 	}
-	if in.AllowedUAs != nil {
+	if in.AllowedUAs != nil && in.Kind != "mag" { // a box is no app: its user agent is in no list of apps
 		nu.AllowedUAs = *in.AllowedUAs
 	}
 	if pkg != nil && pkg.IsTrial && !p.IsStaff() && !h.trialAllowed(w, r, p.ID()) {
@@ -833,7 +834,7 @@ func (h *Handler) updateLine(w http.ResponseWriter, r *http.Request) {
 	}
 	if !p.IsStaff() {
 		_, expSet := raw["exp_date"]
-		if expSet || in.AdminNotes != nil || in.VODMode != nil || in.ExpDays != nil || in.MaxConnections != nil || in.IsTrial != nil || in.OwnerID != nil || in.CustomerID != nil ||
+		if expSet || in.AdminNotes != nil || in.VODMode != nil || in.AllowVPN != nil || in.ExpDays != nil || in.MaxConnections != nil || in.IsTrial != nil || in.OwnerID != nil || in.CustomerID != nil ||
 			(in.Status != nil && (*in.Status == "banned" || u0.Status == "banned")) { // a ban is the staff's to lift
 			httpx.Error(w, r, h.b, http.StatusForbidden, "error.reseller_line_fields")
 			return
@@ -1112,6 +1113,11 @@ func (h *Handler) extendLine(w http.ResponseWriter, r *http.Request) {
 	}
 	days := in.Days
 	if pkg != nil {
+		// another package has to be for the line's kind; its own always renews it
+		if (u0.PackageID == nil || *u0.PackageID != pkg.ID) && !pkg.AllowsKind(u0.Kind) {
+			httpx.Error(w, r, h.b, http.StatusConflict, "error.package_line_kind")
+			return
+		}
 		if pkg.IsTrial && !p.IsStaff() {
 			h.badRequest(w, r, "trial packages cannot be used to extend a line")
 			return
