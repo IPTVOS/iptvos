@@ -17,7 +17,6 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   {s: 'integrations', l: 'admin.int_tmdb'},
   {s: 'integrations', l: 'admin.tmdb_rate', k: 'tmdb_rate'},
   {s: 'integrations', l: 'admin.tmdb_refresh', k: 'metadata_refresh_days'},
-  {s: 'domains', l: 'admin.dns_left'},
   {s: 'domains', l: 'admin.dom_title'},
   {s: 'domains', l: 'admin.dom_empty'},
   {s: 'domains', l: 'admin.dom_col_host'},
