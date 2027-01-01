@@ -146,6 +146,25 @@ Good to know:
 - For very old lines you may see "Password not available". Set a new password
   in the form; the links then appear.
 
+### The web player
+
+Customers can also watch in the browser, with the username and password of their
+line. Besides live channels, TV guide, movies and series it offers:
+
+- **Continue watching**: the titles begun, at the top of **Movies** and
+  **Series**. The positions follow the line to other devices with the web player.
+- **Playback speed** for movies, episodes and catch-up, from 0.5× to 2×.
+- **Next episode**: at the end of an episode the next one starts after
+  10 seconds, also across seasons. **Play now** skips the wait, **Cancel** stops it.
+- **More like this** and, when the title has one, **Trailer** (opens YouTube in a
+  new tab) on a title's page. Movies and series for adults are never suggested
+  next to others, and none while they are locked.
+- **From the start** for the programme on air, on channels with catch-up.
+- **Channel numbers**: type the number, the channel plays after a moment or with
+  Enter. **L** goes back to the last channel.
+- Keys on the keyboard, headset and lock screen: play, pause, next episode or
+  channel. **?** or **Keyboard shortcuts** in the menu lists all keys.
+
 ---
 
 ## 5. Special cases: test lines and MAG lines
