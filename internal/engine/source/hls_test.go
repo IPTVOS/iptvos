@@ -87,14 +87,21 @@ all.ts
 	}
 
 	for _, c := range []struct{ body, want string }{
-		{"#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:2,\na.m4s\n", "EXT-X-MAP"},
-		{"#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\na.m4s\n", "fMP4"},
+		{"#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES-CTR,URI=\"k\"\n#EXT-X-MAP:URI=\"i.mp4\"\n#EXTINF:2,\na.m4s\n", "SAMPLE-AES-CTR"},
 		{"#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"k\"\n#EXTINF:2,\na.ts\n", "SAMPLE-AES"},
 	} {
 		_, m, err := parsePlaylist([]byte(c.body), base)
 		if err != nil || !strings.Contains(m.refuse, c.want) {
 			t.Errorf("%q: refuse %q, err %v", c.body, m.refuse, err)
 		}
+	}
+	_, m, err = parsePlaylist([]byte("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\nold.ts\n#EXT-X-MAP:URI=\"init.mp4\",BYTERANGE=\"700@20\"\n#EXTINF:2,\na.m4s\n#EXTINF:2,\nb.m4s\n"), base)
+	if err != nil || m.refuse != "" || m.segs[0].init != nil || m.segs[1].init == nil || m.segs[2].init != m.segs[1].init ||
+		m.segs[1].init.id() != "https://cdn/live/init.mp4 20 700" {
+		t.Fatalf("EXT-X-MAP: %+v, %v", m, err)
+	}
+	if _, _, err := parsePlaylist([]byte("#EXTM3U\n#EXT-X-MAP:BYTERANGE=\"1@0\"\n"), base); err == nil {
+		t.Fatal("EXT-X-MAP without URI: no error")
 	}
 	if _, _, err := parsePlaylist([]byte("<html>"), base); err != errNotPlaylist {
 		t.Fatalf("not a playlist: %v", err)
@@ -297,9 +304,9 @@ func TestHLSDeadAndFailures(t *testing.T) {
 			t.Fatalf("%v, want dead", err)
 		}
 	})
-	t.Run("fmp4 refused", func(t *testing.T) {
+	t.Run("fmp4 without map", func(t *testing.T) {
 		segs := genSegs(g, 3)
-		segs[0].Data = append([]byte("\x00\x00\x00\x18ftypiso6"), make([]byte, 100)...)
+		segs[0].Data = avSeg(0)
 		h := &tstest.HLS{Segs: segs, Window: 3, Initial: 3, Target: 1, Start: time.Now(), Ended: true}
 		srv := httptest.NewServer(h)
 		defer srv.Close()

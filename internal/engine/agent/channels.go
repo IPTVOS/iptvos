@@ -177,6 +177,7 @@ func sameStream(x, y channel.Config) bool {
 	x.Pools, y.Pools = nil, nil         // where the connection comes from (slots.go)
 	x.Fingerprint, y.Fingerprint = false, false
 	x.Race, y.Race = false, false
+	x.LeavePoor, y.LeavePoor = false, false
 	if x.Direct() && y.Direct() && sameDirect(x, y) { // they read the first source only
 		x.Sources, y.Sources = nil, nil
 	}
@@ -209,7 +210,7 @@ func (a *Agent) mainChannels() []channel.Config {
 func fromUplink(list []uplink.Channel) []channel.Config {
 	out := make([]channel.Config, 0, len(list))
 	for _, c := range list {
-		cfg := channel.Config{ID: c.ID, Num: c.Num, AllStreams: c.AllStreams, Fingerprint: c.Fingerprint, Race: c.Race, Settings: record.Settings{Record: c.Record,
+		cfg := channel.Config{ID: c.ID, Num: c.Num, AllStreams: c.AllStreams, Fingerprint: c.Fingerprint, Race: c.Race, LeavePoor: c.LeavePoor, Settings: record.Settings{Record: c.Record,
 			TimeshiftDays: c.TimeshiftDays, MinuteDelay: c.MinuteDelay, DelayFallback: c.DelayFallback},
 			Options: channel.Options{GenPTS: c.GenPTS, NativeFrames: c.NativeFrames, Probesize: c.Probesize, LLOD: c.LLOD,
 				DirectSource: c.DirectSource, DirectStream: c.DirectStream, FPSRestart: c.FPSRestart, FPSThreshold: c.FPSThreshold,

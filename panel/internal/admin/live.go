@@ -201,6 +201,7 @@ type connectionView struct {
 	UserAgent  string `json:"user_agent"`
 	Created    string `json:"created"`
 	Bytes      int64  `json:"bytes"`
+	Skips      int    `json:"skips,omitempty"`   // pieces the viewer's connection was too slow for (MPEG-TS)
 	Preview    bool   `json:"preview,omitempty"` // admin preview, not a line connection
 	Country    string `json:"country,omitempty"` // ISO code from GeoIP
 	ISP        string `json:"isp,omitempty"`     // network (ASN organisation)

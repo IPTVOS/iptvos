@@ -187,7 +187,7 @@ are part of the page's address, so a filtered view can be bookmarked or sent.
 | **IP address** | Flag, address and the internet provider below |
 | **Client** | The player (user agent). The tooltip shows the full text. |
 | **Since** | How long the connection has been open |
-| **Data sent** | What the server has sent to this connection so far |
+| **Data sent** | What the server has sent to this connection so far. Below it, **jumps**: how often the viewer's connection was too slow, so that the picture jumped ahead (MPEG-TS only) |
 
 The newest connections are at the top, 50 per page; the pager offers 25, 50,
 100 and 250. **Disconnect** is the icon at the end of each row.

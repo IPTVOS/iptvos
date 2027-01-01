@@ -38,6 +38,7 @@ type LiveSession struct {
 	Started    time.Time
 	Bytes      int64
 	UserAgent  string
+	Skips      int  // pieces its connection was too slow for (MPEG-TS)
 	Preview    bool // a staff preview (PreviewLine), not a line's viewer
 
 	vod  uint64 // the VOD title number (0: live)
@@ -86,7 +87,7 @@ func (e *Engine) sessions(now time.Time) []LiveSession {
 				continue
 			}
 			ls := LiveSession{Server: id, ServerName: name, Session: s.Session, Line: int64(s.Line), IP: s.IP, Started: s.Started,
-				Bytes: s.Bytes, UserAgent: s.UserAgent, Preview: s.Line == PreviewLine, peer: s.Peer, idle: s.Idle, arch: s.Archive}
+				Bytes: s.Bytes, Skips: s.Skips, UserAgent: s.UserAgent, Preview: s.Line == PreviewLine, peer: s.Peer, idle: s.Idle, arch: s.Archive}
 			if s.Channel&uplink.VODChannel(0) != 0 {
 				ls.vod = s.Channel &^ uplink.VODChannel(0)
 				switch n := int64(ls.vod); {

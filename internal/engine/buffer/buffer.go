@@ -1,13 +1,16 @@
 // Package buffer is a channel's output buffer: the packets from the last
 // start point (the PAT before a keyframe) to now, plus the GOP before it for
-// one window after each new start point. Packets live in fixed pages that are reused, so
+// one window after each new start point, and longer while a reader that holds
+// its place is behind (Reader.Hold). Packets live in fixed pages that are reused, so
 // a running channel does not allocate per packet. One writer, many readers.
 package buffer
 
 import (
 	"context"
 	"errors"
+	"math"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/ts"
@@ -51,6 +54,96 @@ type Buffer struct {
 	earlyLag   time.Duration // how far behind early readers began
 	earlyUntil time.Time     // until then a reader that far behind is not cut off
 	now        func() time.Time
+
+	lag      time.Duration // Lag: how far a holding reader may be behind
+	spare    *Spare
+	holding  map[*Reader]struct{}
+	behind   int64     // the farthest position of a holding reader, as of behindAt (nobody: math.MaxInt64)
+	behindAt time.Time // zero: read it again
+	held     int64     // bytes kept only for readers that are behind, counted in spare
+}
+
+// Spare is the memory all buffers of a server may use together for readers
+// that fell behind. Nobody waits for it: when it is used up, a reader that
+// fell behind jumps to the newest start point as it would without Lag.
+type Spare struct {
+	max  int64
+	used atomic.Int64
+}
+
+// NewSpare returns a Spare of max bytes.
+func NewSpare(max int64) *Spare { return &Spare{max: max} }
+
+// Used is what the buffers hold of it now.
+func (s *Spare) Used() int64 { return s.used.Load() }
+
+// behindEvery is how often the positions of the holding readers are looked
+// at. They only move on, so an older look keeps more, never too little.
+const behindEvery = 100 * time.Millisecond
+
+// Lag has the buffer keep what a reader that holds its place (Reader.Hold)
+// has still to read, up to d behind and within the byte limit and spare
+// (nil: no limit of its own). It costs nothing while every reader keeps up.
+// Call it before the first Append.
+func (b *Buffer) Lag(d time.Duration, spare *Spare) {
+	b.mu.Lock()
+	b.lag, b.spare = d, spare
+	b.mu.Unlock()
+}
+
+// Held is the memory kept only for readers that are behind (part of Bytes).
+func (b *Buffer) Held() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return int(b.held)
+}
+
+// setHeld books n bytes kept for readers that are behind; false: spare has
+// no room for more.
+func (b *Buffer) setHeld(n int64) bool {
+	d := n - b.held
+	if d == 0 {
+		return true
+	}
+	if b.spare != nil {
+		if b.spare.used.Add(d) > b.spare.max && d > 0 {
+			b.spare.used.Add(-d)
+			return false
+		}
+	}
+	b.held = n
+	return true
+}
+
+// keepBehind moves keep, the oldest start point to keep, back to the one
+// the farthest holding reader still needs.
+func (b *Buffer) keepBehind(keep int) int {
+	if len(b.holding) == 0 || b.lag <= 0 {
+		b.setHeld(0)
+		return keep
+	}
+	now := b.now()
+	if b.behindAt.IsZero() || now.Sub(b.behindAt) >= behindEvery {
+		b.behind, b.behindAt = math.MaxInt64, now
+		for r := range b.holding {
+			if r.seq >= b.first { // else it lost its place already
+				b.behind = min(b.behind, r.seq)
+			}
+		}
+	}
+	base := b.starts[keep].seq
+	old := keep
+	for old > 0 && b.starts[old].seq > b.behind && now.Sub(b.starts[old-1].at) <= b.lag &&
+		int(b.next-b.starts[old-1].seq)*ts.PacketSize <= b.maxBytes {
+		old--
+	}
+	for ; old < keep; old++ { // what spare has room for
+		if b.setHeld((base - b.starts[old].seq) * ts.PacketSize) {
+			return old
+		}
+	}
+	b.setHeld(0)
+	return keep
 }
 
 // New returns a buffer that keeps the newest GOP, the GOP before it for
@@ -135,6 +228,9 @@ func (b *Buffer) evict() {
 	for keep < len(b.starts)-1 && int(b.next-b.starts[keep].seq)*ts.PacketSize > b.maxBytes {
 		keep++
 	}
+	if keep > 0 || b.held > 0 {
+		keep = b.keepBehind(keep)
+	}
 	if keep > 0 {
 		b.starts = append(b.starts[:0], b.starts[keep:]...)
 	}
@@ -216,6 +312,7 @@ func (b *Buffer) Close() {
 		pagePool.Put(p)
 	}
 	b.pages = nil
+	b.setHeld(0)
 }
 
 // Bytes is the memory the buffer holds.
@@ -244,6 +341,39 @@ type Reader struct {
 	b     *Buffer
 	seq   int64
 	Skips int // times the reader fell behind and jumped to the newest start
+}
+
+// Hold has the buffer keep what r has not read yet while r is behind
+// (Buffer.Lag): a player whose connection pauses for a few seconds goes on
+// where it was. Call it right after the reader was made, and release when
+// nobody reads it any more.
+func (r *Reader) Hold() (release func()) {
+	b := r.b
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.lag <= 0 || b.closed {
+		return func() {}
+	}
+	if b.holding == nil {
+		b.holding = map[*Reader]struct{}{}
+	}
+	b.holding[r] = struct{}{}
+	b.behindAt = time.Time{}
+	return func() {
+		b.mu.Lock()
+		delete(b.holding, r)
+		b.letGo()
+		b.mu.Unlock()
+	}
+}
+
+// letGo gives back what was kept for a reader that left or caught up, now
+// and not with the next packet: a source may be silent for long.
+func (b *Buffer) letGo() {
+	b.behindAt = time.Time{}
+	if b.held > 0 && !b.closed {
+		b.evict()
+	}
 }
 
 // NewReader returns a reader at the newest start point; ok is false when
@@ -355,6 +485,9 @@ func (r *Reader) read(ctx context.Context, dst []byte, idle time.Duration, marke
 			copy(dst[n:], (*r.b.pages[idx])[off:off+run*ts.PacketSize])
 			n += run * ts.PacketSize
 			r.seq += int64(run)
+		}
+		if r.b.held > 0 && r.seq == r.b.next {
+			r.b.letGo()
 		}
 		wait := r.b.notify
 		r.b.mu.Unlock()

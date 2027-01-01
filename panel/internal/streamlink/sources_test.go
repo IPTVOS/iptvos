@@ -297,7 +297,7 @@ func TestFirstAgentsKeepDisabled(t *testing.T) {
 	}
 }
 
-func TestMayRace(t *testing.T) {
+func TestMayBeside(t *testing.T) {
 	provs := map[int64]sourceProvider{1: {MaxConn: 1}, 2: {}}
 	src := func(list ...uplink.Source) uplink.Channel { return uplink.Channel{Sources: list} }
 	pooled, known, free, none := uplink.Source{Provider: 1, Pool: true}, uplink.Source{Provider: 1}, uplink.Source{Provider: 2}, uplink.Source{}
@@ -310,8 +310,11 @@ func TestMayRace(t *testing.T) {
 		"pooled": {src(pooled, pooled), true}, "no limit": {src(free, none), true}, "one source": {src(free), false},
 		"a limit nobody enforces": {src(free, known), false}, "of a later backup": {src(free, none, known), true}, "direct": {direct, false},
 	} {
-		if got := mayRace(c.ch, provs); got != c.want {
+		if got := mayBeside(c.ch, provs, 2); got != c.want {
 			t.Errorf("%s: %v", name, got)
 		}
+	}
+	if mayBeside(src(free, none, known), provs, 3) {
+		t.Error("a later backup with a limit nobody enforces may be opened beside")
 	}
 }

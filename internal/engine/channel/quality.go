@@ -77,8 +77,9 @@ type keySeen struct {
 // qualityMeter is written by the channel's run goroutine only (packet,
 // restart, jumped); Quality reads it from any goroutine.
 type qualityMeter struct {
-	raw bool             // the output carries the source's own timestamps (Direct Source): jumps are seen here
-	now func() time.Time // the clock (tests)
+	span time.Duration    // the window (QualityWindow; tests shorten it)
+	raw  bool             // the output carries the source's own timestamps (Direct Source): jumps are seen here
+	now  func() time.Time // the clock (tests)
 
 	// tables
 	patSec, pmtSec ts.Section
@@ -102,6 +103,10 @@ type qualityMeter struct {
 	prevGOP, curGOP []uint64
 
 	// the window
+	windows     int // ended since restart
+	winFrames   int // video frames in the last ended one
+	winCompared int // … and how many of them could be compared with the GOP before
+	wCompared   int
 	winFrom     time.Time
 	wFrames     int
 	wMatch      int
@@ -135,7 +140,7 @@ type qualityMeter struct {
 }
 
 func newQualityMeter(raw bool) *qualityMeter {
-	m := &qualityMeter{raw: raw, now: time.Now, keys: map[uint64]keySeen{}}
+	m := &qualityMeter{span: QualityWindow, raw: raw, now: time.Now, keys: map[uint64]keySeen{}}
 	m.fh.SetSeed(qualitySeed)
 	return m
 }
@@ -268,8 +273,11 @@ func (m *qualityMeter) endFrame(now time.Time) {
 		m.wOther++
 		m.wOtherBytes += int64(m.fsize)
 	}
-	if i := len(m.curGOP); i < len(m.prevGOP) && m.prevGOP[i] == h {
-		m.wMatch++
+	if i := len(m.curGOP); i < len(m.prevGOP) {
+		m.wCompared++
+		if m.prevGOP[i] == h {
+			m.wMatch++
+		}
 	}
 	if len(m.curGOP) < maxGOP {
 		m.curGOP = append(m.curGOP, h)
@@ -332,7 +340,7 @@ func (m *qualityMeter) tick(now time.Time) {
 		return
 	}
 	took := now.Sub(m.winFrom)
-	if took < QualityWindow {
+	if took < m.span {
 		return
 	}
 	frozen := false
@@ -356,6 +364,8 @@ func (m *qualityMeter) tick(now time.Time) {
 	m.frozen = frozen
 	m.silent = m.silentRun >= silentWindows
 	m.mu.Unlock()
+	m.windows++
+	m.winFrames, m.winCompared, m.wCompared = m.wFrames, m.wCompared, 0
 	m.winFrom = now
 	m.wFrames, m.wMatch, m.wKeys, m.wKeyBytes, m.wOther, m.wOtherBytes = 0, 0, 0, 0, 0, 0
 	m.wAudioBytes, m.wAudio = 0, false
@@ -397,7 +407,8 @@ func (m *qualityMeter) joint() {
 func (m *qualityMeter) restart() {
 	m.inFrame, m.haveDTS, m.deciding = false, false, false
 	m.prevGOP, m.curGOP = m.prevGOP[:0], m.curGOP[:0]
-	m.winFrom = time.Time{}
+	m.winFrom, m.windows = time.Time{}, 0
+	m.winFrames, m.winCompared, m.wCompared = 0, 0, 0
 	m.wFrames, m.wMatch, m.wKeys, m.wKeyBytes, m.wOther, m.wOtherBytes = 0, 0, 0, 0, 0, 0
 	m.wAudioBytes, m.wAudio, m.silentRun, m.loopHit = 0, false, 0, 0
 	m.firstVideo.Store(0)

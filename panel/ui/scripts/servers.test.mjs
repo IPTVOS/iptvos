@@ -2,7 +2,7 @@
 // The Servers list's addresses and resource bars and the server page's helpers (src/lib/serverPage.ts, #145).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { NIC_IGNORE, cardBusyBps, chartRows, countriesOf, issueFixKey, mainIP, nicBusy, nicPct, nicSpeed, parseMbps, rateTick, resourceBars, sendingBps, seriesNow, sortDisks, vodUse } from '../src/lib/serverPage.ts';
+import { NIC_IGNORE, cardBusyBps, chartRows, countriesOf, issueFixKey, mainIP, nicBusy, nicPct, nicSpeed, parseASNs, parseMbps, preferList, rateTick, resourceBars, sendingBps, seriesNow, sortDisks, vodUse } from '../src/lib/serverPage.ts';
 
 const host = (extra = {}) => ({ cpu_pct: 37.4, cores: 8, mem_used: 3e9, mem_total: 12e9, uptime_s: 3600, net_in_bps: 50e6, net_out_bps: 800e6, ...extra });
 
@@ -197,4 +197,14 @@ test("a certificate error's next step: Caddy's on Main, the panel's elsewhere", 
   assert.equal(issueFixKey({ kind: 'cert_failed' }, 'main'), 'admin.srv_iss_cert_failed_main_fix');
   assert.equal(issueFixKey({ kind: 'cert_failed' }, 'lb'), 'admin.srv_iss_cert_failed_fix');
   assert.equal(issueFixKey({ kind: 'cert_expiring' }, 'main'), 'admin.srv_iss_cert_expiring_fix');
+});
+
+test('which viewers a server prefers', () => {
+  assert.equal(preferList({}), null);
+  assert.equal(preferList({ prefer_mode: '', prefer_countries: null, prefer_asns: null }), null);
+  assert.deepEqual(preferList({ prefer_mode: 'only', prefer_countries: ['DE', 'AT'], prefer_asns: [64500, 64501] }),
+    { short: 'DE, AT, AS64500 +1', all: 'DE, AT, AS64500, AS64501' });
+  assert.deepEqual(parseASNs(' as64500, 64501;AS64500 '), [64500, 64501]);
+  assert.deepEqual(parseASNs(''), []);
+  for (const bad of ['DE', 'AS', '0', 'AS4294967296', '-5', '1.5']) assert.equal(parseASNs(bad), null, bad);
 });

@@ -58,6 +58,11 @@ type Server struct {
 	// ProxyDirect (#191): viewers may come to it directly when none of
 	// its proxy servers can take them.
 	ProxyDirect bool `json:"proxy_direct"`
+	// Which viewers it prefers (prefer.go): "" everybody, "prefer" or
+	// "only" those from the countries and networks (ASN).
+	PreferMode      string   `json:"prefer_mode"`
+	PreferCountries []string `json:"prefer_countries"`
+	PreferASNs      []int64  `json:"prefer_asns"`
 }
 
 // Server states.
@@ -73,7 +78,8 @@ type db struct{ pool *pgxpool.Pool }
 
 const serverCols = `id, name, play_url, relay_addr, capacity, status, cert_fp, hmac_key_enc, enrolled_at, created_at, last_report_at,
 	agent_version, protocol, viewers, sessions, channels_running, draining, role, ssh_host, ssh_port, ssh_host_key, ssh_key_first_use,
-	max_mbps, nic_mbps, drain, address_distribution, proxy_direct`
+	max_mbps, nic_mbps, drain, address_distribution, proxy_direct,
+	prefer_mode, prefer_countries, prefer_asns`
 
 func scanServer(row pgx.Row) (Server, error) {
 	var s Server
@@ -81,7 +87,7 @@ func scanServer(row pgx.Row) (Server, error) {
 	err := row.Scan(&id, &s.Name, &s.PlayURL, &s.RelayAddr, &s.Capacity, &s.Status, &s.CertFP, &s.HMACEnc, &s.EnrolledAt, &s.CreatedAt,
 		&s.LastReportAt, &s.AgentVersion, &s.Protocol, &s.Viewers, &s.Sessions, &s.ChannelsRunning, &s.Draining,
 		&s.Role, &s.SSHHost, &s.SSHPort, &s.SSHHostKey, &s.SSHKeyFirstUse, &s.MaxMbps, &s.NICMbps, &s.Drain,
-		&s.AddressDist, &s.ProxyDirect)
+		&s.AddressDist, &s.ProxyDirect, &s.PreferMode, &s.PreferCountries, &s.PreferASNs)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, errNotFound
 	}

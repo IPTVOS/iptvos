@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -47,10 +46,28 @@ type hlsSegment struct {
 	seq  int64
 	uri  *url.URL
 	dur  time.Duration
-	disc bool    // EXT-X-DISCONTINUITY before it, or segments are missing before it
-	key  *hlsKey // nil: not encrypted
-	off  int64   // byte range start (EXT-X-BYTERANGE)
-	size int64   // byte range length; -1: the whole resource
+	disc bool     // EXT-X-DISCONTINUITY before it, or segments are missing before it
+	key  *hlsKey  // nil: not encrypted
+	off  int64    // byte range start (EXT-X-BYTERANGE)
+	size int64    // byte range length; -1: the whole resource
+	init *hlsInit // EXT-X-MAP; nil: none
+}
+
+// hlsInit is the media initialization section (EXT-X-MAP) of a segment.
+type hlsInit struct {
+	uri  *url.URL
+	off  int64
+	size int64   // -1: the whole resource
+	key  *hlsKey // the EXT-X-KEY in force at the tag
+}
+
+// id tells initialization sections apart.
+func (i *hlsInit) id() string {
+	s := fmt.Sprintf("%s %d %d", i.uri, i.off, i.size)
+	if i.key != nil {
+		s += fmt.Sprintf(" %s %x", i.key.uri, i.key.iv)
+	}
+	return s
 }
 
 // hlsMedia is a media playlist.
@@ -59,7 +76,7 @@ type hlsMedia struct {
 	seq    int64         // EXT-X-MEDIA-SEQUENCE of the first segment
 	segs   []hlsSegment
 	ended  bool   // EXT-X-ENDLIST
-	refuse string // why the playlist cannot be read (fMP4, an encryption other than AES-128)
+	refuse string // why the playlist cannot be read (an encryption other than AES-128)
 }
 
 // maxPlaylist bounds a playlist body.
@@ -85,6 +102,7 @@ func parsePlaylist(body []byte, base *url.URL) ([]hlsVariant, *hlsMedia, error) 
 		haveInf  bool
 		disc     bool
 		key      *hlsKey
+		init     *hlsInit
 		rangeLen int64 = -1
 		rangeOff int64 // -1: continues the previous range of the same URI
 	)
@@ -114,7 +132,7 @@ func parsePlaylist(body []byte, base *url.URL) ([]hlsVariant, *hlsMedia, error) 
 			if !haveInf {
 				continue // a URI without EXTINF: not a segment
 			}
-			s := hlsSegment{seq: m.seq + int64(len(m.segs)), uri: u, dur: dur, disc: disc, key: key, size: -1}
+			s := hlsSegment{seq: m.seq + int64(len(m.segs)), uri: u, dur: dur, disc: disc, key: key, init: init, size: -1}
 			if rangeLen >= 0 {
 				s.off, s.size = rangeOff, rangeLen
 			}
@@ -200,8 +218,20 @@ func parsePlaylist(body []byte, base *url.URL) ([]hlsVariant, *hlsMedia, error) 
 				}
 			}
 		case "#EXT-X-MAP":
-			if m.refuse == "" {
-				m.refuse = "fMP4/CMAF segments (EXT-X-MAP) are not supported yet; only MPEG-TS segments"
+			a := hlsAttrs(val)
+			u, err := base.Parse(a["URI"])
+			if a["URI"] == "" || err != nil {
+				return nil, nil, errors.New("EXT-X-MAP without a usable URI")
+			}
+			init = &hlsInit{uri: u, size: -1, key: key}
+			if r := a["BYTERANGE"]; r != "" {
+				n, o, _ := strings.Cut(r, "@")
+				if init.size, err = strconv.ParseInt(n, 10, 64); err == nil && o != "" {
+					init.off, err = strconv.ParseInt(o, 10, 64)
+				}
+				if err != nil || init.size <= 0 || init.off < 0 {
+					return nil, nil, fmt.Errorf("bad EXT-X-MAP BYTERANGE %q", r)
+				}
 			}
 		case "#EXT-X-ENDLIST":
 			m.ended = true
@@ -232,14 +262,6 @@ func parsePlaylist(body []byte, base *url.URL) ([]hlsVariant, *hlsMedia, error) 
 			s.off = ends[k]
 		}
 		ends[k] = s.off + s.size
-	}
-	for _, s := range m.segs {
-		if m.refuse == "" && isFMP4Path(s.uri.Path) {
-			m.refuse = "fMP4/CMAF segments (" + path.Ext(s.uri.Path) + ") are not supported yet; only MPEG-TS segments"
-		}
-		if m.refuse == "" && isPackedAudioPath(s.uri.Path) {
-			m.refuse = "packed audio segments (" + path.Ext(s.uri.Path) + ", raw audio with ID3) are not supported; only MPEG-TS segments"
-		}
 	}
 	if m.target <= 0 {
 		for _, s := range m.segs { // no EXT-X-TARGETDURATION: the longest segment
@@ -272,24 +294,6 @@ func groupAudio(all []*hlsRendition, group string) *hlsRendition {
 		}
 	}
 	return first
-}
-
-// isPackedAudioPath tells a packed audio segment (raw AAC, MP3, AC-3,
-// E-AC-3 with an ID3 timestamp) by its extension.
-func isPackedAudioPath(p string) bool {
-	switch strings.ToLower(path.Ext(p)) {
-	case ".aac", ".mp3", ".ac3", ".ec3", ".eac3":
-		return true
-	}
-	return false
-}
-
-func isFMP4Path(p string) bool {
-	switch strings.ToLower(path.Ext(p)) {
-	case ".mp4", ".m4s", ".m4v", ".m4a", ".cmfv", ".cmfa":
-		return true
-	}
-	return false
 }
 
 // hlsAttrs parses an attribute list: NAME=value,NAME="quoted, value".

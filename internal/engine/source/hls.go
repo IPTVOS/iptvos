@@ -20,8 +20,11 @@ package source
 //     read and a media sequence that went back (a restarted packager) are
 //     joints: the sink gets an empty batch, which the channel joins like a
 //     new session
-//   - fMP4/CMAF segments, SAMPLE-AES and packed audio are refused (dead)
-//     with the reason
+//   - fMP4/CMAF segments (EXT-X-MAP) and packed audio (raw AAC, MP3, AC-3,
+//     E-AC-3 after an ID3 tag) are written as MPEG-TS here (hls_remux.go);
+//     a segment's format is told by its first bytes
+//   - SAMPLE-AES, common encryption (DRM) and other codecs in fMP4 are
+//     refused (dead) with the reason
 //   - the packets go out in real time by their PCR (at most hlsLead ahead),
 //     so a downloaded segment is not one burst; up to hlsQueueBytes are
 //     read ahead, which bridges the next segment's request
@@ -38,6 +41,7 @@ package source
 //     the address that answered
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/aes"
@@ -52,6 +56,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/ts"
@@ -211,6 +216,8 @@ type hlsSession struct {
 
 	keysMu sync.Mutex
 	keys   map[string][]byte // AES-128 keys by URI (both tracks)
+
+	remuxed atomic.Bool // segments that are not MPEG-TS were read (deliver)
 }
 
 // liveSegments is how many segments before the live edge a session
@@ -240,6 +247,15 @@ type hlsTrack struct {
 	ended   bool          // EXT-X-ENDLIST: nothing more will come
 	target  time.Duration // of the newest playlist
 	wake    chan struct{}
+
+	// the producer's own
+	remux     *hlsRemux // for segments that are not MPEG-TS
+	initID    string    // the EXT-X-MAP initData is from
+	initData  []byte
+	joints    int           // joints of this track so far
+	starts    *videoStarts  // with an audio rendition (both tracks)
+	wantStart bool          // the video's next first picture goes to starts
+	lead      time.Duration // how far after the video's first segment the audio's first one starts
 }
 
 func (s *hlsSession) track(u *url.URL, audio bool) *hlsTrack {
@@ -288,6 +304,9 @@ func (r *Reader) runHLS(ctx context.Context, spec Spec, stall func() time.Durati
 	if audio != nil {
 		a = s.track(audio.url, true)
 		a.startAt(audio.media, behind)
+		a.lead = audioLead(video.media, audio.media, behind, a.queue)
+		v.starts = &videoStarts{ch: make(chan struct{})}
+		a.starts, v.wantStart = v.starts, true
 	}
 	depth := max(4, hlsQueueBytes/(batchN*ts.PacketSize))
 	vch := make(chan hlsChunk, depth)
@@ -587,6 +606,24 @@ func (t *hlsTrack) startAt(m *hlsMedia, behind time.Duration) {
 	}
 }
 
+// audioLead is how far after the video's first queued segment the audio's
+// starts, by the playlists: from their starts when both are ended or begin
+// at the same media sequence number, else from their live edges. behind is
+// how much video is queued.
+func audioLead(video, audio *hlsMedia, behind time.Duration, queue []hlsSegment) time.Duration {
+	length := func(segs []hlsSegment) (d time.Duration) {
+		for _, s := range segs {
+			d += s.dur
+		}
+		return d
+	}
+	lead := behind - length(queue)
+	if video.ended && audio.ended || video.seq == audio.seq {
+		lead += length(audio.segs) - length(video.segs)
+	}
+	return lead
+}
+
 // sameWindow tells whether a playlist whose media sequence went back is an
 // older copy of the last one (a cache or a second server that lags): the
 // segments both have are the same (URI and duration). Then it is not
@@ -805,8 +842,18 @@ func (t *hlsTrack) produce(out chan<- hlsChunk) error {
 			}
 			return &Error{Kind: KindTransient, Err: errors.New("the playlist ended (EXT-X-ENDLIST)")}
 		}
-		if seg.disc && sent && !s.send(out, hlsChunk{joint: true}) {
-			return nil
+		if seg.disc {
+			t.initID, t.initData = "", nil // a restarted packager may write another one there
+			if t.remux != nil {
+				t.remux.reset()
+			}
+		}
+		if seg.disc && sent {
+			if !s.send(out, hlsChunk{joint: true}) {
+				return nil
+			}
+			t.joints++
+			t.wantStart = t.starts != nil && !t.audio
 		}
 		if !t.audio && !s.send(out, hlsChunk{start: true, seq: seg.seq}) {
 			return nil
@@ -828,7 +875,7 @@ func (t *hlsTrack) produce(out chan<- hlsChunk) error {
 			if errors.As(err, &se) {
 				e.Status = se.Status
 				if se.Kind == KindDead { // a refused format, a missing key
-					e.Kind = KindDead
+					e.Kind, e.Err = KindDead, fmt.Errorf("%s %d: %w", what, seg.seq, err)
 				}
 			}
 			s.fail(e)
@@ -886,68 +933,161 @@ func (s *hlsSession) key(k *hlsKey, target time.Duration) ([]byte, error) {
 	return b, nil
 }
 
-// segment downloads one segment into out; started: packets of it were sent.
-func (t *hlsTrack) segment(seg hlsSegment, out chan<- hlsChunk) (started bool, err error) {
+// hlsBody is the body of a segment or initialization section, decrypted.
+type hlsBody struct {
+	*bufio.Reader
+	timedOut chan struct{} // closed: the network was silent too long
+	idle     time.Duration
+	close    func()
+}
+
+// failed turns a read error into the reason the body could not be read.
+func (b *hlsBody) failed(err error) error {
+	select {
+	case <-b.timedOut:
+		return &Error{Kind: KindTransient, Err: fmt.Errorf("no data for %v", b.idle)}
+	default:
+		return err
+	}
+}
+
+// fetch requests a resource or a byte range of it (size -1: all of it).
+func (t *hlsTrack) fetch(u *url.URL, off, size int64, key *hlsKey, seq int64) (*hlsBody, error) {
 	s := t.s
 	target := t.targetNow()
 	var block cipher.Block
-	if seg.key != nil {
-		k, err := s.key(seg.key, target)
+	if key != nil {
+		k, err := s.key(key, target)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 		block, _ = aes.NewCipher(k)
 	}
 	rng := ""
-	if seg.size >= 0 {
-		rng = fmt.Sprintf("bytes=%d-%d", seg.off, seg.off+seg.size-1)
+	if size >= 0 {
+		rng = fmt.Sprintf("bytes=%d-%d", off, off+size-1)
 	}
-	resp, err := s.get(s.ctx, seg.uri, rng)
+	resp, err := s.get(s.ctx, u, rng)
 	if err != nil {
 		var e *Error
 		if errors.As(err, &e) && e.Kind == KindDead { // a missing segment is a stall, not a dead source
 			e.Kind = KindTransient
 		}
-		return false, err
+		return nil, err
 	}
-	defer resp.Body.Close()
 	idle := max(target, hlsMinIdle)
-	timedOut := make(chan struct{})
+	hb := &hlsBody{timedOut: make(chan struct{}), idle: idle}
 	var once sync.Once
-	watch := time.AfterFunc(idle, func() { once.Do(func() { close(timedOut) }); resp.Body.Close() })
-	defer watch.Stop()
+	watch := time.AfterFunc(idle, func() { once.Do(func() { close(hb.timedOut) }); resp.Body.Close() })
+	hb.close = func() { watch.Stop(); resp.Body.Close() }
 	var body io.Reader = &idleReader{r: resp.Body, t: watch, idle: idle}
-	if seg.size >= 0 {
-		if resp.StatusCode != http.StatusPartialContent && seg.off > 0 {
-			if _, err := io.CopyN(io.Discard, body, seg.off); err != nil {
-				return false, &Error{Kind: KindTransient, Err: err}
+	if size >= 0 {
+		if resp.StatusCode != http.StatusPartialContent && off > 0 {
+			if _, err := io.CopyN(io.Discard, body, off); err != nil {
+				hb.close()
+				return nil, &Error{Kind: KindTransient, Err: err}
 			}
 		}
-		body = io.LimitReader(body, seg.size)
+		body = io.LimitReader(body, size)
 	}
 	if block != nil {
-		iv := seg.key.iv
+		iv := key.iv
 		if iv == nil {
 			iv = make([]byte, 16)
-			binary.BigEndian.PutUint64(iv[8:], uint64(seg.seq))
+			binary.BigEndian.PutUint64(iv[8:], uint64(seq))
 		}
 		body = &cbcReader{r: body, mode: cipher.NewCBCDecrypter(block, iv)}
 	}
+	hb.Reader = bufio.NewReaderSize(body, 32*1024)
+	return hb, nil
+}
 
-	buf := make([]byte, 64*1024)
-	have, checked := 0, false
-	for {
-		n, rerr := body.Read(buf[have:])
-		have += n
-		if !checked && (have >= 12 || rerr != nil) {
-			checked = true
-			if why := notTS(buf[:have]); why != "" {
-				if t.audio {
-					why = "audio rendition: " + why
-				}
-				return false, &Error{Kind: KindDead, Err: errors.New(why)}
+// initSection returns the bytes of a segment's EXT-X-MAP (kept until
+// another one comes, or a joint).
+func (t *hlsTrack) initSection(seg hlsSegment) ([]byte, error) {
+	id := seg.init.id()
+	if t.initID == id {
+		return t.initData, nil
+	}
+	read := func(key *hlsKey) ([]byte, error) {
+		b, err := t.fetch(seg.init.uri, seg.init.off, seg.init.size, key, seg.seq)
+		if err != nil {
+			return nil, err
+		}
+		defer b.close()
+		data, err := io.ReadAll(io.LimitReader(b, remuxMaxMoov+1))
+		if err != nil {
+			return nil, segErr(b.failed(err))
+		}
+		if len(data) > remuxMaxMoov {
+			return nil, &Error{Kind: KindTransient, Err: errors.New("an EXT-X-MAP section over 4 MB")}
+		}
+		return data, nil
+	}
+	data, err := read(nil)
+	if err != nil {
+		return nil, err
+	}
+	// the key in force at the tag covers the section too (RFC 8216 4.3.2.5),
+	// but packagers leave it in the clear: only what is neither MP4 nor
+	// MPEG-TS is decrypted
+	clearTS := len(data) >= ts.PacketSize && data[0] == ts.SyncByte && (len(data) == ts.PacketSize || data[ts.PacketSize] == ts.SyncByte)
+	if seg.init.key != nil && !clearTS && sniffSegment(data, false) != segMP4 {
+		if data, err = read(seg.init.key); err != nil {
+			return nil, err
+		}
+	}
+	t.initID, t.initData = id, data
+	return data, nil
+}
+
+// segment downloads one segment into out; started: packets of it were sent.
+func (t *hlsTrack) segment(seg hlsSegment, out chan<- hlsChunk) (started bool, err error) {
+	s := t.s
+	var initData []byte
+	if seg.init != nil {
+		if initData, err = t.initSection(seg); err != nil {
+			return false, err
+		}
+	}
+	body, err := t.fetch(seg.uri, seg.off, seg.size, seg.key, seg.seq)
+	if err != nil {
+		return false, err
+	}
+	defer body.close()
+	head, _ := body.Peek(16) // (an error comes again with the next read)
+	if format := sniffSegment(head, seg.init != nil && sniffSegment(initData, false) == segMP4); format != segTS {
+		s.remuxed.Store(true)
+		m := t.remuxer(out)
+		if format == segMP4 && seg.init != nil && m.initKey != seg.init.id() {
+			err = m.setInit(seg.init.id(), initData)
+		}
+		if err == nil {
+			err = m.segment(format, body.Reader, max(seg.off, 0))
+			started = m.sent
+		}
+		if err != nil {
+			if s.ctx.Err() != nil {
+				return started, s.ctx.Err()
+			}
+			err = segErr(body.failed(err))
+			var e *Error
+			if t.audio && errors.As(err, &e) && e.Kind == KindDead {
+				e.Err = fmt.Errorf("audio rendition: %w", e.Err)
 			}
 		}
+		return started, err
+	}
+
+	r := io.Reader(body)
+	if len(initData) > 0 && initData[0] == ts.SyncByte { // MPEG-TS with its PAT and PMT in EXT-X-MAP
+		r = io.MultiReader(bytes.NewReader(initData), body)
+	}
+	buf := make([]byte, 64*1024)
+	have := 0
+	for {
+		n, rerr := r.Read(buf[have:])
+		have += n
 		start := 0
 		for start < have && !(buf[start] == ts.SyncByte && (start+ts.PacketSize >= have || buf[start+ts.PacketSize] == ts.SyncByte)) {
 			start++
@@ -956,7 +1096,7 @@ func (t *hlsTrack) segment(seg hlsSegment, out chan<- hlsChunk) (started bool, e
 		data := buf[start : start+whole*ts.PacketSize]
 		for len(data) > 0 {
 			k := min(len(data)/ts.PacketSize, s.batchN)
-			if !s.send(out, hlsChunk{b: append(GetBatch(s.batchN), data[:k*ts.PacketSize]...)}) {
+			if !t.batch(out, append(GetBatch(s.batchN), data[:k*ts.PacketSize]...)) {
 				return started, s.ctx.Err()
 			}
 			started = true
@@ -964,44 +1104,104 @@ func (t *hlsTrack) segment(seg hlsSegment, out chan<- hlsChunk) (started bool, e
 		}
 		have = copy(buf, buf[start+whole*ts.PacketSize:have])
 		if rerr != nil {
-			select {
-			case <-timedOut:
-				return started, &Error{Kind: KindTransient, Err: fmt.Errorf("no data for %v", idle)}
-			default:
-			}
 			if rerr == io.EOF {
-				if !started {
-					return false, &Error{Kind: KindTransient, Err: errors.New("the segment has no MPEG-TS packets")}
+				select {
+				case <-body.timedOut:
+				default:
+					if !started {
+						return false, &Error{Kind: KindTransient, Err: errors.New("the segment has no MPEG-TS packets")}
+					}
+					return started, nil
 				}
-				return started, nil
 			}
 			if s.ctx.Err() != nil {
 				return started, s.ctx.Err()
 			}
-			var e *Error
-			if errors.As(rerr, &e) {
-				return started, e
-			}
-			return started, &Error{Kind: KindTransient, Err: rerr}
+			return started, segErr(body.failed(rerr))
 		}
 	}
 }
 
-// notTS names a segment format that is not MPEG-TS, from its first bytes.
-func notTS(b []byte) string {
-	if len(b) > 0 && b[0] == ts.SyncByte {
-		return ""
-	}
-	if bytes.HasPrefix(b, []byte("ID3")) {
-		return "packed audio segments (raw AAC/MP3 with ID3) are not supported; only MPEG-TS segments"
-	}
-	if len(b) >= 8 {
-		switch string(b[4:8]) {
-		case "ftyp", "styp", "moof", "sidx", "moov":
-			return "fMP4/CMAF segments are not supported yet; only MPEG-TS segments"
+// remuxer is the track's converter for segments that are not MPEG-TS.
+func (t *hlsTrack) remuxer(out chan<- hlsChunk) *hlsRemux {
+	if t.remux == nil {
+		t.remux = newHLSRemux(t.s.ctx, t.s.batchN, func(b []byte) bool { return t.batch(out, b) })
+		if t.audio {
+			t.remux.guess = t.guessStart
 		}
 	}
-	return ""
+	return t.remux
+}
+
+// batch hands packets on. The video track of a session with an audio
+// rendition notes when its first picture is shown (videoStarts).
+func (t *hlsTrack) batch(out chan<- hlsChunk, b []byte) bool {
+	if t.starts != nil && t.wantStart {
+		for i := 0; i+ts.PacketSize <= len(b); i += ts.PacketSize {
+			p := b[i : i+ts.PacketSize]
+			if !ts.PUSI(p) {
+				continue
+			}
+			pts, _, ok := ts.PESTimes(p)
+			if pay := ts.Payload(p); ok && pay[3]&0xF0 == 0xE0 {
+				t.starts.add(pts)
+				t.wantStart = false
+				break
+			}
+		}
+	}
+	return t.s.send(out, hlsChunk{b: b})
+}
+
+// videoStarts is when the video track's first picture is shown, at the
+// start of the session and after each of its joints: where packed audio
+// without a timestamp is put.
+type videoStarts struct {
+	mu  sync.Mutex
+	pts []int64
+	ch  chan struct{} // closed and replaced with every start
+}
+
+func (v *videoStarts) add(pts int64) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.pts = append(v.pts, pts)
+	close(v.ch)
+	v.ch = make(chan struct{})
+}
+
+// wait returns the n-th start, waiting for it at most d.
+func (v *videoStarts) wait(ctx context.Context, n int, d time.Duration) (int64, bool) {
+	tm := time.NewTimer(d)
+	defer tm.Stop()
+	for {
+		v.mu.Lock()
+		if n < len(v.pts) {
+			defer v.mu.Unlock()
+			return v.pts[n], true
+		}
+		ch := v.ch
+		v.mu.Unlock()
+		select {
+		case <-ch:
+		case <-tm.C:
+			return 0, false
+		case <-ctx.Done():
+			return 0, false
+		}
+	}
+}
+
+// guessStart is the time of an audio rendition's first frame when its
+// packed segments have no timestamp (RFC 8216 demands one): the video's
+// first picture, moved by how far the playlists put the two first segments
+// apart. It is as good as the playlists' alignment.
+func (t *hlsTrack) guessStart() (int64, bool) {
+	at, ok := t.starts.wait(t.s.ctx, t.joints, smallTimeout(t.targetNow()))
+	if t.joints == 0 {
+		at += int64(t.lead / time.Millisecond * 90)
+	}
+	return at, ok
 }
 
 // idleReader re-arms the watchdog t (which closes the body) around every
@@ -1069,6 +1269,9 @@ func (c *cbcReader) Read(p []byte) (int, error) {
 // closed or the session ends.
 func (s *hlsSession) deliver(in <-chan hlsChunk, sink func([]byte)) {
 	var p hlsPacer
+	// fMP4 timelines often start at 0, which puts the first PCR and DTS just
+	// before the 33-bit wrap: then the whole session goes out 10 s later
+	shift, decided := int64(0), false
 	t := time.NewTimer(time.Hour)
 	t.Stop()
 	defer t.Stop()
@@ -1089,13 +1292,27 @@ func (s *hlsSession) deliver(in <-chan hlsChunk, sink func([]byte)) {
 			continue
 		case c.joint:
 			p = hlsPacer{}
+			shift, decided = 0, false
 			sink(GetBatch(1))
 			continue
 		}
 		b := c.b
 		from := 0
 		for i := 0; i < len(b); i += ts.PacketSize {
-			pcr, ok := ts.PCR(b[i : i+ts.PacketSize])
+			pkt := b[i : i+ts.PacketSize]
+			pcr, ok := ts.PCR(pkt)
+			if ok && !decided {
+				decided = true
+				if s.remuxed.Load() && pcr > ts.TimeMask-rtspPTSBase {
+					shift = rtspPTSBase
+				}
+			}
+			if shift != 0 {
+				ts.ShiftPCR(pkt, shift)
+				if ts.PUSI(pkt) {
+					ts.ShiftPES(pkt, shift)
+				}
+			}
 			if !ok {
 				continue
 			}

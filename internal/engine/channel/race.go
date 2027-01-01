@@ -19,6 +19,12 @@ import (
 var ErrLostRace = errors.New("another source plays")
 
 type racingKey struct{}
+type startingKey struct{}
+
+// Starting tells a Runner whose session is Racing that the main source is
+// connecting right now, so that it has its provider connection first. Not set
+// for a source opened beside one that plays badly (swap.go).
+func Starting(ctx context.Context) bool { return ctx.Value(startingKey{}) != nil }
 
 // Racing tells a Runner that the session is the backup beside a main source
 // that is slow to start (Returning is true as well).

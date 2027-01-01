@@ -318,6 +318,10 @@ type Channel struct {
 	// is opened beside it. Main sets it only where a second connection
 	// breaks no provider's limit; an older agent leaves it alone.
 	Race bool `json:"race,omitempty"`
+	// LeavePoor: a source whose picture stands still or whose sound is gone
+	// is left for a better one. Main sets it under the same conditions, for
+	// all of the channel's sources.
+	LeavePoor bool `json:"leave_poor,omitempty"`
 }
 
 // Source is one of a channel's sources, in order (the first is the primary).
@@ -643,6 +647,9 @@ type ReportSession struct {
 	// QuietMS (protocol 27): how long ago its player asked last (live HLS).
 	// Main tells by it which channel of an address was left, before Idle does.
 	QuietMS int64 `json:"quiet_ms,omitempty"`
+	// Skips: how often its connection was too slow for the channel, so that it
+	// lost a piece (MPEG-TS, since the connection began). Additive.
+	Skips int `json:"skips,omitempty"`
 }
 
 // Overshare is a viewer admitted over the share while Main was away. Only

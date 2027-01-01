@@ -202,6 +202,9 @@ func New(cfg Config, t channel.Timing, log *slog.Logger) *Agent {
 		log = slog.Default()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
+	if t.Spare == nil { // a quarter of the buffers' budget for viewers that are behind
+		t.Spare = buffer.NewSpare(int64(cfg.BufferBudgetMB) << 20 / 4)
+	}
 	a := &Agent{ctx: ctx, cancel: cancel, log: log, rd: source.NewReader(), timing: t,
 		adm:       admission.New(admission.Budget{MaxChannels: cfg.MaxChannels, BufferBytes: int64(cfg.BufferBudgetMB) << 20}),
 		StartWait: 8 * time.Second, GapClose: 30 * time.Second, WriteTimeout: 30 * time.Second,
@@ -424,7 +427,9 @@ func (a *Agent) channel(id string) (*channel.Channel, error) {
 		default:
 		}
 		u.Channels++
-		u.BufferBytes += max(int64(c.BufferBytes()), a.adm.PerChannel())
+		// what is kept for viewers that are behind refuses no channel: it has
+		// its own limit and is gone within seconds
+		u.BufferBytes += max(int64(c.BufferBytes()-c.HeldBytes()), a.adm.PerChannel())
 	}
 	if err := a.adm.Admit(u); err != nil {
 		a.refused.Add(1)
@@ -561,6 +566,7 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 	}
 	bp := readBufs.Get().(*[]byte)
 	defer readBufs.Put(bp)
+	skips := -1 // none reported yet: a new connection counts from 0
 	for {
 		n, err := rd.Read(ctx, *bp, a.GapClose)
 		if err != nil {
@@ -570,6 +576,10 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 				a.handOffTS(w, r, id, pass)
 			}
 			return
+		}
+		if rd.Skips != skips {
+			skips = rd.Skips
+			a.lb.noteSkips(sid, skips)
 		}
 		if write((*bp)[:n]) != nil {
 			return

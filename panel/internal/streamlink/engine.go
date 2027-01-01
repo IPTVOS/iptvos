@@ -53,6 +53,7 @@ import (
 const (
 	settingDist   = "engine_distribution"
 	settingBridge = "engine_bridge_minutes" // K-251: how long a server's viewers play on without the panel (0–10)
+	settingPoor   = "engine_leave_poor"     // "off": a source with a still picture or without its sound goes on playing
 	settingRace   = "engine_early_backup"   // "off": a channel's sources are always tried one after the other
 )
 
@@ -130,6 +131,9 @@ type Options struct {
 	// ASN maps a public address to its network (number and name; the
 	// panel's GeoIP ASN database): the reach watch (#193). Nil: countries only.
 	ASN func(ip string) (int64, string)
+	// GeoReady tells whether the country and the network database are
+	// loaded (prefer.go). Nil: what Country and ASN say.
+	GeoReady func() (country, network bool)
 
 	// The load balancers' own updates (agentupdate.go, #181):
 	// AutoUpdateAgents tells whether they follow the panel's version (the
@@ -224,6 +228,7 @@ type Engine struct {
 	dist        string
 	bridge      int                  // minutes (settingBridge)
 	noRace      bool                 // settingRace is off
+	noPoor      bool                 // settingPoor is off
 	provOff     []ChannelRef         // live channels whose sources are all of disabled providers: they do not run (sources.go), but on agents before backupsProtocol
 	noServer    []int64              // live channels with no server in their list: they do not run (#188, plan.go)
 	snapshot    map[int64]lineInfo   // the lines of the last build
@@ -312,6 +317,8 @@ type Engine struct {
 	ports portProbes // their play ports from outside (serverissues.go)
 	ipc   ipCerts    // certificates for IP-only load balancers (ipcert.go)
 	reach reachState // viewers and starts by country and network (reach.go, #193)
+
+	groupCursors map[groupKey]*seed.Cursor // the cursors where the servers' rules apply (prefer.go); mu
 }
 
 type lbLive struct {
@@ -573,6 +580,10 @@ func (e *Engine) refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	poorS, err := e.d.setting(ctx, settingPoor, "on")
+	if err != nil {
+		return err
+	}
 	if err := e.d.ensureFirstAddresses(ctx); err != nil {
 		return err
 	}
@@ -638,6 +649,9 @@ func (e *Engine) refresh(ctx context.Context) error {
 	e.dist = dist
 	if off := raceS == "off"; e.noRace != off {
 		e.noRace, e.dirty = off, true // the channel lists are made again
+	}
+	if off := poorS == "off"; e.noPoor != off {
+		e.noPoor, e.dirty = off, true
 	}
 	if e.bridge != bridge {
 		e.bridge = bridge
@@ -1035,7 +1049,7 @@ func (e *Engine) Build(ctx context.Context) error {
 	}
 	e.mu.Lock()
 	e.lineOwner, e.parents = lineOwner, parents
-	prev, noRace := e.snapshot, e.noRace
+	prev, noRace, noPoor := e.snapshot, e.noRace, e.noPoor
 	e.snapshot, e.dirty, e.lastBuild = snap, false, now
 	e.mu.Unlock()
 	revoke := map[uint64]time.Time{}
@@ -1070,7 +1084,8 @@ func (e *Engine) Build(ctx context.Context) error {
 		var place []int
 		ch.Sources, place, off = channelSources(c, c.Playout.list(0), provs, pooled)
 		applyOptions(&ch, c.Opts)
-		ch.Race = !noRace && mayRace(ch, provs)
+		ch.Race = !noRace && mayBeside(ch, provs, 2)
+		ch.LeavePoor = !noPoor && mayBeside(ch, provs, len(ch.Sources))
 		first := ch.Sources
 		if !isPlayout(c.Source) {
 			old := firstChannelSources(c, pooled)
@@ -1563,7 +1578,8 @@ func (e *Engine) PreviewURL(ctx context.Context, ip string, ch int64) (string, e
 
 // issue checks the line's limit (old: the sessions the viewer takes the
 // place of, replaceSessions), picks a server of the channel (only that
-// one when only is not 0) and signs a viewer token for it (e.mu held).
+// one when only is not 0, whatever viewers it prefers) and signs a viewer
+// token for it (e.mu held).
 func (e *Engine) issue(lineID int64, maxConn int, ip string, ch int64, only uint32, now time.Time, archive ...bool) (lb uint32, tok string, old []sessionRef, limited bool, err error) {
 	if e.moved() { // this panel moved to another server (#147): no viewers here
 		return 0, "", nil, false, ErrMovedAway
@@ -1589,6 +1605,8 @@ func (e *Engine) issue(lineID int64, maxConn int, ip string, ch int64, only uint
 	// channel's order
 	chID := chanID(ch)
 	country, who := e.viewerOf(lineID, addr, false).country, viewerFor(ln, addr, ch)
+	from := e.placeOfViewer(lineID, country, addr)
+	from.free = from.free || only != 0
 	var targets []seed.Target
 	for _, id := range e.orders[chID] {
 		if (only != 0 && id != only) || !e.servable(id, chID, now) || !e.reachable(id, country, now) {
@@ -1614,16 +1632,10 @@ func (e *Engine) issue(lineID int64, maxConn int, ip string, ch int64, only uint
 	if dist == "" {
 		dist = seed.Distribution(e.dist)
 	}
-	cur := e.cursors[uint64(ch)]
-	if cur == nil {
-		cur = &seed.Cursor{}
-		e.cursors[uint64(ch)] = cur
-	}
-	pick, ok := seed.Pick(dist, targets, cur)
+	lb, ok := e.pickServer(dist, targets, uint64(ch), from)
 	if !ok {
 		return 0, "", nil, false, ErrNoServer
 	}
-	lb = uint32(lbNum(pick))
 	return lb, e.sign(ln, ch, lb, addr, now, archive...), old, false, nil
 }
 
@@ -1868,9 +1880,10 @@ func (e *Engine) unsaid(id uint32, asked time.Time) bool {
 // that he left it (e.mu held).
 func (e *Engine) placeMayFree(ln uint64, addr netip.Addr, ch int64, asked, now time.Time) bool {
 	chID, ip := chanID(ch), addr.String()
+	from := e.placeOfViewer(int64(ln), e.viewerOf(int64(ln), addr, false).country, addr)
 	return slices.ContainsFunc(e.orders[chID], func(id uint32) bool {
 		l, limit := e.live[id], e.servers[id].Capacity
-		return limit > 0 && e.servable(id, chID, now) && l.rep.Protocol >= idleProtocol && e.unsaid(id, asked) &&
+		return limit > 0 && e.servable(id, chID, now) && e.takes(id, from) && l.rep.Protocol >= idleProtocol && e.unsaid(id, asked) &&
 			slices.ContainsFunc(l.rep.Sessions, func(s uplink.ReportSession) bool {
 				return s.Line == ln && s.IP == ip && !s.Idle && !isTitle(s.Channel) && !e.ended(s.Session, now)
 			}) && e.viewersBeside(id, viewerFor(ln, addr, ch), nil, now) == limit
@@ -2170,6 +2183,9 @@ type Settings struct {
 	// EarlyBackup: a channel whose main source sends nothing at its start
 	// opens the first backup beside it, where a provider connection is free.
 	EarlyBackup bool `json:"early_backup"`
+	// LeavePoor: a channel whose picture stands still or whose sound is gone
+	// changes to the next source that is better, under the same condition.
+	LeavePoor bool `json:"leave_poor"`
 }
 
 // SettingsIn changes settings; nil fields stay as they are.
@@ -2177,13 +2193,14 @@ type SettingsIn struct {
 	Distribution  *string `json:"distribution"`
 	BridgeMinutes *int    `json:"bridge_minutes"`
 	EarlyBackup   *bool   `json:"early_backup"`
+	LeavePoor     *bool   `json:"leave_poor"`
 }
 
 // GetSettings returns the settings.
 func (e *Engine) GetSettings() Settings {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return Settings{Distribution: e.dist, LinkURL: e.mainURL, BridgeMinutes: e.bridge, EarlyBackup: !e.noRace}
+	return Settings{Distribution: e.dist, LinkURL: e.mainURL, BridgeMinutes: e.bridge, EarlyBackup: !e.noRace, LeavePoor: !e.noPoor}
 }
 
 // SetSettings changes the settings; a new bridge reaches every connected
@@ -2209,12 +2226,15 @@ func (e *Engine) SetSettings(ctx context.Context, in SettingsIn) error {
 			return err
 		}
 	}
-	if in.EarlyBackup != nil {
+	for key, on := range map[string]*bool{settingRace: in.EarlyBackup, settingPoor: in.LeavePoor} {
+		if on == nil {
+			continue
+		}
 		v := "off"
-		if *in.EarlyBackup {
+		if *on {
 			v = "on"
 		}
-		if err := e.d.setSetting(ctx, settingRace, v); err != nil {
+		if err := e.d.setSetting(ctx, key, v); err != nil {
 			return err
 		}
 	}

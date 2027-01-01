@@ -100,7 +100,7 @@ func TestRecordingOnTimeshiftServer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	src := httptest.NewServer(tstest.Serve(&tstest.Gen{}, -1, 4*time.Millisecond))
+	src := httptest.NewServer(tstest.Serve(&tstest.Gen{}, -1, testFrame))
 	t.Cleanup(src.Close)
 	slug := fmt.Sprintf("rec-%d", time.Now().UnixNano()%1e9)
 	var ch int64
@@ -255,7 +255,7 @@ func TestRecordingDefaultsToSourceServer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	src := httptest.NewServer(tstest.Serve(&tstest.Gen{}, -1, 4*time.Millisecond))
+	src := httptest.NewServer(tstest.Serve(&tstest.Gen{}, -1, testFrame))
 	t.Cleanup(src.Close)
 	slug := fmt.Sprintf("recdef-%d", time.Now().UnixNano()%1e9)
 	var ch int64
@@ -276,6 +276,11 @@ func TestRecordingDefaultsToSourceServer(t *testing.T) {
 	}
 }
 
+// testFrame is the pause after each of a source's frames (25 a second): faster
+// than real time, but not so fast that the source reader holds it back for
+// more than a second, which these tests' recordings take for a stop.
+const testFrame = 12 * time.Millisecond
+
 // TestCatchupFollowsTheArchive: the timeshift role moves from l2 to l1 while
 // l2 stays up (#31). The archive does not move: l2 keeps what it recorded
 // and serves it, and the panel sends a catch-up whose start lies in l2's
@@ -292,7 +297,7 @@ func TestCatchupFollowsTheArchive(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	src := httptest.NewServer(tstest.Serve(&tstest.Gen{}, -1, 4*time.Millisecond))
+	src := httptest.NewServer(tstest.Serve(&tstest.Gen{}, -1, testFrame))
 	t.Cleanup(src.Close)
 	slug := fmt.Sprintf("recmove-%d", time.Now().UnixNano()%1e9)
 	var ch int64

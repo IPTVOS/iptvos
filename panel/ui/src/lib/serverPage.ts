@@ -29,6 +29,31 @@ export interface ServerDetail {
   // Main only: its viewers' address while its list is empty, the panel's own address, Caddy's certificates seen
   default?: string; panel_url?: string; certs_known?: boolean;
   proxies?: ProxyView[]; fronts?: FrontView[]; proxy_traffic?: ProxyTraffic | null;
+  // the GeoIP databases that are loaded: without one a rule by country or provider cannot be checked
+  geo_country?: boolean; geo_asn?: boolean;
+}
+/** Which viewers a server takes (panel/internal/streamlink/prefer.go): everybody, some first, only some. */
+export type PreferMode = '' | 'prefer' | 'only';
+export interface PreferOf { prefer_mode?: PreferMode; prefer_countries?: string[] | null; prefer_asns?: number[] | null }
+/** The most countries, and the most providers, one rule names. */
+export const PREFER_MAX = 50;
+
+/** Who a server prefers, as codes ("DE", "AS64500"), and the first of them in short ("DE, AT, FR +2"); null: everybody. */
+export function preferList(s: PreferOf): { short: string; all: string } | null {
+  if (!s.prefer_mode) return null;
+  const list = [...(s.prefer_countries ?? []), ...(s.prefer_asns ?? []).map((n) => `AS${n}`)];
+  return { short: list.slice(0, 3).join(', ') + (list.length > 3 ? ` +${list.length - 3}` : ''), all: list.join(', ') };
+}
+
+/** AS numbers as typed ("AS64500, 64501"), each once; null: one is not an AS number. */
+export function parseASNs(raw: string): number[] | null {
+  const out: number[] = [];
+  for (const p of raw.split(/[\s,;]+/).filter(Boolean)) {
+    const n = /^(as)?\d{1,10}$/i.test(p) ? Number(p.replace(/^as/i, '')) : 0;
+    if (n < 1 || n > 4294967295) return null;
+    if (!out.includes(n)) out.push(n);
+  }
+  return out;
 }
 /** A server's link to the panel (panel/internal/streamlink/linkhealth.go). */
 export interface LinkHealth {

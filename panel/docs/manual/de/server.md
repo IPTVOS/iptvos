@@ -59,7 +59,7 @@ keine Antwort, wird die Zeile gelb („seit 23 s keine Aktualisierung“).
 | Spalte | Inhalt |
 |---|---|
 | (Griff) | Eine Zeile ziehen ändert die Reihenfolge (Abschnitt 2.1). |
-| **Server** | Ein Punkt für den Status (zeigst du darauf, siehst du das Wort, siehe unten), der Name und darunter „Load Balancer“ (Main: „Server dieses Panels“) oder, wenn der Server nicht verbunden ist, sein Status („Wartet auf Registrierung“); dann der Host, wenn er nicht die Adresse in **IP-Adresse** ist (der SSH-Host, sonst der Host der Wiedergabe-Adresse). Ein gelbes Warnzeichen nach dem Namen heißt, der Server braucht Aufmerksamkeit; zeigst du darauf, siehst du warum („Braucht Aufmerksamkeit: CPU, Datenträger /srv zu 97 % voll“). Rot ist das Zeichen, wenn einer seiner Fehler kritisch ist (Abschnitt 2.2). |
+| **Server** | Ein Punkt für den Status (zeigst du darauf, siehst du das Wort, siehe unten), der Name und darunter „Load Balancer“ (Main: „Server dieses Panels“) oder, wenn der Server nicht verbunden ist, sein Status („Wartet auf Registrierung“); dann der Host, wenn er nicht die Adresse in **IP-Adresse** ist (der SSH-Host, sonst der Host der Wiedergabe-Adresse). Hat ein Server **Bevorzugte Zuschauer**, stehen auch sie dort („bevorzugt DE, AT“, „nur AS64500“; Abschnitt 6.2). Ein gelbes Warnzeichen nach dem Namen heißt, der Server braucht Aufmerksamkeit; zeigst du darauf, siehst du warum („Braucht Aufmerksamkeit: CPU, Datenträger /srv zu 97 % voll“). Rot ist das Zeichen, wenn einer seiner Fehler kritisch ist (Abschnitt 2.2). |
 | **IP-Adresse** | Die erste öffentliche Adresse des Servers, mit „+{n}“, wenn er mehr hat; darunter Flagge und Ländercode (zeigst du auf den Code, siehst du den Namen des Landes) oder „privat“ für eine Adresse, die nur in seinem Netz erreichbar ist. Zeigst du auf die Zelle, siehst du alle Adressen. Ein Server, der noch keine Adressen gemeldet hat, zeigt seinen SSH-Host, sonst den Host seiner Wiedergabe-Adresse. |
 | **Zuschauer** | Zuschauer auf diesem Server, von Kanälen, Catch-up, Filmen und Episoden; andere Server, die Kanäle von ihm beziehen, zählen nicht; ein Balken gegen **Max. Zuschauer** und darunter „von {max}“ oder „kein Limit“. |
 | **Netzwerk** | „↑ {gesendet} ↓ {empfangen}“ pro Sekunde (M: Mbit/s, G: Gbit/s); ein Balken gegen die **Geschwindigkeit der Netzwerkkarte** und darunter „{Anteil}% · {Geschwindigkeit}“ oder „Kartengeschwindigkeit nicht gesetzt“. |
@@ -482,6 +482,48 @@ mit deinem Fingerabdruck verglichen und gespeichert hat (Abschnitt 4). Ändern k
 Installationsbefehl hinzugefügter Server zeigt „Mit dem Installationsbefehl
 hinzugefügt: das Panel hat keinen SSH-Zugang.“
 
+#### Bevorzugte Zuschauer
+
+In der Karte **Bevorzugte Zuschauer** darunter legst du fest, für welche
+Zuschauer dieser Server da ist, nach Land oder Anbieter ihrer Adresse. Beides
+schlägt das Panel in seinen GeoIP-Datenbanken nach. **Nimmt** hat drei
+Möglichkeiten:
+
+| Auswahl | Wirkung |
+|---|---|
+| **Alle** | Keine Regel (Vorgabe): Es entscheidet allein die Zuschauerverteilung. |
+| **Bevorzugt** | „Zuschauer von dort kommen zuerst hierher, solange der Server Platz hat, sonst auf einen anderen. Alle anderen kommen nur, wenn kein anderer Server sie annehmen kann.“ |
+| **Nur** | „Zuschauer von dort kommen zuerst hierher, sonst niemand: Was nur auf solchen Servern läuft, spielt für andere nicht. Hier aufgezeichnetes Catch-up und Minute Delay spielen für alle.“ |
+
+Bei **Bevorzugt** und **Nur** gibst du mindestens eines von beiden an, höchstens
+je 50:
+
+- **Länder**: Wähle sie aus der Liste.
+- **Anbieter (AS-Nummern)**: die Nummern ihrer Netze, durch Kommas getrennt, zum
+  Beispiel `AS64500, AS64501`. Unter **IP prüfen** (Kapitel
+  [Sicherheit](./sicherheit.md)) siehst du die Nummer zu jeder Adresse.
+
+Ein Zuschauer passt, wenn eines davon auf ihn zutrifft. In welcher Reihenfolge
+die Server gefragt werden, steht in Abschnitt 7. Beispiel: „LB Frankfurt“
+bevorzugt Deutschland und Österreich, „LB Istanbul“ die Türkei. Ein Zuschauer aus
+Wien bekommt Frankfurt, und Istanbul nur, wenn Frankfurt voll oder nicht
+erreichbar ist.
+
+Gut zu wissen:
+
+- Eine Adresse, die die GeoIP-Datenbank nicht kennt (zum Beispiel ein Gerät in
+  deinem eigenen Netz), passt zu keiner Regel.
+- Solange eine GeoIP-Datenbank nicht geladen ist, sagt dir das die Karte, und die
+  Regel sperrt niemanden aus: **Nur** nimmt dann auch Zuschauer, die kein anderer
+  Server annehmen kann.
+- Auch Filme und Episoden folgen der Regel. Einen Titel aus einer Playlist, den
+  keiner seiner Server für einen Zuschauer spielen darf, leitet das Panel selbst
+  weiter.
+- Wer schon schaut, bleibt, wo er ist. Vorschauen des Teams beachten die Regel
+  nicht.
+- Ein Proxy-Server hat diese Karte nicht: Es zählt die Regel des Stream-Servers
+  dahinter.
+
 ### 6.3 Prozesse
 
 „Was jetzt auf diesem Server läuft: Kanäle, Prozesse und Importe. Alle 5
@@ -517,7 +559,12 @@ Für jeden neuen Zuschauer wählt das Panel einen Stream-Server so:
 2. Davon nur die Server, die verbunden sind, sich in den letzten 15 Sekunden
    gemeldet haben, nicht geleert werden (Abschnitt 6.2) und noch nicht mit
    ihrer **Max. Bandbreite** senden.
-3. Unter ihnen entscheidet die **Zuschauerverteilung** des Kanals, sonst die
+3. Haben Server **Bevorzugte Zuschauer** (Abschnitt 6.2), werden sie in dieser
+   Reihenfolge gefragt: zuerst die für den Anbieter des Zuschauers, dann die für
+   sein Land, dann die für alle, zuletzt die, die andere Zuschauer bevorzugen. Die
+   nächste Gruppe bekommt den Zuschauer nur, wenn jeder Server der vorigen voll
+   ist. Ein Server, der **Nur** andere Zuschauer nimmt, wird nicht gefragt.
+4. Unter ihnen entscheidet die **Zuschauerverteilung** des Kanals, sonst die
    unter **Einstellungen › Streaming** (Abschnitt 8):
    - **Nach freier Kapazität** (Vorgabe): Je mehr Platz ein Server bis zu
      seinen **Max. Zuschauer** hat, desto mehr neue Zuschauer bekommt er; ein

@@ -146,7 +146,7 @@ func (a *Agent) openSlot(ctx context.Context, ch string, spec source.Spec, sid s
 	}
 	// a backup beside the main source: with both at one provider the main
 	// source has its connection first, or the two would share one slot
-	if channel.Racing(ctx) && len(cfg.Sources) > 0 && !s.using(names) {
+	if channel.Starting(ctx) && len(cfg.Sources) > 0 && !s.using(names) {
 		if p, ok := cfg.Pooled(cfg.Sources[0]); ok && p == prov {
 			s.mu.Unlock()
 			return spec, nil, channel.ErrNoConnection
