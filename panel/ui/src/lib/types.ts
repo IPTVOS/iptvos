@@ -22,6 +22,9 @@ export interface User {
   admin_notes?: string;
   /** Movies and series on the stream servers: how the line's devices get them (staff only). */
   vod_mode?: 'auto' | 'direct' | 'variant';
+  /** The language of films and series the line prefers ('' = its bouquets'), and how its players list a title that is there in several ('' = the panel's setting). */
+  vod_language?: string;
+  vod_listing?: '' | 'each' | 'work';
   has_password: boolean;
   adult_mode: AdultMode;
   adult_pin_set: boolean;
@@ -332,7 +335,17 @@ export interface Bouquet {
   stream_ids?: number[];
   category_ids?: number[];
   library_ids?: number[];
+  /** The content language of its films and series ('' = none). */
+  vod_language?: string;
 }
+
+/** One version of a film or series: a title of its own (GET /api/admin/titles/{id}/work). */
+export interface TitleVersion {
+  id: number; title: string; year: number | null; library_id: number; library: string;
+  language: string; audio_langs: string[]; sub_langs: string[]; resolution: number; hdr: boolean;
+  sources: number; episodes: number; primary: boolean; hand: '' | 'joined';
+}
+export interface TitleWork { id: number; tmdb_id: number | null; hand: '' | 'joined' | 'separate' | 'undone'; versions: TitleVersion[] }
 
 export interface ImportGroup {
   name: string;
@@ -736,6 +749,7 @@ export interface SettingsValues {
   epg_auto_map: boolean;
   default_adult_mode: 'allow' | 'pin' | 'hide';
   default_content_language: string; // '' = the library's language
+  vod_listing: 'each' | 'work'; // a film in several languages: every language its own entry, or one per title
   portal_name: string;
   portal_logo: string;
   portal_color: string;
