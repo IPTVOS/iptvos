@@ -4491,7 +4491,7 @@
   "account.sf_terms": "AGB",
   "account.sf_privacy": "Datenschutz",
   "account.sf_imprint": "Impressum",
-  "account.sf_order_msg": "Hallo, ich möchte bestellen: {plan} – {price} {currency}",
+  "account.sf_order_msg": "Hallo, ich möchte bestellen: {plan} – {price}",
   "account.sf_order_whatsapp": "Per WhatsApp bestellen",
   "account.sf_order_telegram": "Per Telegram bestellen",
   "account.sf_order_via_title": "Bestellen",

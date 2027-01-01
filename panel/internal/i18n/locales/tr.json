@@ -4491,7 +4491,7 @@
   "account.sf_terms": "Şartlar",
   "account.sf_privacy": "Gizlilik",
   "account.sf_imprint": "Künye",
-  "account.sf_order_msg": "Merhaba, sipariş vermek istiyorum: {plan} – {price} {currency}",
+  "account.sf_order_msg": "Merhaba, sipariş vermek istiyorum: {plan} – {price}",
   "account.sf_order_whatsapp": "WhatsApp ile sipariş ver",
   "account.sf_order_telegram": "Telegram ile sipariş ver",
   "account.sf_order_via_title": "Sipariş",

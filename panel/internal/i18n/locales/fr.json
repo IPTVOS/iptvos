@@ -4491,7 +4491,7 @@
   "account.sf_terms": "Conditions",
   "account.sf_privacy": "Confidentialité",
   "account.sf_imprint": "Mentions légales",
-  "account.sf_order_msg": "Bonjour, je souhaite commander : {plan} – {price} {currency}",
+  "account.sf_order_msg": "Bonjour, je souhaite commander : {plan} – {price}",
   "account.sf_order_whatsapp": "Commander par WhatsApp",
   "account.sf_order_telegram": "Commander par Telegram",
   "account.sf_order_via_title": "Commande",
