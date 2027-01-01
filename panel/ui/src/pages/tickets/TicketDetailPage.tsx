@@ -1,6 +1,7 @@
 import { HostFlag } from '../../components/HostFlag';
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle, ArrowLeft, ArrowUpRight, CheckCircle2, ChevronDown, ChevronRight, Clock, ExternalLink, Globe, History, KeyRound, RotateCcw,
   ShieldOff, Tv, User,
@@ -11,7 +12,7 @@ import { useBackToList } from '../../lib/backToList';
 import { useAuth } from '../../lib/auth';
 import { fmtDate, fmtRelative } from '../../lib/format';
 import {
-  apiForm, fmtDuration, minutesLeft, useSavedReplies, useTicketMeta, useTicketMutation, useTicketView, type LineContext, type Ticket, type TicketStatus, type TicketView,
+  apiForm, fmtDuration, minutesLeft, useSavedReplies, useTicketMeta, useTicketMutation, useTicketRefresh, useTicketView, type LineContext, type Ticket, type TicketStatus, type TicketView,
 } from '../../lib/tickets';
 import { Stars, RateBox } from './Rating';
 import { Alert, Badge, Button, buttonClass, Card, CardBody, CardHeader, Checkbox, Field, Input, Select, Skeleton, Textarea, useToast } from '../../components/ui';
@@ -239,6 +240,8 @@ const denialTone = (r: string) => (r === 'wrong_password' || r === 'max_connecti
 function LineCard({ ctx, snapshot, ticket, actions }: { ctx: LineContext; snapshot?: LineContext; ticket: Ticket; actions: boolean }) {
   const { t, lang } = useI18n();
   const toast = useToast();
+  const qc = useQueryClient();
+  const refresh = useTicketRefresh();
   const [then, setThen] = useState(false);
   const c = then && snapshot?.line ? snapshot : ctx;
   const l = c.line;
@@ -247,6 +250,8 @@ function LineCard({ ctx, snapshot, ticket, actions }: { ctx: LineContext; snapsh
     try {
       await api('PATCH', `/api/admin/lines/${l.id}`, body);
       await log(action);
+      refresh(ticket.id);
+      for (const k of ['users', 'line', 'stats', 'dashboard']) qc.invalidateQueries({ queryKey: [k] });
       toast(t('admin.saved'));
     } catch (e) { toast((e as Error).message, 'error'); }
   };
