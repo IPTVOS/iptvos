@@ -49,7 +49,7 @@ func TestPublicRoutes(t *testing.T) {
 		Domains: &domains.Service{},
 	}
 	h := Public(d)
-	for _, path := range []string{"/api/v1/lines/7", "/api/v1/ping", "/api/v1/lines/7/extend"} {
+	for _, path := range []string{"/api/v1/lines/7", "/api/v1/ping", "/api/v1/lines/7/nothing"} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest("POST", path, nil))
 		if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"not_found"`) {

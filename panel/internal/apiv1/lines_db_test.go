@@ -13,6 +13,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/config"
 	"github.com/IPTVOS/iptvos/panel/internal/credit"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
+	"github.com/IPTVOS/iptvos/panel/internal/plans"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"github.com/IPTVOS/iptvos/panel/internal/webhooks"
@@ -32,12 +33,14 @@ func setupLines(t *testing.T) (*env, *secure.Box) {
 		nil, e.guard, nil, e.set, nil, nil, nil, nil, nil, nil, nil)
 	hooks := webhooks.New(e.st, box, e.log)
 	adm.SetWebhooks(hooks)
+	adm.SetPlans(plans.New(e.st, e.set, e.log))
 	ctx, cancel := context.WithCancel(e.ctx)
 	t.Cleanup(cancel)
 	go hooks.Run(ctx)
 	a := New(e.guard, e.st, e.b, e.log, "v1.2.3")
 	a.SetLines(adm.Lines())
 	a.Register(e.mux)
+	e.api = a
 	e.h = a.NotFound(e.mux, e.mux)
 	return e, box
 }

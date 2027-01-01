@@ -67,6 +67,33 @@ func (s *Service) APIAllowed(ctx context.Context, a *store.Admin) (bool, error) 
 	return s.st.APIAllowedChain(ctx, a.ID)
 }
 
+// keyRate is where a key stands in its minute.
+type keyRate struct {
+	known bool          // false: Redis did not answer, the request was not counted
+	left  int           // requests it still has
+	reset time.Duration // until the minute is over
+}
+
+// rateError: the key has no request left in its minute.
+type rateError struct{ keyRate }
+
+func (rateError) Error() string   { return errRateLimited.Error() }
+func (rateError) Is(e error) bool { return e == errRateLimited }
+
+// headers tells a client how many requests its key has left, so that it can
+// slow down before it is refused.
+func (k keyRate) headers(h http.Header) {
+	if !k.known {
+		return
+	}
+	h.Set("X-RateLimit-Limit", strconv.Itoa(apiKeyPerMin))
+	h.Set("X-RateLimit-Remaining", strconv.Itoa(k.left))
+	h.Set("X-RateLimit-Reset", strconv.Itoa(k.seconds()))
+}
+
+// seconds until the minute is over, rounded up (at least one).
+func (k keyRate) seconds() int { return max(int((k.reset+time.Second-1)/time.Second), 1) }
+
 // fromAPIKey authenticates a personal key.
 func (s *Service) fromAPIKey(ctx context.Context, r *http.Request, key string) (*Principal, error) {
 	k, err := s.st.APIKeyByHash(ctx, secure.HashToken(key))
@@ -87,10 +114,12 @@ func (s *Service) fromAPIKey(ctx context.Context, r *http.Request, key string) (
 		return nil, err
 	}
 	id := strconv.FormatInt(k.ID, 10)
-	if s.limited(ctx, "apikey:"+id, apiKeyPerMin, time.Minute) {
-		return nil, errRateLimited
+	n, left, err := s.c.HitLeft(ctx, "rl:apikey:"+id, time.Minute)
+	rate := keyRate{left: max(apiKeyPerMin-int(n), 0), reset: left, known: err == nil}
+	if err == nil && n > apiKeyPerMin {
+		return nil, rateError{rate}
 	}
-	p := &Principal{Admin: a, Role: a.Role, KeyID: k.ID, KeyName: k.Name, Scopes: k.Scopes, AllowedIPs: k.AllowedIPs, KeyExpires: k.ExpiresAt}
+	p := &Principal{Admin: a, Role: a.Role, KeyID: k.ID, KeyName: k.Name, Scopes: k.Scopes, AllowedIPs: k.AllowedIPs, KeyExpires: k.ExpiresAt, rate: rate}
 	ip := httpx.ClientIP(r)
 	if !ipAllowed(k.AllowedIPs, ip) {
 		// One audit entry per key, address and minute: a stolen key used in a

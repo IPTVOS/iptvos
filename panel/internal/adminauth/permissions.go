@@ -56,6 +56,8 @@ var areaOfV1 = map[string][]string{
 	"ping": {"monitor"}, "credits": {"monitor"}, "lines": {"lines"}, "packages": {"lines"},
 	"whmcs-module": {"lines"}, "storefront": {"storefronts", "billing"}, "sso": {"lines"},
 	"resellers": {"accounts"}, "connections": {"connections"},
+	"channels": {"channels"}, "bouquets": {"channels", "lines"}, "categories": {"channels", "vod", "lines"},
+	"titles": {"vod"}, "stats": {"monitor"}, "servers": {"servers"},
 }
 
 // AreasOf returns the areas an admin API path belongs to (nil = none).

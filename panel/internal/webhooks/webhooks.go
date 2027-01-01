@@ -13,7 +13,9 @@
 //	{"id": "...", "event": "line.created", "created": "2026-10-07T12:00:00Z", "data": {...}}
 //
 // Resellers' hooks only receive events of their own lines (and their
-// sub-resellers' lines); the team's hooks receive every event.
+// sub-resellers' lines) and of the tickets they may read; the team's hooks
+// receive every event. What happens to channels and servers is for the team
+// alone (events.go).
 package webhooks
 
 import (
@@ -38,13 +40,6 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
-
-// Events the API emits.
-var Events = []string{
-	"line.created", "line.updated", "line.extended", "line.deleted", "line.expired",
-	"line.suspended", "line.unsuspended", "credits.low",
-	"order.paid", "order.pending", "customer.registered",
-}
 
 // Event is one occurrence.
 type Event struct {
@@ -179,6 +174,11 @@ func (s *Service) Publish(ctx context.Context, name string, owner *int64, data a
 		return
 	}
 	hooks, err := s.st.WebhooksFor(context.WithoutCancel(ctx), name, owner)
+	s.publish(ctx, name, hooks, err, data)
+}
+
+// publish queues the event for hooks (err: they could not be looked up).
+func (s *Service) publish(ctx context.Context, name string, hooks []store.Webhook, err error, data any) {
 	if err != nil {
 		s.log.Error("log.webhook_lookup_failed", "event", name, "error", err.Error())
 		return

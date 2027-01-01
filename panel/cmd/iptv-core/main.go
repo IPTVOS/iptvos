@@ -520,6 +520,8 @@ func run() error {
 	adm.SetWebhooks(apiHooks)
 	acc.SetWebhooks(apiHooks)
 	bill.SetWebhooks(apiHooks)
+	health.SetWebhooks(apiHooks)
+	alerts.OnHealth(apiHooks.Health) // the stream servers
 	alerts.SetPanelURL(func() string { return set.Get().PanelURL })
 	alerts.SetPanelPaths(func() (string, string) { v := set.Get(); return v.AdminPath, v.ResellerPath })
 	adm.SetCustomerInviter(acc.InviteCustomer)
@@ -532,6 +534,7 @@ func run() error {
 	// Support tickets: customers → their reseller, each account → the one above, e-mail in and out.
 	support := tickets.New(st, box, mail, bundle, log, set, c, cfg.PublicURL)
 	support.SetNotifier(alerts)
+	support.SetWebhooks(apiHooks)
 	support.SetActiveConnections(authSvc.ActiveConnections)
 	support.SetTimezone(tz) // support hours of the SLA
 	workers.Go("tickets", support.Run)
@@ -599,6 +602,9 @@ func run() error {
 	// Reseller API v1: its line writes run through the panel's handlers.
 	apiV1 := apiv1.New(adminAuth, st, bundle, log, version)
 	apiV1.SetLines(adm.Lines())
+	if engine2 != nil {
+		apiV1.SetEngine(engine2) // the channels' states and the servers
+	}
 	apiV1.SetWHMCSModule(adm.WHMCSModuleDir) // the module's own updates come from its panel
 	apiV1.SetStorefronts(sfManage)           // the setup wizard's external-shop addresses
 

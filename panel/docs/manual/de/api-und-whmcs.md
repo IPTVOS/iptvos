@@ -832,7 +832,9 @@ Reseller-API v1 besser geeignet.“
 Das Wichtigste:
 
 - Anmeldung: `Authorization: Bearer ipk_…`. Höchstens 300 Anfragen pro Minute
-  und Key.
+  und Key. Jede Antwort sagt, wo der Key steht: `X-RateLimit-Limit`,
+  `X-RateLimit-Remaining` und `X-RateLimit-Reset` (Sekunden, bis die Minute um
+  ist). Darüber kommt 429 mit `Retry-After`, den Sekunden, die du warten sollst.
 - „v1 ändert sich nicht: Unbekannte Felder einer Anfrage werden ignoriert,
   Fehler tragen einen festen Code, und Inkompatibles kommt als neue Version.“
 - Schick bei jedem schreibenden Aufruf einen `Idempotency-Key`-Header mit
@@ -852,6 +854,7 @@ Endpunkte:
 | `lines` | `lines:read` / `lines:write` | Lines suchen (über `external_ref` oder `username`), eine Line anlegen. |
 | `lines/{id}` | `lines:read` / `lines:write` | Lesen, löschen. |
 | `lines/{id}/suspend`, `/unsuspend`, `/renew`, `/change-package`, `/password` | `lines:write` | Wie in Abschnitt 6. `renew` antwortet mit der Line und `charged`, den abgebuchten Credits; eine Line, die nie abläuft, wird mit `line_never_expires` abgelehnt. |
+| `lines/{id}/extend` | `lines:write` | Verlängert um `days` (1–3660), ohne Paket und ohne Buchung: für das Team und für Reseller mit einem Unlimited-Plan. Alle anderen verlängern mit einem Paket. |
 | `lines/{id}/access` | `lines:read` | Die Zugangsdaten. |
 | `lines/{id}/external-ref` | `lines:write` | Verknüpft eine Line mit einem anderen Service, ohne zu buchen. |
 | `lines/panel-orders` | `lines:read` | Die offenen und bezahlten Bestellungen des Panels auf Lines mit `external_ref` (für den Abgleich). |
@@ -861,10 +864,25 @@ Endpunkte:
 | `lines/{id}/activity` | `lines:read` | Die Adressen, von denen die Line genutzt wurde: IP, Land, Player, erstes und letztes Mal (höchstens 200). |
 | `connections` | `account:read` | Wer gerade schaut: Line, Kanal oder Titel, IP, Land, Server. `?line_id=` für eine Line. |
 | `connections/{id}` | `account:admin` | `DELETE` beendet eine Verbindung; der Player darf sich neu verbinden. |
+| `channels` | `account:read` | Die Live-Kanäle, seitenweise: Name, Nummer in den Apps, Kategorie, EPG-ID, Catch-up-Tage. Filter `category` und `search`. Für das Team auch `state` und `viewers`, mit dem Filter `status`. |
+| `bouquets`, `categories` | `account:read` | Die Bouquets und die Kategorien und wie viel darin ist. |
+| `titles` | `account:read` | Filme und Serien, seitenweise. Filter `type` (`movie`, `series`), `search`, `category` und `updated_since` (was seitdem neu ist). |
+| `stats` | `account:read` | Lines (aktiv, Test, abgelaufen, ausgesetzt, online) und Zuschauer jetzt; für das Team auch die Kanäle nach Zustand. |
+| `servers` | `account:read` | Nur für das Team: jeder Stream-Server mit Zustand, Zuschauern, Last, Bandbreite, Version und Problemen, ohne Adressen. |
 | `resellers` | `account:read` / `account:admin` | Die Reseller-Konten unter dir auflisten (`parent_id`, `username`, Seiten mit `after`), eines anlegen. |
 | `resellers/{id}` | `account:read` / `account:admin` | Lesen; `PATCH` ändert `disabled` (keine Anmeldung), `lines_paused`, `group_id`, `company`, `notes` (die des Teams), `parent_notes` (die eigenen eines Resellers; jeder liest nur seine). |
 | `resellers/{id}/credits` | `account:admin` | `amount` über 0 gibt deine Credits weiter, unter 0 holt sie zurück (höchstens den Stand), mit `note`. |
 | `resellers/{id}/prices` | `account:read` / `account:admin` | Der Preis des Kontos je Paket; `PUT` ersetzt alle (je mindestens 0,1 Credit). |
+
+**Kanäle und Titel über die API.** Das Team bekommt alles. Ein Reseller bekommt,
+was seine Lines enthalten dürfen: die Bouquets der Pakete, die er verkaufen
+darf, und die seiner Lines und der Lines darunter. Ein Paket oder eine Line ohne
+Bouquets enthält alles. Quelladressen, Provider und Server stehen in keiner
+Antwort, und wie es einem Kanal geht, sieht nur das Team (`status` wird mit
+`forbidden` abgelehnt). Ein Staff-Konto braucht das Recht des Bereichs:
+**Kanäle**, **Filme & Serien** oder **Server**. Die Seiten funktionieren wie bei
+`lines`: `limit` bis 500, und `next_after` der einen Seite ist `after` der
+nächsten.
 
 **Reseller über die API.** Es gelten dieselben Regeln wie im Panel: Ein
 Reseller sieht seinen ganzen Baum, ändert aber nur die Konten direkt unter ihm
@@ -888,7 +906,9 @@ Fehlercodes:
 **Webhooks** für Abrechnungssysteme: Neben `line.updated` schickt das Panel
 `line.suspended` und `line.unsuspended`, und `credits.low`, wenn das Guthaben
 nach einer Line-Buchung unter die Warnschwelle fällt (Abschnitt 7).
-Line-Ereignisse tragen die `external_ref`. Webhooks einrichten:
+Line-Ereignisse tragen die `external_ref`. Für ein Helpdesk oder ein
+Monitoring gibt es `ticket.created` und `ticket.answered`, und für das Team
+`channel.down`, `channel.up`, `server.down` und `server.up`. Webhooks einrichten:
 [Team & Konto](./team-und-konto.md#_6-7-webhooks).
 
 ---

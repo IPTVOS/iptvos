@@ -158,3 +158,22 @@ func TestLookupErrorIsLogged(t *testing.T) {
 		t.Errorf("log: %q", buf.String())
 	}
 }
+
+// TestServerEvents: of the health watcher's events only those of a stream
+// server that does not report go out.
+func TestServerEvents(t *testing.T) {
+	e := newHookEnv(t)
+	if _, err := e.pool.Exec(e.ctx, `INSERT INTO webhooks (url, secret_enc) VALUES ('https://hooks.example.com/x', 'x')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"notify.health_disk", "notify.health_srv_away", "notify.resolved_srv_away"} {
+		e.s.Health(k, map[string]string{"server": "edge-1"}, "/servers/7")
+	}
+	var got string
+	if err := e.pool.QueryRow(e.ctx, `SELECT string_agg(event || ' ' || (body::jsonb->'data'->>'id') || ' ' || (body::jsonb->'data'->>'name'), ', ' ORDER BY id) FROM webhook_outbox`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got != "server.down 7 edge-1, server.up 7 edge-1" {
+		t.Errorf("events = %s", got)
+	}
+}

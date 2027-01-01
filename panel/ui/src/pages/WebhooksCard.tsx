@@ -6,7 +6,7 @@ import { useI18n } from '../lib/i18n';
 import { fmtRelative } from '../lib/format';
 import { Alert, Badge, Button, Card, CardHeader, CheckList, CopyField, FormModal, Modal, EmptyState, Field, Input, Menu, Switch, useConfirm, useDeleteAction, useToast } from '../components/ui';
 
-interface Hook { id: number; url: string; events: string[]; enabled: boolean; description: string; last_status: number; last_error: string; last_at: string | null }
+interface Hook { id: number; url: string; events: string[]; enabled: boolean; description: string; last_status: number; last_error: string; last_at: string | null; offered?: string[] }
 interface Delivery { id: number; event: string; status: number; error: string; attempt: number; duration_ms: number; created_at: string }
 
 const useHooks = () => useQuery({ queryKey: ['webhooks'], queryFn: () => api<{ webhooks: Hook[]; events: string[] }>('GET', '/api/admin/webhooks') });
@@ -65,7 +65,7 @@ export function WebhooksCard() {
           ))}
         </ul>
       )}
-      {edit && <HookDrawer hook={edit === 'new' ? undefined : edit} events={hooks.data?.events ?? []} onClose={() => setEdit(null)} onSecret={setSecret} />}
+      {edit && <HookDrawer hook={edit === 'new' ? undefined : edit} events={(edit !== 'new' && edit.offered) || (hooks.data?.events ?? [])} onClose={() => setEdit(null)} onSecret={setSecret} />}
       {secret && (
         <Modal open onClose={() => setSecret(null)} width={520} title={t('admin.hook_secret_title')} description={t('admin.hook_secret_desc')}
           footer={<Button variant="primary" onClick={() => setSecret(null)}>{t('admin.done')}</Button>}>

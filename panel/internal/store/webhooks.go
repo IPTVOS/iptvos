@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // Webhook is an endpoint that receives API events.
@@ -93,6 +95,37 @@ func (s *Store) WebhooksFor(ctx context.Context, event string, owner *int64) ([]
 		                               UNION ALL SELECT a.parent_id FROM admins a JOIN up ON a.id = up.parent_id)
 		         SELECT parent_id FROM up WHERE parent_id IS NOT NULL))))`,
 		event, owner)
+	return collectWebhooks(rows, err)
+}
+
+// teamHook: the hooks of the team members who see the area $2 (a staff
+// account needs a right to it), and the panel's own.
+const teamHook = `SELECT ` + webhookCols + ` FROM webhooks w
+	WHERE w.enabled AND NOT EXISTS (SELECT 1 FROM admins off WHERE off.id = w.account_id AND off.disabled) AND (cardinality(w.events) = 0 OR $1 = ANY(w.events))
+	  AND (w.account_id IS NULL OR w.account_id IN (SELECT id FROM admins WHERE role IN ('owner', 'admin', 'viewer')
+	         OR (role = 'staff' AND permissions->>$2 IN ('read', 'write')))`
+
+// TeamWebhooks returns the enabled webhooks that receive an event about the
+// panel itself (a channel, a server): the team's, never a reseller's.
+func (s *Store) TeamWebhooks(ctx context.Context, event, area string) ([]Webhook, error) {
+	rows, err := s.pool.Query(ctx, teamHook+`)`, event, area)
+	return collectWebhooks(rows, err)
+}
+
+// TicketWebhooks returns the enabled webhooks that receive an event of a
+// ticket: those of everybody who may read it (tickets.Service.Access), the
+// team, the account that handles it, the accounts above that one, and the
+// account that asked.
+func (s *Store) TicketWebhooks(ctx context.Context, event string, handler, requester *int64) ([]Webhook, error) {
+	rows, err := s.pool.Query(ctx, teamHook+`
+	       OR w.account_id = $4 OR w.account_id IN (
+	         WITH RECURSIVE up AS (SELECT id, parent_id FROM admins WHERE id = $3
+	                               UNION SELECT a.id, a.parent_id FROM admins a JOIN up ON a.id = up.parent_id)
+	         SELECT id FROM up))`, event, "support", handler, requester)
+	return collectWebhooks(rows, err)
+}
+
+func collectWebhooks(rows pgx.Rows, err error) ([]Webhook, error) {
 	if err != nil {
 		return nil, err
 	}
