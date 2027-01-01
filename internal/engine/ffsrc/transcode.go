@@ -43,14 +43,18 @@ const (
 	transcodeMem = 4096 << 20
 	// encoderStall: FFmpeg gets packets and sends nothing for so long.
 	encoderStall = 20 * time.Second
-	// slowAfter: packets wait for FFmpeg all the time for so long: the server
-	// does not convert the channel as fast as it plays.
-	slowAfter = 30 * time.Second
 	// transcodeQueue is how many batches may wait for FFmpeg; then the source
 	// is read more slowly.
 	transcodeQueue = 512
 )
 
+// slowAfter: packets wait for FFmpeg all the time for so long: the server does
+// not convert the channel as fast as it plays. Tests shorten it.
+var slowAfter = 30 * time.Second
+
+// transcodeArgs are FFmpeg's arguments. A viewer waits for the first picture:
+// the input is looked at for half a second, not five, and the encoder holds few
+// frames back (sliced threads, a short lookahead), at the same bit rate.
 func transcodeArgs(p Profile, allAudio bool) []string {
 	audio := "0:a:0?"
 	if allAudio {
@@ -58,10 +62,10 @@ func transcodeArgs(p Profile, allAudio bool) []string {
 	}
 	h := strconv.Itoa(p.Height)
 	return []string{"-hide_banner", "-nostats", "-loglevel", "error",
-		"-protocol_whitelist", "pipe", "-analyzeduration", "3M", "-threads", "4", "-f", "mpegts", "-i", "pipe:0",
+		"-protocol_whitelist", "pipe", "-analyzeduration", "500000", "-threads", "4", "-f", "mpegts", "-i", "pipe:0",
 		"-map", "0:v:0?", "-map", audio, "-dn", "-sn",
 		"-filter_threads", "2", "-vf", "bwdif=mode=send_frame:deint=interlaced,scale=w=-2:h='2*trunc(min(" + h + ",ih)/2)',format=yuv420p",
-		"-c:v", "libx264", "-threads", "6", "-preset", "veryfast", "-profile:v", "high", "-crf", "23", "-maxrate", p.MaxRate, "-bufsize", p.BufSize,
+		"-c:v", "libx264", "-threads", "6", "-preset", "veryfast", "-x264-params", "rc-lookahead=5:sync-lookahead=0:sliced-threads=1", "-profile:v", "high", "-crf", "23", "-maxrate", p.MaxRate, "-bufsize", p.BufSize,
 		"-force_key_frames", "expr:gte(t,n_forced*2)",
 		"-c:a", "aac", "-b:a", "160k", "-ac", "2", "-ar", "48000", "-af", "aresample=async=1000",
 		"-max_muxing_queue_size", "4096", "-flush_packets", "1", "-f", "mpegts", "pipe:1"}

@@ -78,6 +78,7 @@ func TestTranscode(t *testing.T) {
 	interlaced := clip(t, "720x576", "-c:v", "mpeg2video", "-flags", "+ildct+ilme", "-top", "1", "-b:v", "4M", "-g", "12", "-ac", "6", "-c:a", "ac3")
 	tenBit := clip(t, "640x360", "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error:keyint=25", "-pix_fmt", "yuv420p10le", "-c:a", "aac")
 	radio := clip(t, "64x64", "-vn", "-map", "1:a", "-c:a", "mp2")
+	late := clip(t, "640x360", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "25", "-c:a", "aac", "-af", "atrim=start=2")
 	for _, c := range []struct {
 		name   string
 		in     [][]byte
@@ -90,6 +91,7 @@ func TestTranscode(t *testing.T) {
 		{"10 bit, small", [][]byte{tenBit}, "h264 640 360 yuv420p progressive | aac 2", 0, 6},
 		{"another size", [][]byte{small, big, small}, "h264 320 180 yuv420p progressive | aac 2", 2, 18},
 		{"another codec", [][]byte{big, tenBit}, "h264 854 480 yuv420p progressive | aac 2", 1, 12},
+		{"late sound", [][]byte{late}, "h264 640 360 yuv420p progressive | aac 2", 0, 6},
 		{"radio", [][]byte{radio}, " | aac 2", 0, 6},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -195,5 +197,29 @@ func TestTranscodeEnds(t *testing.T) {
 				t.Errorf("%d FFmpeg left", r.Procs())
 			}
 		})
+	}
+}
+
+// TestTranscodeSlow: an FFmpeg that takes packets more slowly than they come
+// is told, and that it is over at the session's end.
+func TestTranscodeSlow(t *testing.T) {
+	old := slowAfter
+	slowAfter = 300 * time.Millisecond
+	defer func() { slowAfter = old }()
+	r := testRunner(t)
+	r.FFmpeg = fakeFFmpeg(t, "while dd bs=65536 count=1 2>/dev/null; do sleep 0.05; done")
+	r.Grace = 200 * time.Millisecond
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	var said []bool
+	_ = r.Transcode(ctx, Profiles["480p"], false, func(on bool) { said = append(said, on) }, func(b []byte) { source.PutBatch(b) },
+		func(ctx context.Context, sink func([]byte)) error {
+			for g := (&tstest.Gen{}); ctx.Err() == nil; {
+				sink(append(source.GetBatch(batchPackets), g.Next()...))
+			}
+			return ctx.Err()
+		})
+	if len(said) != 2 || !said[0] || said[1] {
+		t.Errorf("said %v", said)
 	}
 }
