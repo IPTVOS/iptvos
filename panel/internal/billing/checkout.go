@@ -255,8 +255,8 @@ func (s *Service) draft(ctx context.Context, c *store.Customer, u *store.User, r
 		}
 	}
 	extra := store.Scale(pkg.ExtraConnCents, own, per.Months) // each extra connection for the period
-	if pkg.MaxConnections == 0 {
-		pkg.ExtraConnMax = 0 // unlimited already
+	if pkg.MaxConnections == 0 || o.LineKind == "mag" || u != nil && u.Kind == "mag" {
+		pkg.ExtraConnMax = 0 // unlimited already; a MAG line is one box with one connection
 	}
 	if req.Extra < 0 || req.Extra > pkg.ExtraConnMax || (req.Extra > 0 && extra == 0) {
 		return nil, nil, &InputError{"extra_connections: 0-" + strconv.Itoa(pkg.ExtraConnMax)}

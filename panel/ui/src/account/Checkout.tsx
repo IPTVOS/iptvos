@@ -91,7 +91,7 @@ export function CheckoutPage() {
     return s?.pay11 ? '11pay' : s?.manual ? 'manual' : '';
   }); }, [s]);
   // Options that do not fit the new plan are dropped when the plan changes.
-  useEffect(() => { setExtra((x) => Math.min(x, plan?.extra_conn_cents ? plan.extra_conn_max ?? 0 : 0)); }, [plan]);
+  useEffect(() => { setExtra((x) => Math.min(x, device !== 'mag' && plan?.extra_conn_cents ? plan.extra_conn_max ?? 0 : 0)); }, [plan, device]);
   useEffect(() => { if (!restream || trial || plan?.restream_kind !== 'live') setVod(0); }, [restream, trial, plan?.restream_kind]);
   useEffect(() => { if (restream) setCoupon(''); }, [restream]);
   // a restream package's periods: the chosen one stays when the new package has it, else its first
@@ -175,7 +175,8 @@ export function CheckoutPage() {
   const viaText = t('account.sf_order_msg', { plan: plan.name, price: fmtMoney(priced ? total : plan.price_cents, cur, lang) });
   const legal = { terms: s.storefront?.legal.terms_url || opt?.legal.terms_url, privacy: s.storefront?.legal.privacy_url || opt?.legal.privacy_url, imprint: s.storefront?.legal.imprint_url };
   let step = 0;
-  const extraOffered = !restream && (plan.extra_conn_cents ?? 0) > 0 && (plan.extra_conn_max ?? 0) > 0;
+  const extraOffered = !restream && device !== 'mag' && // a MAG line is one box with one connection
+    (plan.extra_conn_cents ?? 0) > 0 && (plan.extra_conn_max ?? 0) > 0;
 
   return (
     <CheckoutFrame shop={s} back={back}>

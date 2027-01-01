@@ -804,6 +804,9 @@ func (h *Handler) linePackages(r *http.Request, u *store.User) []shopPackageView
 		if (u.PackageID == nil || *u.PackageID != p.ID) && !p.AllowsKind(u.Kind) {
 			continue // another package, for the other kind of line only
 		}
+		if u.Kind == "mag" {
+			p.ExtraConnMax = 0 // one box, one connection
+		}
 		out = append(out, shopPackageView{ID: p.ID, Name: p.Name, DurationDays: p.DurationDays, MaxConnections: p.MaxConnections, PriceCents: p.PriceCents,
 			ExtraConnCents: p.ExtraConnCents, ExtraConnMax: p.ExtraConnMax, Months: p.Months})
 	}

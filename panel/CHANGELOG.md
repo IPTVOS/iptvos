@@ -41,6 +41,7 @@
 - **Tools › Delete expired test lines** leaves test lines with an order or a billing ID. **Delete expired lines** takes at least 1 day. A run of a tool that deletes lines follows its list (the lines shown, or the moment the list was made), and these tools need write access to **Lines & packages** besides **Settings**.
 
 ### Fixed
+- **MAG lines and extra connections:** the shop no longer offers extra connections for a MAG line, which is one box with one connection.
 - **Logo library:** logos with a percent sign in their name can be used.
 - **Channel offline video:** it was offered in the settings but never played. It now plays when a channel's sources fail or no stream server can take the viewer.
 
