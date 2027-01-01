@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/IPTVOS/iptvos/panel/internal/mailer"
@@ -21,8 +22,9 @@ import (
 // (digest.go); server problems and mass outages are still e-mailed at once.
 
 const (
-	dailyAtHour  = 9  // local time of the daily report
-	dailyListMax = 40 // channels in the e-mail's table (the panel has them all)
+	dailyAtHour  = 9                // local time of the daily report
+	dailyRetry   = 30 * time.Minute // after a report nobody got
+	dailyListMax = 40               // channels in the e-mail's table (the panel has them all)
 )
 
 // dayStat is one channel since the last daily report.
@@ -60,6 +62,7 @@ func (g *digest) dayCount(link, name, kind string, resolved bool, now time.Time)
 		g.day[link] = c
 	}
 	c.name = name
+	g.touched(link)
 	if resolved {
 		if !c.downSince.IsZero() {
 			c.downFor += now.Sub(c.downSince)
@@ -80,12 +83,20 @@ func (g *digest) dayCount(link, name, kind string, resolved bool, now time.Time)
 	c.lastHit = now
 }
 
+// dayTaken is a day out of the counter, until its report is sent.
+type dayTaken struct {
+	stats map[string]*dayStat
+	since time.Time
+	at    time.Time
+}
+
 // takeDay returns the day's channels (down now first, then by downtime and
-// problems) and starts the next day: channels still down stay in it.
-func (g *digest) takeDay(now time.Time) (lines []dailyLine, since time.Time) {
+// problems) and starts the next day: channels still down stay in it. When the
+// report cannot be sent, putBack makes the taken day part of the next one.
+func (g *digest) takeDay(now time.Time) (lines []dailyLine, taken dayTaken) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	since = g.daySince
+	taken = dayTaken{g.day, g.daySince, now}
 	next := map[string]*dayStat{}
 	for link, c := range g.day {
 		l := dailyLine{Name: c.name, Link: link, Kinds: c.kinds, Hits: c.hits, Downs: c.downs, Downtime: c.downFor, Last: c.lastHit}
@@ -98,7 +109,7 @@ func (g *digest) takeDay(now time.Time) (lines []dailyLine, since time.Time) {
 			lines = append(lines, l)
 		}
 	}
-	g.day, g.daySince = next, now
+	g.day, g.daySince, g.dayWhole = next, now, true
 	sort.Slice(lines, func(a, b int) bool {
 		x, y := lines[a], lines[b]
 		if x.DownNow != y.DownNow {
@@ -112,7 +123,125 @@ func (g *digest) takeDay(now time.Time) (lines []dailyLine, since time.Time) {
 		}
 		return x.Name < y.Name
 	})
-	return lines, since
+	return lines, taken
+}
+
+// putBack adds a taken day to the running one.
+func (g *digest) putBack(t dayTaken) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.day == nil {
+		g.day = map[string]*dayStat{}
+	}
+	g.daySince, g.dayWhole = t.since, true
+	for link, old := range t.stats {
+		c := g.day[link]
+		if c == nil {
+			c = &dayStat{name: old.name, link: link, kinds: map[string]int{}, last: map[string]time.Time{}}
+			g.day[link] = c
+		}
+		c.hits += old.hits
+		c.downs += old.downs
+		c.downFor += old.downFor
+		if !old.downSince.IsZero() { // down when it was taken: counted from then on in the running day
+			c.downFor += t.at.Sub(old.downSince)
+		}
+		for k, n := range old.kinds {
+			c.kinds[k] += n
+		}
+		for k, at := range old.last {
+			if at.After(c.last[k]) {
+				c.last[k] = at
+			}
+		}
+		if old.lastHit.After(c.lastHit) {
+			c.lastHit = old.lastHit
+		}
+	}
+}
+
+// savedStat is a dayStat in the database.
+type savedStat struct {
+	Name      string               `json:"name"`
+	Kinds     map[string]int       `json:"kinds"`
+	Last      map[string]time.Time `json:"last"`
+	Hits      int                  `json:"hits"`
+	Downs     int                  `json:"downs"`
+	DownSince time.Time            `json:"down_since"`
+	DownFor   time.Duration        `json:"down_for"`
+	LastHit   time.Time            `json:"last_hit"`
+}
+
+// loadDay adds the day the last run left to what was counted since the start.
+func (s *Service) loadDay(ctx context.Context) error {
+	since, saved, err := s.st.DailyChannels(ctx)
+	if err != nil || since.IsZero() {
+		return err
+	}
+	now := time.Now()
+	stats := map[string]*dayStat{}
+	s.dg.mu.Lock()
+	for link, raw := range saved {
+		var v savedStat
+		if json.Unmarshal(raw, &v) != nil {
+			continue
+		}
+		stats[link] = &dayStat{name: v.Name, link: link, kinds: v.Kinds, last: v.Last, hits: v.Hits, downs: v.Downs, downSince: v.DownSince, downFor: v.DownFor, lastHit: v.LastHit}
+		if v.DownSince.IsZero() {
+			continue
+		}
+		// Still down, as far as is known: the health record says when it plays.
+		if s.dg.day == nil {
+			s.dg.day = map[string]*dayStat{}
+		}
+		if s.dg.day[link] == nil {
+			s.dg.day[link] = &dayStat{name: v.Name, link: link, kinds: map[string]int{}, last: map[string]time.Time{}, downSince: now}
+		}
+	}
+	s.dg.mu.Unlock()
+	s.dg.putBack(dayTaken{stats, since, now})
+	return nil
+}
+
+// saveDay writes what changed since the last time.
+func (s *Service) saveDay(ctx context.Context) {
+	g := s.dg
+	g.mu.Lock()
+	whole := g.dayWhole
+	out := map[string]json.RawMessage{}
+	for link, c := range g.day {
+		if !whole && !g.dayDirty[link] {
+			continue
+		}
+		if raw, err := json.Marshal(savedStat{c.name, c.kinds, c.last, c.hits, c.downs, c.downSince, c.downFor, c.lastHit}); err == nil {
+			out[link] = raw
+		}
+	}
+	since, dirty := g.daySince, g.dayDirty
+	g.dayDirty, g.dayWhole = nil, false
+	g.mu.Unlock()
+	if !whole && len(out) == 0 {
+		return
+	}
+	if err := s.st.SaveDailyChannels(ctx, since, out, whole); err != nil {
+		g.mu.Lock() // again the next time
+		g.dayWhole = g.dayWhole || whole
+		for link := range dirty {
+			g.touched(link)
+		}
+		g.mu.Unlock()
+		if ctx.Err() == nil {
+			s.log.Warn("log.daily_save_failed", "error", err.Error())
+		}
+	}
+}
+
+// touched marks a channel of the day as changed (g.mu held).
+func (g *digest) touched(link string) {
+	if g.dayDirty == nil {
+		g.dayDirty = map[string]bool{}
+	}
+	g.dayDirty[link] = true
 }
 
 // emailDaily: events e-mail does not get one by one – they are in the daily report.
@@ -120,43 +249,63 @@ func emailDaily(ev Event) bool {
 	return channelEvent(ev) || ev.Key == "notify.stream_digest" || ev.Key == "notify.stream_digest_ok"
 }
 
-// WatchDaily e-mails the daily channel report around 09:00 in the timezone tz returns.
+// dailyDue: the report of today is not out: the running day began before
+// today's report time, and that has come.
+func dailyDue(since, now time.Time) bool {
+	at := time.Date(now.Year(), now.Month(), now.Day(), dailyAtHour, 0, 0, 0, now.Location())
+	return !now.Before(at) && since.Before(at)
+}
+
+// WatchDaily e-mails the daily channel report around 09:00 in the timezone tz
+// returns; the day is kept in the database. A report that cannot be sent is
+// tried again every dailyRetry.
 func (s *Service) WatchDaily(ctx context.Context, tz func() *time.Location) {
 	if tz == nil {
 		tz = func() *time.Location { return time.UTC }
 	}
-	day := func(t time.Time) string { return t.Format("2006-01-02") }
-	now := time.Now().In(tz())
-	sent := day(now.AddDate(0, 0, -1))
-	if now.Hour() >= dailyAtHour { // started after today's report time: the next one is tomorrow's
-		sent = day(now)
-	}
+	loaded := s.loadDay(ctx) == nil
+	var retry time.Time
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
+			if loaded {
+				end, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				s.saveDay(end)
+				cancel()
+			}
 			return
 		case <-t.C:
 		}
-		now := time.Now().In(tz())
-		if now.Hour() < dailyAtHour || day(now) == sent {
-			continue
+		if !loaded { // the database did not answer: nothing is written over the saved day
+			if loaded = s.loadDay(ctx) == nil; !loaded {
+				continue
+			}
 		}
-		sent = day(now)
-		s.sendDaily(ctx, now)
+		now := time.Now().In(tz())
+		s.dg.mu.Lock()
+		since := s.dg.daySince
+		s.dg.mu.Unlock()
+		if dailyDue(since, now) && !now.Before(retry) && !s.sendDaily(ctx, now) {
+			retry = now.Add(dailyRetry)
+		}
+		s.saveDay(ctx)
 	}
 }
 
-// sendDaily e-mails the day's report to the e-mail channels with channel events.
-func (s *Service) sendDaily(ctx context.Context, now time.Time) {
-	lines, since := s.dg.takeDay(now)
+// sendDaily e-mails the day's report to the e-mail channels with channel
+// events. The day is over when one of them took it, or when there is none;
+// false: nobody did, and the day goes on.
+func (s *Service) sendDaily(ctx context.Context, now time.Time) bool {
+	lines, day := s.dg.takeDay(now)
 	if len(lines) == 0 || s.st == nil {
-		return
+		return true
 	}
 	chans, err := s.st.ListNotifyChannels(ctx)
 	if err != nil {
-		return
+		s.dg.putBack(day)
+		return false
 	}
 	var to []int
 	for i, c := range chans {
@@ -165,12 +314,14 @@ func (s *Service) sendDaily(ctx context.Context, now time.Time) {
 		}
 	}
 	if len(to) == 0 {
-		return
+		return true
 	}
-	subject, text, body := s.dailyMail(s.b.Default(), lines, since.In(now.Location()), now)
+	subject, text, body := s.dailyMail(s.b.Default(), lines, day.since.In(now.Location()), now)
+	sent := false
 	for _, i := range to {
 		c := chans[i]
-		err := s.mailTo(ctx, c, subject, text, body)
+		some, err := s.mailTo(ctx, c, subject, text, body)
+		sent = sent || some
 		errText := ""
 		if err != nil {
 			errText = err.Error()
@@ -178,16 +329,21 @@ func (s *Service) sendDaily(ctx context.Context, now time.Time) {
 		}
 		_ = s.st.NotifyResult(ctx, c.ID, errText)
 	}
+	if !sent {
+		s.dg.putBack(day)
+	}
+	return sent
 }
 
-// mailTo sends one e-mail to every address of an e-mail channel.
-func (s *Service) mailTo(ctx context.Context, c store.NotifyChannel, subject, text, body string) error {
+// mailTo sends one e-mail to every address of an e-mail channel; sent: at
+// least one got it.
+func (s *Service) mailTo(ctx context.Context, c store.NotifyChannel, subject, text, body string) (sent bool, err error) {
 	if s.mail == nil || !s.mail.Enabled() {
-		return errors.New("e-mail is not configured on this server (SMTP settings)")
+		return false, errors.New("e-mail is not configured on this server (SMTP settings)")
 	}
 	cfg, err := s.config(c)
 	if err != nil {
-		return err
+		return false, err
 	}
 	var errs []string
 	for _, to := range strings.Split(cfg.To, ",") {
@@ -196,12 +352,14 @@ func (s *Service) mailTo(ctx context.Context, c store.NotifyChannel, subject, te
 		}
 		if err := s.mail.Send(ctx, mailer.Message{Category: "report", To: to, Subject: subject, Text: text, HTML: body}); err != nil {
 			errs = append(errs, to+": "+err.Error())
+		} else {
+			sent = true
 		}
 	}
 	if len(errs) > 0 {
-		return errors.New(strings.Join(errs, "; "))
+		return sent, errors.New(strings.Join(errs, "; "))
 	}
-	return nil
+	return sent, nil
 }
 
 // fmtDuration: 2 h 15 min, 45 min, < 1 min.

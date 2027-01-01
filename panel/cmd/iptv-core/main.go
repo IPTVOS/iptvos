@@ -521,6 +521,7 @@ func run() error {
 	acc.SetWebhooks(apiHooks)
 	bill.SetWebhooks(apiHooks)
 	health.SetWebhooks(apiHooks)
+	lines.SetWebhooks(apiHooks)
 	alerts.OnHealth(apiHooks.Health) // the stream servers
 	alerts.SetPanelURL(func() string { return set.Get().PanelURL })
 	alerts.SetPanelPaths(func() (string, string) { v := set.Get(); return v.AdminPath, v.ResellerPath })

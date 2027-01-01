@@ -109,11 +109,14 @@ func (s *Service) rewardPaid(ctx context.Context, o *store.Order) {
 	if c.ReferredBy == nil {
 		return
 	}
-	n, err := s.st.PaidOrders(ctx, c.ID)
+	fromBalance, _ := cur.ToBase(o.RewardCents, o.Currency)
+	res, err := s.st.GrantReferral(ctx, store.Referral{Friend: c.ID, Inviter: *c.ReferredBy, Order: o.ID, FriendCents: cfg.ReferredCents,
+		InviterCents: cfg.ReferrerCents, MaxPerInviter: cfg.MaxPerCustomer, TooSmall: paid+fromBalance < cfg.MinOrderCents, Note: ref})
 	if err != nil {
+		s.log.Warn("log.billing_check_failed", "order", ref, "error", err.Error())
 		return
 	}
-	if n != 1 { // a later order: the inviter's share, for a while after the friend signed up
+	if !res.First { // a later order: the inviter's share, for a while after the friend signed up
 		if cfg.SharePercent > 0 && paid > 0 && (cfg.ShareMonths <= 0 || time.Now().Before(c.CreatedAt.AddDate(0, cfg.ShareMonths, 0))) {
 			if share := (paid*cfg.SharePercent + 50) / 100; share > 0 {
 				_, _ = s.st.GrantReward(ctx, *c.ReferredBy, share, "share", &o.ID, &c.ID, ref)
@@ -121,25 +124,9 @@ func (s *Service) rewardPaid(ctx context.Context, o *store.Order) {
 		}
 		return
 	}
-	if fromBalance, _ := cur.ToBase(o.RewardCents, o.Currency); paid+fromBalance < cfg.MinOrderCents {
-		return
-	}
-	if given, _ := s.st.ReferralGiven(ctx, *c.ReferredBy, c.ID); given {
-		return
-	}
-	inviter, err := s.st.CustomerByID(ctx, *c.ReferredBy)
-	if err != nil || inviter.Status != "active" {
-		return
-	}
-	if cfg.ReferredCents > 0 {
-		_, _ = s.st.GrantReward(ctx, c.ID, cfg.ReferredCents, "referred", &o.ID, &inviter.ID, ref)
-	}
-	if cfg.ReferrerCents > 0 {
-		if earned, _ := s.st.ReferralEarned(ctx, inviter.ID); cfg.MaxPerCustomer > 0 && earned+cfg.ReferrerCents > cfg.MaxPerCustomer {
-			return
-		}
-		if balance, err := s.st.GrantReward(ctx, inviter.ID, cfg.ReferrerCents, "referral", &o.ID, &c.ID, ref); err == nil {
-			s.mailReward(ctx, inviter, cfg.ReferrerCents, balance, cur.Base)
+	if res.InviterGot {
+		if inviter, err := s.st.CustomerByID(ctx, *c.ReferredBy); err == nil {
+			s.mailReward(ctx, inviter, cfg.ReferrerCents, res.InviterBalance, cur.Base)
 		}
 	}
 }

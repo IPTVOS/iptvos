@@ -77,6 +77,7 @@ func (s *Store) CustomerByEmail(ctx context.Context, email string) (*Customer, e
 	return scanCustomer(s.pool.QueryRow(ctx, `SELECT `+customerCols+` FROM customers c WHERE lower(c.email) = lower($1)`, email))
 }
 
+// ListCustomers are the newest 5,000 accounts (the list without a page).
 func (s *Store) ListCustomers(ctx context.Context) ([]Customer, error) {
 	rows, err := s.pool.Query(ctx, `SELECT `+customerCols+` FROM customers c ORDER BY c.id DESC LIMIT 5000`)
 	if err != nil {
@@ -92,6 +93,57 @@ func (s *Store) ListCustomers(ctx context.Context) ([]Customer, error) {
 		out = append(out, *c)
 	}
 	return out, rows.Err()
+}
+
+// CustomerQuery is a page of the customer list.
+type CustomerQuery struct {
+	Q             string // part of the e-mail, name or notes
+	Sort          string // a key of customerSorts ("" = created)
+	Desc          bool
+	Limit, Offset int
+}
+
+// customerSorts are the columns the list sorts by; equal ones by id.
+var customerSorts = map[string]string{
+	"email":   `lower(c.email)`,
+	"lines":   `(SELECT count(*) FROM users u WHERE u.customer_id = c.id)`,
+	"paid":    `(SELECT COALESCE(sum(o.amount_cents), 0) FROM orders o WHERE o.customer_id = c.id AND o.status = 'paid')`,
+	"created": `c.created_at`,
+	"login":   `COALESCE(c.last_login_at, '-infinity')`,
+}
+
+// CustomerPage returns a page of the customers and how many match.
+func (s *Store) CustomerPage(ctx context.Context, q CustomerQuery) ([]Customer, int, error) {
+	const match = ` WHERE $1 = '' OR position(lower($1) in lower(c.email || ' ' || c.name || ' ' || c.notes)) > 0`
+	var total int
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM customers c`+match, q.Q).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	by, ok := customerSorts[q.Sort]
+	if !ok {
+		by = customerSorts["created"]
+	}
+	dir := ""
+	if q.Desc {
+		dir = " DESC"
+	}
+	// the page first, then its figures
+	rows, err := s.pool.Query(ctx, `SELECT `+customerCols+` FROM (SELECT c.id AS pid, row_number() OVER (ORDER BY `+by+dir+`, c.id`+dir+`) AS n
+			FROM customers c`+match+` ORDER BY n LIMIT $2 OFFSET $3) p
+		JOIN customers c ON c.id = p.pid ORDER BY p.n`, q.Q, q.Limit, q.Offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	out := []Customer{}
+	for rows.Next() {
+		c, err := scanCustomer(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, *c)
+	}
+	return out, total, rows.Err()
 }
 
 // CustomerPatch changes an account (nil = keep).

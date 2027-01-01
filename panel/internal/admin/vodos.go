@@ -105,7 +105,7 @@ func (h *Handler) vodOverview(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	added, _ := h.st.VODAddedPerDay(ctx, 30)
+	added, _ := h.st.VODAddedPerDay(ctx, 30, h.set.Get().Location().String())
 	act, _ := h.st.VODActivity(ctx)
 
 	// what could be better

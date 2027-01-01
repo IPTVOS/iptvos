@@ -62,6 +62,8 @@ type digest struct {
 	lastSent time.Time
 	day      map[string]*dayStat // link -> the channel since the last daily e-mail (daily.go)
 	daySince time.Time
+	dayDirty map[string]bool // links that changed since the day was last saved
+	dayWhole bool            // the saved day is another one: write all of it
 }
 
 // DigestConfig reads the setting (defaults when unset or invalid).

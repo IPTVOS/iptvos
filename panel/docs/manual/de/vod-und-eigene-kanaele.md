@@ -111,7 +111,9 @@ Was dabei passiert:
   und zählen trotzdem unter **Bibliothek › Filme**; die Schaltfläche
   **VOD-Streams** dort öffnet sie.
 
-Findet TMDB zu einem Titel nichts, bekommt er das Abzeichen **Nicht zugeordnet**. Das
+Findet TMDB zu einem Titel nichts, bekommt er das Abzeichen **Nicht zugeordnet**. Das gilt
+auch, wenn TMDB nur Filme nennt, die weder zum Titel noch zum Jahr passen (ein
+Jahr Abweichung ist erlaubt). Das
 Menü zeigt neben **Filme** und **Serien**, wie viele es sind, und die Liste zeigt
 einen Hinweis mit **Anzeigen**. Nur diese Titel brauchen Handarbeit: einen
 öffnen und den richtigen Titel wählen (Kapitel [Bibliothek](./bibliothek.md)).

@@ -11,13 +11,14 @@ type VODDay struct {
 	Series int    `json:"series"`
 }
 
-// VODAddedPerDay: library titles added per day over the last days (UTC), every day listed.
-func (s *Store) VODAddedPerDay(ctx context.Context, days int) ([]VODDay, error) {
+// VODAddedPerDay: library titles added per day over the last days (by the
+// calendar of tz), every day listed.
+func (s *Store) VODAddedPerDay(ctx context.Context, days int, tz string) ([]VODDay, error) {
 	rows, err := s.pool.Query(ctx, `SELECT d::date::text,
 		count(i.id) FILTER (WHERE i.kind = 'movie'), count(i.id) FILTER (WHERE i.kind = 'series')
-		FROM generate_series((now() AT TIME ZONE 'UTC')::date - ($1 - 1), (now() AT TIME ZONE 'UTC')::date, interval '1 day') d
-		LEFT JOIN vod_items i ON (i.added_at AT TIME ZONE 'UTC')::date = d::date
-		GROUP BY d ORDER BY d`, days)
+		FROM generate_series((now() AT TIME ZONE $2)::date - ($1 - 1), (now() AT TIME ZONE $2)::date, interval '1 day') d
+		LEFT JOIN vod_items i ON (i.added_at AT TIME ZONE $2)::date = d::date
+		GROUP BY d ORDER BY d`, days, tz)
 	if err != nil {
 		return nil, err
 	}

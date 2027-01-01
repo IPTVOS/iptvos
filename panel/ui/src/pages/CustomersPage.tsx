@@ -5,10 +5,11 @@ import { api, openCustomerArea } from '../lib/api';
 import { PANEL } from '../lib/panel';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
-import { useTextFilter } from '../lib/listState';
+import { useListParams, usePagedQuery } from '../lib/listState';
 import { fmtDate, fmtRelative, isExpired } from '../lib/format';
 import { fmtMoney, fmtMoneySums, type MoneySum } from '../lib/money';
 import { useBillingSetup } from '../lib/queries';
+import { useDebounced } from './import/plan';
 import type { Order, User } from '../lib/types';
 import {
   Alert, Badge, Button, Card, CopyField, DataTable, Modal, EmptyState, Field, Input, MoneyInput, PageHeader, RefreshButton, SearchInput, Segmented, Select, Switch, Textarea, Toolbar,
@@ -31,21 +32,23 @@ interface Customer {
   order_count: number;
 }
 
-/** Customer accounts of the customer area: their lines and payments. */
-const customerText = (c: Customer) => `${c.email} ${c.name} ${c.notes}`;
+const NO_FILTERS = [] as const;
 
+/** Customer accounts of the customer area: their lines and payments; paged, searched and sorted by the panel. */
 export function CustomersPage() {
   const { t, lang } = useI18n();
   const { canWrite } = useAuth();
   const [creating, setCreating] = useState(false);
   const currency = useBillingSetup().data?.currency ?? 'EUR';
-  const list = useQuery({ queryKey: ['customers'], queryFn: () => api<Customer[]>('GET', '/api/admin/customers') });
-  const [q, setQ] = useState('');
+  const l = useListParams(NO_FILTERS, { sort: 'created', dir: 'desc' });
+  const q = useDebounced(l.q.trim(), 250);
+  const query = l.api();
+  if (q) query.set('q', q); else query.delete('q');
+  const list = usePagedQuery<Customer>('customers', '/api/admin/customers', query);
   const [open, setOpen] = useState<number | null>(null);
-  const rows = useTextFilter(list.data, q, customerText);
   const columns: Column<Customer>[] = [
     {
-      key: 'email', header: t('admin.customer'), sortValue: (c) => c.email,
+      key: 'email', header: t('admin.customer'), sortable: true,
       cell: (c) => (
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -57,20 +60,23 @@ export function CustomersPage() {
         </div>
       ),
     },
-    { key: 'lines', header: t('admin.nav_lines'), align: 'right', sortValue: (c) => c.line_count, cell: (c) => <span className="tabular">{c.line_count}</span> },
-    { key: 'paid', header: t('admin.customer_paid'), align: 'right', sortValue: (c) => c.paid_cents, cell: (c) => <span className="tabular">{fmtMoneySums(c.paid, lang) || '–'}</span> },
-    { key: 'created', header: t('admin.customer_since'), hideBelow: 'md', sortValue: (c) => c.created_at, cell: (c) => <span className="text-text-2">{fmtDate(c.created_at, lang)}</span> },
-    { key: 'login', header: t('admin.customer_last_login'), hideBelow: 'lg', sortValue: (c) => c.last_login_at ?? '', cell: (c) => <span className="text-text-2">{c.last_login_at ? fmtRelative(c.last_login_at, lang) : '–'}</span> },
+    { key: 'lines', header: t('admin.nav_lines'), align: 'right', sortable: true, cell: (c) => <span className="tabular">{c.line_count}</span> },
+    { key: 'paid', header: t('admin.customer_paid'), align: 'right', sortable: true, cell: (c) => <span className="tabular">{fmtMoneySums(c.paid, lang) || '–'}</span> },
+    { key: 'created', header: t('admin.customer_since'), hideBelow: 'md', sortable: true, cell: (c) => <span className="text-text-2">{fmtDate(c.created_at, lang)}</span> },
+    { key: 'login', header: t('admin.customer_last_login'), hideBelow: 'lg', sortable: true, cell: (c) => <span className="text-text-2">{c.last_login_at ? fmtRelative(c.last_login_at, lang) : '–'}</span> },
   ];
   return (
     <>
       <PageHeader title={t('admin.nav_customers')} description={t('admin.customers_sub')}
         actions={<><RefreshButton keys={['customers']} />{canWrite && <Button variant="primary" icon={<Plus />} onClick={() => setCreating(true)}>{t('admin.new_customer')}</Button>}</>} />
       <Card>
-        <Toolbar><div className="flex-1" /><SearchInput value={q} onChange={setQ} placeholder={t('admin.search')} /></Toolbar>
-        <DataTable rows={list.data ? rows : undefined} columns={columns} rowKey={(c) => c.id} loading={list.isLoading}
-          defaultSort={{ key: 'created', dir: 'desc' }} onRowClick={(c) => setOpen(c.id)}
-          empty={<EmptyState icon={<Contact />} title={t('admin.no_customers')} description={t('admin.no_customers_desc')} />} />
+        <Toolbar><div className="flex-1" /><SearchInput value={l.q} onChange={l.setQ} placeholder={t('admin.search')} /></Toolbar>
+        {list.isError && <Alert tone="danger" className="m-4">{(list.error as Error).message}</Alert>}
+        <DataTable rows={list.rows} columns={columns} rowKey={(c) => c.id} loading={list.isLoading} busy={list.busy}
+          sort={l.sort} onSortChange={l.setSort} onRowClick={(c) => setOpen(c.id)}
+          server={{ page: list.data?.page ?? l.page, perPage: l.perPage, total: list.total, onPage: l.setPage, onPerPage: l.setPerPage }}
+          empty={q ? <EmptyState icon={<Contact />} title={t('admin.no_results')} />
+            : <EmptyState icon={<Contact />} title={t('admin.no_customers')} description={t('admin.no_customers_desc')} />} />
       </Card>
       {open && <CustomerDrawer id={open} currency={currency} onClose={() => setOpen(null)} />}
       {creating && <NewCustomerDrawer onClose={() => setCreating(false)} onCreated={(id) => { setCreating(false); setOpen(id); }} />}

@@ -579,8 +579,16 @@ func (s *Store) OpenStorefrontOrders(ctx context.Context, id int64, withOlder bo
 
 // PendingOrders are unpaid orders with an invoice created after since.
 func (s *Store) PendingOrders(ctx context.Context, since time.Time) ([]Order, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+orderCols+orderFrom+`
-		WHERE o.method = '11pay' AND o.status IN ('pending', 'expired') AND o.invoice_id <> '' AND o.created_at > $1 ORDER BY o.id`, since)
+	return s.ordersWhere(ctx, `o.method = '11pay' AND o.status IN ('pending', 'expired') AND o.invoice_id <> '' AND o.created_at > $1`, since)
+}
+
+// OldPendingOrders are the 11Pay orders still open that were made before t.
+func (s *Store) OldPendingOrders(ctx context.Context, t time.Time) ([]Order, error) {
+	return s.ordersWhere(ctx, `o.method = '11pay' AND o.status = 'pending' AND o.invoice_id <> '' AND o.created_at <= $1`, t)
+}
+
+func (s *Store) ordersWhere(ctx context.Context, where string, args ...any) ([]Order, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+orderCols+orderFrom+` WHERE `+where+` ORDER BY o.id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -753,9 +761,7 @@ func (s *Store) fulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCent
 				return nil, nil, ErrNotFound // the selling account was deleted
 			}
 			credits := o.Credits - o.UpgradeCredits + upgrade.credits
-			if credits > 0 {
-				charge = &LineCharge{AccountID: *o.SellerID, Credits: credits, Upgrade: upgrade.credits, Reason: "line_extend"}
-			}
+			charge = &LineCharge{AccountID: *o.SellerID, Credits: credits, Upgrade: upgrade.credits, Reason: "line_extend", Free: credits <= 0}
 			if credits != o.Credits {
 				if _, err := tx.Exec(ctx, `UPDATE orders SET credits = $2, upgrade_credits = $3 WHERE id = $1`, id, credits, upgrade.credits); err != nil {
 					return nil, nil, err
@@ -807,9 +813,7 @@ func (s *Store) fulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCent
 				return nil, nil, ErrNotFound // the selling account was deleted
 			}
 			nu.OwnerID = o.SellerID
-			if o.Credits > 0 {
-				charge = &LineCharge{AccountID: *o.SellerID, Credits: o.Credits, Reason: "line_create"}
-			}
+			charge = &LineCharge{AccountID: *o.SellerID, Credits: o.Credits, Reason: "line_create", Free: o.Credits <= 0}
 		}
 		if u, err = createUserTx(ctx, tx, *nu, charge); err != nil {
 			return nil, nil, err

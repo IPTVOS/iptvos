@@ -107,6 +107,8 @@ What happens:
   **Library › Movies**; the **VOD Streams** button there opens them.
 
 When TMDB finds nothing for a title, the title gets the **Not matched** badge.
+The same happens when TMDB only answers with films that fit neither the title
+nor the year (one year off is fine).
 The menu shows how many there are next to **Movies** and **Series**, and the
 list shows a notice with **Show them**. Only these titles need a hand: open one
 and pick the right title (chapter [Library](./library.md)).

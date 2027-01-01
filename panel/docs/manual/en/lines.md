@@ -104,8 +104,10 @@ In the **Subscription** card:
   change the date; the form shows it below the field.
 - **Max connections**: `2`. 0 = unlimited.
 - **Trial account**: off.
-- **Owner**: **Owner (panel)**, a reseller or a customer account. If the line
-  belongs to a reseller, its playlist links use the reseller's DNS.
+- **Owner**: **Owner (panel)**, a reseller or a customer account. For a
+  customer choose **A customer …** and type at least two letters of the e-mail
+  or name in the **Customer** field below. If the line belongs to a reseller,
+  its playlist links use the reseller's DNS.
 - **Movies and series on the stream servers**: leave it on **Automatic**. For
   older set-top boxes there is **A copy for older devices** (chapter
   [Library](./library.md), section 4.6).

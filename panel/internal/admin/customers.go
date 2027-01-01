@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -16,7 +17,8 @@ import (
 
 // Customer accounts of the customer area (staff, area "lines"):
 //
-//	GET    /api/admin/customers                    list with lines and paid total
+//	GET    /api/admin/customers                    list with lines and paid total (the newest 5,000)
+//	       ?page=&per_page=&q=&sort=&dir=          {items, page, per_page, total}; sort: email | lines | paid | created | login
 //	POST   /api/admin/customers                    {email, name, lang, password} or {…, invite: true}
 //	GET    /api/admin/customers/{id}               account, its lines and orders
 //	PATCH  /api/admin/customers/{id}               {name, status, notes, email_verified, password}
@@ -50,12 +52,39 @@ func (h *Handler) customerFromPath(w http.ResponseWriter, r *http.Request) (*sto
 }
 
 func (h *Handler) listCustomers(w http.ResponseWriter, r *http.Request) {
+	if q := r.URL.Query(); q.Has("page") {
+		h.customerPage(w, r, q)
+		return
+	}
 	list, err := h.st.ListCustomers(r.Context())
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
 	httpx.JSON(w, http.StatusOK, list)
+}
+
+func (h *Handler) customerPage(w http.ResponseWriter, r *http.Request, q url.Values) {
+	page, _ := strconv.Atoi(q.Get("page"))
+	page = min(max(page, 1), 1_000_000)
+	per, _ := strconv.Atoi(q.Get("per_page"))
+	if per <= 0 {
+		per = 50
+	}
+	per = min(per, 200)
+	cq := store.CustomerQuery{Q: strings.TrimSpace(q.Get("q")), Sort: q.Get("sort"), Desc: q.Get("dir") == "desc" || q.Get("sort") == "" && q.Get("dir") != "asc",
+		Limit: per, Offset: (page - 1) * per}
+	list, total, err := h.st.CustomerPage(r.Context(), cq)
+	if err == nil && len(list) == 0 && total > 0 { // past the end: the last page
+		page = (total + per - 1) / per
+		cq.Offset = (page - 1) * per
+		list, total, err = h.st.CustomerPage(r.Context(), cq)
+	}
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": list, "page": page, "per_page": per, "total": total})
 }
 
 // CustomerInviter mails a new customer the link to set the password.
