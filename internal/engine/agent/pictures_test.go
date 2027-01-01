@@ -250,16 +250,17 @@ func TestPicturesOverTheLink(t *testing.T) {
 		got[ch]++
 		return true
 	}
-	r := newLBRig(t, m, 7, uplink.Policy{})
 	exe, _ := os.Executable()
-	r.a.ff.FFmpeg = exe // there, and never run
 	jpg := testJPEG(t)
-	r.a.pics.decode = func(_ context.Context, frame []byte) ([]byte, error) {
-		if len(frame) == 0 {
-			t.Error("an empty frame")
+	r := newLBRig(t, m, 7, uplink.Policy{}, func(a *Agent) {
+		a.ff.FFmpeg = exe // there, and never run
+		a.pics.decode = func(_ context.Context, frame []byte) ([]byte, error) {
+			if len(frame) == 0 {
+				t.Error("an empty frame")
+			}
+			return jpg, nil
 		}
-		return jpg, nil
-	}
+	})
 	waitUntil(t, "connected", 5*time.Second, connected(r))
 	waitUntil(t, "the report offers pictures", 5*time.Second, func() bool { rep, ok := m.lastReport(7); return ok && rep.Pictures })
 	m.hub.Send(7, uplink.Message{Type: uplink.MsgPictures, Pictures: &uplink.Pictures{EverySeconds: 45, Channels: []string{"demo", "unknown"}}})
@@ -282,8 +283,7 @@ func TestPicturesOverTheLink(t *testing.T) {
 func TestPictureDecodeWithFFmpeg(t *testing.T) {
 	ff := ffxtest.Runner(t)
 	m := newTestMain(t)
-	r := newLBRig(t, m, 8, uplink.Policy{})
-	r.a.ff.FFmpeg = ff.FFmpeg
+	r := newLBRig(t, m, 8, uplink.Policy{}, func(a *Agent) { a.ff.FFmpeg = ff.FFmpeg })
 	b, err := os.ReadFile("../tstest/testdata/h264_aac.ts")
 	if err != nil {
 		t.Fatal(err)

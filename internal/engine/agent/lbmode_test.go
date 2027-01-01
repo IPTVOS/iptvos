@@ -132,7 +132,8 @@ const testNum = 101 // the test channel's num
 
 // newLBRig enrolls LB lbID with m and runs an agent in LB mode with one
 // test-pattern channel ("demo", num 101).
-func newLBRig(t *testing.T, m *testMain, lbID uint32, p uplink.Policy) *lbRig {
+// before changes the agent while nothing of it runs yet.
+func newLBRig(t *testing.T, m *testMain, lbID uint32, p uplink.Policy, before ...func(*Agent)) *lbRig {
 	t.Helper()
 	state := t.TempDir()
 	id, err := uplink.Enroll(context.Background(), m.enrollS.URL, m.enroll.NewCode(lbID), state)
@@ -144,6 +145,9 @@ func newLBRig(t *testing.T, m *testMain, lbID uint32, p uplink.Policy) *lbRig {
 	a := New(Config{BufferBudgetMB: 512, HLS: HLSConfig{Dir: t.TempDir()},
 		Channels: []channel.Config{{ID: "demo", Num: testNum, Sources: []source.Spec{{URL: src.URL}}}}}, channel.Timing{}, nil)
 	a.HLSOptions.MinSegment = 250 * time.Millisecond
+	for _, f := range before {
+		f(a)
+	}
 	lb, err := a.EnableLB(LBOptions{Identity: id, CertDir: state + "/play", PlayNames: []string{"play.test"},
 		Policy: p, ReportEvery: 100 * time.Millisecond, Tick: 20 * time.Millisecond, Version: "test-1"})
 	if err != nil {
