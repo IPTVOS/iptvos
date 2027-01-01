@@ -53,6 +53,7 @@ type Handler struct {
 	auth   *auth.Service
 	st     *store.Store // reads; the writes go to sink
 	sink   edge.Sink
+	quiet  chan struct{} // the checks of countQuietly that run (legacy.go)
 	c      *cache.Cache
 	set    *settings.Service
 	vod    *catalog.Catalog // VOD libraries
@@ -120,7 +121,7 @@ func New(cfg *config.Config, b *i18n.Bundle, log *i18n.Logger, a *auth.Service, 
 	guides := newGuideCache(cfg.DataDir)
 	guides.noFiles = func(err error) { log.Warn("log.guide_cache_failed", "error", err.Error()) }
 	return &Handler{sink: edge.Local{Store: st}, cfg: cfg, b: b, log: log, auth: a, st: st, c: c, set: set, vod: v, play: play, links: pb,
-		relay: vodremote.New(secure.VODLinkKey(cfg.SecretKey)), guides: guides}
+		relay: vodremote.New(secure.VODLinkKey(cfg.SecretKey)), guides: guides, quiet: make(chan struct{}, 4)}
 }
 
 // serverName and loc are the panel's name and timezone (Settings › General).
@@ -357,11 +358,13 @@ func (h *Handler) getPlaylist(w http.ResponseWriter, r *http.Request) {
 	want := kindsOf(q.Get("key"), f.Channels())
 	m3u := f.Key == "m3u" || f.Key == "m3u_plus"
 	// A player loads its playlist again and again, so its links may expire and
-	// be bound (linkguard.go). A receiver keeps its list for months: its links
-	// stay good as long as the line's password.
-	token := secure.PlayToken{LineID: u.ID, PassFP: secure.PasswordFingerprint(u.PasswordHash)}
-	if m3u {
-		token = h.playlistToken(r, u)
+	// be bound (linkguard.go). A receiver keeps its list for months, so the
+	// channels of its list stay good as long as the line's password. Films,
+	// VOD streams and episodes get the links the operator chose in every list.
+	token := h.playlistToken(r, u)
+	kept := token
+	if !m3u {
+		kept = keptToken(u)
 	}
 	base := panelBase(r)
 	var lib []m3uLibEntry
@@ -394,8 +397,12 @@ func (h *Handler) getPlaylist(w http.ResponseWriter, r *http.Request) {
 			if !want.stream(s.StreamType) {
 				continue
 			}
+			t := token
+			if s.StreamType != "vod" {
+				t = kept
+			}
 			it := listformat.Item{Name: s.Name, Group: p.catName, Num: p.num, Logo: logo(base, s.LogoURL),
-				URL: h.streamLink(r, u, q.Get("username"), q.Get("password"), *s, token)}
+				URL: h.streamLink(r, u, q.Get("username"), q.Get("password"), *s, t)}
 			if m3u {
 				it.EPG, it.Extra = s.EPGKey(), m3uCatchup(*s)
 			} else {
@@ -412,6 +419,13 @@ func (h *Handler) getPlaylist(w http.ResponseWriter, r *http.Request) {
 				URL: h.libraryLink(base, q.Get("username"), q.Get("password"), e, token)})
 		}
 	})
+}
+
+// keptToken is what the play tokens of a receiver's channels have in common:
+// no time and no address, as the receiver keeps its list. It is for live
+// channels only.
+func keptToken(u *store.User) secure.PlayToken {
+	return secure.PlayToken{LineID: u.ID, PassFP: secure.PasswordFingerprint(u.PasswordHash)}
 }
 
 // listKinds is what a list holds: key= of get.php names it, comma separated

@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -412,7 +414,7 @@ func TestLegacySwitchesAndCountsDB(t *testing.T) {
 				t.Errorf("%s off (%d): %d %s", name, i, w.Code, w.Body)
 			}
 		}
-		if uses(name) != 2 {
+		if p.settled(func() bool { return uses(name) == 2 }); uses(name) != 2 {
 			t.Errorf("%s off: %d uses, want 2 (the line that asked, not the wrong password)", name, uses(name))
 		}
 	}
@@ -441,27 +443,219 @@ func TestLegacySwitchesAndCountsDB(t *testing.T) {
 
 // A line that is named like one of the new addresses keeps its short stream
 // address.
+// settled waits for the counting beside the answers (countQuietly) and for
+// what it leads to.
+func (p *legacyPanel) settled(done func() bool) {
+	for i := 0; i < 400 && !(len(p.h.quiet) == 0 && done()); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// An address that is off is a dead end: a receiver that goes on asking with a
+// password that is no longer right locks nothing and bans nobody, and its
+// answer is the one of a right login.
+func TestLegacyOffCountsNoFailedLoginDB(t *testing.T) {
+	p := newLegacyPanel(t)
+	u := p.made("")
+	p.settings(map[string]any{"legacy_panel_api": false, "legacy_enigma2": false, "legacy_epg_path": false, "legacy_player_path": false,
+		"bruteforce_max": float64(3), "bruteforce_ban_minutes": float64(5)})
+	right := map[string]string{
+		"panel_api":   "/panel_api.php?username=" + u.Username + "&password=pw",
+		"enigma2":     "/enigma2.php?username=" + u.Username + "&password=pw",
+		"epg_path":    "/epg/" + u.Username + "/pw",
+		"player_path": "/player_api/" + u.Username + "/pw/get_live_streams",
+	}
+	for name, path := range right {
+		want := p.do("GET", path, nil)
+		wrong := strings.ReplaceAll(strings.ReplaceAll(path, "=pw", "=old"), "/pw", "/old")
+		for i := 0; i < 5; i++ {
+			w := p.do("GET", wrong, nil)
+			if w.Code != http.StatusNotFound || w.Body.String() != want.Body.String() {
+				t.Fatalf("%s off, wrong password: %d %q, a right one gets %d %q", name, w.Code, w.Body, want.Code, want.Body)
+			}
+			p.settled(func() bool { return true })
+		}
+	}
+	r := httptest.NewRequest("GET", "/", nil)
+	if p.h.lineLocked(r, u.Username) {
+		t.Error("the line is locked")
+	}
+	if p.h.c.IPBanned(context.Background(), "192.0.2.1") {
+		t.Error("the address is banned")
+	}
+	if w := p.do("GET", "/get.php?username="+u.Username+"&password=pw", nil); w.Code != http.StatusOK {
+		t.Errorf("the line's playlist afterwards: %d %s", w.Code, w.Body)
+	}
+}
+
+// Only the channels of a receiver's list keep links without an end: films,
+// VOD streams and episodes get the links the operator chose, in every list.
+func TestReceiverListsKeepOnlyChannelsDB(t *testing.T) {
+	p := newLegacyPanel(t)
+	u := p.made("")
+	p.library("movie", false, []store.RemoteTitle{{Key: "a", Title: "Libfilm " + p.tag, URL: "https://files.example.com/a.mkv"}}, u)
+	p.settings(map[string]any{"playlist_links": "token", "bind_token_ip": true, "playlist_library": true})
+	login := "username=" + u.Username + "&password=pw"
+	tokens := regexp.MustCompile(`/play/([A-Za-z0-9_-]+)/`)
+	for path, want := range map[string][3]int{ // how many links: channels, VOD streams, library titles
+		"/get.php?" + login + "&type=simple":                   {2, 1, 1},
+		"/get.php?" + login + "&type=simple&key=movie":         {0, 1, 1},
+		"/get.php?" + login + "&type=starlivev5":               {2, 1, 1},
+		"/get.php?" + login + "&type=enigma16":                 {2, 0, 0},
+		"/get.php?" + login + "&type=octagon_script":           {2, 0, 0},
+		"/get.php?" + login + "&type=m3u_plus":                 {2, 1, 1},
+		"/enigma2.php?" + login + "&type=get_live_streams":     {2, 0, 0},
+		"/enigma2.php?" + login + "&type=get_vod_streams":      {0, 1, 1},
+		"/playlist/" + u.Username + "/pw/webtvlist?key=series": {0, 0, 0},
+	} {
+		w := p.do("GET", path, nil)
+		if w.Code != http.StatusOK {
+			t.Errorf("%s: %d %s", path, w.Code, w.Body)
+			continue
+		}
+		var got [3]int
+		for _, m := range tokens.FindAllStringSubmatch(strings.ReplaceAll(w.Body.String(), "%3a", ":"), -1) {
+			tok, err := p.h.links.Open(m[1])
+			if err != nil {
+				t.Fatalf("%s: a link that does not open: %v", path, err)
+			}
+			m3u := strings.Contains(path, "m3u")
+			switch {
+			case tok.Kind == secure.PlayLive:
+				got[0]++
+				if kept := tok.Issued == 0 && tok.Addr == ""; kept == m3u {
+					t.Errorf("%s: channel %d, kept for good: %v", path, tok.ID, kept)
+				}
+			default:
+				if tok.ID == p.film && tok.Kind == secure.PlayMovie {
+					got[1]++
+				} else {
+					got[2]++
+				}
+				if tok.Issued == 0 || tok.Addr == "" {
+					t.Errorf("%s: %v %d has a link without an end or an address (%d, %q)", path, tok.Kind, tok.ID, tok.Issued, tok.Addr)
+				}
+			}
+		}
+		if got != want && !strings.Contains(path, "enigma2.php") {
+			t.Errorf("%s: %v links (channels, VOD streams, library), want %v", path, got, want)
+		}
+		if strings.Contains(path, "enigma2.php") && (got[0] != want[0] || got[1]+got[2] == 0 != (want[1] == 0)) {
+			t.Errorf("%s: %v links", path, got)
+		}
+	}
+}
+
 func TestLegacyKeepsShortStreamDB(t *testing.T) {
 	p := newLegacyPanel(t)
 	ctx := context.Background()
 	u := p.made("")
+	// a line whose password is a number, as older panels made them
+	num := p.line("line", "123456", p.live)
+	failed := func(name string) int64 {
+		v, _, _ := p.h.c.KVGet(ctx, "bf:u:"+name)
+		n, _ := strconv.ParseInt(v, 10, 64)
+		return n
+	}
 	for _, name := range []string{"epg", "player_api"} {
 		if _, err := p.st.UserByUsername(ctx, name); err == nil {
 			t.Skipf("a line named %s exists", name)
 		}
-		path := fmt.Sprintf("/%s/pw/%d.ts", name, p.live)
-		if w := p.do("GET", path, nil); w.Code == http.StatusFound {
-			t.Fatalf("%s plays without such a line: %d", path, w.Code)
+		sw := map[string]string{"epg": "legacy_epg_path", "player_api": "legacy_player_path"}[name]
+		stream := fmt.Sprintf("/%s/pw/%d.ts", name, p.live)
+		other := "/" + name + "/" + num.Username + "/123456"
+		nobody := "/" + name + "/nobody" + p.tag + "/123456"
+		if w := p.do("GET", stream, nil); w.Code == http.StatusFound {
+			t.Fatalf("%s plays without such a line: %d", stream, w.Code)
+		}
+		if w := p.do("GET", other, nil); w.Code != http.StatusOK {
+			t.Fatalf("%s without a line named %s: %d %s", other, name, w.Code, w.Body)
 		}
 		if _, err := p.pool.Exec(ctx, `UPDATE users SET username = $2 WHERE id = $1`, u.ID, name); err != nil {
 			t.Fatal(err)
 		}
 		_ = p.h.c.DropUser(ctx, u)
-		if w := p.do("GET", path, nil); w.Code != http.StatusFound {
-			t.Errorf("%s: %d %s", path, w.Code, w.Body)
+		p.settings(map[string]any{"bruteforce_max": float64(50)}) // failed logins are counted
+
+		// on: the line keeps its short address, and the other line its guide
+		if w := p.do("GET", stream, nil); w.Code != http.StatusFound {
+			t.Errorf("%s: %d %s", stream, w.Code, w.Body)
 		}
 		if w := p.do("GET", "/"+name+"/"+name+"/pw", nil); w.Code != http.StatusOK { // and the address itself still answers it
 			t.Errorf("/%s/%s/pw: %d %s", name, name, w.Code, w.Body)
+		}
+		if w := p.do("GET", other, nil); w.Code != http.StatusOK {
+			t.Errorf("%s beside a line named %s: %d %s", other, name, w.Code, w.Body)
+		}
+		a, b := p.do("GET", nobody, nil), p.do("GET", "/"+name+"/"+num.Username+"/654321", nil)
+		if a.Code != b.Code || a.Body.String() != b.Body.String() || strings.Contains(a.Body.String(), p.liveName) || strings.Contains(a.Body.String(), `"auth":1`) {
+			t.Errorf("nobody gets %d %q, a line with a wrong password %d %q", a.Code, a.Body, b.Code, b.Body)
+		}
+		if n := failed(name); n != 0 {
+			t.Errorf("%d failed logins counted for the line %s, which nobody tried", n, name)
+		}
+		if n := failed(num.Username); n != 1 {
+			t.Errorf("%d failed logins for the line with the wrong password, want 1", n)
+		}
+
+		// off: as before these addresses existed
+		p.settings(map[string]any{sw: false})
+		if w := p.do("GET", stream, nil); w.Code != http.StatusFound {
+			t.Errorf("%s, address off: %d %s", stream, w.Code, w.Body)
+		}
+		a, b = p.do("GET", other, nil), p.do("GET", nobody, nil)
+		if a.Code != b.Code || a.Body.String() != b.Body.String() || strings.Contains(a.Body.String(), p.liveName) || strings.Contains(a.Body.String(), `"auth":1`) {
+			t.Errorf("off: a line gets %d %q, nobody %d %q", a.Code, a.Body, b.Code, b.Body)
+		}
+		p.settings(map[string]any{sw: true, "bruteforce_max": float64(0)})
+		_ = p.h.c.KVDel(ctx, "bf:u:"+name, "bf:u:"+num.Username)
+		if _, err := p.pool.Exec(ctx, `UPDATE users SET username = $2 WHERE id = $1`, u.ID, u.Username); err != nil {
+			t.Fatal(err)
+		}
+		_ = p.h.c.DropUser(ctx, &store.User{ID: u.ID, Username: name})
+	}
+}
+
+// The words /epg and /player_api are taken for new access codes only: a
+// panel whose code was one of them before the update keeps it, also when the
+// settings are saved again.
+func TestSavedAccessCodeSurvivesDB(t *testing.T) {
+	p := newLegacyPanel(t)
+	ctx := context.Background()
+	var before *string
+	_ = p.pool.QueryRow(ctx, `SELECT value FROM settings WHERE key = 'admin_path'`).Scan(&before)
+	t.Cleanup(func() {
+		if before == nil {
+			_, _ = p.pool.Exec(context.Background(), `DELETE FROM settings WHERE key = 'admin_path'`)
+		} else {
+			_, _ = p.pool.Exec(context.Background(), `UPDATE settings SET value = $1 WHERE key = 'admin_path'`, *before)
+		}
+		_ = p.set.Load(context.Background())
+	})
+	for _, code := range []string{"epg", "player_api"} {
+		if settings.ValidAccessCode(code) {
+			t.Errorf("%s can be chosen as a new access code", code)
+		}
+		if _, err := p.set.Update(ctx, map[string]any{"admin_path": code}); err == nil {
+			t.Fatalf("%s was taken as a new access code", code)
+		}
+		// as an older version saved it
+		if _, err := p.pool.Exec(ctx, `INSERT INTO settings (key, value) VALUES ('admin_path', $1) ON CONFLICT (key) DO UPDATE SET value = $1`, code); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.set.Load(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := p.set.Get().AdminPath; got != code {
+			t.Fatalf("the saved access code %s became %q", code, got)
+		}
+		v, err := p.set.Update(ctx, map[string]any{"admin_path": code, "legacy_epg_path": true})
+		if err != nil || v.AdminPath != code {
+			t.Fatalf("saving the settings with the code %s in use: %v", code, err)
+		}
+		other := map[string]string{"epg": "player_api", "player_api": "epg"}[code]
+		if _, err := p.set.Update(ctx, map[string]any{"reseller_path": other}); err == nil {
+			t.Errorf("%s was taken as a new reseller code", other)
 		}
 	}
 }

@@ -57,7 +57,7 @@ func playKind(s store.Stream) secure.PlayKind {
 }
 
 // streamLink is the URL of a list's entry in the configured format; t is
-// the list's token: playlistToken, or one that never expires for the list
+// the entry's token: playlistToken, or keptToken for a channel in the list
 // of a receiver.
 func (h *Handler) streamLink(r *http.Request, u *store.User, username, password string, s store.Stream, t secure.PlayToken) string {
 	base := panelBase(r)

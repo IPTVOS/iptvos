@@ -48,11 +48,11 @@ func (h *Handler) registerLegacy(mux playerMux) {
 	inPath := func(r *http.Request) (string, string) { return r.PathValue("username"), r.PathValue("password") }
 	for _, m := range []string{"GET", "POST"} {
 		mux.HandleFunc(m+" /panel_api.php", h.legacy("panel_api", form, h.panelAPI))
-		mux.HandleFunc(m+" /player_api/{username}/{password}", h.orShortStream("player_api", h.legacy("player_path", inPath, h.playerPath)))
+		mux.HandleFunc(m+" /player_api/{username}/{password}", h.orShortStream("player_api", "player_path", h.legacy("player_path", inPath, h.playerPath)))
 		mux.HandleFunc(m+" /player_api/{username}/{password}/{action}", h.legacy("player_path", inPath, h.playerPath))
 	}
 	mux.HandleFunc("GET /enigma2.php", h.legacy("enigma2", form, h.enigma2))
-	mux.HandleFunc("GET /epg/{username}/{password}", h.orShortStream("epg", h.legacy("epg_path", inPath, h.epgPath)))
+	mux.HandleFunc("GET /epg/{username}/{password}", h.orShortStream("epg", "epg_path", h.legacy("epg_path", inPath, h.epgPath)))
 	mux.HandleFunc("GET /epg/{username}/{password}/gz", h.legacy("epg_path", inPath, func(w http.ResponseWriter, r *http.Request) {
 		h.epgPath(w, r.WithContext(context.WithValue(r.Context(), guideFileKey{}, true)))
 	}))
@@ -67,15 +67,41 @@ func (h *Handler) legacy(name string, login func(*http.Request) (string, string)
 			next(w, r.WithContext(context.WithValue(r.Context(), legacyKey{}, name)))
 			return
 		}
-		if !h.gate(w, r) {
+		if !h.gate(w, r) { // the API's rate limit
 			return
 		}
 		username, password := login(r)
-		if _, _, err := h.authenticateFor(r, username, password, h.auth.CheckFetch, false); err == nil {
-			h.c.CountUse(r.Context(), settings.LegacyCounter(name), time.Now())
-		}
+		h.countQuietly(r, name, username, password)
 		httpx.Text(w, r, h.b, http.StatusNotFound, "error.legacy_off")
 	}
+}
+
+// countQuietly counts a request over an address that is off, if a line that
+// may use the panel sent it. Nothing else follows from the request: no failed
+// login is counted, no line locked, no address banned, nothing kept on the
+// line. The check runs after the answer is decided and beside it, so neither
+// the answer nor its time says whether the login was right. Only a few run at
+// once; a request that finds them busy is not counted.
+func (h *Handler) countQuietly(r *http.Request, name, username, password string) {
+	if username == "" || password == "" || strings.HasPrefix(password, stbTokenPrefix) {
+		return
+	}
+	select {
+	case h.quiet <- struct{}{}:
+	default:
+		return
+	}
+	ctx, ip := context.WithoutCancel(r.Context()), httpx.ClientIP(r)
+	go func() {
+		defer func() { <-h.quiet }()
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		u, ok := h.auth.Peek(ctx, username, password)
+		if !ok || u.Kind == "mag" || auth.CheckAccount(u) != nil || h.auth.CheckGuide(ctx, u, ip, "") != nil {
+			return
+		}
+		h.c.CountUse(ctx, settings.LegacyCounter(name), time.Now())
+	}()
 }
 
 // legacyUsed counts a request that came in over an address of an older panel
@@ -86,23 +112,37 @@ func (h *Handler) legacyUsed(r *http.Request) {
 	}
 }
 
-// orShortStream: /epg/<a>/<b> and /player_api/<a>/<b> were, before these
-// addresses existed, the short stream address /<user>/<password>/<id> of a
-// line with that very name. Such a line keeps it.
-func (h *Handler) orShortStream(line string, next http.HandlerFunc) http.HandlerFunc {
+// orShortStream: /epg/<a>/<number> and /player_api/<a>/<number> were, before
+// these addresses existed, the short stream address /<user>/<password>/<id>
+// of a line with that very name (line), and are now also the address of an
+// older panel (name) for a line <a> whose password is a number.
+//
+// While the address is off nothing changed: a panel that has such a line
+// answers as it always did. While it is on, the request is the short stream
+// address only if <a> is that line's password; everything else is the older
+// panel's address, whoever <a> is. So a wrong login is counted once, for the
+// reading that was taken, and the answer does not tell whether <a> is a line.
+func (h *Handler) orShortStream(line, name string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		file := r.PathValue("password")
-		if _, err := strconv.ParseInt(strings.TrimSuffix(file, path.Ext(file)), 10, 64); err == nil {
-			if _, err := h.st.UserByUsername(r.Context(), line); err == nil {
-				r.SetPathValue("file", file)
-				r.SetPathValue("password", r.PathValue("username"))
-				r.SetPathValue("username", line)
-				h.streamRedirect("live")(w, r)
-				return
-			}
+		if _, err := strconv.ParseInt(strings.TrimSuffix(file, path.Ext(file)), 10, 64); err == nil && h.shortStream(r, line, name) {
+			r.SetPathValue("file", file)
+			r.SetPathValue("password", r.PathValue("username"))
+			r.SetPathValue("username", line)
+			h.streamRedirect("live")(w, r)
+			return
 		}
 		next(w, r)
 	}
+}
+
+func (h *Handler) shortStream(r *http.Request, line, name string) bool {
+	if !h.set.Get().LegacyOn(name) {
+		_, err := h.st.UserByUsername(r.Context(), line)
+		return err == nil
+	}
+	_, ok := h.auth.Peek(r.Context(), line, r.PathValue("username"))
+	return ok
 }
 
 // playerPath is player_api.php with the login and the action in the path.
@@ -292,7 +332,10 @@ func (h *Handler) enigma2(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out.Category.Title = word
-		token := secure.PlayToken{LineID: u.ID, PassFP: secure.PasswordFingerprint(u.PasswordHash)}
+		token := keptToken(u) // a receiver keeps its channels
+		if kind == "vod" {
+			token = h.playlistToken(r, u) // films: the links the operator chose, as in every list
+		}
 		for _, e := range entries {
 			id, _ := e["stream_id"].(int64)
 			name, _ := e["name"].(string)

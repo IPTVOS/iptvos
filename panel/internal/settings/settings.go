@@ -214,7 +214,7 @@ var defaultAdminPath = "admin"
 // SetDefaultAdminPath sets the access code used while none is stored in the
 // settings (install.sh writes a random one to .env as ADMIN_PATH).
 func SetDefaultAdminPath(p string) {
-	if ValidAccessCode(p) && p != "reseller" {
+	if savedAccessCode(p) && p != "reseller" { // the installation's code: it exists
 		defaultAdminPath = p
 	}
 }
@@ -335,10 +335,10 @@ func (s *Service) Load(ctx context.Context) error {
 	rs := ruleStrings(rules)
 	v.IPBlocklist, v.UABlocklist, v.AllowIPs, v.BlockASNs, v.AllowASNs = rs["block_ip"], rs["block_ua"], rs["allow_ip"], rs["block_asn"], rs["allow_asn"]
 	// Never lock the operator out with a broken access code.
-	if !ValidAccessCode(v.AdminPath) {
+	if !savedAccessCode(v.AdminPath) {
 		v.AdminPath = defaultAdminPath
 	}
-	if !ValidAccessCode(v.ResellerPath) || v.ResellerPath == v.AdminPath {
+	if !savedAccessCode(v.ResellerPath) || v.ResellerPath == v.AdminPath {
 		v.ResellerPath = "reseller"
 		if v.AdminPath == "reseller" {
 			v.ResellerPath = "resellers"
@@ -386,6 +386,9 @@ func (s *Service) Update(ctx context.Context, patch map[string]any) (*Values, er
 	str := map[string]string{}
 	for k, raw := range patch {
 		val, err := normalize(k, raw)
+		if t, ok := raw.(string); ok && err != nil && sameAccessCode(k, t, &next) {
+			val, err = strings.ToLower(strings.TrimSpace(t)), nil // the code in use is sent back unchanged
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -543,11 +546,27 @@ var reservedPaths = map[string]bool{
 	"api": true, "c": true, "stalker_portal": true, "live": true, "movie": true, "series": true, "timeshift": true,
 	"streaming": true, "account": true, "shop": true, "player": true, "static": true, "logos": true, "stb": true,
 	"healthz": true, "brand": true, "stream": true, "t": true, "v": true, "play": true, "playlist": true, "xmltv": true, "get.php": true, "player_api.php": true, "xmltv.php": true, "favicon.ico": true, "robots.txt": true,
-	"epg": true, "player_api": true, // addresses of older panels (xtream/legacy.go)
 }
 
-// ValidAccessCode reports whether s can be a panel's first path segment.
-func ValidAccessCode(s string) bool { return accessRe.MatchString(s) && !reservedPaths[s] }
+// reservedLater are first path segments the panel took into use when access
+// codes already existed (the addresses of older panels, xtream/legacy.go).
+// No new access code may be one of them, but a code that is saved goes on
+// working: the panels answer their code before any other route (web.Panels).
+var reservedLater = map[string]bool{"epg": true, "player_api": true}
+
+// ValidAccessCode reports whether s can be chosen as a panel's first path
+// segment.
+func ValidAccessCode(s string) bool { return savedAccessCode(s) && !reservedLater[s] }
+
+// sameAccessCode: a change names the access code that is in use.
+func sameAccessCode(key, val string, cur *Values) bool {
+	val = strings.ToLower(strings.TrimSpace(val))
+	return savedAccessCode(val) && (key == "admin_path" && val == cur.AdminPath || key == "reseller_path" && val == cur.ResellerPath)
+}
+
+// savedAccessCode reports whether s, an access code that is already in use,
+// can stay one.
+func savedAccessCode(s string) bool { return accessRe.MatchString(s) && !reservedPaths[s] }
 
 func normalize(key string, raw any) (string, error) {
 	f, ok := fields[key]
