@@ -591,6 +591,14 @@ func run() error {
 		authSvc.SetExtraConnections(engine2.LineConnections) // the lines' connections on the stream servers
 		providers.SetTitles(engine2.ProviderTitles)
 		providers.SetRunning(engine2.RunningChannels) // the provider connections the channels hold (a backup: its provider)
+		workers.Go("channel checks", func(ctx context.Context) {
+			health.RunIdle(ctx, engine2, func(ctx context.Context, id, ch int64) (int, bool, error) {
+				if free, ok := engine2.PoolRoom(id, ch); ok {
+					return free, true, nil
+				}
+				return providers.Room(ctx, id)
+			})
+		})
 	}
 	if engine2 != nil {
 		adm.SetMainMove(moveSvc, engine2)
