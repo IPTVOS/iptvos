@@ -70,12 +70,12 @@ function EpisodeBar({ it }: { it: Title }) {
   return <span className="text-xs text-muted">{it.episodes > 0 ? t('admin.n_episodes', { n: it.episodes }) : '–'}</span>;
 }
 
-export function Tile({ it, selected, onToggle, selecting }: { it: Title; selected: boolean; onToggle: () => void; selecting: boolean }) {
+export function Tile({ it, selected, onToggle, selecting }: { it: Title; selected: boolean; /** none: an account that may not change titles */ onToggle?: () => void; selecting: boolean }) {
   const { t } = useI18n();
   const inLib = it.files > 0;
   return (
     <div className="group relative space-y-1.5">
-      <Link to={linkOf(it)} className="block" onClick={(e) => { if (selecting) { e.preventDefault(); onToggle(); } }}>
+      <Link to={linkOf(it)} className="block" onClick={(e) => { if (selecting && onToggle) { e.preventDefault(); onToggle(); } }}>
         <div className={cn('relative rounded-md', selected && 'ring-2 ring-primary ring-offset-2 ring-offset-surface')}>
           <Poster item={it} className={cn('transition-transform group-hover:scale-[1.02] group-hover:shadow-pop', !inLib && 'opacity-70 saturate-50')} />
           <div className="absolute top-1.5 left-9 flex flex-wrap gap-1">
@@ -94,7 +94,7 @@ export function Tile({ it, selected, onToggle, selecting }: { it: Title; selecte
           <div className="absolute right-1.5 bottom-1.5"><SourceBadge source={it.source} provider={it.provider} overlay /></div>
         </div>
       </Link>
-      {!it.stream_id && <button type="button" onClick={onToggle} aria-label={t('admin.select')} aria-pressed={selected}
+      {!it.stream_id && onToggle && <button type="button" onClick={onToggle} aria-label={t('admin.select')} aria-pressed={selected}
         className={cn('absolute top-1.5 left-1.5 flex size-6 items-center justify-center rounded-md border transition-opacity',
           selected ? 'border-primary bg-primary text-white opacity-100' : 'border-white/70 bg-black/40 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100',
           selecting && 'opacity-100')}>
@@ -112,7 +112,7 @@ export function Tile({ it, selected, onToggle, selecting }: { it: Title; selecte
   );
 }
 
-function TableView({ rows, sel, toggle, toggleAll }: { rows: Title[]; sel: Set<string>; toggle: (k: string) => void; toggleAll: () => void }) {
+function TableView({ rows, sel, toggle, toggleAll }: { rows: Title[]; sel: Set<string>; toggle?: (k: string) => void; toggleAll: () => void }) {
   const { t, lang } = useI18n();
   const names = useTitleServerNames();
   const [play, setPlay] = useState<Title | null>(null);
@@ -122,7 +122,7 @@ function TableView({ rows, sel, toggle, toggleAll }: { rows: Title[]; sel: Set<s
     <div className="overflow-x-auto">
       <table className="w-full min-w-[1140px] text-[13px]">
         <thead><tr className="border-b border-border text-left text-xs text-muted">
-          <th className="w-10 px-3 py-2"><input type="checkbox" checked={all} onChange={toggleAll} aria-label={t('admin.select_page')} className="accent-[var(--color-primary)]" /></th>
+          <th className="w-10 px-3 py-2">{toggle && <input type="checkbox" checked={all} onChange={toggleAll} aria-label={t('admin.select_page')} className="accent-[var(--color-primary)]" />}</th>
           <th className="py-2 pr-3 font-medium">{t('admin.col_title')}</th>
           <th className="py-2 pr-3 font-medium">{t('admin.tp_categories')}</th>
           <th className="py-2 pr-3 font-medium">{t('admin.nav_bouquets')}</th>
@@ -140,7 +140,7 @@ function TableView({ rows, sel, toggle, toggleAll }: { rows: Title[]; sel: Set<s
             const st = streamLine(it.stream);
             return (
               <tr key={it.key} className={cn('border-b border-border align-top last:border-0 hover:bg-surface-2', sel.has(it.key) && 'bg-primary-soft/40')}>
-                <td className="px-3 py-2">{!it.stream_id && <input type="checkbox" checked={sel.has(it.key)} onChange={() => toggle(it.key)} aria-label={it.title} className="accent-[var(--color-primary)]" />}</td>
+                <td className="px-3 py-2">{!it.stream_id && toggle && <input type="checkbox" checked={sel.has(it.key)} onChange={() => toggle(it.key)} aria-label={it.title} className="accent-[var(--color-primary)]" />}</td>
                 <td className="max-w-64 py-2 pr-3">
                   <Link to={linkOf(it)} className="font-medium text-text hover:text-primary">{it.title}</Link>{it.year && <span className="ml-1.5 text-muted">{it.year}</span>}
                   <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted"><SourceBadge source={it.source} provider={it.provider} />
@@ -374,9 +374,9 @@ export function TitlesPage({ kind }: { kind: 'movie' | 'series' }) {
           )}
           {view === 'grid'
             ? <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
-              {rows.map((it) => <Tile key={it.key} it={it} selected={sel.has(it.key)} onToggle={() => toggle(it)} selecting={sel.size > 0} />)}
+              {rows.map((it) => <Tile key={it.key} it={it} selected={sel.has(it.key)} onToggle={canWrite ? () => toggle(it) : undefined} selecting={sel.size > 0} />)}
             </div>
-            : rows.length > 0 && <TableView rows={rows} sel={new Set(sel.keys())} toggle={(k) => { const it = rows.find((r) => r.key === k); if (it) toggle(it); }} toggleAll={toggleAll} />}
+            : rows.length > 0 && <TableView rows={rows} sel={new Set(sel.keys())} toggle={canWrite ? (k) => { const it = rows.find((r) => r.key === k); if (it) toggle(it); } : undefined} toggleAll={toggleAll} />}
         </div>
         {data && (
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-2.5 text-[13px] text-muted">
