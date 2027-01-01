@@ -467,7 +467,7 @@ const vodLeftImport = "import:"
 // server) waits for it. The request and its job on the old home are
 // dropped there once it is back (VODFile.Left). false: the file stays.
 func (e *Engine) vodImportElsewhere(f *VODFile, srv map[uint32]vodSrv) bool {
-	if f.Source == "path" || f.Source == "watch" {
+	if f.Source == "path" || f.Source == "watch" || f.Source == "record" {
 		f.Stage = "home lost: the source is on that server"
 		return false
 	}

@@ -374,7 +374,7 @@ func (e *Engine) vodFollow(ctx context.Context, f *VODFile, srv map[uint32]vodSr
 	if f.Home != nil && vodHomeLost(*f, rows, days, now) && !e.vodImportElsewhere(f, srv) {
 		return
 	}
-	if f.Home == nil && f.FileID != nil && (f.Source == "path" || f.Source == "watch") {
+	if f.Home == nil && (f.FileID != nil && (f.Source == "path" || f.Source == "watch") || f.Source == "record") {
 		f.Stage = "home lost: the source is on that server" // its server was deleted
 		return
 	}
@@ -551,6 +551,11 @@ func (e *Engine) vodRequest(f VODFile) uplink.VODImport {
 		r.Path = f.SourceRef
 	case "upload":
 		r.URL = e.vodUploadURL(f.ID)
+	case "record":
+		r.Record = &uplink.VODRecord{}
+		if err := json.Unmarshal([]byte(f.SourceRef), r.Record); err != nil {
+			e.log.Error("a kept programme without its time", "id", f.ID, "err", err)
+		}
 	default:
 		r.URL = f.SourceRef
 	}
