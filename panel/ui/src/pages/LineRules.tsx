@@ -55,10 +55,10 @@ export function PackageRuleFields({ value, onChange }: { value: PackageRules; on
       <Field label={t('admin.restrict_countries')} hint={`${t('admin.restrict_countries_hint')} ${t('admin.restrict_countries_own')}`}>
         {() => <CountryPicker value={value.countries} onChange={(countries) => put({ countries })} />}
       </Field>
-      <Field label={t('admin.restrict_uas')} hint={t('admin.restrict_uas_hint')}>
+      <Field label={t('admin.restrict_uas')} hint={`${t('admin.restrict_uas_hint')} ${t('admin.pkg_apps_mag')}`}>
         {(id) => <Textarea id={id} rows={2} value={value.uas} onChange={(e) => put({ uas: e.target.value })} placeholder={'TiviMate\nIPTVSmarters'} className="font-mono text-[13px]" />}
       </Field>
-      <Switch checked={value.ispLock} onChange={(ispLock) => put({ ispLock })} label={t('admin.isp_lock')} description={t('admin.pkg_isp_lock_desc')} />
+      <Switch checked={value.ispLock} onChange={(ispLock) => put({ ispLock })} label={t('admin.isp_lock')} description={t('admin.isp_lock_desc')} />
       <Switch checked={value.allowVpn} onChange={(allowVpn) => put({ allowVpn })} label={t('admin.allow_vpn')} description={t('admin.allow_vpn_desc')} />
     </>
   );

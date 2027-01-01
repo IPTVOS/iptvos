@@ -81,7 +81,7 @@ export function BulkRulesDialog({ ids, busy, onClose, onApply }: {
           </Field>
         </OptionGroup>
         <OptionGroup title={t('admin.bulk_rules_network')}>
-          <Field label={t('admin.isp_lock')} hint={isp === 'reset' ? t('admin.bulk_rules_isp_reset_hint') : isp ? t('admin.pkg_isp_lock_desc') : undefined}>
+          <Field label={t('admin.isp_lock')} hint={isp === 'reset' ? t('admin.bulk_rules_isp_reset_hint') : isp ? t('admin.isp_lock_desc') : undefined}>
             {(id) => <LeaveSelect id={id} value={isp} onChange={(v) => setIsp(v as typeof isp)} options={[...onOff, { value: 'reset', label: t('admin.bulk_rules_isp_reset') }]} />}
           </Field>
           {isStaff && (

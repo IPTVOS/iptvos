@@ -609,7 +609,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
   const [playScheme, setPlayScheme] = useState<PlayScheme>(line?.play_scheme ?? 'auto');
   const [showLimits, setShowLimits] = useState(!!(line?.allowed_ips?.length || line?.allowed_countries?.length || line?.allowed_uas?.length));
   const [showOrder, setShowOrder] = useState(false);
-  const limitCount = [ips.trim(), countries.length, uas.trim()].filter(Boolean).length;
+  const limitCount = [ips.trim(), countries.length, !mag && uas.trim()].filter(Boolean).length;
   const listOf = (s: string) => s.split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
   const [error, setError] = useState<string | null>(null);
   // the rules the line has from its package (not set on the line itself), by their names in this card
@@ -620,7 +620,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
   const expAt = line && exp === dateField(line.exp_date) ? line.exp_date : exp ? endOfDay(exp) : null;
   const pkg = choices.find((p) => p.id === pkgId);
   // A new line starts with its package's access rules; they are shown here and can be changed before it is made.
-  const pkgUas = useMemo(() => pkg?.allowed_uas ?? [], [pkg]);
+  const pkgUas = useMemo(() => (mag ? [] : pkg?.allowed_uas ?? []), [mag, pkg]); // a MAG line takes no apps: the field is not shown
   const pkgCountries = useMemo(() => pkg?.allowed_countries ?? [], [pkg]);
   const [rulesOf, setRulesOf] = useState(0); // the package whose defaults the form took
   useEffect(() => {
@@ -632,7 +632,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
     setAllowVpn(pkg.allow_vpn ?? false);
     if (pkgCountries.length > 0 || pkgUas.length > 0) setShowLimits(true);
   }, [edit, pkg, rulesOf, pkgCountries, pkgUas]);
-  const rulesEntered = !sameList(countries, pkgCountries) || !sameList(listOf(uas), pkgUas) || ispLock !== (pkg?.isp_lock ?? false) || allowVpn !== (pkg?.allow_vpn ?? false);
+  const rulesEntered = !sameList(countries, pkgCountries) || (!mag && !sameList(listOf(uas), pkgUas)) || ispLock !== (pkg?.isp_lock ?? false) || (isStaff && allowVpn !== (pkg?.allow_vpn ?? false));
   // A reseller chooses among the bouquets of the line's package (new line: the chosen package; edit: the line's own):
   // all ticked on a new line, the line's own on edit (all when it has none of them, i.e. sees everything).
   const bqPkg = isStaff ? undefined : edit ? (packages.data ?? []).find((p) => p.id === line?.package_id) : pkg;
@@ -666,7 +666,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
   if (line) {
     Object.assign(patch, linePatch(line, {
       ...lineFields(line), username: mag ? line.username : typedName, notes, status, lang_preference: userLang, adult_mode: adultMode,
-      allowed_ips: listOf(ips), allowed_countries: countries, allowed_uas: listOf(uas), isp_lock: ispLock, allow_vpn: allowVpn, play_scheme: playScheme, parent_pin: parentPin,
+      allowed_ips: listOf(ips), allowed_countries: countries, allowed_uas: mag ? line.allowed_uas ?? [] : listOf(uas), isp_lock: ispLock, allow_vpn: isStaff ? allowVpn : line.allow_vpn, play_scheme: playScheme, parent_pin: parentPin,
       ...(isStaff ? { admin_notes: adminNotes.trim(), vod_mode: vodMode, max_connections: mag ? line.max_connections : maxConn, exp, is_trial: trial, bouquet_ids: bouquetIds, owner: ownerKey } : {}),
     }));
     if (password && !mag) patch.password = password;
@@ -701,9 +701,9 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
       if (listOf(ips).length > 0) body.allowed_ips = listOf(ips);
       // with a package the rules are sent as the form shows them: what is left out would be the package's default
       if (countries.length > 0 || pkg) body.allowed_countries = countries;
-      if (listOf(uas).length > 0 || pkg) body.allowed_uas = listOf(uas);
+      if (!mag && (listOf(uas).length > 0 || pkg)) body.allowed_uas = listOf(uas);
       if (ispLock || pkg) body.isp_lock = ispLock;
-      if (allowVpn || (pkg && isStaff)) body.allow_vpn = allowVpn;
+      if (isStaff && (allowVpn || pkg)) body.allow_vpn = allowVpn; // the team's to set
       if (playScheme !== 'auto') body.play_scheme = playScheme;
       if (adultMode) body.adult_mode = adultMode;
       if (adultPin) body.adult_pin = adultPin;
