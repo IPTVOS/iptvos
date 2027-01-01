@@ -8,6 +8,7 @@
 - **Renewal reminders in several steps:** besides the first e-mail, **And again** sends further ones 7, 3 or 1 day before the expiry. Reminders sent before the update count, so nobody gets one twice.
 - **Webhook `line.expiring`:** sent 7, 3 and 1 day before a line expires, with `days_left`, also for your resellers' own lines; not in the first half of a line's time. Webhooks without chosen events get it too.
 - **Maintenance video:** while announced maintenance runs, viewers of a channel that does not play see a short video about it (**Settings → Streaming → Status videos**).
+- **Move a reseller:** **Actions → Move** under **Resellers** puts an account below another one or at the top level, with the accounts below it, its lines and its credits. The prices set for it are deleted; permissions, brand and DNS that come from above change at once. Also `PUT /api/admin/accounts/{id}/parent`.
 
 ### Fixed
 - **Logo library:** logos with a percent sign in their name can be used.

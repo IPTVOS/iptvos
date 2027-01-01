@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Ban, CheckCircle2, CirclePause, CirclePlay, Coins, LogIn, Mail, Pencil, Plus, ShieldOff, SlidersHorizontal, Trash2, UserCog, UsersRound } from 'lucide-react';
+import { Ban, CheckCircle2, CirclePause, CirclePlay, Coins, FolderTree, LogIn, Mail, Pencil, Plus, ShieldOff, SlidersHorizontal, Trash2, UserCog, UsersRound } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
 import { contains, useListParams } from '../lib/listState';
+import { moveTargets, treeLabel } from '../lib/accountChoices';
 import { treeGroups, treePage, type TreeRow } from '../lib/accountTree';
 import { BrandingCard } from './BrandingCard';
 import { AccountTree } from './AccountTree';
@@ -18,7 +19,7 @@ import { fmtRelative, formatLocale } from '../lib/format';
 import { STAFF_ROLES, isResellerRole, type Admin, type Role } from '../lib/types';
 import { AREAS, type Permission } from '../lib/permissions';
 import {
-  Alert, Avatar, Badge, Button, Card, DataTable, actionsColumn, Modal, EmptyState, Field, Input, CreditInput, Menu, PageHeader, RefreshButton, SearchInput, Segmented, Skeleton,
+  Alert, Avatar, Badge, Button, Card, DataTable, actionsColumn, Modal, EmptyState, Field, FormModal, Input, CreditInput, Menu, PageHeader, RefreshButton, SearchInput, Segmented, Select, Skeleton,
   Switch, Toolbar, cn, useConfirm, useNarrow, useToast, type Column, type MenuItem, type Tone,
 } from '../components/ui';
 
@@ -64,6 +65,7 @@ export function AccountsPage({ scope = 'resellers' }: { scope?: AccountScope }) 
   const view = !team && l.sp.get('view') === 'tree' ? 'tree' : 'list';
   const inScope = (a: Admin) => !isStaff || (team ? STAFF_ROLES.includes(a.role) : !STAFF_ROLES.includes(a.role));
   const [credits, setCredits] = useState<Admin | null>(null);
+  const [moving, setMoving] = useState<Admin | null>(null);
 
   const everyone = accounts.data ?? [];
   const byId = useMemo(() => new Map(everyone.map((a) => [a.id, a])), [everyone]);
@@ -104,6 +106,7 @@ export function AccountsPage({ scope = 'resellers' }: { scope?: AccountScope }) 
       items.push({ label: t('admin.impersonate', { name: a.username }), icon: <LogIn />, onSelect: () => impersonate(a.id).catch((e) => toast((e as Error).message, 'error')) });
     }
     if (!STAFF_ROLES.includes(a.role)) items.push({ label: isStaff ? t('admin.manage_credits') : t('admin.transfer_credits'), icon: <Coins />, onSelect: () => setCredits(a) });
+    if (isStaff && isResellerRole(a.role)) items.push({ label: t('admin.move_account'), icon: <FolderTree />, onSelect: () => setMoving(a) });
     if (isOwner && STAFF_ROLES.includes(a.role)) {
       STAFF_ROLES.filter((r) => r !== a.role).forEach((r) => items.push({ label: t('admin.make_role', { role: t(`admin.role_${r}`) }), icon: <UserCog />, onSelect: () => run(a, 'patch', { role: r }) }));
     }
@@ -208,6 +211,7 @@ export function AccountsPage({ scope = 'resellers' }: { scope?: AccountScope }) 
         </div>
       )}
       {drawer && <AccountDrawer account={drawer} accounts={everyone} onClose={() => setDrawer(null)} />}
+      {moving && <MoveDialog account={moving} everyone={everyone} onClose={() => setMoving(null)} />}
       {credits && <CreditsDrawer account={credits} onClose={() => setCredits(null)} />}
     </>
   );
@@ -312,6 +316,29 @@ function AccountDrawer({ account, accounts, onClose }: { account: Admin; account
         description={account.lines_paused_by_team && !isStaff ? t('admin.lines_paused_team') : t('admin.pause_lines_desc', { name: account.username })} />}
       <Switch checked={disabled} onChange={setDisabled} label={t('admin.disable_account')} description={t('admin.disable_account_desc', { name: account.username })} />
     </Modal>
+  );
+}
+
+// ---- moving an account -----------------------------------------------------------------------
+
+function MoveDialog({ account, everyone, onClose }: { account: Admin; everyone: Admin[]; onClose: () => void }) {
+  const { t } = useI18n();
+  const act = useAccountAction();
+  const [parent, setParent] = useState(account.parent_id ?? 0);
+  return (
+    <FormModal onClose={onClose} saving={act.isPending} submitDisabled={parent === (account.parent_id ?? 0)} submitLabel={t('admin.move_account')}
+      title={t('admin.move_account_title', { name: account.username })} description={t('admin.move_account_sub')} success={t('admin.move_account_done', { name: account.username })}
+      onSubmit={() => act.mutateAsync({ id: account.id, action: 'parent', body: { parent_id: parent || null } })}>
+      <Field label={t('admin.parent_account')}>
+        {(id) => (
+          <Select id={id} value={parent} onChange={(e) => setParent(Number(e.target.value))}>
+            <option value={0}>{t('admin.parent_none')}</option>
+            {moveTargets(everyone, account.id).map(([a, depth]) => <option key={a.id} value={a.id}>{treeLabel(a, depth)}</option>)}
+          </Select>
+        )}
+      </Field>
+      <Alert>{t('admin.move_account_note', { name: account.username })}</Alert>
+    </FormModal>
   );
 }
 
