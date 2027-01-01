@@ -5189,6 +5189,8 @@
   "account.tk_email": "Votre e-mail pour les réponses",
   "account.tk_email_hint": "Facultatif : nous y envoyons aussi la réponse.",
   "account.tk_send": "Envoyer",
+  "account.tk_leave_title": "Quitter sans envoyer ?",
+  "account.tk_leave_text": "Votre message n’a pas été envoyé et sera perdu.",
   "account.tk_not_found": "Cette demande n'existe pas.",
   "account.tk_solved": "Mon problème est résolu",
   "account.tk_pending_hint": "{name} a répondu – répondez si vous avez encore besoin d'aide.",

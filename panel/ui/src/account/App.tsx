@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
-import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router';
+import { Link, Navigate, Route, RouterProvider, Routes, createBrowserRouter, useLocation, useRouteError } from 'react-router';
 import { Moon, Sun } from 'lucide-react';
 import { MaintenanceStrip } from '../components/status/Maintenance';
 import { useBrand } from '../lib/brand';
@@ -19,11 +19,22 @@ import { NewTicket, TicketPage, TicketsHome } from './Tickets';
 import { HelpArticle, HelpHome } from './Help';
 import { StatusPage } from './Status';
 
+/** An error of a page goes on to CrashGuard, as without the router's own error page. */
+function RouteError(): never {
+  throw useRouteError();
+}
+
+// a data router, so a page can ask before it is left (useLeaveGuard)
+const router = createBrowserRouter([{ path: '*', element: <Pages />, errorElement: <RouteError /> }]);
+
 export function AccountApp() {
   const { ready } = useI18n();
-  if (!ready) return null;
+  return ready ? <RouterProvider router={router} /> : null;
+}
+
+function Pages() {
   return (
-    <BrowserRouter>
+    <>
       <TabTitle />
       <Tracker />
       <Routes>
@@ -48,7 +59,7 @@ export function AccountApp() {
         <Route path="/shop/order/:ref" element={<ShopOrderPage />} />
         <Route path="*" element={<Navigate to="/account" replace />} />
       </Routes>
-    </BrowserRouter>
+    </>
   );
 }
 

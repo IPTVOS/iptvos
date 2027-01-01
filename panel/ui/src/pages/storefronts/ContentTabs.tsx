@@ -4,7 +4,7 @@ import { ArrowLeft, Eye, EyeOff, Newspaper, Plus, Reply, Save, Sparkles, Star, T
 import { useI18n } from '../../lib/i18n';
 import { fmtDate } from '../../lib/format';
 import {
-  Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, Field, Input, Segmented, Select, Skeleton, Textarea, cn, useDeleteAction, useToast, useToastError, type Tone,
+  Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, Field, Input, Segmented, Select, Skeleton, Textarea, cn, useAskLeave, useDeleteAction, useLeaveGuard, useToast, useToastError, type Tone,
 } from '../../components/ui';
 import { sfApi, type PostInput, type PostKind, type StorefrontPost, type StorefrontReview } from './api';
 import { AssetField, POST_KINDS, RichText, type EditorApi } from './shared';
@@ -88,6 +88,9 @@ function PostEditor({ ed, post, onClose }: { ed: EditorApi; post: StorefrontPost
   const [autoSlug, setAutoSlug] = useState(!post);
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
+  useLeaveGuard(dirty, { search: true });
+  const ask = useAskLeave();
+  const close = async () => { if (!dirty || await ask()) onClose(); };
   // the list comes without the texts: the post itself brings its body
   const full = useQuery({ queryKey: ['storefront-post', id, post?.id], queryFn: () => sfApi.post(id, post!.id), enabled: !!post && !post.body, retry: false });
   useEffect(() => { if (full.data && !dirty) setF((x) => ({ ...x, body: full.data.body ?? '' })); }, [full.data]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -111,7 +114,7 @@ function PostEditor({ ed, post, onClose }: { ed: EditorApi; post: StorefrontPost
     <form onSubmit={(e) => { e.preventDefault(); if (f.title.trim() && slugOk) save(); }}>
       <Card>
         <CardHeader icon={<Newspaper />} title={post ? t('admin.sf_post_edit') : t('admin.sf_post_new')}
-          actions={<Button size="sm" variant="ghost" icon={<ArrowLeft />} onClick={onClose}>{t('admin.sf_posts_back')}</Button>} />
+          actions={<Button size="sm" variant="ghost" icon={<ArrowLeft />} onClick={close}>{t('admin.sf_posts_back')}</Button>} />
         <CardBody className="space-y-5">
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label={t('admin.sf_post_kind')}>{(fid) => <Select id={fid} disabled={ed.ro} value={f.kind} onChange={(e) => set({ kind: e.target.value as PostKind })}>{POST_KINDS.map((k) => <option key={k} value={k}>{t(`admin.sf_post_kind_${k}`)}</option>)}</Select>}</Field>
@@ -148,7 +151,7 @@ function PostEditor({ ed, post, onClose }: { ed: EditorApi; post: StorefrontPost
               title: t('admin.sf_post_delete', { name: post.title || post.slug }),
               action: async () => { await sfApi.deletePost(id, post.id); qc.invalidateQueries({ queryKey: ['storefront-posts', id] }); onClose(); },
             })}>{t('admin.delete')}</Button>}
-            <Button onClick={onClose}>{t('admin.cancel')}</Button>
+            <Button onClick={close}>{t('admin.cancel')}</Button>
             <Button type="submit" variant="primary" icon={<Save />} loading={busy} disabled={!f.title.trim() || !slugOk || loading || full.isError}>{t('admin.save')}</Button>
           </div>
         )}

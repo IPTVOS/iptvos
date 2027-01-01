@@ -39,7 +39,7 @@ export { NavTip, SidebarChevron, SidebarCollapse, SidebarDrawer, SidebarFrame, S
 export { InfoTip, TipPart } from './InfoTip';
 export { ComboBox, type ComboBoxProps } from './ComboBox';
 export { FormBar } from './FormBar';
-export { useLeaveGuard } from './LeaveGuard';
+export { useAskLeave, useLeaveGuard } from './LeaveGuard';
 export { PageBar, PageBarSlot, PageTopBar, PageTopSlot } from './PageBar';
 export { ShareBar } from './ShareBar';
 export { Gauge } from './Gauge';

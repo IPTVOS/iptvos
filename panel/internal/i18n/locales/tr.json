@@ -5189,6 +5189,8 @@
   "account.tk_email": "Yanıtlar için e-postanız",
   "account.tk_email_hint": "İsteğe bağlı: yanıtı oraya da göndeririz.",
   "account.tk_send": "Gönder",
+  "account.tk_leave_title": "Göndermeden çıkılsın mı?",
+  "account.tk_leave_text": "Mesajınız gönderilmedi ve kaybolacak.",
   "account.tk_not_found": "Bu talep mevcut değil.",
   "account.tk_solved": "Sorunum çözüldü",
   "account.tk_pending_hint": "{name} yanıtladı – hâlâ yardıma ihtiyacınız varsa lütfen yanıtlayın.",
