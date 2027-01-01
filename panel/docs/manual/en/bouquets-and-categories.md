@@ -85,7 +85,11 @@ the groups of the source.
 4. Optionally add extra channels from other categories under **Single channels**
    (e.g. a single Austrian channel).
 5. Optionally add movie or series libraries under **Libraries**.
-6. Save.
+6. Optionally choose a **Content language**: "Lines with this bouquet get films
+   and series in this language first when a title is there in several. A line's
+   own content language goes before it." **None** is the default (chapter
+   [Library](./library.md), section 5.5).
+7. Save.
 
 Because you put **whole categories** into the bouquet, every channel in these
 categories automatically belongs to it, **including channels you add later**. So

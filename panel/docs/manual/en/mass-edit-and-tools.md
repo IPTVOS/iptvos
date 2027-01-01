@@ -156,6 +156,7 @@ or no server would be left."
 | **Expiry date** | "Every selected line expires at the end of this day." |
 | **Bouquets** | **Add**, **Remove** or **Replace**. |
 | **18+** | **Show**, **Lock with PIN** or **Hide completely**. |
+| **Content language** | For the team: the language the lines get first when a movie or series is there in several; **From the bouquets** takes a line's own away. |
 | **Send message** | A message on the screen of the set-top boxes. Lines without a box are passed over and counted. |
 | **Owner** | Moves the lines to a reseller. |
 | **Delete** | Removes lines and connections for good. Credits charged within the refund window go back to the account. |
@@ -337,6 +338,39 @@ run.
 | Tool | What it does |
 |---|---|
 | **Lift temporary IP bans** | IPs banned for failed logins or too many requests can connect again at once, on the load balancers too. |
+
+### One title per film
+
+The card below the tools groups the titles that are the same movie or series,
+by their TMDB number, so that the players can list them once with their
+languages (chapter [Library](./library.md), section 5.5). "No title is merged,
+moved or deleted, and a run can be undone."
+
+The card shows what a run would do:
+
+| Line | Meaning |
+|---|---|
+| **Films and series with more than one title** | How many movies and series are there in several titles. |
+| **Their titles** | The titles of those. |
+| **Titles a run would group** | What is still to do. At 0 **Run** is locked. |
+| **Films and series with the same language twice** | Usually copies in another quality. "A line gets the main version, else the sharper one." |
+| **Of their titles, language unknown** | Neither the title, its category nor its file names a language. Such a version is chosen by language only through its library. |
+| **Titles without a TMDB id (stay alone)** | They are not grouped. Match them with **Fix match…** or use **Same title as…** on the title's page. |
+
+**Run** shows the numbers again and starts with **Run on {n}**. The titles are
+grouped in the background, in steps; the card shows **Running**, then **Done**
+with the number of titles and of movies and series. What you decided by hand
+with **Same title as…** or **Separate** is left alone. Titles of adult
+libraries are not grouped.
+
+**Undo** next to a finished run takes it back: "The {n} titles this run grouped
+are listed on their own again. What was decided by hand since stays. The titles
+are grouped again only by a new run." Titles that were versions before the run
+stay versions.
+
+Grouping alone changes nothing in the apps. The players list a movie once only
+when **Settings › General › A title in several languages** or the line says
+**One per title**.
 
 Every run is written to the log, with the tool, the number and who ran it.
 

@@ -564,6 +564,13 @@ Handlung sind Texte einer Sprache: Der Titel, der seine Sprache behält, behält
 deine; der neue bekommt seine von TMDB in seiner Sprache und zeigt deine nur bis
 dahin. Dasselbe gilt für Titel und Handlung einer Folge.
 
+**Versionen.** Die Karte **Versionen** listet die anderen Titel, die derselbe
+Film oder dieselbe Serie sind, jeweils mit Bibliothek, Sprache und Qualität
+(Abschnitt 5.5). **Gleicher Titel wie…** macht diesen Titel zu einer Version
+eines anderen, den du suchst, **Trennen** nimmt ihn wieder heraus, und **Zur
+Hauptversion machen** im Menü einer Version bestimmt die, die eine Line
+bekommt, wenn nichts sagt, welche Sprache sie möchte.
+
 **Details von Hand.** Für eigene Aufnahmen, Sport oder Titel, die TMDB nicht
 kennt, öffnet **Details bearbeiten…** jedes Feld: **Titel**, **Jahr**,
 **Erscheinungsdatum**, **Handlung**, **Genres**, **Besetzung**, **Regie**,
@@ -651,6 +658,77 @@ damit:
 
 Eine Serie mit einer neuen Folge rückt in den Apps unter „Neu hinzugefügt“ nach
 oben.
+
+### 5.5 Ein Film, mehrere Sprachen
+
+Derselbe Film aus einer deutschen und einer englischen Gruppe bleibt zwei Titel,
+jeder mit eigenen Links, eigener Kategorie, eigenen Bouquets und eigener ID. Das
+Panel merkt sich nur, dass es derselbe Film ist: Die Titel sind **Versionen**
+davon. Nichts wird zusammengeführt, verschoben oder gelöscht, und jeder Link und
+jeder Favorit, der vorher ging, geht weiter.
+
+**Wie Titel zu Versionen werden**
+
+- **Von selbst**: Titel derselben Art mit derselben TMDB-Nummer sind Versionen
+  voneinander, über Bibliotheken hinweg, sobald ihre Metadaten geholt sind.
+  **Zuordnung korrigieren…** bringt einen Titel zu den Versionen des Films, den
+  du wählst. Titel ohne TMDB-Nummer bleiben allein, ebenso Titel aus
+  Erwachsenenbibliotheken.
+- **Für die Titel, die du schon hast**: **Wartung › Werkzeuge › Ein Titel pro
+  Film** (Kapitel [Massenbearbeitung & Werkzeuge](./massenbearbeitung-und-werkzeuge.md),
+  Abschnitt 9).
+- **Von Hand** auf der Karte **Versionen** eines Titels: **Gleicher Titel wie…**
+  und **Trennen**. Was du von Hand entscheidest, bleibt: Kein späteres Holen und
+  kein Lauf des Werkzeugs ändert es.
+
+**Nach Sprache trennen…** lässt die neuen Titel Versionen desselben Films
+bleiben. Legt das Panel eine zweite Kopie eines Titels mit der ersten zusammen,
+behält der Titel, der bleibt, den Platz der Kopie unter den Versionen.
+
+**Was die Player listen**
+
+**Einstellungen › Allgemein › Titel in mehreren Sprachen** entscheidet es für
+alle Lines; eine Line kann ihre eigene Einstellung haben (Kapitel
+[Lines](./lines.md)).
+
+| Option | Wirkung |
+|---|---|
+| **Jede Sprache** | „Player listen jede Sprache eines Films oder einer Serie als eigenen Eintrag, wie bisher.“ Das ist der Standard, und die Listen sind dieselben wie ohne Versionen. |
+| **Einmal pro Titel** | „Player listen einen Film oder eine Serie einmal, in der Sprache der Line. Die anderen Sprachen bleiben abspielbar und werden von Playern, die sie anzeigen, als Versionen angeboten.“ |
+
+Mit **Einmal pro Titel** listen die Apps, die Playlist und das Portal einer Box
+jeden Film und jede Serie einmal, unter der ID der Version, die für die Line
+gewählt wurde. Die anderen Versionen stehen nicht in der Liste, spielen aber
+weiter, alte Favoriten gehen also weiter. Eine Serie zeigt die Folgen der
+gewählten Version; eine Folge, die nur eine andere Version hat, steht an ihrem
+Platz in der Staffel und spielt in der Sprache jener Version.
+
+**Welche Version eine Line bekommt**, der erste Treffer gilt:
+
+1. die Version, die der Zuschauer zuletzt gesehen hat,
+2. die **Inhaltssprache** der Line,
+3. die **Inhaltssprache** ihrer Bouquets, in der Reihenfolge der Bouquets,
+4. die Sprache des Players oder Geräts, wenn es sie nennt,
+5. die Sprache der Kategorie, aus der der Titel geöffnet wurde,
+6. die **Hauptversion**, und wenn die Line sie nicht sehen darf, die älteste
+   Version, die sie sehen darf.
+
+Zwei Versionen derselben Sprache sind meist Kopien in anderer Qualität: Die Line
+bekommt die Hauptversion, sonst die schärfere. Eine Datei mit mehreren Tonspuren
+zählt für jede ihrer Sprachen. Das Panel liest die Sprachen der Ton- und
+Untertitelspuren aus den Dateien, die es geprüft hat; für die Dateien, die du
+schon hast, läuft das nach dem Update im Hintergrund.
+
+**Rechte.** Eine Line sieht, bekommt angeboten und bekommt als Standard nur die
+Versionen, die ihre Bouquets enthalten; die Regeln für Erwachseneninhalte gelten
+für jede Version. Eine Line nur mit der englischen Bibliothek sieht die deutsche
+Version nie, auch nicht als Auswahl.
+
+**Ansehen.** Eine Position gilt für den Film, nicht für eine Sprache: Wer in
+einer anderen Version weiterschaut, bekommt die neueste Position angeboten, und
+**Weiterschauen** zeigt den Film einmal. Die Sprache beim Ansehen zu wechseln
+ist keine zweite Verbindung. Zwei Zuschauer einer Line, die denselben Film
+gleichzeitig sehen, zählen als zwei, in derselben Sprache oder nicht.
 
 ---
 
