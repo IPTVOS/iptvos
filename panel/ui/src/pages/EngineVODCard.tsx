@@ -270,7 +270,7 @@ export function EngineVODCard() {
       {f.state !== 'ready' && (f.error || f.stage) && <p className={cn('max-w-72 truncate text-xs', f.error ? 'text-danger' : 'text-muted')}
         title={f.error ? (errText(f.error) === f.error ? f.error : `${errText(f.error)} (${f.error})`) : f.stage}>
         {f.error ? errText(f.error) : t('admin.evod_stage', { stage: f.stage })}</p>}
-      {f.state === 'ready' && f.fault && <p className="max-w-72 text-xs text-danger" title={f.fault_detail}>{faultText(f.fault, f.fault_detail, t)}</p>}
+      {f.state === 'ready' && f.fault && <p className="max-w-72 text-xs whitespace-normal text-danger" title={f.fault_detail}>{faultText(f.fault, f.fault_detail, t)}</p>}
       {f.state === 'ready' && !f.item_id && <p className="text-xs text-muted">{f.library_id ? f.error : t('admin.evod_no_library')}</p>}
       {f.state === 'ready' && f.move_to && <p className="max-w-72 truncate text-xs text-muted" title={f.stage}>
         {t('admin.evod_move_to', { server: f.move_name || name(f.move_to), step: moveStep(f.stage, t) })}</p>}

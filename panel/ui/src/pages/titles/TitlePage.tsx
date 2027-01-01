@@ -151,7 +151,7 @@ function SourceRow({ f, last, onPlay, onEdit, onSame, onPlaylistLink, onRemove, 
         ]} />}
       </div>
       {f.fault && (
-        <div className="mt-1.5 space-y-1.5">
+        <div className="mt-2 mb-2 space-y-2">
           <p className="text-danger" title={f.fault_detail}>{faultText(f.fault, f.fault_detail, t)} {f.fault_at && <span className="text-xs text-muted">{t('admin.vf_since', { date: fmtDate(f.fault_at, lang) })}</span>}</p>
           {canWrite && !(f.replacing === 'queued' || f.replacing === 'importing') && <div className="flex flex-wrap gap-2">
             <Button size="sm" icon={<Replace />} onClick={onReplace}>{t('admin.vf_replace')}</Button>
