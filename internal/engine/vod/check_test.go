@@ -178,6 +178,24 @@ func TestShort(t *testing.T) {
 	}
 }
 
+// The last subtitle of a film may come long after its end.
+func TestShortSubtitles(t *testing.T) {
+	src := func(film float64) *ffx.Probe {
+		return &ffx.Probe{Format: "matroska,webm", Duration: max(film, 455), Streams: []ffx.Stream{{Type: "video", Duration: film},
+			{Type: "audio", Duration: film}, {Type: "subtitle", Duration: 455}}}
+	}
+	out := &ingest.Output{Probe: &ffx.Probe{Format: "mov,mp4,m4a,3gp,3g2,mj2", Duration: 300}}
+	if got, want, ok := short(ingest.Job{Probe: src(300), Output: out}); ok {
+		t.Errorf("whole film: %v/%v", got, want)
+	}
+	if _, _, ok := short(ingest.Job{Probe: src(0), Output: out}); ok {
+		t.Error("the film's length is not stated")
+	}
+	if got, want, ok := short(ingest.Job{Probe: src(1000), Output: out}); !ok || got != 300 || want != 1000 {
+		t.Errorf("cut film: %v/%v %v", got, want, ok)
+	}
+}
+
 // A file with a fault has its turn once, then the others; one that could not
 // be read is looked at again within the hour.
 func TestCheckTurns(t *testing.T) {

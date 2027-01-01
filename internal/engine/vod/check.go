@@ -482,12 +482,13 @@ func (c *checker) content(j ingest.Job) (reason, detail string) {
 
 // short: the file ends long before its source said it would, as an
 // incomplete download does. Only containers that state their length count;
-// a transport stream's is a guess from its clock.
+// a transport stream's is a guess from its clock. Picture and sound are
+// compared: subtitles may run on after them.
 func short(j ingest.Job) (got, want float64, ok bool) {
 	if j.Probe == nil || j.Output.Probe == nil || !statesLength(*j.Probe) {
 		return 0, 0, false
 	}
-	got, want = j.Output.Probe.Duration, j.Probe.Duration
+	got, want = j.Output.Probe.Length(), j.Probe.Length()
 	return got, want, got > 0 && got < want*shortPart && want-got > shortLeft
 }
 

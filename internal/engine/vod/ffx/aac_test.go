@@ -92,3 +92,24 @@ func TestAACChangeFFmpeg(t *testing.T) {
 		}
 	}
 }
+
+// TestLengthFFmpeg: a film's length is that of its picture and sound, not
+// of a subtitle long after them.
+func TestLengthFFmpeg(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	r := NewRunner(Config{}, nil)
+	ctx, dir := context.Background(), t.TempDir()
+	srt := filepath.Join(dir, "s.srt")
+	os.WriteFile(srt, []byte("1\n00:00:01,000 --> 00:00:02,000\nHello\n\n2\n00:02:30,000 --> 00:02:35,000\nLate\n"), 0o640)
+	p := filepath.Join(dir, "f.mkv")
+	if err := r.FFmpegRun(ctx, "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25:duration=12", "-f", "lavfi", "-i", "sine=duration=12", "-i", srt,
+		"-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-c:s", "srt", p); err != nil {
+		t.Fatal(err)
+	}
+	pr, err := r.ProbeSource(ctx, p)
+	if err != nil || pr.Duration < 100 || pr.Length() < 11 || pr.Length() > 13 {
+		t.Fatalf("duration %v, length %v, %v", pr.Duration, pr.Length(), err)
+	}
+}
