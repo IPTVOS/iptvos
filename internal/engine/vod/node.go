@@ -115,6 +115,7 @@ type File struct {
 	Pinned       bool
 	HLS          bool
 	WantMedia    bool           // Main asks what is in it (WantedMedia)
+	DurationMS   int64          // its length (0: Main did not say); what it is paced by
 	Origins      []cache.Origin // home node first, then mirrors (the node itself left out)
 }
 
@@ -487,6 +488,19 @@ func subsList(subs []ingest.Subtitle) SubList {
 
 // Valid reports whether its name is a subtitle's derivative name.
 func (s SubFile) Valid() bool { return strings.HasPrefix(s.Name, "subs/") && ValidName(s.Name) }
+
+// Segment reports whether the derivative name is a piece of the film's HLS
+// (not a playlist, a subtitle or a trickplay picture).
+func Segment(name string) bool {
+	if !strings.HasPrefix(name, "hls/") || strings.HasPrefix(name, "hls/trick/") {
+		return false
+	}
+	switch path.Ext(name) {
+	case ".ts", ".m4s", ".mp4":
+		return true
+	}
+	return false
+}
 
 // ValidName reports whether name is a derivative a viewer may ask for.
 func ValidName(name string) bool { return derivName.MatchString(name) && path.Clean(name) == name }

@@ -141,6 +141,10 @@ type Message struct {
 	// ("": a development build). Optional: an agent that does not know the
 	// field ignores it, no protocol version needed.
 	MainVersion string `json:"main_version,omitempty"`
+	// VODPace (MsgPolicy, protocol 28): films and episodes go out at about
+	// watching speed (package pace). An agent that does not know the field
+	// sends them as fast as they are read, as before.
+	VODPace *VODPace `json:"vod_pace,omitempty"`
 
 	// CertName (MsgCert, protocol 23, #190): the certificate is for this
 	// one play address (a DNS name) and is served beside the play
@@ -155,6 +159,15 @@ type Message struct {
 	Pictures *Pictures `json:"pictures,omitempty"` // MsgPictures
 
 	Moved *MainMoved `json:"moved,omitempty"` // MsgMainMoved (protocol 24, #147; moved.go)
+}
+
+// VODPace is how fast films go out to viewers (Message.VODPace).
+type VODPace struct {
+	// Multiple of a film's own bitrate; 0: as fast as the player reads.
+	Multiple int `json:"multiple"`
+	// Free are the lines that are never paced (restream lines: they are
+	// sold to fetch films).
+	Free []uint64 `json:"free,omitempty"`
 }
 
 // ProxyConfig is a server's part in the proxy servers (#191, protocol 23).
@@ -426,6 +439,9 @@ type VODSource struct {
 	Holder   string `json:"holder,omitempty"`
 	Provider int64  `json:"provider,omitempty"`
 	Account  int64  `json:"account,omitempty"`
+	// DurationMS (protocol 28): the title's length when Main knows it; the
+	// server paces the title by it (Message.VODPace).
+	DurationMS int64 `json:"duration_ms,omitempty"`
 }
 
 // SlotRequest asks Main for a provider connection (protocol 14, POST
@@ -522,6 +538,9 @@ type VODFile struct {
 	// subtitles yet; its home node reports them (Report.VODMedia).
 	WantMedia bool        `json:"want_media,omitempty"`
 	Origins   []VODOrigin `json:"origins"` // home node first, then mirrors
+	// DurationMS (protocol 28): the file's length; with Size its bitrate,
+	// which it is paced by (Message.VODPace).
+	DurationMS int64 `json:"duration_ms,omitempty"`
 }
 
 // VODOrigin is a node that holds a file, reached over the LBs' mutual TLS.
@@ -727,6 +746,10 @@ type ReportSession struct {
 	// Skips: how often its connection was too slow for the channel, so that it
 	// lost a piece (MPEG-TS, since the connection began). Additive.
 	Skips int `json:"skips,omitempty"`
+	// Size (protocol 28): the size of the title it plays when only the
+	// server knows it (a title of a playlist, from its source's answer).
+	// With Bytes, Main sees how much of a title a line fetched.
+	Size int64 `json:"size,omitempty"`
 }
 
 // Overshare is a viewer admitted over the share while Main was away. Only

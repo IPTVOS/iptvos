@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/access"
+	"github.com/IPTVOS/iptvos/internal/engine/pace"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/internal/engine/vod"
 	"github.com/IPTVOS/iptvos/internal/engine/vod/cache"
@@ -195,6 +196,7 @@ func (a *Agent) serveVODFile(w http.ResponseWriter, r *http.Request) {
 	}
 	var line uint64
 	sid := ""
+	out := w
 	if a.lb != nil {
 		ch := uplink.VODChannel(f.Num)
 		p, ok := a.lb.admit(w, r, ch, kindVOD)
@@ -215,8 +217,11 @@ func (a *Agent) serveVODFile(w http.ResponseWriter, r *http.Request) {
 		ctx, end := a.vodHold(r.Context(), w, p.sid, ch, p.ip, false)
 		defer end()
 		r = r.WithContext(ctx)
+		out = a.vodPaced(ctx, a.vodWriter(ctx, w, sid), line, ch, p.ip, pace.Title{Size: f.Size, DurationMS: f.DurationMS})
+	} else {
+		out = a.vodWriter(r.Context(), w, sid)
 	}
-	a.vod.node.Serve(a.vodWriter(r.Context(), w, sid), r, f, "", line, "")
+	a.vod.node.Serve(out, r, f, "", line, "")
 }
 
 // serveVODPart: GET /vod/<n>/<derivative>.
@@ -237,6 +242,7 @@ func (a *Agent) serveVODPart(w http.ResponseWriter, r *http.Request) {
 	}
 	var line uint64
 	query, sid := "", ""
+	var out http.ResponseWriter
 	if a.lb != nil {
 		ch := uplink.VODChannel(f.Num)
 		var p playPass
@@ -256,8 +262,14 @@ func (a *Agent) serveVODPart(w http.ResponseWriter, r *http.Request) {
 		ctx, end := a.vodHold(r.Context(), w, p.sid, ch, p.ip, true)
 		defer end()
 		r = r.WithContext(ctx)
+		out = a.vodWriter(ctx, w, sid)
+		if vod.Segment(name) { // the film itself in pieces; playlists, pictures and subtitles are never held back
+			out = a.vodPaced(ctx, out, line, ch, p.ip, pace.Title{Size: f.Size, DurationMS: f.DurationMS})
+		}
+	} else {
+		out = a.vodWriter(r.Context(), w, sid)
 	}
-	a.vod.node.Serve(a.vodWriter(r.Context(), w, sid), r, f, name, line, query)
+	a.vod.node.Serve(out, r, f, name, line, query)
 }
 
 // vodLookup finds a file: in LB mode only by Main's number.
@@ -486,7 +498,8 @@ func (l *LB) vodMessage(m uplink.Message) {
 	v := m.VOD
 	files := make([]vod.File, 0, len(v.Files))
 	for _, f := range v.Files {
-		vf := vod.File{ID: f.ID, Num: f.Num, Size: f.Size, ETag: f.ETag, NeedsVariant: f.NeedsVariant, Pinned: f.Pinned, HLS: f.HLS, WantMedia: f.WantMedia}
+		vf := vod.File{ID: f.ID, Num: f.Num, Size: f.Size, ETag: f.ETag, NeedsVariant: f.NeedsVariant, Pinned: f.Pinned, HLS: f.HLS, WantMedia: f.WantMedia,
+			DurationMS: f.DurationMS}
 		for _, o := range f.Origins {
 			if o.LB == l.id.LB {
 				continue // this LB itself

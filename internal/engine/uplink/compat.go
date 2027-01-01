@@ -93,7 +93,10 @@ import "time"
 // library file. MsgPushes and Report.Pushes: channels sent on to other
 // platforms. Playout.Zone: 24/7 channels with titles at fixed times.
 // Channel.Transcode (an older agent passes the channel on as it is). Main
-// asks only agents of 28 for these.
+// asks only agents of 28 for these. Message.VODPace, VODFile.DurationMS and
+// VODSource.DurationMS: films go out at about watching speed (an older agent
+// sends them as fast as they are read). ReportSession.Size: the size of a
+// playlist's title (an older agent sends none).
 const ProtocolVersion = 28
 
 // SetLastContact carries the last contact with Main over an agent upgrade,
