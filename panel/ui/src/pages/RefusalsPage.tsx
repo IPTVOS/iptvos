@@ -22,7 +22,7 @@ interface Row {
 interface Top { ip?: string; asn: number; org: string; country?: string; hits: number; hosting: boolean }
 interface Data {
   hours: number; reasons: Record<string, number>; rows: Row[]; more: boolean; top_ips: Top[]; top_networks: Top[];
-  max_per_hour: number; keep_days: number; your_ip: string;
+  max_per_hour: number; keep_days: number; your_ip: string; names: boolean; since: string;
 }
 
 const HOURS = [1, 24, 168, 720];
@@ -41,7 +41,10 @@ export function RefusalsPage() {
   const [text, setText] = useState(q);
   useEffect(() => { const h = setTimeout(() => { if (text !== q) set('q', text); }, 300); return () => clearTimeout(h); }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
   const query = useQuery({
-    queryKey: ['refusals', hours, reason, q], refetchInterval: 30_000, placeholderData: keepPreviousData,
+    // A day is read from the index in milliseconds and follows by itself; weeks are sums over
+    // millions of counts: those are fetched when asked for and kept for five minutes.
+    queryKey: ['refusals', hours, reason, q], placeholderData: keepPreviousData,
+    refetchInterval: hours <= 24 ? 30_000 : false, staleTime: hours <= 24 ? 0 : 5 * 60_000, refetchOnWindowFocus: hours <= 24,
     queryFn: () => api<Data>('GET', `/api/admin/security/refusals?hours=${hours}&reason=${encodeURIComponent(reason)}&q=${encodeURIComponent(q)}`),
   });
   const d = query.data;
@@ -71,7 +74,8 @@ export function RefusalsPage() {
     {
       key: 'line', header: t('admin.rf_col_line'),
       cell: (r) => r.line_id === 0 ? <span className="text-muted">{t('admin.rf_no_line')}</span>
-        : !r.username ? <span className="text-muted">{t('admin.rf_line_gone')}</span>
+        : d?.names === false ? <span className="text-text-2">{t('admin.rf_col_line')} #{r.line_id}</span>
+          : !r.username ? <span className="text-muted">{t('admin.rf_line_gone')}</span>
           : seesLines ? <Link to={`/lines/${r.line_id}/edit`} className="font-medium text-primary hover:underline">{r.username}</Link> : <span className="font-medium text-text">{r.username}</span>,
     },
     { key: 'ip', header: t('admin.col_ip'), cell: (r) => address(r.ip, r.country) },

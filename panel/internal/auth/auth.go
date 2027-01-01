@@ -366,8 +366,16 @@ func (s *Service) SetRefusalLog(l RefusalLog) { s.refusals = l }
 // RefusedRequest counts a refusal that belongs to no line: an unknown user
 // name, an address or a client refused before any sign-in.
 func (s *Service) RefusedRequest(reason, ip string) {
-	if s.refusals != nil {
+	if s != nil && s.refusals != nil {
 		s.refusals.Add(reason, 0, ip)
+	}
+}
+
+// RefusedLine counts a refusal of a line that is no error of its sign-in
+// (more playlists than it may fetch in an hour): for Monitor › Refusals only.
+func (s *Service) RefusedLine(reason string, u *store.User, ip string) {
+	if s != nil && s.refusals != nil && u != nil { // a handler without sign-ins (tests) has no service
+		s.refusals.Add(reason, u.ID, ip)
 	}
 }
 

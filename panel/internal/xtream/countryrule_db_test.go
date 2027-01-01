@@ -99,7 +99,7 @@ func TestPanelCountryRule(t *testing.T) {
 	rule("allow", "DE,AT")
 	check("allow only DE and AT", u.Username, true)
 	got := log.take()
-	if len(got) != len(paths)-1 { // the guide stores nothing
+	if len(got) != len(paths) { // every entrance once, the guide too
 		t.Errorf("counted %d refusals: %v", len(got), got)
 	}
 	for _, x := range got {
@@ -213,4 +213,18 @@ func TestRefusalsWithoutLine(t *testing.T) {
 		t.Error("a blocked address passes")
 	}
 	want("blocked address", "ip_blocked 0 "+ip)
+	reset()
+	if err := p.set.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Encrypted links that do not open: counted without a line, the link is not kept.
+	if p.h.links != nil {
+		get("/play/not-a-link", "App/1")
+		get("/xmltv/not-a-link", "App/1")
+		get("/vodrelay/not-a-link", "App/1")
+		want("links that do not open", "bad_link 0 "+ip, "bad_link 0 "+ip, "bad_link 0 "+ip)
+	} else {
+		t.Log("the test panel has no encrypted links: bad links not tried")
+	}
 }

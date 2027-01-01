@@ -175,8 +175,9 @@ func TestRefusalsAreCounted(t *testing.T) {
 	_ = s.CheckClient(context.Background(), &u, "9.9.9.9", "")
 	s.Refused(context.Background(), &u, ErrMaxConnections, "9.9.9.9")
 	s.RefusedRequest("ip_blocked", "9.9.9.8")
-	_ = s.CheckGuide(context.Background(), &u, "9.9.9.9", "") // a guide fetch stores nothing
-	if got := strings.Join(log, "; "); got != "country 7 9.9.9.9; max_connections 7 9.9.9.9; ip_blocked 0 9.9.9.8" {
+	_ = s.CheckGuide(context.Background(), &u, "9.9.9.9", "") // a refused guide fetch counts too
+	s.RefusedLine("fetch_limit", &u, "9.9.9.9")
+	if got := strings.Join(log, "; "); got != "country 7 9.9.9.9; max_connections 7 9.9.9.9; ip_blocked 0 9.9.9.8; country 7 9.9.9.9; fetch_limit 7 9.9.9.9" {
 		t.Errorf("counted: %s", got)
 	}
 }

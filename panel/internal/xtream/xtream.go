@@ -178,6 +178,7 @@ func (h *Handler) authenticateFor(r *http.Request, username, password string, ch
 		u, app, err = h.stbSession(r, username, password)
 	} else if h.lineLocked(r, username) {
 		err = auth.ErrInvalidCredentials // too many wrong passwords for this line lately, from anywhere
+		h.auth.RefusedRequest(refusals.LineLocked, httpx.ClientIP(r))
 	} else {
 		u, err = h.auth.AuthenticateFrom(r.Context(), username, password, httpx.ClientIP(r))
 		if errors.Is(err, auth.ErrInvalidCredentials) {
@@ -348,6 +349,7 @@ func (h *Handler) getPlaylist(w http.ResponseWriter, r *http.Request) {
 	if v.PlaylistPerHour > 0 {
 		key := "rl:m3u:" + strconv.FormatInt(u.ID, 10)
 		if n, err := h.c.Hit(r.Context(), key, time.Hour); err == nil && n > int64(v.PlaylistPerHour) {
+			h.auth.RefusedLine(refusals.FetchLimit, u, httpx.ClientIP(r))
 			w.Header().Set("Retry-After", "3600")
 			httpx.Text(w, r, h.b, http.StatusTooManyRequests, "error.playlist_limit")
 			return

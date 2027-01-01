@@ -84,11 +84,15 @@ func (s *Service) CheckFetch(ctx context.Context, u *store.User, ip, ua string) 
 // CheckGuide applies the line's allowed addresses and countries to a guide
 // fetch (its app does not count) and stores nothing. A list that names only addresses of the other IP
 // version says nothing about this one.
-func (s *Service) CheckGuide(_ context.Context, u *store.User, ip, _ string) error {
+func (s *Service) CheckGuide(ctx context.Context, u *store.User, ip, _ string) error {
+	var err error
 	if len(u.AllowedIPs) > 0 && !IPAllowed(u.AllowedIPs, ip) && sameFamily(u.AllowedIPs, ip) {
-		return ErrIPNotAllowed
+		err = ErrIPNotAllowed
+	} else {
+		err = s.checkCountry(u, ip)
 	}
-	return s.checkCountry(u, ip)
+	s.deny(ctx, u, err, ip)
+	return err
 }
 
 // checkCountry applies the line's countries, or else the panel's country
