@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -41,7 +42,8 @@ const vodNotReplaced = `NOT EXISTS (SELECT 1 FROM engine_vod_files nw WHERE nw.r
 func (e *Engine) vodFaulty(ctx context.Context, items []int64) (map[int64][]vodFaultyFile, VODFaultyResult, error) {
 	res := VODFaultyResult{Failed: map[int64]error{}}
 	rows, err := e.d.pool.Query(ctx, `SELECT f.id, f.item_id, COALESCE(f.home_lb, 0), COALESCE(f.file_id, ''),
-			(SELECT count(*) FROM vod_files x WHERE x.item_id = f.item_id) <= count(*) OVER (PARTITION BY f.item_id)
+			NOT EXISTS (SELECT 1 FROM vod_files x WHERE x.item_id = f.item_id AND NOT EXISTS (SELECT 1 FROM engine_vod_files o
+				WHERE x.source_url = 'engine://' || o.id AND o.state = 'ready' AND o.fault <> '' AND `+strings.ReplaceAll(vodNotReplaced, "f.id", "o.id")+`))
 		FROM engine_vod_files f WHERE f.item_id = ANY($1) AND f.state = 'ready' AND f.fault <> '' AND `+vodNotReplaced+` ORDER BY f.id`, items)
 	if err != nil {
 		return nil, res, err

@@ -372,7 +372,7 @@ export function SetupTab({ sell = false }: { sell?: boolean }) {
       {!sell && <>
       <Card>
         <CardHeader icon={<BellRing />} accent="violet" title={t('admin.reminder_title')} description={t('admin.reminder_sub')} />
-        <CardBody>
+        <CardBody className="space-y-4">
           <Field label={t('admin.reminder_days')}>
             {(id) => (
               <Select id={id} value={form.reminder_days} disabled={!canWrite} onChange={(e) => set('reminder_days')(Number(e.target.value))}>

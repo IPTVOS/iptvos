@@ -83,6 +83,9 @@ func TestVODFaultyBulk(t *testing.T) {
 	// the second also has a link: it stays with it
 	exec(`INSERT INTO vod_files (item_id, source_url, rel_path, size, mtime, added_at) VALUES ($1, 'http://192.0.2.1/second.mkv', 'second.mkv', 0, 0, now())`, items[1])
 
+	// the first stands for two episodes, as a file named S01E01E02 does
+	exec(`INSERT INTO vod_files (item_id, source_url, rel_path, size, mtime, added_at) VALUES ($1, $2, '', 0, 0, now())`, items[0], vodSourceURL(films[0].ID))
+
 	same := func(what string, got VODFaultyResult, err error, files, done, removed, skipped, failed int) {
 		t.Helper()
 		if err != nil || got.Files != files || got.Done != done || got.Removed != removed || got.Skipped != skipped || len(got.Failed) != failed {
