@@ -139,6 +139,7 @@ vergangene, mit Countdown.
 | **Ankündigen** | **Sofort**, **1 / 3 / 7 Tag(e) vorher** oder **Zu einem Zeitpunkt meiner Wahl**: ab dann sehen Kunden sie |
 | **Betroffen** | **Alles** oder die Komponenten, die du ankreuzt (**Alle Stream-Server** für jeden Server) |
 | **In den Apps anzeigen** | solange sie angekündigt ist, nennt die **Nachricht an alle Lines** (Einstellungen › Playlist & API) sie mit ihren Zeiten; danach kommt deine alte Nachricht zurück, außer jemand hat sie inzwischen geändert |
+| **Reseller-Panel nur lesen** | „Solange die Wartung läuft, können Reseller alles ansehen, aber nichts ändern, im Panel und mit API-Schlüsseln.“ Aus: Das Reseller-Panel arbeitet wie immer |
 
 Ist sie angekündigt, erscheint das Fenster
 
@@ -158,6 +159,16 @@ Läuft sie, kannst du noch alles ändern außer dem Beginn und der Ankündigung.
 
 **Wartung jetzt beginnen…** ist für dringende Arbeit: Titel, Text, Dauer in
 Minuten, Komponenten; sie beginnt sofort ohne Ankündigung.
+
+Mit **Reseller-Panel nur lesen** lehnt ein laufendes Fenster jede Änderung eines
+Reseller-Kontos auf dem Server ab: im Panel, mit API-Schlüsseln und für Konten
+jeder Ebene („Es läuft eine Wartung: Im Moment kann nichts geändert werden.
+Bitte versuchen Sie es später noch einmal.“; die API antwortet mit 503
+`maintenance_read_only`). Lesen, An- und Abmelden und das Ausblenden eines
+Hinweises gehen weiter, und die Leiste sagt Resellern „Während dieser Wartung
+kannst du alles ansehen, Änderungen sind aber nicht möglich.“ Dein Team ist
+nicht betroffen. Es endet mit dem Fenster, spätestens eine halbe Minute nach
+seinem Ende.
 
 Auf dem Server des Panels geht dasselbe mit `sudo iptvos maintenance` (Kapitel
 [Der Befehl iptvos](./server-befehle.md)).

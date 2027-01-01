@@ -50,8 +50,23 @@ einen Link per E-Mail.
   obersten Ebene beim Betreiber, in der Gruppe, die er für neue Registrierungen
   gewählt hat.
 
+- Verlangt deine Gruppe den zweiten Faktor, siehst du nach der Anmeldung
+  **Zweiten Faktor einrichten**: „Dein Konto braucht einen zweiten Schritt bei
+  der Anmeldung, bevor du das Panel nutzen kannst: eine Authenticator-App oder
+  einen Passkey.“ Wähle **2FA aktivieren** oder **Passkeys**, bewahre die
+  Wiederherstellungscodes auf, und das Panel öffnet sich. Bis dahin geht nichts
+  anderes. API-Schlüssel, die du schon hast, funktionieren weiter.
+
 Oben rechts siehst du immer dein Guthaben (**Credits**); ein Klick öffnet
 **Mein Konto**.
+
+Über den Seiten kann ein **Hinweis** deines Anbieters stehen. **Ausblenden**
+blendet ihn für dich aus, wenn dein Anbieter das erlaubt; ein geänderter Text
+wird wieder angezeigt. Während einer Wartung kann dein Anbieter das Panel nur
+zum Lesen offen lassen: „Während dieser Wartung kannst du alles ansehen,
+Änderungen sind aber nicht möglich.“ Jede Änderung, auch mit einem
+API-Schlüssel, wird dann abgelehnt: „Es läuft eine Wartung: Im Moment kann
+nichts geändert werden. Bitte versuchen Sie es später noch einmal.“
 
 ---
 
@@ -155,6 +170,16 @@ und wieder anhaken. Eine Verlängerung mit demselben Paket behält deine Auswahl
 ein Bouquet, das dein Anbieter dem Paket später hinzufügt, bekommt die Line
 dazu, eines, das er entfernt, verliert sie.
 
+Zwei Berechtigungen können dieses Formular einschränken. Ohne
+**Line-Passwörter sehen** steht am Passwortfeld „Wird nach dem Speichern einmal
+angezeigt; dein Konto kann es später nicht lesen.“, und nach dem Speichern
+siehst du es ein Mal („Kopiere das Passwort jetzt. Es wird nicht noch einmal
+angezeigt.“); **Zugriff** zeigt dann **Passwort verborgen** und nur Server und
+Benutzername. Um eine Line erneut weiterzugeben, lege unter **Bearbeiten** ein
+neues Passwort fest. Ohne **Line-Einschränkungen ändern** steht in der Karte
+**Zugriff einschränken** „Dein Konto kann die Einschränkungen einer Line nicht
+ändern. Die gesetzten bleiben, wie sie sind.“
+
 Den Zugang gibst du über **Zugriff** in der Zeile weiter (Playlist-Link,
 Xtream-Codes-Login, QR-Code). Die Links beginnen mit deiner DNS bzw. der deines
 Anbieters (Abschnitt 9). Alles Weitere zu Lines steht im Kapitel
@@ -173,7 +198,9 @@ Anbieters (Abschnitt 9). Alles Weitere zu Lines steht im Kapitel
   kommt aus deinen Berechtigungen (**Testlines pro Tag**, **Höchstens laufende
   Testlines**), die das Konto über dir oder der Betreiber festlegt. Eine
   Testline, die du löschst oder mit einem normalen Paket verlängerst, zählt für
-  den Tag, an dem du sie erstellt hast, weiter mit.
+  den Tag, an dem du sie erstellt hast, weiter mit. Deine Gruppe kann auch ein
+  Mindestguthaben verlangen: „Testlines brauchen ein Guthaben von mindestens
+  {n} Credits. Lade zuerst Credits auf.“
 - **Neue MAG-Line**: für MAG-Set-Top-Boxen, ebenfalls aus einem Paket.
 - **Löschen**: Löschst du eine Line kurz nach dem Erstellen oder Verlängern,
   bekommst du die Credits zurück. Der Dialog sagt, wie viele, z. B. „1 Credits
@@ -201,6 +228,12 @@ Nur mit der Berechtigung **Sub-Reseller anlegen**:
    **Passwort jetzt festlegen** (mindestens 10 Zeichen).
 5. **E-Mail**, optional **Firma** und **Notizen** (das Konto sieht sie nicht).
 6. **Einladung senden** bzw. **Erstellen**.
+
+Legt deine Gruppe eine **Gebühr für einen Sub-Reseller** fest, sagt das
+Formular es, bevor du das Konto anlegst: „Dieses Konto anzulegen kostet einmalig
+{n} Credits. Guthaben danach: {after}.“ Die Gebühr wird zusammen mit dem Konto
+gebucht (**Sub-Reseller angelegt** in deinem Credit-Verlauf); reichen die
+Credits nicht, wird kein Konto angelegt.
 
 Das neue Konto steht immer direkt unter dir. Öffne dann in seiner Zeile
 **Aktionen › Berechtigungen & Preise**:

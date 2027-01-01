@@ -74,7 +74,7 @@ group; the group gives its permissions. Drag the rows to change the order."
 | **Accounts** | How many reseller accounts are in it. |
 | **Creates** | The groups its accounts may create sub-resellers in, or **None**. |
 | **Packages** | **All packages** or the packages it may sell. |
-| **Permissions** | **Brand**, **API** and **Deletes lines** when on, otherwise **None**. |
+| **Permissions** | **Brand**, **API**, **Deletes lines** and **2FA required** when on, otherwise **None**. |
 
 **New group** or a click on a row opens the form: **Name** (at most 60
 characters) and the permissions. "Every account in the group gets these
@@ -88,9 +88,50 @@ the account above it."
 | **Packages** | "The packages it may sell (lines, extensions, storefront)." **All packages** or a list. |
 | **Test lines per day** | "0 = no test lines. Empty: the panel's default (Settings › General)." |
 | **Running test lines at most** | "0 = no cap. Empty: the panel's default." |
+| **Credits needed for test lines** | "No test line while its balance is below this. Empty or 0: none." |
+| **Fee for a sub-reseller** | "Credits it pays once for every sub-reseller it creates. Empty or 0: nothing." Only with **Create sub-resellers**. |
 | **Own brand and DNS** | "Sets its own name, logo and domain; without it the brand of the account above applies." |
 | **API keys** | "Uses the API with its own keys (also needs Settings › General › Resellers may use the API)." |
 | **Delete lines** | "Deletes its lines (credits back by the refund rule)." |
+| **See line passwords** | "Reads the passwords of its lines and the links that contain them. Off: a password is shown once when it is set." |
+| **Change line restrictions** | "Sets a line's countries, apps, IP addresses and ISP lock." |
+| **Require two-factor sign-in** | "Must set up an authenticator app or a passkey at the next sign-in, before anything else. API keys keep working." |
+
+What the newer permissions do in detail:
+
+- **Credits needed for test lines**: below this balance the account creates no
+  test line ("Test lines need a balance of at least {n} credits."), in the
+  panel and over the API, and its storefront gives no free trials. Nothing is
+  charged for it.
+- **Fee for a sub-reseller**: the reseller that creates the account pays it,
+  once, booked together with the creation: either the account exists and the
+  fee is paid, or neither. The form shows it before ("Creating this account
+  costs {n} credits, charged once. Balance afterwards: {after}."). With too
+  few credits no account is created. The credit history lists it as
+  **Sub-reseller created**. Your team pays nothing, and the fee does not come
+  back when the account is deleted.
+- **See line passwords** off: the **Access** dialog shows **Password hidden**
+  with the server and the username only, without the password and without the
+  playlist links and the QR code, which contain it. The API gives no password
+  either. When the reseller sets a password (new line, **Edit**), it reads it
+  once after saving ("Copy the password now. It is not shown again."). The
+  portal address of a MAG line carries no password and stays visible.
+- **Change line restrictions** off: the reseller cannot change **Restrict
+  access** (IP addresses, countries, apps) and the **ISP lock** of a line or
+  set them on a new one. What is set on a line stays and keeps working.
+- **Require two-factor sign-in**: after its next sign-in the account sees only
+  **Set up two-factor sign-in** until it has an authenticator app or a passkey;
+  the panel refuses everything else. It cannot switch its last second step off
+  again. **Reset 2FA** in the list still works, e.g. after a lost phone: the
+  account then sets it up again at its next sign-in. API keys it already has
+  keep working; your **Sign in as {name}** is not held up.
+
+Below the permissions the form has the **Notice for the group**: "Plain text,
+shown to the group's accounts at the top of their panel. Empty: none." With a
+text you also set **Show until** ("Empty: until you remove it.") and **Can be
+dismissed** ("Each account can hide it for itself. A changed text is shown
+again."). Only the accounts of this group read it, not the accounts below
+them in other groups.
 
 The presets of a new panel:
 
@@ -102,6 +143,12 @@ The presets of a new panel:
 | **Own brand and DNS** | Yes | Yes | No |
 | **API keys** | Yes | Yes | No |
 | **Delete lines** | Yes | Yes | Yes |
+| **See line passwords** | Yes | Yes | Yes |
+| **Change line restrictions** | Yes | Yes | Yes |
+| **Require two-factor sign-in** | No | No | No |
+
+The presets ask for no credits before test lines and no fee for a sub-reseller.
+Groups you made before these permissions existed behave as before.
 
 **Delete** in a row's **Actions** menu removes a group; groups that could
 create accounts in it no longer can. A group that still has accounts cannot be
@@ -114,6 +161,15 @@ above it** has. A package list is cut down to the packages of the account
 above, a number to its limit, and a permission the account above does not have
 is off. Change a group and every account in it changes at once, except where an
 account has its own value.
+
+Three permissions are duties and work the other way round: **Require two-factor
+sign-in** applies as soon as the account or any account above it has it, and for
+**Credits needed for test lines** and **Fee for a sub-reseller** the highest
+value among the account and the accounts above it counts.
+
+A permission applies from the next click or API request on. When a group loses
+one, nothing that exists is changed: lines keep their restrictions and
+passwords, sub-resellers stay, API keys go on working within what is left.
 
 ---
 
@@ -223,6 +279,21 @@ lines and its credits move along, and its group stays.
   pause of all lines.
 - An account with an unlimited plan of its own stays at the top level. End the
   plan first. Below an account with a plan, its lines cost no credits.
+
+### Move several accounts
+
+In the list, tick the accounts and click **Move…** in the bar at the bottom.
+Choose the **Account above** (or **None (top level)**). Before anything is
+moved, the dialog lists every ticked account with what moves along, e.g.
+"Accounts: 3 · Lines: 12 · Credits: 40", and how many special prices are
+deleted.
+An account that cannot go there is marked with the reason and stays where it
+is: **Already there**, **Has an unlimited plan of its own**, **Cannot go under
+itself or an account below it**.
+
+**Move ({n})** moves the others in one step: all of them or none. The rules are
+those of a single move. Tick an account and an account below it, and both end
+up directly under the new account.
 
 ### Resellers who register themselves
 

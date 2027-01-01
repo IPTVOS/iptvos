@@ -516,7 +516,10 @@ Tiefe. Außerdem:
   Wahl.
 - Ändern können Reseller: Benutzername, Passwort, Notizen, Sprache, Status
   (**Aktiv** / **Deaktiviert**), Erwachseneninhalte mit PIN, die Jugendschutz-PIN einer Box, die Grenzen unter
-  **Zugriff einschränken** und die **ISP-Sperre**.
+  **Zugriff einschränken** und die **ISP-Sperre**. Die letzten beiden nur mit
+  der Berechtigung **Line-Einschränkungen ändern**, und ein Reseller ohne
+  **Line-Passwörter sehen** liest ein Passwort nur einmal, wenn er es setzt
+  (Kapitel [Reseller und Credits](./reseller-und-credits.md), Abschnitt 2).
 - **Nachricht senden** geht an die eigenen Lines und die der Konten darunter.
 - Das Formular zeigt die Kosten und das Guthaben danach. Reicht das Guthaben
   nicht, lässt sich die Line nicht speichern.

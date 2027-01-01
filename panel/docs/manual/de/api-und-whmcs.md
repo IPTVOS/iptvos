@@ -899,7 +899,7 @@ Fehlercodes:
 |---|---|
 | Key und Zugang | `unauthorized`, `key_expired`, `forbidden`, `scope_missing`, `ip_not_allowed`, `api_disabled`, `rate_limited` |
 | Anfrage | `bad_request`, `not_found`, `conflict`, `idempotency_key_invalid`, `idempotency_key_reused`, `idempotency_in_progress` |
-| Lines und Credits | `insufficient_credits`, `package_disabled`, `package_not_allowed`, `delete_lines_off`, `line_banned`, `line_never_expires`, `username_taken`, `mac_taken`, `external_ref_taken`, `trials_off`, `trial_limit`, `plan_overdue`, `plan_line_limit` |
+| Lines und Credits | `insufficient_credits`, `package_disabled`, `package_not_allowed`, `delete_lines_off`, `line_banned`, `line_never_expires`, `username_taken`, `mac_taken`, `external_ref_taken`, `trials_off`, `trial_limit`, `trial_min_credits`, `restrictions_off`, `plan_overdue`, `plan_line_limit`, `maintenance_read_only` |
 | Reseller | `account_exists`, `create_resellers_off`, `group_not_allowed`, `group_not_found`, `email_disabled` (kein Passwort und das Panel verschickt keine E-Mails), `invalid_amount`, `price_too_low`, `lines_paused_by_team` |
 | Panel | `internal_error`, `public_url_missing` (keine PUBLIC_URL für den Anmeldelink von `sso`), `stream_server_unavailable` |
 
