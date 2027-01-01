@@ -23,8 +23,9 @@ const maxAuditBody = 64 << 10
 // Not changes: previews, checks of input, lookups.
 var auditSkip = map[string]bool{
 	"streams.preview": true, "lists.preview": true, "providers.check": true, "import.preview": true, "lines.quote": true, "playout.check": true,
-	"titles.bulk_preview": true,
-	"auth.touch":          true, // activity ping of the panel
+	"titles.bulk_preview":     true,
+	"titles.subtitles_search": true, // asks the subtitle service, changes nothing
+	"auth.touch":              true, // activity ping of the panel
 }
 
 var secretKey = regexp.MustCompile(`(?i)pass|secret|token|(^|_|api)key$|private|totp|otp|code|recovery|(^|_)pin$|cookie|authorization|^(find|replace)$`)
