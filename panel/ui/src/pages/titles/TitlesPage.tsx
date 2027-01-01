@@ -213,6 +213,36 @@ function BulkDialog({ kind, titles, action, onClose, onDone }: { kind: 'movie' |
   }
 }
 
+const postFiles = (kind: string, action: 'check_files' | 'delete_files', path = '') => (keys: string[]) =>
+  api<TitleBulkResult>('POST', `/api/admin/titles/bulk${path}`, { kind, keys, action });
+
+/** Deletes the faulty files of the selected titles, after saying how many and what leaves the library with them. */
+function DeleteFilesDialog({ kind, titles, onClose, onDone }: { kind: 'movie' | 'series'; titles: Title[]; onClose: () => void; onDone: (left: string[]) => void }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const keys = titles.map((x) => x.key);
+  const q = useQuery({ queryKey: ['titles-files-preview', kind, keys], queryFn: () => runTitleBulk(postFiles(kind, 'delete_files', '/preview'), keys), gcTime: 0, retry: false });
+  const p = q.data;
+  const line = (label: string, n: number) => <div className="flex justify-between gap-4"><dt className="text-text-2">{label}</dt><dd className="tabular font-semibold">{n.toLocaleString(formatLocale())}</dd></div>;
+  return (
+    <DangerModal title={t('admin.t_bulk_files_title')} description={t('admin.t_bulk_files_desc')} confirmLabel={t('admin.delete')} success={false} onClose={onClose} submitDisabled={!p?.files}
+      onConfirm={async () => {
+        const r = await runTitleBulk(postFiles(kind, 'delete_files'), keys);
+        toast(r.failed ? t('admin.t_bulk_partial', { done: r.done, failed: r.failed, error: r.errors.join(' ') }) : t('admin.t_bulk_files_deleted', { n: r.files }), r.failed ? 'error' : 'success');
+        onDone(r.left);
+      }}>
+      {q.isLoading && <Skeleton className="h-16" />}
+      {q.isError && <Alert tone="danger">{(q.error as Error).message}</Alert>}
+      {p && <dl className="space-y-1.5 text-sm">
+        {line(t('admin.t_bulk_files_n'), p.files)}
+        {p.titles_removed > 0 && line(t('admin.t_bulk_files_removed'), p.titles_removed)}
+        {p.skipped > 0 && line(t('admin.t_bulk_files_kept'), p.skipped)}
+      </dl>}
+      {p && p.errors.length > 0 && <Alert tone="warning">{p.errors.join(' ')}</Alert>}
+    </DangerModal>
+  );
+}
+
 const PER_PAGE = [24, 48, 96, 200];
 
 /** Movies or Series: the libraries and VOD streams of one kind together – numbers, filters, grid or table, and actions on many at once. */
@@ -240,6 +270,7 @@ export function TitlesPage({ kind }: { kind: 'movie' | 'series' }) {
   const written = useRef(debounced); // the search this page put in the address
   const [sel, setSel] = useState<Map<string, Title>>(new Map());
   const [bulk, setBulk] = useState<BulkAction | null>(null);
+  const [deleteFiles, setDeleteFiles] = useState(false);
   const nomatch = (kind === 'movie' ? inbox.data?.nomatch_movies : inbox.data?.nomatch_series) ?? 0;
   const update = (patch: Record<string, string>) => setParams((prev) => {
     const next = new URLSearchParams(prev);
@@ -282,6 +313,20 @@ export function TitlesPage({ kind }: { kind: 'movie' | 'series' }) {
   });
   // what an action was not done for stays selected
   const done = (left: string[]) => { setSel((m) => new Map([...m].filter(([k]) => left.includes(k)))); ['titles', 'titles-stats', 'vod-libraries'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); };
+  const toast = useToast();
+  // the selected titles as they are now, those with a faulty file, and how many files that is
+  const picked = [...sel.values()].map((x) => rows.find((r) => r.key === x.key) ?? x);
+  const faulty = picked.filter((x) => x.faulty > 0);
+  const faultyFiles = faulty.reduce((n, x) => n + x.faulty, 0);
+  const [checking, setChecking] = useState(false);
+  const checkFiles = async () => {
+    setChecking(true);
+    try {
+      const r = await runTitleBulk(postFiles(kind, 'check_files'), faulty.map((x) => x.key));
+      toast(r.failed ? t('admin.t_bulk_partial', { done: r.done, failed: r.failed, error: r.errors.join(' ') }) : t('admin.t_bulk_checking', { n: r.files }), r.failed ? 'error' : 'success');
+      done(r.left);
+    } catch (e) { toast((e as Error).message, 'error'); } finally { setChecking(false); }
+  };
   const noTitles = <EmptyState icon={<Library />} title={t(own.length > 0 ? 'admin.t_empty_title' : kind === 'movie' ? 'admin.t_no_movie_library' : 'admin.t_no_series_library')} description={t('admin.t_empty_import')}
     action={<div className="flex flex-wrap justify-center gap-2"><Link to="/import" className={buttonClass({ variant: 'primary' })}>{t('admin.import_m3u')}</Link>
       <Link to="/libraries" className={buttonClass({ variant: 'secondary' })}>{t('admin.nav_libraries')}</Link></div>} />;
@@ -395,6 +440,10 @@ export function TitlesPage({ kind }: { kind: 'movie' | 'series' }) {
       </Card>
       {canWrite && (
         <BulkBar count={sel.size} label={t('admin.t_bulk_selected', { n: sel.size })} clearLabel={t('admin.cancel')} onClear={() => setSel(new Map())}>
+          {faulty.length > 0 && <>
+            <Button size="sm" variant="ghost" icon={<FileWarning />} loading={checking} onClick={() => void checkFiles()}>{t('admin.t_bulk_check', { n: faultyFiles })}</Button>
+            <Button size="sm" variant="danger" icon={<Trash2 />} onClick={() => setDeleteFiles(true)}>{t('admin.t_bulk_files', { n: faultyFiles })}</Button>
+          </>}
           <Button size="sm" variant="ghost" icon={<RefreshCw />} onClick={() => setBulk('refresh')}>{t('admin.t_bulk_refresh')}</Button>
           <Button size="sm" variant="ghost" icon={<FolderTree />} onClick={() => setBulk('category')}>{t('admin.t_bulk_category')}</Button>
           <Button size="sm" variant="ghost" icon={<Server />} onClick={() => setBulk('servers')}>{t('admin.t_bulk_servers')}</Button>
@@ -402,6 +451,7 @@ export function TitlesPage({ kind }: { kind: 'movie' | 'series' }) {
           <Button size="sm" variant="danger" icon={<Trash2 />} onClick={() => setBulk('delete')}>{t('admin.t_bulk_delete')}</Button>
         </BulkBar>
       )}
+      {deleteFiles && <DeleteFilesDialog kind={kind} titles={faulty} onClose={() => setDeleteFiles(false)} onDone={done} />}
       {bulk && <BulkDialog kind={kind} titles={[...sel.values()]} action={bulk} onClose={() => setBulk(null)} onDone={done} />}
     </>
   );
