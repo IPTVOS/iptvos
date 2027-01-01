@@ -5,6 +5,7 @@ import { useChangePackage, useLineQuote, usePackages, type LineQuote } from '../
 import type { Package, User } from '../lib/types';
 import { Alert, Button, Field, Modal, Select, Skeleton, useToast } from '../components/ui';
 import { dateTime, formatLocale } from '../lib/format';
+import { fromFirstUse, waitingDays } from '../lib/lineStart';
 
 type Translate = ReturnType<typeof useI18n>['t'];
 
@@ -90,7 +91,7 @@ export function ChangePackageModal({ line, onClose, onChanged }: { line: User; o
         </Field>
         <div className="space-y-2 rounded-md border border-border bg-surface-2 p-4 text-sm">
           <div className="flex justify-between gap-4"><span className="text-muted">{t('admin.change_package_now')}</span><span className="text-right">{current?.name ?? t('admin.change_package_no_package')}</span></div>
-          <div className="flex justify-between gap-4"><span className="text-muted">{t('admin.change_package_expiry')}</span><span className="text-right">{line.exp_date ? dateTime(line.exp_date) : t('admin.never')}</span></div>
+          <div className="flex justify-between gap-4"><span className="text-muted">{t('admin.change_package_expiry')}</span><span className="text-right">{line.start_hours ? fromFirstUse(waitingDays(line), t) : line.exp_date ? dateTime(line.exp_date) : t('admin.never')}</span></div>
           {pkgId > 0 && <LinePrice quote={quote} action="package" unlimited />}
         </div>
       </>}

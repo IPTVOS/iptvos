@@ -36,13 +36,14 @@ type LinePageCounts struct {
 	Disabled int `json:"disabled"`
 	Line     int `json:"line"`
 	MAG      int `json:"mag"`
+	Unused   int `json:"unused"` // activation codes nobody has played yet
 }
 
 const (
 	// $2: the accounts whose lines are paused
 	linePaused   = `COALESCE(u.owner_id = ANY($2::bigint[]), false)`
 	lineStateSQL = `CASE WHEN u.` + lineOff + ` THEN 'disabled' WHEN u.exp_date < now() THEN 'expired' WHEN ` + linePaused + ` THEN 'disabled' ELSE 'active' END`
-	lineDue      = `(NOT u.is_trial AND ` + lineStateSQL + ` <> 'disabled' AND u.exp_date > now() - interval '7 days' AND u.exp_date < now() + interval '7 days')`
+	lineDue      = `(NOT u.is_trial AND ` + lineStateSQL + ` <> 'disabled' AND u.exp_date > now() - interval '7 days' AND u.exp_date < now() + interval '7 days' AND u.start_hours IS NULL)`
 	lineScope    = `($1::bigint[] IS NULL OR u.owner_id = ANY($1))`
 )
 
@@ -80,6 +81,8 @@ func (q *LineQuery) where(paused []int64) (string, []any) {
 	switch q.State {
 	case "due":
 		w += ` AND ` + lineDue
+	case "unused":
+		w += ` AND u.start_hours IS NOT NULL AND $2::bigint[] IS NOT NULL`
 	case "active", "expired", "disabled":
 		args = append(args, q.State)
 		w += ` AND ` + lineStateSQL + ` = ` + arg(len(args))
@@ -119,9 +122,9 @@ func (s *Store) LinePage(ctx context.Context, q LineQuery) (list []User, total i
 		return nil, 0, n, err
 	}
 	if err = s.pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE `+lineDue+`), count(*) FILTER (WHERE st = 'active'),
-			count(*) FILTER (WHERE st = 'expired'), count(*) FILTER (WHERE st = 'disabled'), count(*) FILTER (WHERE u.kind <> 'mag'), count(*) FILTER (WHERE u.kind = 'mag')
+			count(*) FILTER (WHERE st = 'expired'), count(*) FILTER (WHERE st = 'disabled'), count(*) FILTER (WHERE u.kind <> 'mag'), count(*) FILTER (WHERE u.kind = 'mag'), count(*) FILTER (WHERE u.start_hours IS NOT NULL)
 		FROM users u, LATERAL (SELECT `+lineStateSQL+` AS st) x WHERE `+lineScope, q.Owners, paused).
-		Scan(&n.All, &n.Due, &n.Active, &n.Expired, &n.Disabled, &n.Line, &n.MAG); err != nil {
+		Scan(&n.All, &n.Due, &n.Active, &n.Expired, &n.Disabled, &n.Line, &n.MAG, &n.Unused); err != nil {
 		return nil, 0, n, err
 	}
 	w, args := q.where(paused)

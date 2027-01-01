@@ -74,6 +74,7 @@ func (s *Service) sample(ctx context.Context, servers map[string]*acc, minutes, 
 			}
 		}
 	}
+	s.startPlayed(ctx, watching)
 	s.sampleVOD(vod)
 	if s.history != nil && s.history() {
 		if err := s.st.AddLineHistory(ctx, time.Now(), watchedNow(m.Channels, vod)); err != nil {
@@ -103,6 +104,23 @@ func (s *Service) sample(ctx context.Context, servers map[string]*acc, minutes, 
 		}
 		a.name = sv.Name
 		a.add(sv.Viewers, 0, 0, float64(sv.OutKbps), float64(sv.InKbps), 0)
+	}
+}
+
+// startPlayed starts the time of the lines made with an activation code that
+// play although the panel did not send them there (a stream server lets a line
+// in by itself while the panel is away).
+func (s *Service) startPlayed(ctx context.Context, watching map[int64][]string) {
+	ids := make([]int64, 0, len(watching))
+	for id := range watching {
+		ids = append(ids, id)
+	}
+	started, err := s.st.StartLines(ctx, ids)
+	if err != nil {
+		s.log.Warn("log.stats_failed", "error", err.Error())
+	}
+	for i := range started {
+		_ = s.c.DropUser(ctx, &started[i])
 	}
 }
 

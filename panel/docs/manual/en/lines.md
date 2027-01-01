@@ -28,14 +28,15 @@ In the menu you find everything under **Customers & sales › Lines**.
 ## 2. The list
 
 **Customers & sales › Lines** shows all lines. At the top are the buttons
-**Test line**, **New MAG line** and **New line**.
+**Test line**, **Activation codes**, **New MAG line** and **New line**.
 
 You can filter by:
 
 - status: **All**, **Due for renewal**, **Active**, **Expired**, **Disabled**
   (with counts). **Due for renewal** shows lines that end within 7 days or ended
   in the last 7, the next one first, each with an **Extend** button; test lines
-  and disabled lines are left out,
+  and disabled lines are left out. **Not used yet** appears as soon as there are
+  activation codes nobody has played,
 - type: **All types**, **Line**, **MAG**,
 - owner: **All owners**, **Owner (panel)** or a specific reseller,
 - **Search…**: username, notes, customer e-mail, MAC address.
@@ -58,6 +59,7 @@ The **Status** of a line is one of:
 | Status | Meaning |
 |---|---|
 | **Active** | The line works. |
+| **Not used yet** | An activation code nobody has played yet (section 5). The **Active** filter includes it. |
 | **Expired** | The expiry date has passed. |
 | **Disabled** | Switched off by you or a reseller. The runtime keeps running. |
 | **Paused** | The line itself is active, but an account above it paused its lines (**Pause all lines**) or its unlimited plan is not paid. It plays again once that is lifted. The **Disabled** filter includes it. |
@@ -189,7 +191,7 @@ that could not be loaded says so and offers **Try again**.
 
 ---
 
-## 5. Special cases: test lines and MAG lines
+## 5. Special cases: test lines, activation codes and MAG lines
 
 ### Test line
 
@@ -210,6 +212,32 @@ Resellers have limits: at most **Test lines per day** (default 5) and
 **Settings › General**, per reseller group or per account under **Permissions &
 Prices**. The team has no limits. Free trials taken in a reseller's storefront
 count towards that reseller's numbers; with 0 a day the storefront offers none.
+
+### Activation codes
+
+Activation codes are lines you make in advance, for example to print or to hand
+to a shop. Each has its own username and password. The time of the package starts
+when the line is **first played**, not when you create it or the customer signs in.
+
+1. **Activation codes** at the top of the list.
+2. Choose the **Package**. Trial packages are not offered.
+3. **Number**: up to 200 at a time.
+4. **Use within (days)**: a code nobody has played by then expires (default 365).
+5. **Starts with** (optional) puts the same letters in front of every username,
+   **Note** is written on every line, so you find them again with the search.
+   The team can also choose the **Owner**.
+6. **Create codes**. **Copy all** and **CSV** take the list with you; later,
+   **Access** shows each login again.
+
+Until its first use a line is **Not used yet**, and the **Expires** column shows
+its time and the day by which it has to be used. It gets no renewal reminder and
+is not **Due for renewal**. Extending it adds to its time. If the team enters a
+new expiry date, it becomes an ordinary line.
+
+Resellers pay the credits for all codes when they create them, also for those
+nobody uses. On an unlimited plan unused codes count as lines. Movies, series and
+catch-up start the time just like channels; signing in, loading the channel list
+or the TV guide does not.
 
 ### MAG line
 

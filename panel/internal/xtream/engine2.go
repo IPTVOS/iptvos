@@ -61,8 +61,25 @@ func (h *Handler) engine2Live(w http.ResponseWriter, r *http.Request, u *store.U
 		w.Header().Set("Retry-After", "10")
 		httpx.Text(w, r, h.b, http.StatusServiceUnavailable, "error.stream_server_unavailable")
 	default:
+		h.played(r, u)
 		http.Redirect(w, r, dest, http.StatusFound)
 	}
+}
+
+// played starts the time of a line made with an activation code: it is on its
+// way to its first picture. What plays without the panel (a stream server
+// lets a line in by itself while the panel is away) starts it within a minute
+// of the statistics (stats/engine.go).
+func (h *Handler) played(r *http.Request, u *store.User) {
+	if u.StartHours == nil || r.Method == http.MethodHead {
+		return
+	}
+	ctx := context.WithoutCancel(r.Context()) // a player that hangs up at once has its address all the same
+	if _, err := h.st.StartLines(ctx, []int64{u.ID}); err != nil {
+		h.log.Warn("log.request_failed", "method", r.Method, "path", httpx.LogPath(r), "error", err.Error())
+		return
+	}
+	_ = h.c.DropUser(ctx, u)
 }
 
 // headAnswer answers a HEAD request for a stream the line may play with its
@@ -101,6 +118,7 @@ func (h *Handler) engine2Link(r *http.Request, u *store.User, s *store.Stream) s
 	if limited || err != nil {
 		return ""
 	}
+	h.played(r, u)
 	return dest
 }
 

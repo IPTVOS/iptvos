@@ -28,7 +28,7 @@ Im Menü findest du alles unter **Kunden & Verkauf › Lines**.
 ## 2. Die Liste
 
 **Kunden & Verkauf › Lines** zeigt alle Lines. Oben stehen die Buttons
-**Testline**, **Neue MAG-Line** und **Neue Line**.
+**Testline**, **Aktivierungscodes**, **Neue MAG-Line** und **Neue Line**.
 
 Filtern kannst du nach:
 
@@ -36,7 +36,8 @@ Filtern kannst du nach:
   **Deaktiviert** (mit Anzahl). **Zur Verlängerung** zeigt Lines, die in den
   nächsten 7 Tagen ablaufen oder in den letzten 7 abgelaufen sind, die nächste
   zuerst und jede mit der Schaltfläche **Verlängern**; Testlines und
-  deaktivierte Lines fehlen dort,
+  deaktivierte Lines fehlen dort. **Nicht eingelöst** erscheint, sobald es
+  Aktivierungscodes gibt, die noch niemand abgespielt hat,
 - Typ: **Alle Typen**, **Line**, **MAG**,
 - Besitzer: **Alle Besitzer**, **Inhaber (Panel)** oder ein bestimmter Reseller,
 - **Suchen…**: Benutzername, Notizen, E-Mail des Kunden, MAC-Adresse.
@@ -59,6 +60,7 @@ Der **Status** einer Line ist einer von:
 | Status | Bedeutung |
 |---|---|
 | **Aktiv** | Die Line funktioniert. |
+| **Nicht eingelöst** | Ein Aktivierungscode, den noch niemand abgespielt hat (Abschnitt 5). Der Filter **Aktiv** zeigt ihn mit an. |
 | **Abgelaufen** | Das Ablaufdatum ist vorbei. |
 | **Deaktiviert** | Von dir oder einem Reseller abgeschaltet. Die Laufzeit läuft weiter. |
 | **Pausiert** | Die Line selbst ist aktiv, aber ein Konto über ihr hat seine Lines pausiert (**Alle Lines pausieren**) oder sein Flatrate-Plan ist nicht bezahlt. Sie spielt wieder, sobald das aufgehoben ist. Der Filter **Deaktiviert** zeigt sie mit an. |
@@ -195,7 +197,7 @@ versuchen** an.
 
 ---
 
-## 5. Sonderfälle: Testlines und MAG-Lines
+## 5. Sonderfälle: Testlines, Aktivierungscodes und MAG-Lines
 
 ### Testline
 
@@ -218,6 +220,34 @@ Für Reseller gelten Grenzen: höchstens **Testlines pro Tag** (Standard 5) und
 **Berechtigungen & Preise**. Für das Team gibt es keine Grenzen. Kostenlose
 Tests aus dem Shop eines Resellers zählen zu dessen Zahlen; bei 0 pro Tag bietet
 der Shop keine an.
+
+### Aktivierungscodes
+
+Aktivierungscodes sind Lines, die du auf Vorrat anlegst, zum Beispiel zum Drucken
+oder für ein Ladengeschäft. Jede hat einen eigenen Benutzernamen und ein eigenes
+Passwort. Die Laufzeit des Pakets beginnt mit der **ersten Wiedergabe**, nicht
+beim Erstellen und nicht, wenn sich der Kunde anmeldet.
+
+1. **Aktivierungscodes** oben in der Liste.
+2. **Paket** wählen. Testpakete werden nicht angeboten.
+3. **Anzahl**: bis zu 200 auf einmal.
+4. **Einlösbar (Tage)**: Ein Code, den bis dahin niemand abgespielt hat, läuft ab
+   (Standard 365).
+5. **Beginnt mit** (optional) setzt jedem Benutzernamen dieselben Zeichen voran,
+   die **Notiz** steht bei jeder Line, damit du sie mit der Suche wiederfindest.
+   Das Team kann auch den **Besitzer** wählen.
+6. **Codes erstellen**. Mit **Alle kopieren** und **CSV** nimmst du die Liste mit;
+   später zeigt **Zugriff** jeden Zugang wieder.
+
+Bis zur ersten Nutzung ist eine Line **Nicht eingelöst**, und die Spalte
+**Ablauf** zeigt ihre Laufzeit und den letzten Tag zum Einlösen. Sie bekommt keine
+Erinnerung und steht nicht unter **Zur Verlängerung**. Verlängern erhöht ihre
+Laufzeit. Trägt das Team ein neues Ablaufdatum ein, wird sie zur normalen Line.
+
+Reseller zahlen die Credits für alle Codes beim Erstellen, auch für nie
+eingelöste. Mit einem Unlimited-Plan zählen nicht eingelöste Codes als Lines.
+Filme, Serien und Catch-up starten die Laufzeit genauso wie Kanäle; Anmelden oder
+das Laden der Kanalliste und des TV-Programms nicht.
 
 ### MAG-Line
 

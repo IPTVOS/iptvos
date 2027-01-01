@@ -7,6 +7,8 @@ export interface User {
   username: string;
   status: UserStatus;
   exp_date: string | null;
+  /** An activation code nobody has played yet: the time it gets then (exp_date: the last day for that). */
+  start_hours?: number;
   max_connections: number;
   active_connections: number;
   lang_preference: string;

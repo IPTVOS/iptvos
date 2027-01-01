@@ -67,7 +67,8 @@ type lineView struct {
 	Kind           string     `json:"kind"` // line | mag | restream
 	Status         string     `json:"status"`
 	Expired        bool       `json:"expired"`
-	ExpDate        *time.Time `json:"exp_date"` // null = never expires
+	ExpDate        *time.Time `json:"exp_date"`    // null = never expires
+	StartHours     *int       `json:"start_hours"` // an activation code nobody has played yet: the time it gets then; exp_date is the last day for that
 	PackageID      *int       `json:"package_id"`
 	PackageName    string     `json:"package_name"`
 	MaxConnections int        `json:"max_connections"` // 0 = unlimited
@@ -94,7 +95,7 @@ func (a *API) view(ctx context.Context, u *store.User) lineView { return a.viewN
 // looked up (a list passes the same maps for all its lines; nil = none).
 func (a *API) viewNamed(ctx context.Context, u *store.User, names map[int]string, emails map[int64]string) lineView {
 	v := lineView{ID: u.ID, Username: u.Username, Kind: u.Kind, Status: v1Status(u.Status), ExpDate: u.ExpDate,
-		Expired: u.ExpDate != nil && u.ExpDate.Before(time.Now()), PackageID: u.PackageID, MaxConnections: u.MaxConnections,
+		Expired: u.ExpDate != nil && u.ExpDate.Before(time.Now()), StartHours: u.StartHours, PackageID: u.PackageID, MaxConnections: u.MaxConnections,
 		IsTrial: u.IsTrial, MACs: []string{}, ExternalRef: u.ExternalRef, Own: ownLine(adminauth.PrincipalFrom(ctx), u),
 		Notes: u.Notes, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt}
 	if id := u.PackageID; id != nil {

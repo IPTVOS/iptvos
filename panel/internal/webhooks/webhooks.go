@@ -347,11 +347,12 @@ func (s *Service) RunExpiry(ctx context.Context) {
 	}
 }
 
-// LineData is the payload of line events (no password hashes).
+// LineData is the payload of line events (no password hashes). start_hours is
+// the time of an activation code that nobody has played yet.
 func LineData(u *store.User) map[string]any {
 	return map[string]any{
 		"id": u.ID, "username": u.Username, "status": u.Status, "exp_date": u.ExpDate, "max_connections": u.MaxConnections,
 		"is_trial": u.IsTrial, "owner_id": u.OwnerID, "package_id": u.PackageID, "kind": u.Kind, "customer_id": u.CustomerID,
-		"created_at": u.CreatedAt, "external_ref": u.ExternalRef,
+		"created_at": u.CreatedAt, "external_ref": u.ExternalRef, "start_hours": u.StartHours,
 	}
 }

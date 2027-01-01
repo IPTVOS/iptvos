@@ -2421,6 +2421,7 @@
           "status",
           "expired",
           "exp_date",
+          "start_hours",
           "package_id",
           "package_name",
           "max_connections",
@@ -2468,6 +2469,13 @@
             ],
             "format": "date-time",
             "description": "null = never expires"
+          },
+          "start_hours": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "An activation code nobody has played yet: the hours it gets when that happens. exp_date is the last day for that until then. null = an ordinary line"
           },
           "package_id": {
             "type": [

@@ -460,8 +460,8 @@ func (h *Handler) stalkerProfileOf(r *http.Request, s *stalkerSession, status in
 	name, expires := "", ""
 	if s.u != nil {
 		id, name = s.u.ID, s.u.Username
-		if s.u.ExpDate != nil {
-			expires = s.u.ExpDate.In(h.loc()).Format("2006-01-02 15:04:05")
+		if until := s.u.PlayableUntil(); until != nil {
+			expires = until.In(h.loc()).Format("2006-01-02 15:04:05")
 		}
 	}
 	stbType := store.CutUTF8(strings.TrimSpace(r.Form.Get("stb_type")), 64)
@@ -1391,8 +1391,8 @@ func (h *Handler) stalkerVOD(w http.ResponseWriter, r *http.Request, s *stalkerS
 
 func (h *Handler) stalkerAccount(w http.ResponseWriter, r *http.Request, s *stalkerSession) {
 	end := "Unlimited"
-	if s.u.ExpDate != nil {
-		end = s.u.ExpDate.In(h.loc()).Format("2006-01-02 15:04:05")
+	if until := s.u.PlayableUntil(); until != nil {
+		end = until.In(h.loc()).Format("2006-01-02 15:04:05")
 	}
 	stalkerJSON(w, map[string]any{
 		"mac": stalkerMAC(r), "phone": "", "end_date": end, "expire_billing_date": end, "ls": "", "login": s.u.Username, "fname": "",

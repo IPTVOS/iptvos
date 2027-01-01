@@ -9,6 +9,7 @@ import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { contains, useSelection } from '../lib/listState';
 import { fmtDate, fmtRelative, isExpired } from '../lib/format';
+import { fromFirstUse, waitingDays } from '../lib/lineStart';
 import { useAccounts, useCategories, usePackages, useProviders, useStreams, useUsers } from '../lib/queries';
 import type { Admin, Stream, User } from '../lib/types';
 import { BulkActions } from './BulkActions';
@@ -146,7 +147,7 @@ function LinesTab() {
   const columns: Column<User>[] = [
     { key: 'user', header: t('admin.col_username'), sortValue: (u) => u.username, cell: (u) => <span className="flex items-center gap-2">{u.kind === 'mag' && <Badge tone="info">MAG</Badge>}<span className="font-medium">{u.username}</span></span> },
     { key: 'status', header: t('admin.col_status'), cell: (u) => <Badge tone={stateOf(u) === 'active' ? 'success' : stateOf(u) === 'expired' ? 'warning' : 'neutral'} dot>{t(`admin.status_${stateOf(u)}`)}</Badge> },
-    { key: 'exp', header: t('admin.col_expires'), sortValue: (u) => u.exp_date ?? '', cell: (u) => u.exp_date ? <span title={fmtRelative(u.exp_date, lang)}>{fmtDate(u.exp_date, lang)}</span> : '–' },
+    { key: 'exp', header: t('admin.col_expires'), sortValue: (u) => u.exp_date ?? '', cell: (u) => u.start_hours && !isExpired(u.exp_date) ? fromFirstUse(waitingDays(u), t) : u.exp_date ? <span title={fmtRelative(u.exp_date, lang)}>{fmtDate(u.exp_date, lang)}</span> : '–' },
     { key: 'owner', header: t('admin.col_owner'), hideBelow: 'md', cell: (u) => <span className="text-text-2">{u.owner_id ? accounts.data?.find((a) => a.id === u.owner_id)?.username ?? '#' + u.owner_id : t('admin.operator')}</span> },
   ];
   return (

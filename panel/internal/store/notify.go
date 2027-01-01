@@ -85,7 +85,7 @@ func (s *Store) NotifyResult(ctx context.Context, id int, errText string) error 
 // ExpiringLines lists active lines that expire within the given time.
 func (s *Store) ExpiringLines(ctx context.Context, within time.Duration) ([]User, error) {
 	rows, err := s.pool.Query(ctx, `SELECT `+userCols+` FROM users
-		WHERE status = 'active' AND exp_date > now() AND exp_date <= now() + make_interval(secs => $1)
+		WHERE status = 'active' AND exp_date > now() AND exp_date <= now() + make_interval(secs => $1) AND start_hours IS NULL
 		ORDER BY exp_date`, within.Seconds())
 	if err != nil {
 		return nil, err

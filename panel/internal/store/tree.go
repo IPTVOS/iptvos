@@ -35,7 +35,7 @@ func (s *Store) AccountHealthOf(ctx context.Context, ids []int64) (map[int64]*Ac
 		     AND l.reason IN ('sale', 'transfer_out') AND NOT `+takenBack+` AND l.created_at > now() - interval '30 days'), 0),
 		  (SELECT count(*) FROM users u WHERE u.owner_id = a.id AND u.status = 'active' AND (u.exp_date IS NULL OR u.exp_date > now())),
 		  (SELECT count(*) FROM users u WHERE u.owner_id = a.id),
-		  (SELECT count(*) FROM users u WHERE u.owner_id = a.id AND u.status = 'active' AND u.exp_date > now() AND u.exp_date < now() + interval '7 days'),
+		  (SELECT count(*) FROM users u WHERE u.owner_id = a.id AND u.status = 'active' AND u.exp_date > now() AND u.exp_date < now() + interval '7 days' AND u.start_hours IS NULL),
 		  COALESCE((SELECT status FROM account_plans ap WHERE ap.account_id = a.id), '')
 		FROM admins a
 		WHERE a.role = 'reseller' AND ($1::bigint[] IS NULL OR a.id = ANY($1))`, ids)

@@ -123,7 +123,7 @@ func (s *Store) LinesToRemind(ctx context.Context, days []int, trialHours int) (
 		FROM users u JOIN customers c ON c.id = u.customer_id
 		CROSS JOIN LATERAL (SELECT min(d) AS days FROM unnest($1::int[]) d WHERE u.exp_date - make_interval(days => d) < now()) step
 		WHERE u.owner_id IS NULL AND u.status = 'active' AND c.status = 'active' AND c.email_verified
-		  AND u.exp_date > now() AND step.days IS NOT NULL
+		  AND u.exp_date > now() AND u.start_hours IS NULL AND step.days IS NOT NULL
 		  AND (NOT u.is_trial OR ($2 >= 0 AND now() >= u.created_at + (u.exp_date - u.created_at) / 2
 		       -- its end is set a moment before the line is saved
 		       AND u.exp_date - u.created_at >= make_interval(hours => $2) - interval '5 minutes'))

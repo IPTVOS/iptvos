@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { DatabaseBackup, Download, FlaskConical, Import, Trash2, Upload } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { api } from '../lib/api';
+import { csvText, saveCsv } from '../lib/csv';
 import { dateTime, fmtBytes, formatLocale } from '../lib/format';
 import { deleteXuiBackup, fetchXuiRun, useXuiAnalyze, useXuiImport, useXuiRuns, type ImportPhase, type XuiReportItem, type XuiAnalysis, type XuiImportInput, type XuiImportResult, type XuiPart, type XuiStartMode, type XuiNote, type XuiSection } from '../lib/queries';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Meter, PageHeader, Select, cn, errorMessage, useConfirm } from '../components/ui';
@@ -50,13 +51,6 @@ type Translate = ReturnType<typeof useI18n>['t'];
 /** A count of the report: the credit counts come in tenths of a credit (panel/internal/credit). */
 const countValue = (key: string, n: number) => (key === 'credits' || key === 'credits_taken' ? n / 10 : n);
 
-/** A CSV cell: quoted when needed; text a spreadsheet would run as a formula is kept as text. */
-const csvCell = (v: string | number) => {
-  let s = String(v);
-  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-  return /[",;\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-};
-
 /** The report of an import (or a dry run) as CSV: the counts, then the records behind them. */
 function reportCsv(t: Translate, counts: Record<string, Record<string, number>>, items: XuiReportItem[], cut?: boolean): string {
   const rows: (string | number)[][] = [[t('admin.xui_csv_section'), t('admin.xui_csv_result'), t('admin.xui_csv_count'), t('admin.xui_csv_xui_id'), t('admin.xui_csv_name'), t('admin.xui_csv_detail')]];
@@ -66,16 +60,7 @@ function reportCsv(t: Translate, counts: Record<string, Record<string, number>>,
   }
   for (const it of items) rows.push([t(`admin.xui_sec_${it.section}`), it.what, '', it.xui_id, it.name, it.detail ?? '']);
   if (cut) rows.push(['', t('admin.xui_report_cut', { n: items.length.toLocaleString(formatLocale()) }), '', '', '', '']);
-  // a byte order mark: spreadsheets then read the file as UTF-8
-  return '\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
-}
-
-function saveReport(name: string, csv: string) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  return csvText(rows);
 }
 
 const reportName = (what: string) => `xui-import-${what}-${new Date().toISOString().slice(0, 10)}.csv`;
@@ -183,7 +168,7 @@ function CatalogImport({ backup, analysis, onImported }: { backup: Uploaded; ana
         {result && (
           <div className="space-y-3">
             <Alert tone={result.dry_run ? 'info' : 'success'} action={
-              <Button size="sm" icon={<Download />} onClick={() => saveReport(reportName(result.import_id ? `report-${result.import_id}` : 'dry-run'), reportCsv(t, result.counts, result.items ?? [], result.items_cut))}>
+              <Button size="sm" icon={<Download />} onClick={() => saveCsv(reportName(result.import_id ? `report-${result.import_id}` : 'dry-run'), reportCsv(t, result.counts, result.items ?? [], result.items_cut))}>
                 {t('admin.xui_report_download')}
               </Button>
             }>{t(result.dry_run ? 'admin.xui_result_dry' : 'admin.xui_result_done')}</Alert>
@@ -221,7 +206,7 @@ function XuiRuns() {
     setBusy(id); setError('');
     try {
       const r = await fetchXuiRun(id);
-      saveReport(reportName(`report-${id}`), reportCsv(t, r.counts, r.items ?? [], r.items_cut));
+      saveCsv(reportName(`report-${id}`), reportCsv(t, r.counts, r.items ?? [], r.items_cut));
     } catch (e) { setError(errorMessage(e)); }
     finally { setBusy(0); }
   };

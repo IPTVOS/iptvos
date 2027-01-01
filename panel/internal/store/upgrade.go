@@ -139,7 +139,7 @@ func lineTerms(ctx context.Context, q querier, owners, ids []int64, pkg *Package
 		bouquets[i] = int32(b)
 	}
 	rows, err := q.Query(ctx, `
-		SELECT u.id, u.exp_date, u.is_trial, u.max_connections, u.extra_connections,
+		SELECT u.id, CASE WHEN u.start_hours IS NULL THEN u.exp_date ELSE now() + make_interval(hours => u.start_hours) END, u.is_trial, u.max_connections, u.extra_connections,
 		       COALESCE(r.credits, p.credits, 0), COALESCE(p.duration_days, 0),
 		       EXISTS (SELECT 1 FROM user_bouquets x WHERE x.user_id = u.id)
 		       AND EXISTS (SELECT 1 FROM unnest($3::int[]) n(id)

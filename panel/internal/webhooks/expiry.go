@@ -55,7 +55,7 @@ func (w expiryWatch) due(u *store.User, now time.Time) (left int, ok bool) {
 	}
 	rest := u.ExpDate.Sub(now)
 	left = int((rest + day - 1) / day)
-	return left, u.Status == "active" && rest > time.Duration(next)*day && now.Sub(u.CreatedAt) >= u.ExpDate.Sub(u.CreatedAt)/2
+	return left, u.Status == "active" && u.StartHours == nil && rest > time.Duration(next)*day && now.Sub(u.CreatedAt) >= u.ExpDate.Sub(u.CreatedAt)/2
 }
 
 // mark is a place in the lines by expiry: everything up to line ID of the

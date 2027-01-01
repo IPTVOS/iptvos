@@ -846,8 +846,8 @@ func xcStatus(u *store.User, err error) string {
 
 func (h *Handler) userInfo(r *http.Request, u *store.User, password string) map[string]any {
 	var exp any // XC sends null for unlimited accounts
-	if u.ExpDate != nil {
-		exp = strconv.FormatInt(u.ExpDate.Unix(), 10)
+	if until := u.PlayableUntil(); until != nil {
+		exp = strconv.FormatInt(until.Unix(), 10)
 	}
 	trial := "0"
 	if u.IsTrial {
@@ -913,7 +913,7 @@ type Guide interface {
 // expiresSoon reports whether the line expires within the notice period.
 func (h *Handler) expiresSoon(u *store.User) bool {
 	days := h.set.Get().ExpiryNoticeDays
-	return days > 0 && u.ExpDate != nil && time.Until(*u.ExpDate) < time.Duration(days)*24*time.Hour
+	return days > 0 && u.ExpDate != nil && u.StartHours == nil && time.Until(*u.ExpDate) < time.Duration(days)*24*time.Hour
 }
 
 // expiryNotice is the text about the end of a line that has one.

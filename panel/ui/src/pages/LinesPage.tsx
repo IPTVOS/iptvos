@@ -2,10 +2,12 @@ import { isResellerRole, PLAY_SCHEMES, type LineAccess, type PlayScheme, type Us
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { ArrowLeft, ChevronDown, CalendarPlus, CirclePause, CirclePlay, Globe, Coins, Download, Eye, EyeOff, History, KeyRound, Link2, Lock, MessageSquare, Minus, MonitorPlay, Package as PackageIcon, Pencil, Plus, RefreshCw, Server, Trash2, Tv, Fingerprint, FlaskConical } from 'lucide-react';
+import { ArrowLeft, ChevronDown, CalendarPlus, CirclePause, CirclePlay, Globe, Coins, Download, Eye, EyeOff, History, KeyRound, Link2, Lock, MessageSquare, Minus, MonitorPlay, Package as PackageIcon, Pencil, Plus, RefreshCw, Server, Trash2, Tv, Fingerprint, FlaskConical, Ticket } from 'lucide-react';
 import { SavedViews } from '../components/SavedViews';
 import { WhitelistEditor } from '../components/WhitelistEditor';
 import { TrialDrawer } from './TrialLines';
+import { ActivationCodes } from './ActivationCodes';
+import { fromFirstUse, waitingDays } from '../lib/lineStart';
 import { api, ApiError, openCustomerArea } from '../lib/api';
 import { denialTone } from '../lib/tickets';
 import { dateField, endOfDay, lineFields, linePatch, ownerInput, ownerKeyOf } from '../lib/linePatch';
@@ -33,9 +35,9 @@ import {
 } from '../components/ui';
 import { bouquetHint } from '../lib/bouquets';
 
-type Filter = 'all' | 'due' | 'active' | 'expired' | 'disabled';
+type Filter = 'all' | 'due' | 'unused' | 'active' | 'expired' | 'disabled';
 type KindFilter = 'all' | 'line' | 'mag';
-const FILTERS = ['all', 'due', 'active', 'expired', 'disabled'] as const;
+const FILTERS = ['all', 'due', 'unused', 'active', 'expired', 'disabled'] as const;
 const LIST_KEYS = ['type', 'owner'] as const;
 
 function lineState(u: User): { key: Filter; tone: Tone; label: string } {
@@ -43,6 +45,7 @@ function lineState(u: User): { key: Filter; tone: Tone; label: string } {
   if (u.status === 'disabled') return { key: 'disabled', tone: 'neutral', label: 'admin.status_disabled' };
   if (isExpired(u.exp_date)) return { key: 'expired', tone: 'warning', label: 'admin.status_expired' };
   if (u.paused) return { key: 'disabled', tone: 'warning', label: 'admin.status_paused' };
+  if (u.start_hours) return { key: 'unused', tone: 'info', label: 'admin.status_unused' };
   return { key: 'active', tone: 'success', label: 'admin.status_active' };
 }
 
@@ -103,6 +106,7 @@ export function LinesPage() {
   const [wlOf, setWlOf] = useState<User | null>(null);
   const [messageTo, setMessageTo] = useState<User | null>(null);
   const [trialOpen, setTrialOpen] = useState(false);
+  const [codesOpen, setCodesOpen] = useState(false);
 
   const bouquetName = useMemo(() => new Map((bouquets.data ?? []).map((b) => [b.id, b.name])), [bouquets.data]);
   const packageName = useMemo(() => new Map((packages.data ?? []).map((p) => [p.id, p.name])), [packages.data]);
@@ -187,7 +191,12 @@ export function LinesPage() {
     { key: 'status', header: t('admin.col_status'), sortable: true, cell: (u) => { const s = lineState(u); return <Badge tone={s.tone} dot>{t(s.label)}</Badge>; } },
     {
       key: 'expires', header: t('admin.col_expires'), sortable: true,
-      cell: (u) => u.exp_date ? (
+      cell: (u) => u.start_hours && u.exp_date && !isExpired(u.exp_date) ? (
+        <div>
+          <div className="text-text">{fromFirstUse(waitingDays(u), t)}</div>
+          <div className="text-xs text-muted">{t('admin.codes_use_by')} {fmtDate(u.exp_date, lang)}</div>
+        </div>
+      ) : u.exp_date ? (
         <div>
           <div className="text-text" title={dateTime(u.exp_date)}>{u.is_trial || endsSoon(u.exp_date) ? dateTime(u.exp_date) : fmtDate(u.exp_date, lang)}</div>
           <div className={isExpired(u.exp_date) ? 'text-xs text-warning' : 'text-xs text-muted'}>{fmtRelative(u.exp_date, lang)}</div>
@@ -255,6 +264,7 @@ export function LinesPage() {
           {!isStaff && admin && <Badge tone="info"><Coins className="size-3.5" />{t(admin.credits === 1 ? 'admin.n_credits_one' : 'admin.n_credits', { n: admin.credits })}</Badge>}
           <RefreshButton keys={['users', 'connections', 'packages']} />
           {canWrite && <Button icon={<FlaskConical />} onClick={() => setTrialOpen(true)}>{t('admin.trial_new')}</Button>}
+          {canWrite && <Button icon={<Ticket />} onClick={() => setCodesOpen(true)}>{t('admin.codes_title')}</Button>}
           {canWrite && <Button icon={<MonitorPlay />} onClick={() => nav('/lines/new?kind=mag')}>{t('admin.new_mag_line')}</Button>}
           {canWrite && <Button variant="primary" icon={<Plus />} onClick={() => nav('/lines/new')}>{t('admin.new_line')}</Button>}
         </>}
@@ -264,6 +274,7 @@ export function LinesPage() {
           <Segmented<Filter> value={filter} onChange={setFilter} size="sm" options={[
             { value: 'all', label: t('admin.filter_all'), count: counts?.all },
             { value: 'due', label: t('admin.filter_due'), count: counts?.due },
+            ...(counts?.unused || filter === 'unused' ? [{ value: 'unused' as const, label: t('admin.status_unused'), count: counts?.unused }] : []),
             { value: 'active', label: t('admin.status_active'), count: counts?.active },
             { value: 'expired', label: t('admin.status_expired'), count: counts?.expired },
             { value: 'disabled', label: t('admin.filter_disabled'), count: counts?.disabled },
@@ -317,6 +328,7 @@ export function LinesPage() {
       {fpOf && <LineFingerprint lineId={fpOf.id} username={fpOf.username} onClose={() => setFpOf(null)} />}
       {messageTo && <BoxMessageModal line={messageTo} onClose={() => setMessageTo(null)} />}
       {trialOpen && <TrialDrawer onClose={() => setTrialOpen(false)} onCreated={(id) => { setTrialOpen(false); setAccessId(id); }} />}
+      {codesOpen && <ActivationCodes onClose={() => setCodesOpen(false)} />}
       {wlOf && (
         <Modal open onClose={() => setWlOf(null)} width={640} title={`${t('ui.wl_title')}: ${wlOf.username}`} description={t('ui.wl_admin_sub')}>
           <WhitelistEditor getPath={`/api/admin/lines/${wlOf.id}/whitelist`} putPath={`/api/admin/lines/${wlOf.id}/whitelist`} readOnly={!canWrite} />
@@ -442,12 +454,13 @@ function ExtendDrawer({ line, onClose }: { line: User; onClose: () => void }) {
   const base = line.exp_date && !isExpired(line.exp_date) ? new Date(line.exp_date) : new Date();
   const newExp = new Date(base.getTime() + addDays * 86400000);
   const never = !line.exp_date; // nothing to extend
+  const waits = waitingDays(line); // an activation code nobody has played yet gets more time
   const quote = useLineQuote([line.id], 'extend', pkgId, mode === 'package' && !never);
 
   const submit = async () => {
     try {
       const u = await extend.mutateAsync({ id: line.id, body: mode === 'package' ? { package_id: pkgId } : { days } });
-      toast(t('admin.extended', { date: fmtDate(u.exp_date, lang) }));
+      toast(u.start_hours ? fromFirstUse(waitingDays(u), t) : t('admin.extended', { date: fmtDate(u.exp_date, lang) }));
       onClose();
     } catch (e) { setError((e as Error).message); }
   };
@@ -469,8 +482,8 @@ function ExtendDrawer({ line, onClose }: { line: User; onClose: () => void }) {
         <Field label={t('admin.days')}>{(id) => <NumberInput id={id} min={1} max={3660} value={days} onChange={(v) => setDays(v)} />}</Field>
       )}
       <div className="space-y-2 rounded-md border border-border bg-surface-2 p-4 text-sm">
-        <div className="flex justify-between gap-4"><span className="text-muted">{t('admin.current_expiry')}</span><span className="text-right">{dateTime(line.exp_date)}</span></div>
-        <div className="flex justify-between gap-4"><span className="text-muted">{t('admin.new_expiry')}</span><span className="text-right font-medium">{dateTime(newExp.toISOString())}</span></div>
+        <div className="flex justify-between gap-4"><span className="text-muted">{t('admin.current_expiry')}</span><span className="text-right">{waits ? fromFirstUse(waits, t) : dateTime(line.exp_date)}</span></div>
+        <div className="flex justify-between gap-4"><span className="text-muted">{t('admin.new_expiry')}</span><span className="text-right font-medium">{waits ? fromFirstUse(waits + addDays, t) : dateTime(newExp.toISOString())}</span></div>
         {mode === 'package' && pkgId > 0 && <LinePrice quote={quote} action="extend" unlimited={unlimited} />}
         {mode === 'days' && !isStaff && <div className="flex justify-between gap-4"><span className="text-muted">{t('admin.cost')}</span><span className="font-medium">{t('admin.plan_free')}</span></div>}
       </div>
@@ -769,7 +782,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
         </div>
         {isStaff && <>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={t('admin.f_expires')} hint={expAt ? `${dateTime(expAt)} · ${fmtRelative(expAt, lang)}` : t('admin.f_expires_hint')}>
+            <Field label={t('admin.f_expires')} hint={line?.start_hours ? t('admin.codes_edit_hint', { time: fromFirstUse(waitingDays(line), t) }) : expAt ? `${dateTime(expAt)} · ${fmtRelative(expAt, lang)}` : t('admin.f_expires_hint')}>
               {(id) => <Input id={id} type="date" value={exp} onChange={(e) => setExp(e.target.value)} />}
             </Field>
             {mag ? (

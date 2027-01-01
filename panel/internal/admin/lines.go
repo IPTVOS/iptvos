@@ -65,6 +65,7 @@ func (h *Handler) registerLines(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/lines/username", h.guard.ProtectAny(h.lineUsername))
 	mux.HandleFunc("POST /api/admin/lines/{id}/extend", h.guard.ProtectAny(h.extendLine))
 	mux.HandleFunc("POST /api/admin/lines/{id}/package", h.guard.ProtectAny(h.changeLinePackage))
+	mux.HandleFunc("POST /api/admin/lines/codes", h.guard.ProtectAny(h.createLineCodes))
 	mux.HandleFunc("POST /api/admin/lines/quote", h.guard.ProtectAny(h.quoteLines))
 	mux.HandleFunc("POST /api/admin/lines/bulk", h.guard.ProtectAny(h.bulkLines))
 	mux.HandleFunc("POST /api/admin/lines/bulk/jobs", h.guard.ProtectAny(h.bulkJob("lines", h.bulkLines)))
@@ -133,6 +134,9 @@ type lineView struct {
 	// Paused: the line does not play because an account above paused its
 	// lines or its unlimited plan is suspended (auth.SuspendedOwner).
 	Paused bool `json:"paused,omitempty"`
+	// StartHours: an activation code nobody has played yet: its time, which
+	// starts then; exp_date is the last day for that.
+	StartHours *int `json:"start_hours,omitempty"`
 }
 
 // view shows a line with its bouquets and open connections.
@@ -149,8 +153,8 @@ func (h *Handler) view(u *store.User, ids []int, active int) lineView {
 		AllowedIPs: nonNil(u.AllowedIPs), AllowedCountries: nonNil(u.AllowedCountries), AllowedUAs: nonNil(u.AllowedUAs),
 		Kind: u.Kind, MACs: []string{}, CustomerID: u.CustomerID,
 		ISPLock: u.ISPLock, ISPASN: u.ISPASN, ISPName: u.ISPName, AllowVPN: u.AllowVPN, PlayScheme: u.PlayScheme, ParentPinSet: u.ParentPin != "",
-		ExternalRef: u.ExternalRef,
-		Paused:      u.OwnerID != nil && auth.SuspendedOwner != nil && auth.SuspendedOwner(*u.OwnerID),
+		ExternalRef: u.ExternalRef, StartHours: u.StartHours,
+		Paused: u.OwnerID != nil && auth.SuspendedOwner != nil && auth.SuspendedOwner(*u.OwnerID),
 	}
 }
 
