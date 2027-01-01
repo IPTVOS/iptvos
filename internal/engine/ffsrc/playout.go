@@ -251,7 +251,10 @@ const maxLag = 10 * time.Second
 func (s *schedule) follow(t time.Time, last int) (i int, off, limit time.Duration) {
 	if s.table != nil {
 		i, off, end, ok := s.slot(t)
-		if ok && i == last && off > 0 { // it is shorter than the list says: others fill its time
+		// the slot of the file that just ended goes on: it is shorter than the
+		// list says and others fill its time (a small off: its next airing, a
+		// little late)
+		if ok && i == last && off >= min(s.durs[i]/2, 10*time.Minute) {
 			s.bad[i] = end
 			i, off, limit, _ = s.next(t, last)
 			return i, off, limit

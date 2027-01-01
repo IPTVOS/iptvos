@@ -1,9 +1,12 @@
 package ffsrc
 
 import (
+	"context"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/source"
 	"github.com/IPTVOS/iptvos/internal/engine/timetable"
 )
 
@@ -36,6 +39,11 @@ func TestFixedTimes(t *testing.T) {
 			t.Errorf("after file %d at %v: file %d at %v for %v, want %d at %v for %v", c.last, c.at, i, off, limit, c.i, c.off, c.limit)
 		}
 	}
+	one := &schedule{epoch: epoch, durs: durs[1:], cycle: 80 * m, bad: map[int]time.Time{},
+		table: timetable.New(epoch, time.UTC, []timetable.Title{{Dur: durs[1]}, {Dur: durs[2], At: "12:00"}})}
+	if i, off, limit := one.follow(epoch.Add(50*m+5*time.Second), 0); i != 0 || off != 5*time.Second || limit != 0 {
+		t.Errorf("the only other title, a little late: file %d at %v for %v", i, off, limit)
+	}
 	s := mk()
 	s.failed(2, epoch.Add(61*m))
 	if i, _, limit, back := s.next(epoch.Add(61*m), 2); i != 0 || limit != 29*m || back {
@@ -43,5 +51,37 @@ func TestFixedTimes(t *testing.T) {
 	}
 	if i, off, limit, back := s.next(epoch.Add(91*m), 0); i != 1 || off != m || limit != 0 || !back {
 		t.Errorf("after its time: file %d at %v for %v, back %v", i, off, limit, back)
+	}
+}
+
+// TestFixedTimePlays: a title with a fixed time begins on the minute, cutting
+// off the one before it.
+func TestFixedTimePlays(t *testing.T) {
+	needFFmpeg(t)
+	root := t.TempDir()
+	makeFile(t, filepath.Join(root, "film.mp4"), "testsrc2", 440, 100, "")
+	makeFile(t, filepath.Join(root, "news.mp4"), "testsrc", 880, 5, "")
+	r := testRunner(t)
+	r.Root = root
+	now := time.Now().UTC()
+	at := now.Add(20 * time.Second).Truncate(time.Minute).Add(time.Minute)
+	spec := source.Spec{URL: "playout:", Playout: &source.Playout{Epoch: now, Zone: "UTC", Files: []source.PlayoutFile{
+		{Path: "film.mp4", DurationMS: 100_000}, {Path: "news.mp4", DurationMS: 5_000, At: at.Format("15:04")}}}}
+	ctx, cancel := context.WithDeadline(t.Context(), at.Add(8*time.Second))
+	defer cancel()
+	var joints []time.Time
+	_ = r.Run(ctx, spec, func() time.Duration { return 2 * time.Second }, func(b []byte) {
+		if len(b) == 0 {
+			joints = append(joints, time.Now())
+		}
+		source.PutBatch(b)
+	})
+	if len(joints) != 2 {
+		t.Fatalf("joints %v, want one into and one out of the news at %v", joints, at)
+	}
+	for i, want := range []time.Time{at, at.Add(5 * time.Second)} {
+		if d := joints[i].Sub(want); d < -2500*time.Millisecond || d > 1500*time.Millisecond { // the pacer runs up to its lead ahead
+			t.Errorf("joint %d is off by %v", i+1, d)
+		}
 	}
 }
