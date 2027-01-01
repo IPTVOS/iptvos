@@ -714,7 +714,8 @@ func (s *Store) fulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCent
 		}
 		var exp *time.Time
 		var status string
-		if err := tx.QueryRow(ctx, `SELECT exp_date, status FROM users WHERE id = $1 FOR UPDATE`, *o.UserID).Scan(&exp, &status); err != nil {
+		var waits bool // a code nobody has played yet: its time does not run
+		if err := tx.QueryRow(ctx, `SELECT exp_date, status, start_hours IS NOT NULL FROM users WHERE id = $1 FOR UPDATE`, *o.UserID).Scan(&exp, &status, &waits); err != nil {
 			return nil, nil, mapErr(err)
 		}
 		if status != "active" {
@@ -753,6 +754,9 @@ func (s *Store) fulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCent
 		}
 		days := o.Days
 		if o.Months > 0 {
+			if waits {
+				exp = nil // the last day to use it is no end
+			}
 			days = MonthsAsDays(exp, o.Months) // calendar months from the current expiry (or now)
 		}
 		// A reseller's line renewed in its storefront costs the reseller the

@@ -16,7 +16,7 @@ func (s *Store) StartLines(ctx context.Context, ids []int64) ([]User, error) {
 		return nil, nil
 	}
 	rows, err := s.pool.Query(ctx, `
-		UPDATE users SET exp_date = now() + make_interval(hours => start_hours), start_hours = NULL
+		UPDATE users SET exp_date = now() + make_interval(hours => start_hours), start_hours = NULL, started_at = now()
 		 WHERE id = ANY($1) AND start_hours IS NOT NULL AND exp_date > now()
 		RETURNING `+userCols, ids)
 	if err != nil {
@@ -37,13 +37,27 @@ func (s *Store) StartLines(ctx context.Context, ids []int64) ([]User, error) {
 	return out, rows.Err()
 }
 
-// CreateUsers makes lines and charges each, all or none.
-func (s *Store) CreateUsers(ctx context.Context, list []NewUser, charge *LineCharge) ([]User, error) {
+// CreateUsers makes lines and charges each, all or none. plan is the
+// unlimited plan they are made on (nil: none): they have to fit into it, also
+// beside others that are being made on it.
+func (s *Store) CreateUsers(ctx context.Context, list []NewUser, charge *LineCharge, plan *AccountPlan) ([]User, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	if plan != nil {
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM account_plans WHERE account_id = $1 FOR UPDATE`, plan.AccountID); err != nil {
+			return nil, err
+		}
+		_, active, err := planTree(ctx, tx, plan.AccountID)
+		if err != nil {
+			return nil, err
+		}
+		if active+len(list) > plan.Plan.MaxLines {
+			return nil, ErrPlanLineLimit
+		}
+	}
 	out := make([]User, 0, len(list))
 	for _, in := range list {
 		u, err := createUserTx(ctx, tx, in, charge)
@@ -60,9 +74,9 @@ func (s *Store) CreateUsers(ctx context.Context, list []NewUser, charge *LineCha
 }
 
 // PlayableUntil is the end a player or its customer is shown: of a code that
-// has not started, the one it would get now.
+// has not started, the one it would get now; of one that lapsed, its last day.
 func (u *User) PlayableUntil() *time.Time {
-	if u.StartHours == nil {
+	if u.StartHours == nil || u.ExpDate != nil && u.ExpDate.Before(time.Now()) {
 		return u.ExpDate
 	}
 	t := time.Now().Add(time.Duration(*u.StartHours) * time.Hour)

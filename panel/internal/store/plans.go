@@ -163,7 +163,17 @@ func (s *Store) scanAccountPlan(ctx context.Context, row pgx.Row) (*AccountPlan,
 		&p.Enabled, &p.SortOrder, &p.CreatedAt, &p.InUse); err != nil {
 		return nil, mapErr(err)
 	}
-	if err := s.pool.QueryRow(ctx, `
+	var err error
+	if ap.SubAccounts, ap.LinesActive, err = planTree(ctx, s.pool, ap.AccountID); err != nil {
+		return nil, err
+	}
+	ap.Fee = PlanFee(p, ap.SubAccounts)
+	return ap, nil
+}
+
+// planTree counts the accounts below an account and the running lines of all of them.
+func planTree(ctx context.Context, q querier, account int64) (subs, lines int, err error) {
+	err = q.QueryRow(ctx, `
 		WITH RECURSIVE t AS (
 			SELECT id FROM admins WHERE parent_id = $1
 			UNION ALL
@@ -171,11 +181,8 @@ func (s *Store) scanAccountPlan(ctx context.Context, row pgx.Row) (*AccountPlan,
 		)
 		SELECT (SELECT count(*) FROM t),
 		       (SELECT count(*) FROM users u WHERE (u.owner_id = $1 OR u.owner_id IN (SELECT id FROM t))
-		           AND u.status = 'active' AND (u.exp_date IS NULL OR u.exp_date > now()))`, ap.AccountID).Scan(&ap.SubAccounts, &ap.LinesActive); err != nil {
-		return nil, err
-	}
-	ap.Fee = PlanFee(p, ap.SubAccounts)
-	return ap, nil
+		           AND u.status = 'active' AND (u.exp_date IS NULL OR u.exp_date > now()))`, account).Scan(&subs, &lines)
+	return subs, lines, err
 }
 
 // PlanFee is the monthly fee of a plan with subs sub-accounts.

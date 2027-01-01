@@ -7,6 +7,7 @@ import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { useListParams, usePagedQuery } from '../lib/listState';
 import { fmtDate, fmtRelative, isExpired } from '../lib/format';
+import { fromFirstUse, waitingDays } from '../lib/lineStart';
 import { fmtMoney, fmtMoneySums, type MoneySum } from '../lib/money';
 import { useBillingSetup } from '../lib/queries';
 import { useDebounced } from './import/plan';
@@ -189,7 +190,7 @@ function CustomerDrawer({ id, currency, onClose }: { id: number; currency: strin
                 <li key={l.id} className="flex items-center gap-3 px-3 py-2">
                   <a href={`${PANEL.base}/lines/${l.id}/edit`} className="font-medium text-text hover:text-primary">{l.username}</a>
                   {l.kind === 'mag' && <Badge tone="info">MAG</Badge>}
-                  <span className={isExpired(l.exp_date) ? 'text-xs text-warning' : 'text-xs text-muted'}>{l.exp_date ? fmtDate(l.exp_date, lang) : t('admin.never')}</span>
+                  <span className={isExpired(l.exp_date) ? 'text-xs text-warning' : 'text-xs text-muted'}>{l.start_hours && !isExpired(l.exp_date) ? fromFirstUse(waitingDays(l), t) : l.exp_date ? fmtDate(l.exp_date, lang) : t('admin.never')}</span>
                   {canWrite && <Button size="icon-sm" variant="ghost" className="ml-auto" icon={<X />} aria-label={t('admin.customer_remove_line')} loading={removeLine.isPending && removeLine.variables === l.id} onClick={() => unlink(l)} />}
                 </li>
               ))}

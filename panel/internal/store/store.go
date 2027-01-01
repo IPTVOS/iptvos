@@ -71,6 +71,8 @@ type User struct {
 	// yet: the hours it gets when that happens; ExpDate is the day by which it
 	// has to (linecodes.go). nil: an ordinary line.
 	StartHours *int `json:"start_hours"`
+	// StartedAt is when the time of such a line began (nil: an ordinary line).
+	StartedAt *time.Time `json:"started_at"`
 }
 
 type Stream struct {
@@ -188,7 +190,7 @@ const userCols = `id, username, password, status, exp_date, max_connections,
 	active_connections, lang_preference, is_trial, created_at, owner_id, password_enc, package_id, notes,
 	adult_mode, adult_pin_hash, allowed_ips, allowed_countries, allowed_uas, kind, customer_id,
 	isp_lock, isp_asn, isp_name, allow_vpn, restream_package_id, extra_connections, COALESCE(portal_token, ''), external_ref, COALESCE(updated_at, created_at),
-	play_scheme, parent_pin, start_hours`
+	play_scheme, parent_pin, start_hours, started_at`
 
 func scanUser(row pgx.Row) (*User, error) {
 	var u User
@@ -196,7 +198,7 @@ func scanUser(row pgx.Row) (*User, error) {
 		&u.MaxConnections, &u.ActiveConnections, &u.LangPreference, &u.IsTrial, &u.CreatedAt,
 		&u.OwnerID, &u.PasswordEnc, &u.PackageID, &u.Notes, &u.AdultMode, &u.AdultPinHash, &u.AllowedIPs, &u.AllowedCountries, &u.AllowedUAs, &u.Kind, &u.CustomerID,
 		&u.ISPLock, &u.ISPASN, &u.ISPName, &u.AllowVPN, &u.RestreamPackageID, &u.ExtraConnections, &u.PortalToken, &u.ExternalRef, &u.UpdatedAt,
-		&u.PlayScheme, &u.ParentPin, &u.StartHours)
+		&u.PlayScheme, &u.ParentPin, &u.StartHours, &u.StartedAt)
 	if err != nil {
 		return nil, mapErr(err)
 	}

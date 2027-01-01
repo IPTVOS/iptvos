@@ -438,6 +438,7 @@ type line struct {
 	Username          string     `json:"username"`
 	Status            string     `json:"status"`
 	ExpDate           *time.Time `json:"exp_date"`
+	StartHours        *int       `json:"start_hours,omitempty"` // an activation code nobody has played yet
 	MaxConnections    int        `json:"max_connections"`
 	ActiveConnections int        `json:"active_connections"`
 	IsTrial           bool       `json:"is_trial"`
@@ -572,6 +573,9 @@ func (c *Ctl) line(ctx context.Context, args []string) error {
 	if out.ExpDate != nil {
 		until = "until " + out.ExpDate.In(c.Loc).Format("2006-01-02 15:04")
 	}
+	if out.StartHours != nil {
+		until = fmt.Sprintf("%d days from the first use", *out.StartHours/24)
+	}
 	c.done("%s extended: valid %s.", l.Username, until)
 	return nil
 }
@@ -601,6 +605,9 @@ func (c *Ctl) lineShow(l line) error {
 		exp = l.ExpDate.In(c.Loc).Format("2006-01-02 15:04")
 		if d := l.ExpDate.Sub(c.Now()); d > 0 {
 			exp += fmt.Sprintf(" (in %d days)", int(d.Hours()/24))
+			if l.StartHours != nil {
+				exp = fmt.Sprintf("%d days from the first use, to be used by %s", *l.StartHours/24, l.ExpDate.In(c.Loc).Format("2006-01-02"))
+			}
 		}
 	}
 	kind := "line"

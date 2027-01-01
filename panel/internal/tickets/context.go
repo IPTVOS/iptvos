@@ -25,6 +25,7 @@ type LineInfo struct {
 	Username       string     `json:"username"`
 	Status         string     `json:"status"`
 	ExpDate        *time.Time `json:"exp_date"`
+	StartHours     *int       `json:"start_hours,omitempty"` // an activation code nobody has played yet (store.User)
 	Expired        bool       `json:"expired"`
 	IsTrial        bool       `json:"is_trial"`
 	Kind           string     `json:"kind"`
@@ -51,7 +52,7 @@ func (s *Service) Context(ctx context.Context, lineID int64, streamID *int64) *L
 
 func (s *Service) lineContext(ctx context.Context, u *store.User, streamID *int64) *LineContext {
 	c := &LineContext{At: time.Now().UTC(), IPs: []store.LineIP{}, Denials: []cache.Denial{}}
-	c.Line = LineInfo{ID: u.ID, Username: u.Username, Status: u.Status, ExpDate: u.ExpDate, IsTrial: u.IsTrial, Kind: u.Kind,
+	c.Line = LineInfo{ID: u.ID, Username: u.Username, Status: u.Status, ExpDate: u.ExpDate, StartHours: u.StartHours, IsTrial: u.IsTrial, Kind: u.Kind,
 		MaxConnections: u.MaxConnections + u.ExtraConnections, Active: u.ActiveConnections, OwnerID: u.OwnerID,
 		ISPLock: u.ISPLock, ISPName: u.ISPName, AllowVPN: u.AllowVPN, Countries: u.AllowedCountries, CreatedAt: u.CreatedAt}
 	if c.Line.Countries == nil {

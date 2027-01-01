@@ -25,7 +25,7 @@ const (
 	maxCodeNoteRunes = 500
 )
 
-var codePrefixRe = regexp.MustCompile(`^[a-zA-Z0-9-]{0,12}$`)
+var codePrefixRe = regexp.MustCompile(`^([a-zA-Z0-9][a-zA-Z0-9-]{0,11})?$`)
 
 // codeChars are easy to tell apart and to type on a remote control.
 const codeChars = "abcdefghjkmnpqrstuvwxyz23456789"
@@ -121,6 +121,16 @@ func (h *Handler) createLineCodes(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	if charge != nil && !charge.Free { // before the work; what counts is the booking
+		a, err := h.st.AdminByID(r.Context(), charge.AccountID)
+		if err == nil && a.Credits < charge.Credits*credit.Amount(in.Count) {
+			err = store.ErrInsufficientCredits
+		}
+		if err != nil {
+			h.failCredits(w, r, err)
+			return
+		}
+	}
 	passwords, hashes, err := codePasswords(in.Count)
 	if err != nil {
 		h.fail(w, r, err)
@@ -140,9 +150,13 @@ func (h *Handler) createLineCodes(w http.ResponseWriter, r *http.Request) {
 		for i := range list {
 			list[i].Username = in.Prefix + codeText(8)
 		}
-		if lines, err = h.st.CreateUsers(r.Context(), list, charge); !errors.Is(err, store.ErrUsernameTaken) || try == 3 {
+		if lines, err = h.st.CreateUsers(r.Context(), list, charge, plan); !errors.Is(err, store.ErrUsernameTaken) || try == 3 {
 			break
 		}
+	}
+	if errors.Is(err, store.ErrPlanLineLimit) {
+		httpx.Error(w, r, h.b, http.StatusConflict, "error.plan_line_limit", "n", strconv.Itoa(plan.Plan.MaxLines))
+		return
 	}
 	if err != nil {
 		h.failCredits(w, r, err)
@@ -165,18 +179,20 @@ func (h *Handler) createLineCodes(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusCreated, map[string]any{"codes": out, "server": base, "days": pkg.DurationDays, "use_by": until})
 }
 
-// codePasswords returns n passwords and their hashes. Hashing is slow on
-// purpose: half of the processors do it, the rest stays with the viewers.
+// hashing limits the passwords hashed at the same time to half of the
+// processors, over all requests: the rest stays with the viewers.
+var hashing = make(chan struct{}, max(1, runtime.GOMAXPROCS(0)/2))
+
+// codePasswords returns n passwords and their hashes.
 func codePasswords(n int) (passwords, hashes []string, err error) {
 	passwords, hashes = make([]string, n), make([]string, n)
 	errs := make([]error, n)
-	sem := make(chan struct{}, max(1, runtime.GOMAXPROCS(0)/2))
 	var wg sync.WaitGroup
 	for i := range n {
 		passwords[i] = codeText(8)
-		sem <- struct{}{}
+		hashing <- struct{}{}
 		wg.Go(func() {
-			defer func() { <-sem }()
+			defer func() { <-hashing }()
 			hashes[i], errs[i] = auth.HashPassword(passwords[i])
 		})
 	}
