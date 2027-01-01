@@ -551,6 +551,7 @@ func run() error {
 		AutoUpdateAgents: func() bool { return set.Get().AutoUpdateAgents },
 		Country:          geo.Country, // the servers' countries on the Servers page (#145)
 		ASN:              geoASN(geo), // the reach watch's networks (#193)
+		GeoReady:         func() (bool, bool) { return geo.Ready(), geo.ASNReady() },
 		Suspended:        func(owner int64) bool { return auth.SuspendedOwner != nil && auth.SuspendedOwner(owner) }}, cfg.PublicURL)
 	engineOff := "" // why its API answers 404: Servers says what is missing (#170)
 	if err != nil {

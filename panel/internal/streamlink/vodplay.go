@@ -90,6 +90,7 @@ func (e *Engine) vodPlayURL(ctx context.Context, lineID int64, maxConn int, ip s
 		return "", true, true, nil
 	}
 	country, who := e.viewerOf(lineID, addr, false).country, viewerFor(ln, addr, int64(ch))
+	from := e.placeOfViewer(lineID, country, addr)
 	// the home node, the mirrors, then the other servers with a cache
 	order := append(homeOf(f), f.Mirrors...)
 	var rest []uint32
@@ -116,16 +117,10 @@ func (e *Engine) vodPlayURL(ctx context.Context, lineID int64, maxConn int, ip s
 		}
 		targets = append(targets, seed.Target{ID: lbID(id), Healthy: true, Capacity: e.capacity(s), Viewers: e.viewersBeside(id, who, old, now)})
 	}
-	cur := e.cursors[ch]
-	if cur == nil {
-		cur = &seed.Cursor{}
-		e.cursors[ch] = cur
-	}
-	pick, ok := seed.Pick(seed.Distribution(e.dist), targets, cur)
+	lb, ok := e.pickServer(seed.Distribution(e.dist), targets, ch, from)
 	if !ok {
 		return "", false, true, ErrNoServer
 	}
-	lb := uint32(lbNum(pick))
 	tok := e.sign(ln, int64(ch), lb, addr, now)
 	file := ".mp4"
 	if hls && f.HLS {

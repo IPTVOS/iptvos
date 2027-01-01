@@ -130,6 +130,9 @@ type Options struct {
 	// ASN maps a public address to its network (number and name; the
 	// panel's GeoIP ASN database): the reach watch (#193). Nil: countries only.
 	ASN func(ip string) (int64, string)
+	// GeoReady tells whether the country and the network database are
+	// loaded (prefer.go). Nil: what Country and ASN say.
+	GeoReady func() (country, network bool)
 
 	// The load balancers' own updates (agentupdate.go, #181):
 	// AutoUpdateAgents tells whether they follow the panel's version (the
@@ -312,6 +315,8 @@ type Engine struct {
 	ports portProbes // their play ports from outside (serverissues.go)
 	ipc   ipCerts    // certificates for IP-only load balancers (ipcert.go)
 	reach reachState // viewers and starts by country and network (reach.go, #193)
+
+	groupCursors map[groupKey]*seed.Cursor // the cursors where the servers' rules apply (prefer.go); mu
 }
 
 type lbLive struct {
@@ -1563,7 +1568,8 @@ func (e *Engine) PreviewURL(ctx context.Context, ip string, ch int64) (string, e
 
 // issue checks the line's limit (old: the sessions the viewer takes the
 // place of, replaceSessions), picks a server of the channel (only that
-// one when only is not 0) and signs a viewer token for it (e.mu held).
+// one when only is not 0, whatever viewers it prefers) and signs a viewer
+// token for it (e.mu held).
 func (e *Engine) issue(lineID int64, maxConn int, ip string, ch int64, only uint32, now time.Time, archive ...bool) (lb uint32, tok string, old []sessionRef, limited bool, err error) {
 	if e.moved() { // this panel moved to another server (#147): no viewers here
 		return 0, "", nil, false, ErrMovedAway
@@ -1589,6 +1595,8 @@ func (e *Engine) issue(lineID int64, maxConn int, ip string, ch int64, only uint
 	// channel's order
 	chID := chanID(ch)
 	country, who := e.viewerOf(lineID, addr, false).country, viewerFor(ln, addr, ch)
+	from := e.placeOfViewer(lineID, country, addr)
+	from.free = from.free || only != 0
 	var targets []seed.Target
 	for _, id := range e.orders[chID] {
 		if (only != 0 && id != only) || !e.servable(id, chID, now) || !e.reachable(id, country, now) {
@@ -1614,16 +1622,10 @@ func (e *Engine) issue(lineID int64, maxConn int, ip string, ch int64, only uint
 	if dist == "" {
 		dist = seed.Distribution(e.dist)
 	}
-	cur := e.cursors[uint64(ch)]
-	if cur == nil {
-		cur = &seed.Cursor{}
-		e.cursors[uint64(ch)] = cur
-	}
-	pick, ok := seed.Pick(dist, targets, cur)
+	lb, ok := e.pickServer(dist, targets, uint64(ch), from)
 	if !ok {
 		return 0, "", nil, false, ErrNoServer
 	}
-	lb = uint32(lbNum(pick))
 	return lb, e.sign(ln, ch, lb, addr, now, archive...), old, false, nil
 }
 
@@ -1868,9 +1870,10 @@ func (e *Engine) unsaid(id uint32, asked time.Time) bool {
 // that he left it (e.mu held).
 func (e *Engine) placeMayFree(ln uint64, addr netip.Addr, ch int64, asked, now time.Time) bool {
 	chID, ip := chanID(ch), addr.String()
+	from := e.placeOfViewer(int64(ln), e.viewerOf(int64(ln), addr, false).country, addr)
 	return slices.ContainsFunc(e.orders[chID], func(id uint32) bool {
 		l, limit := e.live[id], e.servers[id].Capacity
-		return limit > 0 && e.servable(id, chID, now) && l.rep.Protocol >= idleProtocol && e.unsaid(id, asked) &&
+		return limit > 0 && e.servable(id, chID, now) && e.takes(id, from) && l.rep.Protocol >= idleProtocol && e.unsaid(id, asked) &&
 			slices.ContainsFunc(l.rep.Sessions, func(s uplink.ReportSession) bool {
 				return s.Line == ln && s.IP == ip && !s.Idle && !isTitle(s.Channel) && !e.ended(s.Session, now)
 			}) && e.viewersBeside(id, viewerFor(ln, addr, ch), nil, now) == limit

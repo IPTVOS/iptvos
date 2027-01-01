@@ -103,12 +103,13 @@ func (e *Engine) remotePlayURL(ctx context.Context, lineID int64, maxConn, other
 	defer e.mu.Unlock()
 	e.pruneTokens(now)
 	country, who := e.viewerOf(lineID, addr, false).country, viewerFor(ln, addr, int64(ch))
+	from := e.placeOfViewer(lineID, country, addr)
 	limited, old := e.overLimit(ln, addr, int64(ch), maxConn-others, now)
 	var targets []seed.Target
 	for _, sid := range t.Servers {
 		id := uint32(sid)
 		l, s := e.live[id], e.servers[id]
-		if sid <= 0 || !e.usable(id, now) || s.PlayURL == "" || l.rep.Protocol < remoteProtocol || e.busyFor(id, who) || !e.reachable(id, country, now) {
+		if sid <= 0 || !e.usable(id, now) || s.PlayURL == "" || l.rep.Protocol < remoteProtocol || e.busyFor(id, who) || !e.reachable(id, country, now) || !e.takes(id, from) {
 			continue
 		}
 		targets = append(targets, seed.Target{ID: lbID(id), Healthy: true, Capacity: e.capacity(s), Viewers: e.viewersBeside(id, who, old, now)})
@@ -122,16 +123,10 @@ func (e *Engine) remotePlayURL(ctx context.Context, lineID int64, maxConn, other
 	if e.titlesFull(t.Provider, ln, addr.String(), now) {
 		return "", false, true, ErrProviderFull
 	}
-	cur := e.cursors[ch]
-	if cur == nil {
-		cur = &seed.Cursor{}
-		e.cursors[ch] = cur
-	}
-	pick, ok := seed.Pick(seed.Distribution(e.dist), targets, cur)
+	lb, ok := e.pickServer(seed.Distribution(e.dist), targets, ch, from)
 	if !ok { // all full: better from the panel than not at all
 		return "", false, false, nil
 	}
-	lb := uint32(lbNum(pick))
 	base, ok := e.playBase(ctx, lb, e.viewerOf(lineID, addr, false), now)
 	if !ok {
 		return "", false, false, nil

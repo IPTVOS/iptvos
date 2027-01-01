@@ -178,14 +178,12 @@ func (e *Engine) archiveServer(ch string, from, to int64, who viewerAt, now time
 	var br rank
 	full := false
 	for _, id := range slices.Sorted(maps.Keys(e.live)) {
-		l, s := e.live[id], e.servers[id]
-		if !l.connected || !takesPart(s) || s.PlayURL == "" || l.rep.Draining || s.Drain || l.repAt.IsZero() ||
-			now.Sub(l.repAt) > reportFresh || l.rep.Protocol < recordProtocol || l.rep.Record == nil {
+		if !e.archiveTaker(id, now) {
 			continue
 		}
 		// the timeshift server's own check is issue's
-		noRoom := id != cur && (s.Capacity > 0 && e.viewersBeside(id, who, nil, now) >= s.Capacity || e.busyFor(id, who))
-		for _, x := range l.rep.Record.Archives {
+		noRoom := id != cur && e.noArchiveRoom(id, who, now)
+		for _, x := range e.live[id].rep.Record.Archives {
 			if x.Channel != ch || x.Last <= from || x.First >= to {
 				continue
 			}
@@ -203,6 +201,57 @@ func (e *Engine) archiveServer(ch string, from, to int64, who viewerAt, now time
 		return cur
 	}
 	return best
+}
+
+// archiveServerFor is archiveServer for a viewer at from: when another
+// server holds as much of the span and the servers' rules (prefer.go) put it
+// before that one for the viewer, it is taken. The rules only choose between
+// servers that hold the same; none is left out for its rule (e.mu held).
+func (e *Engine) archiveServerFor(ch string, from, to int64, who viewerAt, at viewerPlace, now time.Time) uint32 {
+	best := e.archiveServer(ch, from, to, who, now)
+	if best == 0 || at.free {
+		return best
+	}
+	span := func(id uint32) (holds bool, over int64) {
+		l := e.live[id]
+		if l == nil || l.rep.Record == nil {
+			return false, 0
+		}
+		for _, x := range l.rep.Record.Archives {
+			if x.Channel == ch && x.Last > from && x.First < to {
+				if o := min(x.Last, to) - max(x.First, from); o > over {
+					holds, over = x.First <= from, o
+				}
+			}
+		}
+		return holds, over
+	}
+	holds, over := span(best)
+	rank, pick := at.rank(e.servers[best]), best
+	for _, id := range slices.Sorted(maps.Keys(e.live)) {
+		r := at.rank(e.servers[id])
+		if r >= rank || over == 0 || !e.archiveTaker(id, now) || e.noArchiveRoom(id, who, now) || !e.reachable(id, at.country, now) {
+			continue
+		}
+		if h, o := span(id); o >= over && (h || !holds) {
+			rank, pick = r, id
+		}
+	}
+	return pick
+}
+
+// archiveTaker: server id can take catch-up viewers now (e.mu held).
+func (e *Engine) archiveTaker(id uint32, now time.Time) bool {
+	l, s := e.live[id], e.servers[id]
+	return l.connected && takesPart(s) && s.PlayURL != "" && !l.rep.Draining && !s.Drain && !l.repAt.IsZero() &&
+		now.Sub(l.repAt) <= reportFresh && l.rep.Protocol >= recordProtocol && l.rep.Record != nil
+}
+
+// noArchiveRoom: server id has no place, or no bandwidth, left for who (e.mu
+// held).
+func (e *Engine) noArchiveRoom(id uint32, who viewerAt, now time.Time) bool {
+	s := e.servers[id]
+	return s.Capacity > 0 && e.viewersBeside(id, who, nil, now) >= s.Capacity || e.busyFor(id, who)
 }
 
 // TimeshiftURL sends a catch-up viewer of line to channel's recording: the
@@ -240,7 +289,8 @@ func (e *Engine) timeshiftURL(ctx context.Context, lineID int64, maxConn int, ip
 		return "", false, ErrNoServer
 	}
 	from := start.UnixMilli()
-	only := e.archiveServer(chanID(ch), from, from+int64(minutes)*60_000, viewerFor(uint64(lineID), addr, ch), now)
+	place := e.placeOfViewer(lineID, e.viewerOf(lineID, addr.Unmap(), hls).country, addr.Unmap())
+	only := e.archiveServerFor(chanID(ch), from, from+int64(minutes)*60_000, viewerFor(uint64(lineID), addr, ch), place, now)
 	if only == 0 || e.stoppedRec[ch] && e.live[only].rep.Protocol < archiveProtocol { // its sessions would not be told from live ones and close
 		return "", false, ErrNoServer
 	}
