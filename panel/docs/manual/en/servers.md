@@ -58,7 +58,7 @@ the line turns amber ("no update for 23 s").
 | Column | Content |
 |---|---|
 | (grip) | Drag a row to change the order (section 2.1). |
-| **Server** | A dot for the state (pointing at it shows the word, see below), the name, and below it "Load balancer" (Main: "This panel's server") or, when the server is not connected, its state ("Waiting for enrollment"); then the host when it is not the address in **IP address** (the SSH host, else the host of the play address). An amber warning mark after the name means the server needs attention; pointing at it lists why ("Needs attention: CPU, Disk /srv 97 % full"). The mark is red when one of its errors is critical (section 2.2). |
+| **Server** | A dot for the state (pointing at it shows the word, see below), the name, and below it "Load balancer" (Main: "This panel's server") or, when the server is not connected, its state ("Waiting for enrollment"); then the host when it is not the address in **IP address** (the SSH host, else the host of the play address). A server with **Preferred viewers** names them there too ("prefers DE, AT", "only AS64500"; section 6.2). An amber warning mark after the name means the server needs attention; pointing at it lists why ("Needs attention: CPU, Disk /srv 97 % full"). The mark is red when one of its errors is critical (section 2.2). |
 | **IP address** | The server's first public address, with "+{n}" when it has more; below it the flag and the country code (pointing at the code shows the country's name), or "private" for an address only reachable inside its network. Pointing at the cell lists every address. A server that has not reported its addresses shows its SSH host, else the host of its play address. |
 | **Viewers** | Viewers on this server, of channels, catch-up, movies and episodes; other servers that pull channels from it do not count; a bar against **Max viewers** and "of {max}" below, or "no limit". |
 | **Network** | "↑ {sent} ↓ {received}" per second (M: Mbit/s, G: Gbit/s); a bar against the **Network card speed** and "{share}% · {speed}" below, or "card speed not set". |
@@ -458,6 +458,41 @@ saved at its first login (section 4).
 You cannot change them here. A server added with the install command shows
 "Added with the install command: the panel has no SSH access to it."
 
+#### Preferred viewers
+
+The card **Preferred viewers** below says which viewers this server is for, by
+the country or the provider of their address. The panel looks both up in its
+GeoIP databases. **Takes** has three choices:
+
+| Choice | Effect |
+|---|---|
+| **Everybody** | No rule (default): the viewer distribution alone decides. |
+| **Prefer** | "Viewers from there come here first while the server has room, else they go to another. Everyone else comes only when no other server can take them." |
+| **Only** | "Viewers from there come here first, nobody else does: what runs only on such servers does not play for others. Catch-up and Minute Delay recorded here play for everyone." |
+
+With **Prefer** or **Only** you name at least one of the two, up to 50 each:
+
+- **Countries**: choose them from the list.
+- **Providers (AS numbers)**: the numbers of their networks, separated by commas,
+  for example `AS64500, AS64501`. **Check an IP** (chapter
+  [Security](./security.md)) shows the number of any address.
+
+A viewer fits when one of them is his. Section 7 shows the order in which the
+servers are asked. Example: "LB Frankfurt" prefers Germany and Austria, "LB
+Istanbul" prefers Türkiye. A viewer from Vienna gets Frankfurt, and Istanbul only
+when Frankfurt is full or away.
+
+Good to know:
+
+- An address the GeoIP database does not know (a device in your own network, for
+  example) fits no rule.
+- While a GeoIP database is not loaded, the card says so, and the rule locks
+  nobody out: **Only** then also takes viewers no other server can take.
+- A movie or an episode follows the rule as well. A title of a playlist that none
+  of its servers may play for a viewer is passed on by the panel itself.
+- Viewers already watching stay where they are. Staff previews ignore the rule.
+- A proxy server has no such card: the rule of the stream server behind it counts.
+
 ### 6.3 Processes
 
 "What runs on this server now: its channels, its processes and its imports.
@@ -491,7 +526,12 @@ For every new viewer the panel picks a stream server like this:
 2. Of those only the servers that are connected, have reported in the last 15
    seconds, are not draining (section 6.2) and do not send at their **Max
    bandwidth** yet.
-3. Among them the channel's **Viewer distribution** decides, else the one in
+3. If servers have **Preferred viewers** (section 6.2), they are asked in this
+   order: first those for the viewer's provider, then those for his country, then
+   those for everybody, last those that prefer other viewers. The next group gets
+   the viewer only when every server of the one before is full. A server that
+   takes **Only** other viewers is not asked.
+4. Among them the channel's **Viewer distribution** decides, else the one in
    **Settings › Streaming** (section 8):
    - **By free capacity** (default): the more room a server has up to its
      **Max viewers**, the more new viewers it gets; a full server gets none.
