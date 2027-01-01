@@ -72,6 +72,7 @@ rot, wenn mindestens ein Problem kritisch ist. Jedes Problem hat einen Link
 | „Kein Wiedergabe-Zertifikat: der Abruf ist fehlgeschlagen“ | kritisch |
 | „Server mit älterem Agenten, bitte aktualisieren: {n}“ | Warnung |
 | „{server}: hohe Netzwerkauslastung ({n} % seiner Netzwerkkarte)“ (ab 95 % seiner **Geschwindigkeit der Netzwerkkarte**; der Server nimmt weiter neue Zuschauer an) | Warnung |
+| „{server}: Prozessor ausgelastet ({n} %)“, „{server}: Arbeitsspeicher fast voll ({n} %)“ (ab 90 %, seit zehn Minuten) | Warnung |
 
 Bei den ausgefallenen Kanälen nennt das Dashboard höchstens drei Namen. Die
 Prüfungen des Panel-Servers, der EPG-Quellen und der Provider stehen ebenfalls

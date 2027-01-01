@@ -124,6 +124,8 @@ von selbst, wenn der Fehler vorbei ist. Nichts steht nur in einer Logdatei.
 | **Weiterleitungen zu {Server} verbinden nicht** | Dreimal hintereinander hat dieser Server den anderen nicht erreicht, um Kanäle von ihm zu lesen. | Prüfen, ob dieser Server den anderen auf dessen Relay-Port erreicht. |
 | **Wiedergabeport {Adresse} vom Panel aus nicht erreichbar** | Das Panel prüft alle zwei Minuten von außen, ob es den Wiedergabeport des Servers erreicht; zweimal hintereinander nicht. | Port in der Firewall des Servers und des Anbieters öffnen; die Wiedergabeadresse prüfen. |
 | **Hohe Netzwerkauslastung: {n} % seiner Netzwerkkarte mit {speed} Mbit/s** | Der Server sendet oder empfängt 95 % seiner **Geschwindigkeit der Netzwerkkarte** oder mehr (Warnung auf seiner Seite und im Dashboard, kein Vorfall). Neue Zuschauer kommen weiter herein. | Die Quelle einiger Kanäle auf einen anderen Server legen, einen Server hinzufügen oder beim Anbieter einen schnelleren Port anfragen. |
+| **Prozessor ausgelastet: {n} %** | Der Prozessor lag im Mittel bei 90 % oder mehr und ist seit mindestens zehn Minuten nicht unter 80 % gefallen (Warnung auf seiner Seite und im Dashboard, kein Vorfall). | Leg die Quelle einiger Kanäle auf einen anderen Server, füge einen Server hinzu oder nimm einen mit mehr Kernen. Auch das Umwandeln von Filmen braucht den Prozessor. |
+| **Arbeitsspeicher fast voll: {n} %** | Dasselbe für den Arbeitsspeicher. Ohne freien Arbeitsspeicher beendet das System Programme. | Leg einige Kanäle auf einen anderen Server, füge einen Server hinzu oder gib diesem mehr Arbeitsspeicher. |
 | **Die Verbindung zum Panel ist in der letzten Stunde {n}-mal abgebrochen** | Die Verbindung des Servers zum Panel ist innerhalb einer Stunde dreimal oder öfter abgebrochen (Warnung). | Das Netz zwischen Server und Panel prüfen (Paketverlust, eine Firewall, die ruhende Verbindungen schließt, die Statusseite des Anbieters). Ohne das Panel nimmt der Server keine neuen Zuschauer an. |
 | **Uhr weicht um {n} Sekunden ab** | Die Uhr des Servers unterscheidet sich über seine letzten zehn Meldungen von der des Panels: 1,5 Sekunden nach oder 5 Sekunden vor (kritisch ab 2 Sekunden nach oder 20 vor). Zuschauer werden dann abgewiesen, obwohl der Kanal läuft. | `timedatectl set-ntp true` auf dem Server. Zeigen es mehrere Server, die Uhr des Panel-Servers prüfen. |
 
@@ -424,6 +426,13 @@ nutzt der Server mehr als 90 % davon (gesendet oder empfangen), steht unter den 
 Zeile: „Nutzt {pct} % seiner Netzwerkkarte mit {n} Mbit/s. Erwäge, die
 Quelle einiger Kanäle auf einen anderen Server zu legen.“ Ab 95 % ist das auch
 ein Fehler (Abschnitt 2.2). Zuschauer werden dadurch nicht begrenzt.
+
+Unter den Diagrammen fasst das Panel den Tag zusammen, sobald es Daten für eine
+Stunde hat: „Es ist Luft“ oder „Wenig Luft“. Es nimmt den Prozessor, den
+Arbeitsspeicher und, wenn ihre Geschwindigkeit bekannt ist, die Netzwerkkarte,
+lässt die vollsten 5 % der Minuten weg und nennt den Teil, der am stärksten
+genutzt war. Ab 85 % heißt es „Wenig Luft“, mit dem, was du tun kannst. Daneben
+steht, wann die meisten Zuschauer gleichzeitig da waren.
 
 Neben den Diagrammen steht die Karte **Zertifikat** (Abschnitt 2.3).
 

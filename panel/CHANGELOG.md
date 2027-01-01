@@ -8,6 +8,7 @@
 - **Renewal reminders in several steps:** besides the first e-mail, **And again** sends further ones 7, 3 or 1 day before the expiry. Reminders sent before the update count, so nobody gets one twice.
 - **Webhook `line.expiring`:** sent 7, 3 and 1 day before a line expires, with `days_left`, also for your resellers' own lines; not in the first half of a line's time. Webhooks without chosen events get it too.
 - **Templates** for categories and bouquets (**Templates** on both pages): ready-made ones for live channels and for movies and series, in five languages and with a prefix if you like, and your own, saved from what you have. You see the list first and untick what you do not want; what exists stays as it is.
+- **Busy servers:** a warning on the server's page and the dashboard when its processor or memory stays above 90 % for ten minutes. Under the charts of the last 24 hours the page says whether the server has room or what is tight.
 - **Watch history of a line:** the line's **Actions** menu shows which channels, movies and episodes it watched, when and for how long. Off until you turn on **Record** under **Settings › Data & logs**; kept for 7 days unless you change it, without IP addresses and adult content.
 - **Maintenance video:** while announced maintenance runs, viewers of a channel that does not play see a short video about it (**Settings → Streaming → Status videos**).
 

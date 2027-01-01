@@ -43,6 +43,8 @@ const (
 	IssueAddress      = "address_failed"    // a play address fails its check (#190, addrhealth.go)
 	IssueProxyUp      = "proxy_unreachable" // a proxy server does not reach a stream server behind it (#191)
 	IssueNICBusy      = "nic_busy"          // its network card is nicFullPct busy: a warning only, viewers are not limited
+	IssueCPUBusy      = "cpu_busy"          // its processor is busy for a while (serverload.go): a warning only
+	IssueMemBusy      = "mem_busy"          // its memory likewise
 )
 
 // Thresholds of the issues.
@@ -358,6 +360,7 @@ func (e *Engine) issuesOf(s Server, l *lbLive, pc playSnap, now time.Time) []Ser
 
 	if fresh {
 		out = append(out, reportIssues(s, l.rep, e.serverNames())...)
+		out = append(out, e.load.issues(s.ID, now)...)
 		if is := l.clock.issue(); is != nil {
 			out = append(out, *is)
 		}

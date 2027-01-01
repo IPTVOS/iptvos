@@ -5,7 +5,7 @@ import { Activity, Cable, Cpu, Download, FileVideo, Globe, HardDrive, KeyRound, 
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
-import { fixed, fmtBytes, fmtRelative, fmtUptime } from '../lib/format';
+import { dateTime, fixed, fmtBytes, fmtRelative, fmtUptime } from '../lib/format';
 import { linkSpeed } from '../lib/viz';
 import { useListParams } from '../lib/listState';
 import {
@@ -13,7 +13,7 @@ import {
   type ProcChannel, type ProcFilter, type ProcJob, type ProcProcess, type ProcessView,
 } from '../lib/engineStatus';
 import {
-  NIC_IGNORE, nicBusy, nicPct, nicSpeed, parseMbps, serverHost, serverState, sortDisks, vodUse, type CarriedChannel, type LoadPoint,
+  NIC_IGNORE, loadAdvice, nicBusy, nicPct, nicSpeed, parseMbps, serverHost, serverState, sortDisks, vodUse, type CarriedChannel, type LoadPoint,
 } from '../lib/serverPage';
 import { DiskCell } from './EngineDashboard';
 import { ENGINE_KEY, type EngineServer } from './EngineSettings';
@@ -227,6 +227,7 @@ function Overview({ s }: { s: EngineServer }) {
     refetchInterval: 60_000 });
   const points = hist.data?.points ?? [];
   const busy = s.connected && nicBusy(s);
+  const advice = loadAdvice(points, nicSpeed(s).mbps);
   const disks = sortDisks(s.host?.disks);
   const st = s.detail?.storage;
   const vod = vodUse(st);
@@ -240,6 +241,10 @@ function Overview({ s }: { s: EngineServer }) {
             <EmptyState icon={<Activity />} title={t('admin.srv_res_empty')}
               description={s.enrolled && s.protocol > 0 && s.protocol < 17 ? t('admin.srv_res_old', { n: s.protocol }) : t('admin.srv_res_empty_desc')} />
           ) : <Suspense fallback={<Skeleton className="h-72" />}><ServerCharts points={points} /></Suspense>}
+          {advice && <Alert tone={advice.tight ? 'warning' : 'info'}>
+            {t(advice.tight ? 'admin.srv_adv_tight' : 'admin.srv_adv_room', { what: t(`admin.srv_adv_${advice.what}`), pct: advice.pct, n: advice.viewers, time: dateTime(advice.at) })}
+            {advice.tight && ` ${t(`admin.srv_iss_${advice.what === 'net' ? 'nic' : advice.what}_busy_fix`)}`}
+          </Alert>}
           {busy && <p className="text-xs text-muted">{t('admin.srv_nic_busy', { pct: Math.round(nicPct(s) ?? 0), n: nicSpeed(s).mbps })}</p>}
         </CardBody>
       </Card>}
