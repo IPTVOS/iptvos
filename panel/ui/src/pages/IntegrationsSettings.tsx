@@ -143,14 +143,16 @@ function TMDBCard({ it, page }: { it: Integration; page: PageValues }) {
  *  another title, or is the TMDB title with an id. Each is saved as it is added. */
 function MatchRules() {
   const { t } = useI18n();
-  const { canWrite } = useAuth();
+  const { can } = useAuth();
+  const canWrite = can('vod', 'write'); // the library's right, not the settings'
   const toast = useToast();
   const qc = useQueryClient();
-  const rules = useQuery({ queryKey: ['match-rules'], queryFn: () => api<MatchRule[]>('GET', '/api/admin/vod/match-rules') });
+  const rules = useQuery({ queryKey: ['match-rules'], queryFn: () => api<MatchRule[]>('GET', '/api/admin/vod/match-rules'), enabled: can('vod', 'read') });
   const [kind, setKind] = useState<'movie' | 'series'>('movie');
   const [title, setTitle] = useState('');
   const [target, setTarget] = useState('');
   const [busy, setBusy] = useState(false);
+  if (!can('vod', 'read')) return null;
   const done = () => qc.invalidateQueries({ queryKey: ['match-rules'] });
   const add = async () => {
     const to = target.trim();

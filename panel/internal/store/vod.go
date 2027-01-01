@@ -1207,19 +1207,19 @@ func (s *Store) UnmatchedFiles(ctx context.Context, libraryID, limit int) ([]VOD
 }
 
 type VODEpisode struct {
-	ID        int64      `json:"id"`
-	Season    int        `json:"season"`
-	Episode   int        `json:"episode"`
-	Title     string     `json:"title"`
-	Overview  string     `json:"overview"`
-	AirDate   *time.Time `json:"air_date"`
-	Still     string     `json:"still"`
-	Runtime   int        `json:"runtime"`
-	Container string     `json:"container"`
-	Files     int        `json:"files"`
-	Missing   bool       `json:"missing,omitempty"` // no provider lists any of its sources any more
-	Reused    bool       `json:"reused,omitempty"`  // its links are other titles' by now: it does not play
-	AddedAt   time.Time  `json:"added_at"`
+	ID        int64          `json:"id"`
+	Season    int            `json:"season"`
+	Episode   int            `json:"episode"`
+	Title     string         `json:"title"`
+	Overview  string         `json:"overview"`
+	AirDate   *time.Time     `json:"air_date"`
+	Still     string         `json:"still"`
+	Runtime   int            `json:"runtime"`
+	Container string         `json:"container"`
+	Files     int            `json:"files"`
+	Missing   bool           `json:"missing,omitempty"` // no provider lists any of its sources any more
+	Reused    bool           `json:"reused,omitempty"`  // its links are other titles' by now: it does not play
+	AddedAt   time.Time      `json:"added_at"`
 	OwnFields []string       `json:"own_fields,omitempty"` // typed by hand
 	Found     map[string]any `json:"found,omitempty"`      // what was found for those
 }

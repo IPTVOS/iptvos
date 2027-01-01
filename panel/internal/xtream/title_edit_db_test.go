@@ -27,7 +27,7 @@ func TestEditedDetailsReachPlayers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pool.Close()
+	t.Cleanup(pool.Close) // after the other clean-ups, which need it
 	if _, err := db.Migrate(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
