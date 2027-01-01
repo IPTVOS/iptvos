@@ -194,6 +194,14 @@ func (h *Handler) relayTitle(w http.ResponseWriter, r *http.Request, id, rawURL 
 		}
 		defer release()
 	}
+	if tag != "" {
+		h.readers.add(tag)
+		defer func() {
+			if h.readers.done(tag) {
+				h.relayLeft(tag)
+			}
+		}()
+	}
 	var total int64
 	last := time.Now()
 	rc := http.NewResponseController(w)

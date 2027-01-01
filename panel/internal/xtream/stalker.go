@@ -237,7 +237,7 @@ func (h *Handler) stalkerResolve(w http.ResponseWriter, r *http.Request, tok str
 	switch {
 	case err == nil:
 		s.u, s.devID = u, devID
-		r = withSTB(r.WithContext(i18n.WithLang(ctx, h.b.ForRequest(r, u.LangPreference))), app)
+		r = withSTB(withDevice(r.WithContext(i18n.WithLang(ctx, h.b.ForRequest(r, u.LangPreference)))), app)
 		// A portal app reaches the panel through its vendor's servers (Smart
 		// STB) while the TV fetches the stream itself: the line's network
 		// rules (countries, VPN, IPs) are applied where the stream is played,
@@ -270,7 +270,7 @@ func (h *Handler) stalkerResolve(w http.ResponseWriter, r *http.Request, tok str
 		return s, r, true
 	case u != nil && auth.IsClientError(err): // known line that may not watch (expired …)
 		s.u, s.devID, s.err = u, devID, err
-		r = r.WithContext(i18n.WithLang(ctx, h.b.ForRequest(r, u.LangPreference)))
+		r = withDevice(r.WithContext(i18n.WithLang(ctx, h.b.ForRequest(r, u.LangPreference))))
 		return s, r, true
 	}
 	h.authError(w, r, err)
@@ -397,7 +397,7 @@ func (h *Handler) stalkerDoAuth(w http.ResponseWriter, r *http.Request, s *stalk
 func (h *Handler) stalkerSignedIn(w http.ResponseWriter, r *http.Request, s *stalkerSession, in stbSignIn, u *store.User, dev *store.Device, err error, doAuth bool) {
 	ctx, ip := r.Context(), httpx.ClientIP(r)
 	if u != nil {
-		r = r.WithContext(i18n.WithLang(ctx, h.b.ForRequest(r, u.LangPreference)))
+		r = withDevice(r.WithContext(i18n.WithLang(ctx, h.b.ForRequest(r, u.LangPreference))))
 	}
 	lang := i18n.LangFrom(r.Context())
 	blocked := func(msg string) {
