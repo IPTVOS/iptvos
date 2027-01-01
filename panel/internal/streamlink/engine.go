@@ -516,6 +516,7 @@ func (e *Engine) linkHandler() http.Handler {
 	mux.Handle("POST /lb/v1/enroll", e.enroll)
 	mux.HandleFunc("POST "+moveClaimPath, e.moveClaimHandler)      // a new Main claims a move of Main (move.go, #147)
 	mux.HandleFunc("GET /lb/v1/vod-upload/{id}", e.serveVODUpload) // an uploaded VOD file for its home node
+	mux.HandleFunc("GET /lb/v1/vod-subs/{id}", e.serveVODSubs)     // the subtitles added to a file's title, for its home node
 	e.registerRelease(mux)                                         // the release for the load balancers, from Main only (releaseserve.go)
 	mux.Handle("/lb/v1/", e.notePeer(e.hub.Handler()))
 	return e.movedLink(mux) // a panel that moved away only says where it went

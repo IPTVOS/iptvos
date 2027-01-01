@@ -66,6 +66,9 @@ type vodMain struct {
 	modes   map[uint64]string               // lines on "variant"
 	popular []int64                         // the most played titles (item ids)
 	popAt   time.Time
+	// the sets of subtitles added to titles (vodsubs.go)
+	subRevs map[titleKey]string
+	subsAt  time.Time
 	retryAt map[int64]time.Time // files retried: a report from before says nothing about them
 	// files retried while their server was away: the Retry goes when it is
 	// back (the value: when it was retried; a tick whose rows were loaded
@@ -843,6 +846,7 @@ func (e *Engine) vodPublish(ctx context.Context, files []VODFile, srv map[uint32
 		ids = append(ids, id)
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	subRevs := e.vodSubRevs(ctx, now)
 	for _, id := range ids {
 		s := srv[id]
 		if !s.connected || s.st == nil {
@@ -855,6 +859,11 @@ func (e *Engine) vodPublish(ctx context.Context, files []VODFile, srv map[uint32
 				Pinned:    s.st.Cache && (containsLB(f.Mirrors, id) || pinned[f.ID])}
 			if current[f.ID] {
 				vf.Num = f.Num()
+			}
+			if k, ok := keyOf(f); ok && subRevs[k] != "" {
+				if vf.SubsRev = subRevs[k]; f.Home != nil && *f.Home == id {
+					vf.SubsURL = e.vodSubsURL(f.ID)
+				}
 			}
 			for _, o := range append(homeOf(f), f.Mirrors...) {
 				if origin, ok := srv[o]; ok && origin.addr != "" {
