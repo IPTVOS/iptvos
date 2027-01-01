@@ -2,15 +2,19 @@ package logos
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -66,16 +70,21 @@ func TestSaveOwn(t *testing.T) {
 	}
 }
 
+// A library logo comes from the library by its escaped address, whatever its
+// name, and then from the panel's copy.
 func TestLogoURL(t *testing.T) {
-	l := &Library{dir: t.TempDir()}
-	for p, want := range map[string]string{"countries/x/100%-demo.png": "/logos/countries/x/100%25-demo.png", "countries/x/a-b.png": "/logos/countries/x/a-b.png"} {
-		dst := filepath.Join(l.dir, p)
-		_ = os.MkdirAll(filepath.Dir(dst), 0o755)
-		if err := os.WriteFile(dst, []byte("png"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if got := URL(p); got != want {
+	var asked []string
+	l := &Library{dir: t.TempDir(), inflight: map[string]*sync.Mutex{}, client: &http.Client{Transport: roundTrip(func(r *http.Request) *http.Response {
+		asked = append(asked, r.URL.String())
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("png"))}
+	})}}
+	for p, want := range map[string]string{"countries/x/100%-demo.png": "countries/x/100%25-demo.png", "countries/x/a-b.png": "countries/x/a-b.png"} {
+		if got := URL(p); got != URLPrefix+want {
 			t.Errorf("%s, want %s", got, want)
+		}
+		asked = nil
+		if err := l.fetch(context.Background(), p); err != nil || len(asked) != 1 || asked[0] != RawBase+want {
+			t.Errorf("%s: %v, asked %v", p, err, asked)
 		}
 		w := httptest.NewRecorder()
 		l.ServeHTTP(w, httptest.NewRequest("GET", URL(p), nil))
@@ -84,3 +93,7 @@ func TestLogoURL(t *testing.T) {
 		}
 	}
 }
+
+type roundTrip func(*http.Request) *http.Response
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r), nil }

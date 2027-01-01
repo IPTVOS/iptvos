@@ -3754,6 +3754,7 @@
   "admin.hook_ev_line_unsuspended": "askıya alınmış bir hat yeniden açıldı",
   "admin.hook_ev_credits_low": "kredi bakiyesi uyarı eşiğinin altına düştü",
   "admin.hook_ev_line_deleted": "bir hat silindi",
+  "admin.hook_ev_line_expiring": "bir hattın süresi 7, 3 veya 1 gün içinde doluyor",
   "admin.hook_ev_line_expired": "bir hattın süresi doldu",
   "admin.hook_ev_order_paid": "bir sipariş ödendi",
   "admin.hook_ev_order_pending": "bir manuel sipariş ödeme bekliyor",

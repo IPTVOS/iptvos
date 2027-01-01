@@ -3754,6 +3754,7 @@
   "admin.hook_ev_line_unsuspended": "a suspended line was switched on again",
   "admin.hook_ev_credits_low": "the credit balance fell below the alert threshold",
   "admin.hook_ev_line_deleted": "a line was deleted",
+  "admin.hook_ev_line_expiring": "a line expires in 7, 3 or 1 days",
   "admin.hook_ev_line_expired": "a line expired",
   "admin.hook_ev_order_paid": "an order was paid",
   "admin.hook_ev_order_pending": "a manual order waits for payment",

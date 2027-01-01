@@ -7,22 +7,21 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 )
 
-// A channel is out when its sources have failed for a while wherever it was
-// started, and no server still plays or starts it.
+// A channel is out when its sources have failed for a while on every server
+// that could play it.
 func TestChannelOut(t *testing.T) {
 	now := time.Now()
-	e := &Engine{live: map[uint32]*lbLive{}, outcomes: map[trackKey]startEvent{}}
-	report := func(lb uint32, at time.Time, states ...uplink.ChannelState) {
-		l := e.live[lb]
-		if l == nil {
-			l = &lbLive{connected: true}
-			e.live[lb] = l
-		}
-		l.repAt = now
-		e.trackReport(lb, l, uplink.Report{Protocol: adminProtocol, ChannelStates: states}, at)
+	e := &Engine{live: map[uint32]*lbLive{}, servers: map[uint32]Server{}, outcomes: map[trackKey]startEvent{}, orders: map[string][]uint32{"c7": {1, 2}}}
+	for id := uint32(1); id <= 2; id++ {
+		e.servers[id] = Server{ID: id, Status: StatusActive, PlayURL: "https://play.example"}
+		e.live[id] = &lbLive{connected: true, repAt: now, carry: map[string]bool{"c7": true}, rep: uplink.Report{Protocol: uplink.ProtocolVersion}}
 	}
-	st := func(state string, up int64) uplink.ChannelState {
-		return uplink.ChannelState{ID: "c7", State: state, UptimeSeconds: up}
+	report := func(lb uint32, ago time.Duration, states ...string) {
+		rep := uplink.Report{Protocol: uplink.ProtocolVersion}
+		for _, s := range states {
+			rep.ChannelStates = append(rep.ChannelStates, uplink.ChannelState{ID: "c7", State: s, UptimeSeconds: int64((time.Hour - ago).Seconds())})
+		}
+		e.trackReport(lb, e.live[lb], rep, now.Add(-ago))
 	}
 	want := func(name string, out bool) {
 		t.Helper()
@@ -30,23 +29,33 @@ func TestChannelOut(t *testing.T) {
 			t.Errorf("%s: %v", name, got)
 		}
 	}
+	const down, starting, running = uplink.ChannelDown, uplink.ChannelStarting, uplink.ChannelRunning
 	want("not started", false)
-	report(1, now.Add(-time.Second), st(uplink.ChannelDown, 30))
+	report(1, 5*time.Second, down)
+	report(1, 0, down)
 	want("failed a moment ago", false)
-	report(1, now.Add(-2*time.Minute), st(uplink.ChannelRunning, 40))
-	report(1, now.Add(-time.Minute), st(uplink.ChannelDown, 100))
-	report(1, now, st(uplink.ChannelDown, 160))
-	want("failing for a minute", true)
-	report(2, now, st(uplink.ChannelStarting, 2))
-	want("starts on another server", false)
-	report(2, now)
-	want("only the failing one again", true)
-	e.live[1].connected = false
-	want("its server is away", false)
-	e.live[1].connected = true
-	report(1, now, st(uplink.ChannelRunning, 170))
+	e.live[1].outs = nil
+	for _, ago := range []time.Duration{50, 30, 10} {
+		report(1, ago*time.Second, down)
+	}
+	want("fails on one, the other has not tried", false)
+	e.live[2].connected = false
+	want("the other is away", true)
+	e.live[2].connected = true
+	e.live[2].carry = nil
+	want("the other does not carry it", true)
+	report(1, 5*time.Second, starting)
+	want("tries its source again", true)
+	report(1, 4*time.Second)
+	want("stopped just now", true)
+	o := e.live[1].outs["c7"]
+	o.since, o.seen = o.since.Add(-outHolds), o.seen.Add(-outHolds)
+	e.live[1].outs["c7"] = o
+	want("stopped for a minute: the next viewer starts it", false)
+	report(1, 2*time.Second, down)
+	want("fails anew", false)
+	e.live[1].outs = map[string]outMark{"c7": {now.Add(-40 * time.Second), now}}
+	want("fails for a while", true)
+	report(1, 0, running)
 	want("plays again", false)
-	report(1, now.Add(-time.Minute), st(uplink.ChannelDown, 180))
-	report(1, now) // stopped, nobody waits
-	want("stopped", false)
 }

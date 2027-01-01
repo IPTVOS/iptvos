@@ -344,6 +344,7 @@ type lbLive struct {
 	parkedOf        map[uint64]map[string]bool // line → its sessions in parked
 	parkedSwept     time.Time
 	tracks          map[string]*chanTrack // its channels as the last report showed them (starts.go)
+	outs            map[string]outMark    // its channels whose sources fail (starts.go)
 	clock           clockWatch            // its clock against the panel's (clock.go)
 }
 

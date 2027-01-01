@@ -379,8 +379,8 @@ can be switched on or off. **Preview** plays it, **Upload** replaces it with you
 **Channel offline** plays when no source of a channel has worked for 20 seconds,
 or no stream server can take the viewer. While announced maintenance of the live
 channels or stream servers runs, **Maintenance** plays instead. Channels that
-work play as always. Once the channel is back, the video ends and the player
-connects again. Restream lines get the error, so that the server behind them
+work play as always. From time to time, and once the channel is back, the
+video ends and the player connects again. Restream lines get the error, so that the server behind them
 can go to its backup.
 
 Own videos: MPEG-TS (.ts) with H.264 and AAC, ideally 10–30 seconds, up to 30 MB.

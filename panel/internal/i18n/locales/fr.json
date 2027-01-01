@@ -3754,6 +3754,7 @@
   "admin.hook_ev_line_unsuspended": "une ligne suspendue a été réactivée",
   "admin.hook_ev_credits_low": "le solde de crédits est passé sous le seuil d'alerte",
   "admin.hook_ev_line_deleted": "une ligne a été supprimée",
+  "admin.hook_ev_line_expiring": "une ligne expire dans 7, 3 ou 1 jour(s)",
   "admin.hook_ev_line_expired": "une ligne a expiré",
   "admin.hook_ev_order_paid": "une commande a été payée",
   "admin.hook_ev_order_pending": "une commande manuelle attend le paiement",

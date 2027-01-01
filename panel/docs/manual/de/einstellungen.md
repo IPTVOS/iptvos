@@ -389,8 +389,8 @@ durch ein eigenes, **Standard** stellt das mitgelieferte wieder her.
 **Kanal offline** läuft, wenn seit 20 Sekunden keine Quelle eines Kanals
 funktioniert oder kein Stream-Server den Zuschauer aufnehmen kann. Während einer
 angekündigten Wartung der Live-Kanäle oder Stream-Server läuft stattdessen
-**Wartung**. Kanäle, die funktionieren, laufen wie immer. Ist der Kanal wieder
-da, endet das Video und der Player verbindet sich neu. Restream-Lines bekommen
+**Wartung**. Kanäle, die funktionieren, laufen wie immer. Von Zeit zu Zeit und
+sobald der Kanal wieder da ist, endet das Video und der Player verbindet sich neu. Restream-Lines bekommen
 den Fehler, damit der Server dahinter auf seine Ersatzquelle wechseln kann.
 
 Eigene Videos: MPEG-TS (.ts) mit H.264 und AAC, am besten 10–30 Sekunden, bis 30

@@ -340,8 +340,7 @@ darunter **Von deinem Panel gehostet.** Du kannst stattdessen auch jede andere
 Bildadresse eintragen. Solche fremden Adressen gibt das Panel unverändert an die
 Apps weiter. Fällt der fremde Server aus, fehlt das Logo.
 
-Hochladen kannst du Senderlogos nicht. Du wählst sie aus der Bibliothek oder
-trägst eine Adresse ein.
+Mit **Eigenes hochladen** im selben Fenster nimmst du ein eigenes PNG oder JPEG.
 
 ### 6.3 Logos für viele Kanäle: Logos zuweisen
 

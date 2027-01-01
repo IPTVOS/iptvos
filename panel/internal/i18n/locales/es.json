@@ -3754,6 +3754,7 @@
   "admin.hook_ev_line_unsuspended": "una línea suspendida se volvió a activar",
   "admin.hook_ev_credits_low": "el saldo de créditos bajó del umbral de aviso",
   "admin.hook_ev_line_deleted": "se eliminó una línea",
+  "admin.hook_ev_line_expiring": "una línea vence en 7, 3 o 1 día(s)",
   "admin.hook_ev_line_expired": "venció una línea",
   "admin.hook_ev_order_paid": "se pagó un pedido",
   "admin.hook_ev_order_pending": "un pedido manual espera el pago",

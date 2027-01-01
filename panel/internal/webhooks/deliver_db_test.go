@@ -415,7 +415,12 @@ func TestExpiring(t *testing.T) {
 	if _, err := e.pool.Exec(e.ctx, `INSERT INTO users (username, password, status, exp_date) VALUES
 		('wh-exp-7', 'x', 'active', now() + interval '7 days' - interval '1 minute'), ('wh-exp-3', 'x', 'active', now() + interval '3 days' - interval '1 minute'),
 		('wh-exp-1', 'x', 'active', now() + interval '1 day' - interval '1 minute'), ('wh-exp-off', 'x', 'disabled', now() + interval '3 days' - interval '1 minute'),
-		('wh-exp-5', 'x', 'active', now() + interval '5 days'), ('wh-exp-8', 'x', 'active', now() + interval '8 days')`); err != nil {
+		('wh-exp-5', 'x', 'active', now() + interval '5 days'), ('wh-exp-8', 'x', 'active', now() + interval '8 days'),
+		('wh-exp-new', 'x', 'active', now() + interval '1 day' - interval '1 minute')`); err != nil {
+		t.Fatal(err)
+	}
+	// all but one are a month old; a day's test made a minute ago is not about to end
+	if _, err := e.pool.Exec(e.ctx, `UPDATE users SET created_at = now() - interval '30 days' WHERE username LIKE 'wh-exp-%' AND username <> 'wh-exp-new'`); err != nil {
 		t.Fatal(err)
 	}
 	got := map[string]int{}
@@ -439,5 +444,27 @@ func TestExpiring(t *testing.T) {
 	want := map[string]int{"wh-exp-7 7": 1, "wh-exp-3 3": 1, "wh-exp-1 1": 1}
 	if !maps.Equal(got, want) {
 		t.Errorf("%v, want %v", got, want)
+	}
+}
+
+// A late line.expiring names the days that are left, and is not sent once the
+// line expired or the next step is due.
+func TestExpiringLate(t *testing.T) {
+	now := time.Now()
+	for _, c := range []struct {
+		days int
+		rest time.Duration
+		left int
+		ok   bool
+	}{
+		{7, 7*day - time.Minute, 7, true}, {7, 5*day - time.Minute, 5, true}, {7, 3*day - time.Minute, 3, false},
+		{1, day - time.Minute, 1, true}, {1, time.Hour, 1, true}, {1, -time.Hour, 0, false},
+	} {
+		exp := now.Add(c.rest)
+		u := &store.User{Status: "active", ExpDate: &exp, CreatedAt: now.Add(-30 * day)}
+		left, ok := expiryWatch{days: c.days}.due(u, now)
+		if ok != c.ok || ok && left != c.left {
+			t.Errorf("%d days, %v left: %d %v", c.days, c.rest, left, ok)
+		}
 	}
 }

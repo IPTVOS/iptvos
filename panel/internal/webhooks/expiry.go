@@ -38,6 +38,26 @@ func expiryWatches() []expiryWatch {
 	return out
 }
 
+// due tells whether the event is sent for line u, and the days it has left
+// (fewer than the watch's when a hook is behind). line.expiring is not for a
+// line that is off, that expired meanwhile or came to the next step, nor in
+// the first half of a line's time: a day's test would hear of its end right
+// after it began.
+func (w expiryWatch) due(u *store.User, now time.Time) (left int, ok bool) {
+	if w.days == 0 {
+		return 0, true
+	}
+	next := 0
+	for _, d := range expiring {
+		if d < w.days {
+			next = max(next, d)
+		}
+	}
+	rest := u.ExpDate.Sub(now)
+	left = int((rest + day - 1) / day)
+	return left, u.Status == "active" && rest > time.Duration(next)*day && now.Sub(u.CreatedAt) >= u.ExpDate.Sub(u.CreatedAt)/2
+}
+
 // mark is a place in the lines by expiry: everything up to line ID of the
 // moment At was taken.
 type mark struct {
@@ -132,15 +152,15 @@ func (s *Service) sendExpiry(ctx context.Context, w expiryWatch, from, until mar
 				owners[owner] = hooks
 			}
 			data := LineData(u)
+			left, due := w.due(u, time.Now())
 			if w.days > 0 {
-				data["days_left"] = w.days
+				data["days_left"] = left
 			}
 			ev := Event{Name: w.event, Created: time.Now().UTC(), Data: data}
 			var to []store.Webhook
 			for k := range hooks {
 				id := strconv.FormatInt(hooks[k].ID, 10)
-				// a line that is off already needs no reminder
-				if _, full := stopped[id]; !full && takes(id) && (w.days == 0 || u.Status == "active") {
+				if _, full := stopped[id]; !full && takes(id) && due {
 					to = append(to, hooks[k])
 				}
 			}

@@ -3754,6 +3754,7 @@
   "admin.hook_ev_line_unsuspended": "eine ausgesetzte Line wurde wieder eingeschaltet",
   "admin.hook_ev_credits_low": "das Credit-Guthaben fiel unter die Warnschwelle",
   "admin.hook_ev_line_deleted": "eine Line wurde gelöscht",
+  "admin.hook_ev_line_expiring": "eine Line läuft in 7, 3 oder 1 Tag(en) ab",
   "admin.hook_ev_line_expired": "eine Line ist abgelaufen",
   "admin.hook_ev_order_paid": "eine Bestellung wurde bezahlt",
   "admin.hook_ev_order_pending": "eine manuelle Bestellung wartet auf Zahlung",

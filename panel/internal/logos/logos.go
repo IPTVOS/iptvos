@@ -220,7 +220,7 @@ func (l *Library) fetch(ctx context.Context, p string) error {
 	if _, err := os.Stat(dst); err == nil {
 		return nil
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawBase+p, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawBase+(&url.URL{Path: p}).EscapedPath(), nil)
 	if err != nil {
 		return err
 	}
