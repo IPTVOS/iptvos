@@ -1900,6 +1900,7 @@
   "notify.resolved_provider": "El proveedor {name} vuelve a funcionar.",
   "notify.resolved_scan": "{server}: la carpeta de biblioteca {root} vuelve a escanearse.",
   "log.notify_failed": "La notificación por {channel} falló: {error}",
+  "log.daily_save_failed": "No se pudo guardar el día del informe diario de canales: {error}",
   "log.notify_dropped": "Cola de notificaciones llena, evento {event} descartado",
   "admin.settings_tab_notify": "Notificaciones",
   "admin.dev_build_hint": "Versión de desarrollo: la versión en la que estamos trabajando",

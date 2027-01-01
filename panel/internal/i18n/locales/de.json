@@ -1900,6 +1900,7 @@
   "notify.resolved_provider": "Provider {name} funktioniert wieder.",
   "notify.resolved_scan": "{server}: Bibliotheksordner {root} wird wieder gescannt.",
   "log.notify_failed": "Benachrichtigung über {channel} fehlgeschlagen: {error}",
+  "log.daily_save_failed": "Der Tag des täglichen Kanalberichts konnte nicht gespeichert werden: {error}",
   "log.notify_dropped": "Benachrichtigungswarteschlange voll, Ereignis {event} verworfen",
   "admin.settings_tab_notify": "Benachrichtigungen",
   "admin.dev_build_hint": "Entwicklungs-Build: die Version, an der wir arbeiten",

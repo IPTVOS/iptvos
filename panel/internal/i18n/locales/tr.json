@@ -1900,6 +1900,7 @@
   "notify.resolved_provider": "{name} sağlayıcısı yeniden çalışıyor.",
   "notify.resolved_scan": "{server}: {root} kütüphane klasörü yeniden taranıyor.",
   "log.notify_failed": "{channel} üzerinden bildirim başarısız: {error}",
+  "log.daily_save_failed": "Günlük kanal raporunun günü kaydedilemedi: {error}",
   "log.notify_dropped": "Bildirim kuyruğu dolu, {event} olayı atıldı",
   "admin.settings_tab_notify": "Bildirimler",
   "admin.dev_build_hint": "Geliştirme derlemesi: üzerinde çalıştığımız sürüm",

@@ -1900,6 +1900,7 @@
   "notify.resolved_provider": "Provider {name} works again.",
   "notify.resolved_scan": "{server}: library folder {root} scans again.",
   "log.notify_failed": "Notification via {channel} failed: {error}",
+  "log.daily_save_failed": "The day of the daily channel report could not be saved: {error}",
   "log.notify_dropped": "Notification queue full, event {event} dropped",
   "admin.settings_tab_notify": "Notifications",
   "admin.dev_build_hint": "Development build: the version we are working towards",
