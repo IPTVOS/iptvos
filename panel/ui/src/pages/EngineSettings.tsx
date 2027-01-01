@@ -6,7 +6,7 @@ import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
 import type { EngineCertificate } from './EngineCertificateCard';
 import type { CertView, HostLoad, PreferMode, ServerDetail, ServerIP, ServerIssue } from '../lib/serverPage';
-import { Button, Card, CardActions, CardBody, CardHeader, Field, Select, Switch, useConfirmAction } from '../components/ui';
+import { Button, Card, CardActions, CardBody, CardHeader, Field, Select, Switch, useConfirmAction, useToast } from '../components/ui';
 
 // The stream servers' settings (#143, K-227): the viewer distribution, the
 // bridge without the panel (K-251) and the play certificate. They sat folded on the Servers page; they live in
@@ -38,6 +38,7 @@ export interface EngineSettingsValues {
   bridge_minutes: number; // K-251: running viewers play on this long once a load balancer loses the panel (0–10)
   early_backup: boolean; // a main source that sends nothing at a start: the backup is opened beside it
   leave_poor: boolean; // a source with a still picture or without its sound is left for a better one
+  live_pictures: boolean; // small still pictures of the running channels (components/LivePicture)
 }
 export interface EngineOverview { settings: EngineSettingsValues; servers: EngineServer[]; certificate?: EngineCertificate; protocol: number }
 
@@ -61,24 +62,30 @@ export function DistributionCard({ s }: { s: EngineSettingsValues }) {
   const [bridge, setBridge] = useState(s.bridge_minutes);
   const [early, setEarly] = useState(s.early_backup);
   const [poor, setPoor] = useState(s.leave_poor);
+  const [pics, setPics] = useState(s.live_pictures);
   const [busy, setBusy] = useState(false);
+  useEffect(() => { setPics(s.live_pictures); }, [s.live_pictures]);
   useEffect(() => { setPoor(s.leave_poor); }, [s.leave_poor]);
   useEffect(() => { setEarly(s.early_backup); }, [s.early_backup]);
   useEffect(() => { setDist(s.distribution); }, [s.distribution]);
   useEffect(() => { setBridge(s.bridge_minutes); }, [s.bridge_minutes]);
-  const changed = dist !== s.distribution || bridge !== s.bridge_minutes || early !== s.early_backup || poor !== s.leave_poor;
+  const viewers = dist !== s.distribution || bridge !== s.bridge_minutes || early !== s.early_backup || poor !== s.leave_poor; // what viewers notice
+  const changed = viewers || pics !== s.live_pictures;
   const confirmAction = useConfirmAction();
-  const save = () => confirmAction({
-    title: t('admin.es_settings_save'), description: t('admin.es_settings_save_desc'),
-    action: async () => {
-      setBusy(true);
-      try {
-        await api('PUT', '/api/admin/engine/settings', { distribution: dist, bridge_minutes: bridge, early_backup: early, leave_poor: poor });
-        await qc.invalidateQueries({ queryKey: ENGINE_KEY });
-      }
-      finally { setBusy(false); }
-    },
-  });
+  const toast = useToast();
+  const put = async () => {
+    setBusy(true);
+    try {
+      await api('PUT', '/api/admin/engine/settings', { distribution: dist, bridge_minutes: bridge, early_backup: early, leave_poor: poor, live_pictures: pics });
+      void qc.invalidateQueries({ queryKey: ['live-pictures'] });
+      await qc.invalidateQueries({ queryKey: ENGINE_KEY });
+    }
+    finally { setBusy(false); }
+  };
+  // the question is about the viewers; the pictures alone need none
+  const save = () => (viewers
+    ? confirmAction({ title: t('admin.es_settings_save'), description: t('admin.es_settings_save_desc'), action: put })
+    : put().then(() => toast(t('admin.saved')), (e) => toast((e as Error).message, 'error')));
   return (
     <Card>
       <CardHeader icon={<Zap />} accent="blue" title={t('admin.es_settings')} description={t('admin.es_settings_sub')} />
@@ -96,6 +103,7 @@ export function DistributionCard({ s }: { s: EngineSettingsValues }) {
         </Field>
         <Switch checked={early} onChange={setEarly} disabled={!canWrite} label={t('admin.es_early')} description={t('admin.es_early_hint')} />
         <Switch checked={poor} onChange={setPoor} disabled={!canWrite} label={t('admin.es_poor')} description={t('admin.es_poor_hint')} />
+        <Switch checked={pics} onChange={setPics} disabled={!canWrite} label={t('admin.es_pictures')} description={t('admin.es_pictures_hint')} />
       </CardBody>
       {canWrite && <CardActions><Button variant="primary" disabled={!changed} loading={busy} onClick={save}>{t('admin.save')}</Button></CardActions>}
     </Card>
