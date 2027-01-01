@@ -11,7 +11,7 @@ import { PinDialog, RelockButton } from './Dialogs';
 import { adultCategories, isAdult, type AdultLock } from './adult';
 import type { GuideIntent } from './GuideView';
 import { LoadError } from './LoadError';
-import { channelByNumber, lastChannel } from './titles';
+import { channelByNumber, keepPlaces, lastChannel } from './titles';
 
 const ROW = 52;
 
@@ -157,15 +157,17 @@ export function LiveView({ xc, onReport, adult, intent, onIntent }: { xc: XC; on
     return m;
   }, [streams.data]);
 
+  // Zapping through the recently watched: the list keeps its order while it is open.
+  const opened = useMemo(() => recent, [cat]); // eslint-disable-line react-hooks/exhaustive-deps
   const list = useMemo(() => {
     let l: LiveStream[];
     if (cat === 'fav') l = favs.map((id) => byId.get(id)).filter(Boolean) as LiveStream[];
-    else if (cat === 'recent') l = recent.map((id) => byId.get(id)).filter(Boolean) as LiveStream[];
+    else if (cat === 'recent') l = keepPlaces(opened, recent).map((id) => byId.get(id)).filter(Boolean) as LiveStream[];
     else if (cat === 'all') l = every;
     else l = (streams.data ?? []).filter((s) => s.category_id === cat);
     const needle = q.trim().toLowerCase();
     return needle ? l.filter((s) => s.name.toLowerCase().includes(needle)) : l;
-  }, [cat, favs, recent, byId, every, streams.data, q]);
+  }, [cat, favs, recent, opened, byId, every, streams.data, q]);
 
   const play = (s: LiveStream) => {
     setCatchup(null);
@@ -232,6 +234,7 @@ export function LiveView({ xc, onReport, adult, intent, onIntent }: { xc: XC; on
     '/': () => searchRef.current?.focus(),
   });
 
+  const listed = (ids: number[]) => ids.filter((id) => byId.has(id)).length; // not the removed and the locked ones
   const specials: { id: Special; label: string; icon: ReactNode; count: number }[] = [
     { id: 'all', label: t('ui.all_channels'), icon: <LayoutList />, count: every.length },
     { id: 'fav', label: t('ui.favorites'), icon: <Star />, count: listed(favs) },
