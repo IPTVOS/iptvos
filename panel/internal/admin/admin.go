@@ -220,6 +220,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/connections", h.guard.ProtectAny(h.listConnections))
 	mux.HandleFunc("POST /api/admin/connections/{id}/kick", h.guard.ProtectAny(h.kickConnection))
 	h.registerCatalog(mux)
+	h.registerCatalogTemplates(mux)
 	h.registerProviders(mux)
 	h.registerSettings(mux)
 	h.registerSettingsStatus(mux)

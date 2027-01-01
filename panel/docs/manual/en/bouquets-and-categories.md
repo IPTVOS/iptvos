@@ -102,6 +102,25 @@ The customer now sees exactly the five categories and their channels in the play
 
 ---
 
+### All at once: templates
+
+**Templates** at the top of both pages creates many categories and bouquets in
+one go.
+
+1. Under **Template** choose a ready-made one (**Live channels** or **Movies and
+   series**) or one of your own. For the ready-made ones you choose the
+   **Language of the names**.
+2. **In front of every name** is for a prefix, e.g. `DE | `.
+3. The list shows what the template makes. Untick what you do not want. Entries
+   marked **Exists** are already there and stay as they are.
+4. Click **Create**. New bouquets hold their categories right away, also those
+   that were there before. Then put the channels into the categories (step 2).
+
+**Save your categories and bouquets as a template** keeps the names, the order
+and which categories a bouquet holds, without channels, movies and a library's
+automatic categories. Delete one of your own with **Delete**; categories and
+bouquets made from it stay.
+
 ## 3. What exactly does a line see?
 
 | The line has … | It sees … |

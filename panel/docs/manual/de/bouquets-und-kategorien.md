@@ -102,6 +102,26 @@ Der Kunde sieht jetzt in seinem Player genau die fünf Kategorien mit ihren Kan�
 
 ---
 
+### Alles auf einmal: Vorlagen
+
+**Vorlagen** oben auf beiden Seiten legt viele Kategorien und Bouquets auf einmal
+an.
+
+1. Wähle unter **Vorlage** eine fertige (**Live-Sender** oder **Filme und
+   Serien**) oder eine eigene. Bei den fertigen wählst du die **Sprache der
+   Namen**.
+2. **Vor jedem Namen** ist für ein Kürzel, z. B. `DE | `.
+3. Die Liste zeigt, was die Vorlage anlegt. Nimm den Haken weg, wo du etwas nicht
+   willst. Einträge mit **Vorhanden** gibt es schon, sie bleiben, wie sie sind.
+4. Klicke auf **anlegen**. Neue Bouquets enthalten ihre Kategorien sofort, auch
+   solche, die es vorher schon gab. Danach ordnest du die Sender den Kategorien
+   zu (Schritt 2).
+
+**Deine Kategorien und Bouquets als Vorlage speichern** merkt sich die Namen, die
+Reihenfolge und welche Kategorien ein Bouquet enthält, ohne Sender, Filme und
+automatische Kategorien einer Bibliothek. Eine eigene Vorlage entfernst du mit
+**Löschen**; daraus angelegte Kategorien und Bouquets bleiben.
+
 ## 3. Was sieht eine Line genau?
 
 | Die Line hat … | Sie sieht … |

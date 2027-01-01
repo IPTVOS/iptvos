@@ -7,7 +7,7 @@ import type {
   Health, StreamLive, PlayoutChannel, PlayoutDetail, PlayoutItemInput, AuditEntry, AuditSummary, LogStats,
   TMDBHit, VODEpisode, VODFile, VODItem, VODLibrary, LibraryTitle,
   EPGChannel, EPGMapResult, EPGProgramme, EPGSource, LibraryLogo, LogoAssignResult, LogoStatus,
-  Admin, Bouquet, Category, Connection, CreditEntry, ResellerGroup, Dashboard, ImportAction, ImportGroup, ImportResult, ImportSavedMapping, LineAccess, CatalogEntries, Package, ProbeResult, Provider, ProviderEntries, Role, SettingsResponse, SettingsValues, Stats, Stream, SystemSnapshot, User, LineIP, BillingSetup, CreditPack, BillingOffer, Order, Coupon, Currencies, UnlimitedPlan, AccountPlan, ShopText, PlayScheme } from './types';
+  Admin, Bouquet, CatalogContent, OwnTemplate, Category, Connection, CreditEntry, ResellerGroup, Dashboard, ImportAction, ImportGroup, ImportResult, ImportSavedMapping, LineAccess, CatalogEntries, Package, ProbeResult, Provider, ProviderEntries, Role, SettingsResponse, SettingsValues, Stats, Stream, SystemSnapshot, User, LineIP, BillingSetup, CreditPack, BillingOffer, Order, Coupon, Currencies, UnlimitedPlan, AccountPlan, ShopText, PlayScheme } from './types';
 import type { Denial } from './tickets';
 
 // Live views poll every 5s; management lists refresh on focus and after mutations.
@@ -261,6 +261,22 @@ export const useBouquets = () => {
 
 export const useBouquet = (id: number | null) =>
   useQuery({ queryKey: ['bouquet', id], queryFn: () => api<Bouquet>('GET', `/api/admin/bouquets/${id}`), enabled: !!id });
+
+/** Templates of categories and bouquets: the ready ones in lang, and the operator's own. */
+export const useCatalogTemplates = (lang: string) =>
+  useQuery({ queryKey: ['catalog-templates', lang], placeholderData: keepPreviousData, queryFn: () => api<{ ready: (CatalogContent & { key: string })[]; own: OwnTemplate[] }>('GET', `/api/admin/catalog/templates?lang=${lang}`) });
+export function useSaveTemplate() {
+  const invalidate = useInvalidate('catalog-templates');
+  return useMutation({ mutationFn: (name: string) => api<OwnTemplate>('POST', '/api/admin/catalog/templates', { name }), onSuccess: invalidate });
+}
+export function useDeleteTemplate() {
+  const invalidate = useInvalidate('catalog-templates');
+  return useMutation({ mutationFn: (id: number) => api('DELETE', `/api/admin/catalog/templates/${id}`), onSuccess: invalidate });
+}
+export function useApplyTemplate() {
+  const invalidate = useInvalidate('bouquets', 'categories', 'setup');
+  return useMutation({ mutationFn: (body: CatalogContent) => api<{ categories: number; bouquets: number }>('POST', '/api/admin/catalog/templates/apply', body), onSuccess: invalidate });
+}
 
 export function useSaveBouquet() {
   const invalidate = useInvalidate('bouquets', 'bouquet', 'users', 'vod-libraries', 'categories', 'packages', 'restream-packages', 'setup'); // categories: their bouquet counts; packages: a new bouquet may go into all

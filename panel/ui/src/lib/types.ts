@@ -308,6 +308,11 @@ export interface LibraryTitle {
   added_at: string;
 }
 
+/** What a template of categories and bouquets makes; a bouquet names its categories by their position. */
+export interface TemplateCategory { name: string; type: 'live' | 'vod' | 'series'; adult?: boolean; language?: string }
+export interface CatalogContent { categories: TemplateCategory[]; bouquets: { name: string; categories: number[] | null }[] }
+export interface OwnTemplate extends CatalogContent { id: number; name: string; created_at: string }
+
 export interface Bouquet {
   id: number;
   name: string;
