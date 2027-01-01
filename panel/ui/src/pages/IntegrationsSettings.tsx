@@ -1,15 +1,15 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, Clapperboard, Cloud, Inbox, Mail, Save, Settings2, ShieldCheck, Trash2, Wallet } from 'lucide-react';
+import { Bell, Clapperboard, Cloud, Inbox, Mail, Plus, Save, Settings2, ShieldCheck, Trash2, Wallet } from 'lucide-react';
 import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { fmtRelative } from '../lib/format';
 import { useSetTMDB, useTMDBStatus } from '../lib/queries';
-import type { SettingsValues } from '../lib/types';
+import type { MatchRule, SettingsValues } from '../lib/types';
 import { NumberField } from './NumberField';
-import { Badge, Button, Card, CardBody, CardGrid, CardHeader, PasswordInput, Skeleton, buttonClass, useConfirm, useToast, type Accent } from '../components/ui';
+import { Badge, Button, Card, CardBody, CardGrid, CardHeader, Field, Input, PasswordInput, Segmented, Select, Skeleton, buttonClass, useConfirm, useToast, type Accent } from '../components/ui';
 
 type Key = 'mail' | 'ticket_mailbox' | 'tmdb' | 'cloudflare' | 'proxycheck' | '11pay' | 'notify';
 interface Integration { key: Key; state: 'ok' | 'off' | 'error'; count?: number; detail?: string; error?: string; problem?: string; error_at?: string; ok_at?: string }
@@ -133,8 +133,82 @@ function TMDBCard({ it, page }: { it: Integration; page: PageValues }) {
           </div>
         </>}
         <TMDBLimits {...page} />
+        <MatchRules />
       </CardBody>
     </Card>
+  );
+}
+
+/** Matching rules: a new movie or series called like a file or playlist entry is looked up under
+ *  another title, or is the TMDB title with an id. Each is saved as it is added. */
+function MatchRules() {
+  const { t } = useI18n();
+  const { can } = useAuth();
+  const canWrite = can('vod', 'write'); // the library's right, not the settings'
+  const toast = useToast();
+  const qc = useQueryClient();
+  const rules = useQuery({ queryKey: ['match-rules'], queryFn: () => api<MatchRule[]>('GET', '/api/admin/vod/match-rules'), enabled: can('vod', 'read') });
+  const [kind, setKind] = useState<'movie' | 'series'>('movie');
+  const [title, setTitle] = useState('');
+  const [by, setBy] = useState<'title' | 'id'>('title');
+  const [target, setTarget] = useState('');
+  const [busy, setBusy] = useState(false);
+  if (!can('vod', 'read')) return null;
+  const done = () => qc.invalidateQueries({ queryKey: ['match-rules'] });
+  const add = async () => {
+    const to = target.trim();
+    if (by === 'id' && !(/^\d{1,9}$/.test(to) && Number(to) > 0)) { toast(t('admin.mr_tmdb_id_invalid'), 'error'); return; }
+    setBusy(true);
+    try {
+      await api('POST', '/api/admin/vod/match-rules', { kind, title: title.trim(), ...(by === 'id' ? { tmdb_id: Number(to) } : { search_title: to }) });
+      setTitle(''); setTarget('');
+      void done();
+    } catch (e) { toast((e as Error).message, 'error'); }
+    setBusy(false);
+  };
+  const remove = (id: number) => api('DELETE', `/api/admin/vod/match-rules/${id}`).then(done, (e) => toast((e as Error).message, 'error'));
+  return (
+    <div className="space-y-3 border-t border-border pt-3">
+      <div>
+        <p className="text-[13px] font-medium text-text-2">{t('admin.mr_title')}</p>
+        <p className="text-xs text-muted">{t('admin.mr_sub')}</p>
+      </div>
+      {(rules.data ?? []).length > 0 && (
+        <ul className="divide-y divide-border rounded-lg border border-border text-[13px]">
+          {(rules.data ?? []).map((m) => (
+            <li key={m.id} className="flex items-center gap-2 px-3 py-2">
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-medium" title={m.title}>{m.title}</div>
+                <div className="truncate text-xs text-muted">{t(m.kind === 'series' ? 'admin.type_series' : 'admin.movie')} · {m.tmdb_id > 0 ? `TMDB ${m.tmdb_id}` : t('admin.mr_search_as', { title: m.search_title })}</div>
+              </div>
+              {canWrite && <Button size="icon-sm" variant="ghost" icon={<Trash2 />} aria-label={t('admin.remove')} title={t('admin.remove')} onClick={() => void remove(m.id)} />}
+            </li>
+          ))}
+        </ul>
+      )}
+      {canWrite && <>
+        <Field label={t('admin.mr_file_title')} hint={t('admin.mr_file_hint')}>{(id) => <Input id={id} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} />}</Field>
+        <Field label={t('admin.mr_target')}>
+          {(id) => (
+            <div className="space-y-2">
+              <Segmented<'title' | 'id'> value={by} onChange={(v) => { setBy(v); setTarget(''); }} options={[
+                { value: 'title', label: t('admin.mr_search_title') },
+                { value: 'id', label: t('admin.mr_tmdb_id') },
+              ]} />
+              <Input id={id} value={target} onChange={(e) => setTarget(e.target.value)} maxLength={by === 'id' ? 9 : 300} inputMode={by === 'id' ? 'numeric' : undefined}
+                aria-label={t(by === 'id' ? 'admin.mr_tmdb_id' : 'admin.mr_search_title')} />
+            </div>
+          )}
+        </Field>
+        <div className="flex items-center justify-end gap-2">
+          <div className="w-36"><Select value={kind} onChange={(e) => setKind(e.target.value as 'movie' | 'series')} aria-label={t('admin.mr_kind')}>
+            <option value="movie">{t('admin.movie')}</option>
+            <option value="series">{t('admin.type_series')}</option>
+          </Select></div>
+          <Button icon={<Plus />} loading={busy} disabled={!title.trim() || !target.trim()} onClick={add}>{t('admin.mr_add')}</Button>
+        </div>
+      </>}
+    </div>
   );
 }
 

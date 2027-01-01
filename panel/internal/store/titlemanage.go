@@ -373,6 +373,10 @@ func (s *Store) TitleLanguages(ctx context.Context, itemID int64, key func(strin
 	return &l, nil
 }
 
+// splitOwn: the fields typed by hand that a title of another language keeps as
+// the operator's own (SplitTitle); title and plot are texts of one language.
+var splitOwn = []string{"year", "release_date", "genres", "actors", "director", "runtime", "rating", "country", "trailer", "poster", "backdrop"}
+
 // SplitTitle gives every language of a title but the kept one a title of its
 // own, with its sources and episodes; TMDB is asked in that language. An
 // episode that was only in one language keeps its player id. Returns the
@@ -418,12 +422,20 @@ func (s *Store) SplitTitle(ctx context.Context, itemID int64, key func(string) s
 		}
 		var to int64
 		// the title of that language, when a later import made it already
+		// What the operator typed and does not depend on the language (splitOwn) stays
+		// the operator's in the new title, with what was found for it; a typed title or plot is in
+		// the kept language and is the new title's only until its own is fetched.
 		if err := tx.QueryRow(ctx, `INSERT INTO vod_items (library_id, kind, folder, title, original_title, year, tmdb_id, imdb_id, tvdb_id, overview, poster, backdrop,
-				genres, genre_ids, rating, runtime, release_date, language, added_at, content_at)
+				genres, genre_ids, rating, runtime, release_date, language, added_at, content_at, actors, director, country, trailer, own_fields, found)
 			SELECT library_id, kind, $2, title, original_title, year, tmdb_id, imdb_id, tvdb_id, '', poster, backdrop, genres, genre_ids, rating, runtime, release_date,
-				$3, added_at, content_at FROM vod_items WHERE id = $1
+				$3, added_at, content_at,
+				CASE WHEN 'actors' = ANY(own_fields) THEN actors ELSE '' END, CASE WHEN 'director' = ANY(own_fields) THEN director ELSE '' END,
+				CASE WHEN 'country' = ANY(own_fields) THEN country ELSE '' END, CASE WHEN 'trailer' = ANY(own_fields) THEN trailer ELSE '' END,
+				ARRAY(SELECT f FROM unnest(own_fields) f WHERE f = ANY($4)),
+				COALESCE((SELECT jsonb_object_agg(x.key, x.value) FROM jsonb_each(found) x WHERE x.key = ANY($4) OR x.key = 'genre_ids'), '{}')
+			FROM vod_items WHERE id = $1
 			ON CONFLICT (library_id, folder) DO UPDATE SET content_at = GREATEST(vod_items.content_at, EXCLUDED.content_at) RETURNING id`,
-			itemID, base+" {"+short(l.Language)+"}", l.Language).Scan(&to); err != nil {
+			itemID, base+" {"+short(l.Language)+"}", l.Language, splitOwn).Scan(&to); err != nil {
 			return nil, mapErr(err)
 		}
 		if to == itemID { // it has that key itself: it keeps the language
@@ -435,12 +447,18 @@ func (s *Store) SplitTitle(ctx context.Context, itemID int64, key func(string) s
 			args []any
 		}{
 			// an episode whose sources all go moves as it is (its id with it), unless the other title has it already
-			{`UPDATE vod_episodes e SET item_id = $2, added_at = COALESCE(e.added_at, (SELECT i.added_at FROM vod_items i WHERE i.id = $1)) WHERE e.item_id = $1 AND EXISTS (SELECT 1 FROM vod_files f WHERE f.episode_id = e.id AND f.id = ANY($3))
+			// (a typed title or plot stays its text until that language's is fetched, as the title's own)
+			{`UPDATE vod_episodes e SET item_id = $2, added_at = COALESCE(e.added_at, (SELECT i.added_at FROM vod_items i WHERE i.id = $1)),
+					own_fields = ARRAY(SELECT f FROM unnest(e.own_fields) f WHERE f NOT IN ('title', 'overview')), found = e.found - 'title' - 'overview'
+				WHERE e.item_id = $1 AND EXISTS (SELECT 1 FROM vod_files f WHERE f.episode_id = e.id AND f.id = ANY($3))
 				AND NOT EXISTS (SELECT 1 FROM vod_files f WHERE f.episode_id = e.id AND f.id <> ALL($3))
 				AND NOT EXISTS (SELECT 1 FROM vod_episodes o WHERE o.item_id = $2 AND o.season = e.season AND o.episode = e.episode)`, []any{itemID, to, ids}},
 			// the others get their number in the other title
-			{`INSERT INTO vod_episodes (item_id, season, episode, air_date, still, runtime, added_at)
-				SELECT $2, e.season, e.episode, e.air_date, e.still, e.runtime, COALESCE(e.added_at, i.added_at) FROM vod_episodes e JOIN vod_items i ON i.id = e.item_id
+			{`INSERT INTO vod_episodes (item_id, season, episode, air_date, still, runtime, added_at, own_fields, found)
+				SELECT $2, e.season, e.episode, e.air_date, e.still, e.runtime, COALESCE(e.added_at, i.added_at),
+					ARRAY(SELECT f FROM unnest(e.own_fields) f WHERE f IN ('air_date', 'still')),
+					COALESCE((SELECT jsonb_object_agg(x.key, x.value) FROM jsonb_each(e.found) x WHERE x.key IN ('air_date', 'still')), '{}')
+				FROM vod_episodes e JOIN vod_items i ON i.id = e.item_id
 				WHERE e.item_id = $1 AND EXISTS (SELECT 1 FROM vod_files f WHERE f.episode_id = e.id AND f.id = ANY($3)) ON CONFLICT DO NOTHING`, []any{itemID, to, ids}},
 			// a source the other title has already is not doubled; a Created channel shows that one
 			{`UPDATE playout_items p SET file_id = o.id FROM vod_files f JOIN vod_files o ON o.item_id = $1 AND o.source_url = f.source_url LEFT JOIN vod_episodes oe ON oe.id = o.episode_id
@@ -465,6 +483,9 @@ func (s *Store) SplitTitle(ctx context.Context, itemID int64, key func(string) s
 				ON CONFLICT (item_id) DO NOTHING`, []any{to, group, catType}},
 			// its group went to a category of another name: the original's
 			{`INSERT INTO vod_item_categories (item_id, category_id) SELECT $1, category_id FROM vod_item_categories WHERE item_id = $2 ON CONFLICT (item_id) DO NOTHING`, []any{to, itemID}},
+			// the seasons' own details, for the seasons it got
+			{`INSERT INTO vod_seasons (item_id, season, name, overview, poster) SELECT $1, s.season, s.name, s.overview, s.poster FROM vod_seasons s
+				WHERE s.item_id = $2 AND EXISTS (SELECT 1 FROM vod_episodes e WHERE e.item_id = $1 AND e.season = s.season) ON CONFLICT DO NOTHING`, []any{to, itemID}},
 		} {
 			if _, err := tx.Exec(ctx, q.sql, q.args...); err != nil {
 				return nil, mapErr(err)
@@ -477,6 +498,9 @@ func (s *Store) SplitTitle(ctx context.Context, itemID int64, key func(string) s
 	// episodes left without a source, and the title in its own language
 	if _, err := tx.Exec(ctx, `DELETE FROM vod_episodes e WHERE e.item_id = $1 AND NOT EXISTS (SELECT 1 FROM vod_files f WHERE f.episode_id = e.id)
 		AND NOT EXISTS (SELECT 1 FROM playout_items p WHERE p.episode_id = e.id)`, itemID); err != nil {
+		return nil, mapErr(err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM vod_seasons s WHERE s.item_id = $1 AND NOT EXISTS (SELECT 1 FROM vod_episodes e WHERE e.item_id = $1 AND e.season = s.season)`, itemID); err != nil {
 		return nil, mapErr(err)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE vod_items SET language = $2, metadata_error = '', metadata_at = CASE WHEN tmdb_id > 0 THEN NULL ELSE metadata_at END

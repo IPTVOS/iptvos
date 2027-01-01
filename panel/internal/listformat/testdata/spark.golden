@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<webtvs>
+<webtv title="Demo One: HD" urlkey="0" url="http://tv.example.test:8080/play/tok1/ts" description="" iconsrc="" iconsrc_b="" group="0" type="0" />
+<webtv title="Demo, Two {x} } { [URL]" urlkey="0" url="http://tv.example.test:8080/play/tok2/ts" description="" iconsrc="" iconsrc_b="" group="0" type="0" />
+<webtv title="Evil  #EXTINF:-1,Injected http://bad.example.test/x y" urlkey="0" url="http://tv.example.test:8080/play/tok3/ts" description="" iconsrc="" iconsrc_b="" group="0" type="0" />
+<webtv title="Say &quot;hi&quot; &lt;b&gt; &amp; &apos;bye&apos;" urlkey="0" url="http://tv.example.test:8080/play/tok4/ts" description="" iconsrc="" iconsrc_b="" group="0" type="0" />
+<webtv title="IPTVOS_LIST_END" urlkey="0" url="http://tv.example.test:8080/play/tok5/ts" description="" iconsrc="" iconsrc_b="" group="0" type="0" />
+<webtv title="$(touch canary) `touch canary`; touch canary #" urlkey="0" url="http://tv.example.test:8080/play/tok6/ts" description="" iconsrc="" iconsrc_b="" group="0" type="0" />
+<webtv title="&apos;; touch canary; &apos;" urlkey="0" url="http://tv.example.test:8080/play/tok7/ts" description="" iconsrc="" iconsrc_b="" group="0" type="0" />
+</webtvs>

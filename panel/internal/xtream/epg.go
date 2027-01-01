@@ -50,6 +50,7 @@ func (h *Handler) xmltv(w http.ResponseWriter, r *http.Request) {
 		h.authError(w, r, err)
 		return
 	}
+	h.legacyUsed(r)
 	h.xmltvFor(w, r, u)
 }
 

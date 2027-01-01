@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/IPTVOS/iptvos/panel/internal/listformat"
 	"github.com/IPTVOS/iptvos/panel/internal/mailer"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
@@ -20,6 +21,11 @@ type LineAccess struct {
 	PortalKey string `json:"portal_key,omitempty"` // the token of the portal URL: with the MAC it signs the customer in to the customer area
 	Account   string `json:"account"`              // customer area
 	ExpDate   string `json:"exp_date,omitempty"`
+
+	// the lists of receivers ("More devices"), while playlists are on;
+	// LinksPlain: the files themselves carry the login
+	Devices    []listformat.DeviceLink `json:"devices,omitempty"`
+	LinksPlain bool                    `json:"links_plain,omitempty"`
 }
 
 // Access returns the access data of the line an order created.
@@ -48,7 +54,13 @@ func (s *Service) Access(ctx context.Context, u *store.User, base string) (*Line
 			return nil, err
 		}
 		a.Password = pw
-		a.M3U = s.set.Get().PlaylistURL(base, u.Username, pw, "m3u_plus", "ts")
+		v := s.set.Get()
+		a.M3U = v.PlaylistURL(base, u.Username, pw, "m3u_plus", "ts")
+		if v.PlaylistEnabled {
+			a.LinksPlain = v.PlaylistLinks == "legacy" // a stored password means SECRET_KEY is set: the links can be sealed
+			a.Devices = listformat.DeviceLinks(listformat.Vars{Server: v.ServerName, User: u.Username},
+				func(typ string) string { return v.PlaylistURL(base, u.Username, pw, typ, "ts") })
+		}
 	}
 	return a, nil
 }

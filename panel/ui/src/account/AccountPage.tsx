@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { IdleGuard } from '../components/IdleGuard';
+import { DeviceLinks } from '../components/DeviceLinks';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, LifeBuoy, CalendarClock, Cable, ChevronRight, Download, ExternalLink, Globe, KeyRound, LogOut, MonitorPlay, Play, Minus, Package, Plus, ShoppingCart, Smartphone, Trash2, UserRound, ShieldCheck, RefreshCw, Receipt, ListOrdered } from 'lucide-react';
@@ -478,6 +479,13 @@ export function AccessView({ a }: { a: Access }) {
             <p className="text-[13px] text-muted">{t('account.m3u_hint')}</p>
           </div>
           <QRCode value={a.m3u} size={120} label="M3U QR" />
+        </div>
+      )}
+      {a.devices && a.devices.length > 0 && (
+        <div className="space-y-3 border-t border-border pt-4">
+          <div className="text-sm font-medium text-text">{t('ui.devices_title')}</div>
+          <p className="text-[13px] text-muted">{t('ui.devices_sub')}</p>
+          <DeviceLinks devices={a.devices} plain={a.links_plain} {...copy} />
         </div>
       )}
     </div>

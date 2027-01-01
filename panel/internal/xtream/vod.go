@@ -432,7 +432,7 @@ func (h *Handler) libraryVODInfo(w http.ResponseWriter, r *http.Request, u *stor
 		"info": map[string]any{
 			"tmdb_id": tmdbStr(it), "name": it.Title, "o_name": it.OriginalTitle, "cover_big": poster, "movie_image": poster,
 			"releasedate": dateStr(it), "youtube_trailer": it.Trailer, "director": it.Director, "actors": it.Actors, "cast": it.Actors,
-			"description": it.Overview, "plot": it.Overview, "age": "", "country": "", "genre": strings.Join(it.Genres, ", "),
+			"description": it.Overview, "plot": it.Overview, "age": "", "country": it.Country, "genre": strings.Join(it.Genres, ", "),
 			"backdrop_path": backdrops(panelBase(r), it), "duration_secs": it.Runtime * 60, "duration": durationStr(it.Runtime),
 			"rating": ratingStr(it.Rating), "year": yearStr(it),
 		},
@@ -519,12 +519,13 @@ func (h *Handler) seriesInfo(w http.ResponseWriter, r *http.Request, u *store.Us
 		episodes[key] = append(episodes[key], map[string]any{
 			"id": strconv.FormatInt(episodeOffset+e.ID, 10), "episode_num": e.Episode,
 			"title": display, "container_extension": containerExt(e.Container),
-			"info": map[string]any{"movie_image": e.Still, "plot": e.Overview, "releasedate": air, "rating": 0, "name": title,
+			"info": map[string]any{"movie_image": logo(panelBase(r), e.Still), "plot": e.Overview, "releasedate": air, "rating": 0, "name": title,
 				"duration_secs": e.Runtime * 60, "duration": durationStr(e.Runtime)},
 			"custom_sid": "", "added": strconv.FormatInt(e.AddedAt.Unix(), 10), "season": e.Season, "direct_source": "",
 		})
 	}
 	poster := logo(panelBase(r), it.Poster)
+	own, _ := h.st.ItemSeasonDetails(r.Context(), it.ID) // a season's name, text and picture typed by hand
 	seasons := make([]map[string]any, 0, len(seasonOrder))
 	for _, n := range seasonOrder {
 		name := fmt.Sprintf("%s %d", seasonWord, n)
@@ -534,8 +535,15 @@ func (h *Handler) seriesInfo(w http.ResponseWriter, r *http.Request, u *store.Us
 		if n == 0 {
 			name = "Specials"
 		}
+		cover := poster
+		if own[n].Name != "" {
+			name = own[n].Name
+		}
+		if own[n].Poster != "" {
+			cover = logo(panelBase(r), own[n].Poster)
+		}
 		seasons = append(seasons, map[string]any{"id": n, "season_number": n, "name": name, "episode_count": count[n],
-			"overview": "", "air_date": "", "cover": poster, "cover_big": poster})
+			"overview": own[n].Overview, "air_date": "", "cover": cover, "cover_big": cover})
 	}
 	info := h.seriesEntry(panelBase(r), 1, v, it, v.itemCat(it))
 	delete(info, "num")

@@ -1022,6 +1022,10 @@ func mergeItems(ctx context.Context, tx pgx.Tx, merge []titleMerge, out *SourceS
 	for _, m := range merge {
 		from, to, file = append(from, m.from), append(to, m.to), append(file, m.file)
 	}
+	// what the operator typed for a copy stays with the film (titleedit.go)
+	if err := foldItems(ctx, tx, from, to); err != nil {
+		return err
+	}
 	const pairs = ` FROM unnest($1::bigint[], $2::bigint[]) AS x(f, t)`
 	for _, q := range []string{
 		`UPDATE stream_moved m SET item_id = x.t` + pairs + ` WHERE m.item_id = x.f`,
@@ -1032,6 +1036,8 @@ func mergeItems(ctx context.Context, tx pgx.Tx, merge []titleMerge, out *SourceS
 			ON CONFLICT (day, item_id) DO UPDATE SET plays = stat_vod.plays + EXCLUDED.plays, minutes = stat_vod.minutes + EXCLUDED.minutes,
 				peak = GREATEST(stat_vod.peak, EXCLUDED.peak)`,
 		`UPDATE xui_import_map m SET local_id = x.t` + pairs + ` WHERE m.kind = 'movie' AND m.local_id = x.f`,
+		`INSERT INTO vod_seasons (item_id, season, name, overview, poster) SELECT x.t, s.season, s.name, s.overview, s.poster` + pairs + `
+			JOIN vod_seasons s ON s.item_id = x.f ON CONFLICT DO NOTHING`,
 		`UPDATE playout_items p SET item_id = x.t` + pairs + ` WHERE p.item_id = x.f`,
 		`INSERT INTO vod_item_categories (item_id, category_id) SELECT DISTINCT ON (t) t, c.category_id
 			FROM (SELECT x.f, x.t` + pairs + ` UNION SELECT x.t, x.t` + pairs + `) m JOIN vod_item_categories c ON c.item_id = m.f ORDER BY t, m.f

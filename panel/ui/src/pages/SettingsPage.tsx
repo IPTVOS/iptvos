@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router';
-import { Activity, ArrowLeftRight, Ban, Bell, Bot, Clock, Database, EyeOff, Globe, Image, Link2, Lock, Mail, Megaphone, Network, Plug, Radio, RotateCcw, Send, Settings2, ShieldCheck, ShieldPlus, Store, Tv, UserRound, Users, UsersRound } from 'lucide-react';
+import { Activity, ArrowLeftRight, Ban, Bell, Bot, Clock, Database, EyeOff, Globe, History, Image, Link2, Lock, Mail, Megaphone, Network, Plug, Radio, RotateCcw, Send, Settings2, ShieldCheck, ShieldPlus, Store, Tv, UserRound, Users, UsersRound } from 'lucide-react';
 import { CountryRule, LineNetworks, SecurityListView, UserAgentSwitch, useSecurityCounts, type ListView } from './SecurityPage';
 import { useI18n } from '../lib/i18n';
 import { LANGUAGES } from '../lib/languages';
@@ -22,6 +22,7 @@ import { AccessCodes } from './AccessCodes';
 import { DomainsSettings } from './DomainsSettings';
 import { OriginSettings } from './OriginSettings';
 import { AltchaStats } from './AltchaStats';
+import { LegacyUses, useLegacyUsage } from './LegacyUsage';
 import { VpnSettings } from './VpnSettings';
 import { ShopSettingsLinks } from './ShopSettingsLinks';
 import { StreamingSettings } from './StreamingSettings';
@@ -50,7 +51,7 @@ const isSection = (h: string): h is Section => (TABS.includes(h as Tab) && h !==
 const toSection = (h: string): Section => (h === 'security' ? 'protection' : isSection(h) ? h : 'general');
 // Settings keys per tab, for the "unsaved" dot on the tab; keys that match no tab are on "general".
 const TAB_KEYS: Partial<Record<Tab, RegExp>> = {
-  playlist: /^(broadcast_message|expiry_notice_days|reseller_expiry_mail|playlist_|api_per_minute)/,
+  playlist: /^(broadcast_message|expiry_notice_days|reseller_expiry_mail|playlist_|api_per_minute|legacy_)/,
   security: /^(altcha_enabled|bruteforce_|idle_timeout_min|customer_idle_timeout_min|share_|cf_mode|token_ttl_hours|bind_token_ip|vpn_block|vpn_detection)/, // vpn_block*: the VPN/proxy block of lines
   stb: /^(portal_|stb_|mag_portal_host$)/,
   streaming: /^(stream_ts_output|stream_check_seconds|health_|title_sync_hours)/, // the output format, stream health, title sync
@@ -82,6 +83,7 @@ export function SettingsPage() {
   const [section, setSectionState] = useState<Section>(() => toSection(location.hash.slice(1)));
   const setSection = (x: Section) => { setSectionState(x); history.replaceState(history.state, '', `#${x}`); };
   const secCounts = useSecurityCounts();
+  const legacy = useLegacyUsage(section === 'playlist');
   const groups = useResellerGroups();
   // Links into the page (/settings#mail, the old #security …) also work while it is open.
   const loc = useLocation();
@@ -276,6 +278,23 @@ export function SettingsPage() {
               <NumberField label={t('admin.set_playlist_per_hour')} hint={t('admin.zero_off')} value={v.playlist_per_hour} onChange={set('playlist_per_hour')} min={0} max={10000} suffix={t('admin.per_line_hour')} disabled={ro} />
               <NumberField label={t('admin.set_api_per_minute')} hint={t('admin.zero_off')} value={v.api_per_minute} onChange={set('api_per_minute')} min={0} max={100000} suffix={t('admin.per_ip_minute')} disabled={ro} />
             </div>
+          </CardBody>
+        </Card>
+
+        <Card className="col-span-full">
+          <CardHeader icon={<History />} accent="slate" title={t('admin.legacy_title')} description={t('admin.legacy_sub')} />
+          <CardBody className="space-y-5">
+            <div className="grid items-start gap-x-8 gap-y-5 md:grid-cols-2">
+              <Switch checked={v.legacy_panel_api} onChange={set('legacy_panel_api')} disabled={ro} label={t('admin.legacy_panel_api')}
+                description={<>{t('admin.legacy_panel_api_desc')}<br /><LegacyUses usage={legacy.data} name="panel_api" /></>} />
+              <Switch checked={v.legacy_enigma2} onChange={set('legacy_enigma2')} disabled={ro} label={t('admin.legacy_enigma2')}
+                description={<>{t('admin.legacy_enigma2_desc')}<br /><LegacyUses usage={legacy.data} name="enigma2" /></>} />
+              <Switch checked={v.legacy_epg_path} onChange={set('legacy_epg_path')} disabled={ro} label={t('admin.legacy_epg_path')}
+                description={<>{t('admin.legacy_epg_path_desc')}<br /><LegacyUses usage={legacy.data} name="epg_path" /></>} />
+              <Switch checked={v.legacy_player_path} onChange={set('legacy_player_path')} disabled={ro} label={t('admin.legacy_player_path')}
+                description={<>{t('admin.legacy_player_path_desc')}<br /><LegacyUses usage={legacy.data} name="player_path" /></>} />
+            </div>
+            <p className="text-xs text-muted">{t('admin.legacy_uses_hint')}</p>
           </CardBody>
         </Card>
       </CardGrid>

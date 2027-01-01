@@ -243,6 +243,25 @@ func (s *Service) AuthenticateFrom(ctx context.Context, username, password, ip s
 	return u, nil
 }
 
+// Peek tells whether password is the password of the line username, and
+// gives the line. It is a look only: nothing is remembered, no refusal kept,
+// and the line's status and rules are not checked. For a caller that must
+// not let a wrong guess count (an address that is switched off).
+func (s *Service) Peek(ctx context.Context, username, password string) (*store.User, bool) {
+	if username == "" || password == "" {
+		return nil, false
+	}
+	u, err := s.userByName(ctx, username)
+	if err != nil {
+		return nil, false
+	}
+	sum := sha256.Sum256([]byte(username + "\x00" + password + "\x00" + u.PasswordHash))
+	if s.c.CredVerified(ctx, hex.EncodeToString(sum[:])) {
+		return u, true
+	}
+	return u, bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(password)) == nil
+}
+
 // ActiveConnections: the line's open connections on the panel's own servers
 // (Redis) and on the stream servers – what the line uses of its
 // max. connections.

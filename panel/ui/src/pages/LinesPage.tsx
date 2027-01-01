@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ArrowLeft, ChevronDown, CalendarPlus, CirclePause, CirclePlay, Globe, Coins, Download, Eye, EyeOff, History, KeyRound, Link2, Lock, MessageSquare, Minus, MonitorPlay, Package as PackageIcon, Pencil, Plus, RefreshCw, Server, Trash2, Tv, Fingerprint, FlaskConical, Ticket } from 'lucide-react';
 import { SavedViews } from '../components/SavedViews';
 import { WhitelistEditor } from '../components/WhitelistEditor';
+import { DeviceLinks } from '../components/DeviceLinks';
 import { TrialDrawer } from './TrialLines';
 import { ActivationCodes } from './ActivationCodes';
 import { fromFirstUse, waitingDays } from '../lib/lineStart';
@@ -364,8 +365,17 @@ function AccessDrawer({ id, line, onClose }: { id: number; line?: User; onClose:
           <section className="space-y-3 border-t border-border pt-5">
             <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">Enigma2 (Dreambox, Vu+, Gigablue)</h3>
             <p className="text-[13px] text-muted">{t('admin.enigma2_hint')}</p>
-            <CopyField label={t('admin.enigma2_install')} value={'wget -qO- "' + a.enigma2_script + '" | sh'} {...copy} />
+            <CopyField label={t('admin.enigma2_install')} value={"wget -qO- '" + a.enigma2_script + "' | sh"} {...copy} />
             <CopyField label={t('admin.enigma2_bouquet')} value={a.enigma2!} {...copy} />
+          </section>
+        )}
+        {a.devices && a.devices.length > 0 && (
+          <section className="space-y-3 border-t border-border pt-5">
+            <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">{t('ui.devices_title')}</h3>
+            <p className="text-[13px] text-muted">{t('ui.devices_sub')}</p>
+            {a.playlist_enabled === false
+              ? <Alert tone="warning">{t('ui.devices_off')}</Alert>
+              : <DeviceLinks devices={a.devices} plain={a.links_plain} {...copy} />}
           </section>
         )}
         <section className="space-y-3 border-t border-border pt-5">

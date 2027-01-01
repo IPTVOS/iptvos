@@ -1,0 +1,21 @@
+#NAME My  IPTV "x"
+#SERVICE 1:64:1:0:0:0:0:0:0:0::DE | Main
+#DESCRIPTION DE | Main
+#SERVICE 4097:0:1:C:0:0:0:0:0:0:http%3a//tv.example.test%3a8080/play/tok1/ts
+#DESCRIPTION Demo One  HD
+#SERVICE 4097:0:1:FF:0:0:0:0:0:0:http%3a//tv.example.test%3a8080/play/tok2/ts
+#DESCRIPTION Demo, Two {x} } { [URL]
+#SERVICE 4097:0:1:3:0:0:0:0:0:0:http%3a//tv.example.test%3a8080/play/tok3/ts
+#DESCRIPTION Evil  #EXTINF -1,Injected http //bad.example.test/x y
+#SERVICE 1:64:2:0:0:0:0:0:0:0::US  "News"
+#DESCRIPTION US  "News"
+#SERVICE 4097:0:1:4:0:0:0:0:0:0:http%3a//tv.example.test%3a8080/play/tok4/ts
+#DESCRIPTION Say "hi" <b> & 'bye'
+#SERVICE 4097:0:1:5:0:0:0:0:0:0:http%3a//tv.example.test%3a8080/play/tok5/ts
+#DESCRIPTION IPTVOS_LIST_END
+#SERVICE 1:64:3:0:0:0:0:0:0:0::[TITLE]
+#DESCRIPTION [TITLE]
+#SERVICE 4097:0:1:6:0:0:0:0:0:0:http%3a//tv.example.test%3a8080/play/tok6/ts
+#DESCRIPTION $(touch canary) `touch canary`; touch canary #
+#SERVICE 4097:0:1:7:0:0:0:0:0:0:http%3a//tv.example.test%3a8080/play/tok7/ts
+#DESCRIPTION '; touch canary; '

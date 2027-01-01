@@ -1121,14 +1121,24 @@ func (h *Handler) stalkerSeasonEntries(r *http.Request, s *stalkerSession, m sta
 		}
 		nums[e.Season] = append(nums[e.Season], e.Episode)
 	}
+	own, _ := h.st.ItemSeasonDetails(r.Context(), m.series.ID) // a season's name, text and picture typed by hand
 	out := make([]map[string]any, 0, len(order))
 	for _, n := range order {
 		name := fmt.Sprintf("Season %d", n)
 		if n == 0 {
 			name = "Specials"
 		}
+		if own[n].Name != "" {
+			name = own[n].Name
+		}
 		e, id := h.stalkerMovieEntry(r, s, m, adultCat), stalkerSeasonID(m.series.ID, n, firstOfSeason(eps, n))
 		e["id"], e["name"], e["o_name"] = strconv.FormatInt(id, 10), name, name
+		if own[n].Overview != "" {
+			e["description"] = own[n].Overview
+		}
+		if pic := logo(panelBase(r), own[n].Poster); pic != "" {
+			e["pic"], e["screenshot_uri"], e["cover_big"] = pic, pic, pic
+		}
 		e["is_series"], e["is_season"], e["season_number"], e["series"] = 0, 1, n, nums[n]
 		// an app may play an episode by its season: create_link with this command and series=<episode>
 		e["cmd"], e["rtsp_url"], e["use_http_tmp_link"], e["has_files"] = fmt.Sprintf("auto /media/%d.mpg", id), "", 0, 1
@@ -1145,7 +1155,7 @@ func (h *Handler) stalkerEpisodeEntry(r *http.Request, s *stalkerSession, m stal
 	if title == "" {
 		title = fmt.Sprintf("Episode %d", e.Episode)
 	}
-	pic := e.Still
+	pic := logo(panelBase(r), e.Still) // an uploaded picture is the panel's own
 	if pic == "" {
 		pic = m.pic
 	}

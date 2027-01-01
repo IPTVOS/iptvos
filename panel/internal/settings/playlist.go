@@ -29,3 +29,25 @@ func (v *Values) PlaylistURL(base, username, password, typ, output string) strin
 	}
 	return link
 }
+
+// LegacyAPIs names the addresses of older panels (xtream/legacy.go): each has
+// the switch legacy_<name> and a count of its uses.
+var LegacyAPIs = []string{"panel_api", "enigma2", "epg_path", "player_path"}
+
+// LegacyOn tells whether the address of an older panel is answered.
+func (v *Values) LegacyOn(name string) bool {
+	switch name {
+	case "panel_api":
+		return v.LegacyPanelAPI
+	case "enigma2":
+		return v.LegacyEnigma2
+	case "epg_path":
+		return v.LegacyEPGPath
+	case "player_path":
+		return v.LegacyPlayerPath
+	}
+	return false
+}
+
+// LegacyCounter names the cache's counter of an address of an older panel.
+func LegacyCounter(name string) string { return "legacy:" + name }
