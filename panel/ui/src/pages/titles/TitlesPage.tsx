@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileWarning,
@@ -241,6 +241,7 @@ export function TitlesPage({ kind }: { kind: 'movie' | 'series' }) {
   const [perPage, setPerPage] = useState(() => { try { return Number(localStorage.getItem('titles.per_page')) || 48; } catch { return 48; } });
   const [view, setView] = useState<'grid' | 'table'>(() => { try { return (localStorage.getItem('titles.view') as 'grid' | 'table') || 'grid'; } catch { return 'grid'; } });
   const [q, setQ] = useState(debounced);
+  const written = useRef(debounced); // the search this page put in the address
   const [sel, setSel] = useState<Map<string, Title>>(new Map());
   const [bulk, setBulk] = useState<BulkAction | null>(null);
   const nomatch = (kind === 'movie' ? inbox.data?.nomatch_movies : inbox.data?.nomatch_series) ?? 0;
@@ -250,10 +251,12 @@ export function TitlesPage({ kind }: { kind: 'movie' | 'series' }) {
     return next;
   }, { replace: true });
   useEffect(() => {
-    const h = setTimeout(() => { if (q !== debounced) update({ q, page: '' }); }, 250);
+    const h = setTimeout(() => { if (q !== debounced) { written.current = q; update({ q, page: '' }); } }, 250);
     return () => clearTimeout(h);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q]);
+  // another search from outside (the menu, "back"): the box follows
+  useEffect(() => { if (debounced !== written.current) { written.current = debounced; setQ(debounced); } }, [debounced]);
   useEffect(() => { setSel(new Map()); }, [kind]);
   const scope = { kind, library_id: String(libraryId), node_id: String(nodeId) };
   const list = useQuery({
