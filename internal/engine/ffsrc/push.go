@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -95,7 +97,7 @@ func (r *Runner) Push(ctx context.Context, target string, read func(context.Cont
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return pushError(p)
+			return pushError(p.stderr.all(), target)
 		case <-ctx.Done():
 			p.stop()
 			return ctx.Err()
@@ -122,13 +124,35 @@ func progress(out io.Reader, grown func(int64)) {
 	}
 }
 
+var fromRe = regexp.MustCompile(`^(\[[^\]]* @ 0x[0-9a-f]+\] )+`)
+
 // pushError is why FFmpeg ended by itself: its first line names the cause
-// (the following ones only say that the output failed).
-func pushError(p *proc) error {
-	for _, line := range strings.Split(p.stderr.all(), "\n") {
-		if line = strings.TrimSpace(redact(line)); line != "" {
-			return errors.New(line)
+// (the following ones only say that the output failed). What the address holds
+// behind the host is taken out: a platform may repeat the stream key in its
+// answer.
+func pushError(stderr, target string) error {
+	for _, line := range strings.Split(stderr, "\n") {
+		line = redact(strings.TrimSpace(fromRe.ReplaceAllString(strings.TrimSpace(line), "")))
+		if line == "" {
+			continue
 		}
+		if u, err := url.Parse(target); err == nil {
+			parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+			parts = append(parts[min(1, len(parts)):], u.RawQuery) // the first is the application ("live")
+			for _, v := range u.Query() {
+				parts = append(parts, v...)
+			}
+			if pw, ok := u.User.Password(); ok {
+				parts = append(parts, pw)
+			}
+			slices.SortFunc(parts, func(a, b string) int { return len(b) - len(a) })
+			for _, k := range parts {
+				if len(k) > 3 {
+					line = strings.ReplaceAll(line, k, "…")
+				}
+			}
+		}
+		return errors.New(line)
 	}
 	return errors.New("the platform ended the connection")
 }

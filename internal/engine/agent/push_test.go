@@ -97,7 +97,10 @@ func TestPush(t *testing.T) {
 		t.Errorf("error %q", e)
 	}
 	got := listen(first, "one.ts")
-	wait("sending", 30*time.Second, func() bool { s := state(); return s.State == uplink.PushSending && s.Bytes > 50_000 && size("one.ts") > 50_000 })
+	wait("sending", 30*time.Second, func() bool {
+		s := state()
+		return s.State == uplink.PushSending && s.Bytes > 50_000 && size("one.ts") > 50_000
+	})
 	sent := state().Bytes
 	got.Process.Kill()
 	got.Wait()
@@ -107,7 +110,10 @@ func TestPush(t *testing.T) {
 	}
 	wait("the receiver is gone", 20*time.Second, func() bool { return state().State == uplink.PushFailed })
 	listen(first, "two.ts")
-	wait("sending again", 30*time.Second, func() bool { s := state(); return s.State == uplink.PushSending && s.Bytes > sent && size("two.ts") > 20_000 })
+	wait("sending again", 30*time.Second, func() bool {
+		s := state()
+		return s.State == uplink.PushSending && s.Bytes > sent && size("two.ts") > 20_000
+	})
 
 	listen(second, "three.ts")
 	started := a.runningChannels()
