@@ -16,6 +16,7 @@ import {
 import { useTitleServerNames } from '../ServerPicker';
 import { Poster, resLabel } from '../vod/Poster';
 import { CategoryModal, LibraryModal, ServersModal } from './TitleDialogs';
+import { rememberList } from '../../lib/backToList';
 import { runTitleBulk, type TitleBulkResult } from '../../lib/titleBulk';
 import { titlePath } from './TitlePage';
 import { VodGaps } from './VodOsPage';
@@ -272,6 +273,7 @@ export function TitlesPage({ kind }: { kind: 'movie' | 'series' }) {
   const [bulk, setBulk] = useState<BulkAction | null>(null);
   const [deleteFiles, setDeleteFiles] = useState(false);
   const nomatch = (kind === 'movie' ? inbox.data?.nomatch_movies : inbox.data?.nomatch_series) ?? 0;
+  useEffect(() => rememberList(kind === 'movie' ? '/movies' : '/series', params.toString()), [kind, params]); // a title's "back"
   const update = (patch: Record<string, string>) => setParams((prev) => {
     const next = new URLSearchParams(prev);
     for (const [k, v] of Object.entries(patch)) { if (v) next.set(k, v); else next.delete(k); }

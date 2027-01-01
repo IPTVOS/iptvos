@@ -11,6 +11,7 @@ import type { TitleDetail, VODEpisode, VODFile, VODItem } from '../../lib/types'
 import {
   Alert, BackLink, Badge, Button, Card, CardBody, CardHeader, DangerModal, EmptyState, Menu, Modal, SearchInput, Select, Skeleton, Tabs, cn, useConfirmAction, useToast,
   type MenuItem } from '../../components/ui';
+import { listAddress } from '../../lib/backToList';
 import { faultText } from '../../lib/fileFault';
 import { ReplaceFileModal } from '../EngineVODCard';
 import { useTitleServerNames } from '../ServerPicker';
@@ -262,9 +263,10 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
   if (!q.data) return <EmptyState title={t('admin.not_found')} />;
   const { item, files, episodes, category_id: categoryId } = q.data;
   const series = item.kind === 'series';
-  const list = series ? '/series' : '/movies';
+  const path = series ? '/series' : '/movies';
   if (kind !== item.kind) return <Navigate to={titlePath(item.kind, id)} replace />; // /vod/<id>, or the other kind's address
   const lib = libs.data?.find((l) => l.id === item.library_id);
+  const list = listAddress(path, lib ? `${path}?library=${lib.id}` : path); // as it was left
   const changed = () => ['vod-item', 'title-detail', 'titles', 'titles-stats', 'vod-libraries', 'vod-overview'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
   const saved = async (work: Promise<unknown>) => { await work; toast(t('admin.saved')); changed(); };
   const links = files.filter((f) => !isOwn(f));
@@ -305,7 +307,7 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
 
   return (
     <>
-      <BackLink to={`${list}${lib ? `?library=${lib.id}` : ''}`} className="mb-3">{t(series ? 'admin.nav_series' : 'admin.nav_movies')}{lib && ` · ${lib.name}`}</BackLink>
+      <BackLink to={list} className="mb-3">{t(series ? 'admin.nav_series' : 'admin.nav_movies')}{lib && ` · ${lib.name}`}</BackLink>
       <div className="relative mb-5 overflow-hidden rounded-xl border border-border bg-surface">
         {item.backdrop && <img src={item.backdrop} alt="" className="absolute inset-0 size-full object-cover opacity-20" />}
         <div className="relative flex flex-col gap-5 p-5 sm:flex-row">
