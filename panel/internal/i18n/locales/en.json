@@ -8582,7 +8582,7 @@
   "admin.srv_upd_reason_busy": "An update over SSH runs.",
   "admin.srv_upd_reason_main": "The panel's own server: its agent follows the panel's update (sudo iptvos agent-sync on the server).",
   "admin.srv_upd_reason_not_kept": "Main does not keep this release for its load balancers yet (sudo iptvos release-keep on Main); it is asked again in a minute.",
-  "admin.srv_upd_reason_held": "The update failed on another server first, so this one waits. Once one server runs the new version (Update agent…), the others follow by themselves.",
+  "admin.srv_upd_reason_held": "The update failed on another server first, so this one waits. Once at least as many servers run the new version as failed (Update agent…), the others follow by themselves.",
   "admin.srv_upd_reason_too_old": "Its agent is older than link protocol 21: it gets no channels and no viewers until it is updated (Update agent).",
   "admin.srv_cert_title": "Certificate",
   "admin.srv_cert_kind_play": "The play domain's certificate (Settings › Streaming), renewed by the panel.",

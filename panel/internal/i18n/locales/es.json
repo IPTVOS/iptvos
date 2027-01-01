@@ -8582,7 +8582,7 @@
   "admin.srv_upd_reason_busy": "Hay una actualización por SSH en curso.",
   "admin.srv_upd_reason_main": "El servidor del propio panel: su agente sigue la actualización del panel (sudo iptvos agent-sync en el servidor).",
   "admin.srv_upd_reason_not_kept": "Main aún no guarda esta versión para sus balanceadores de carga (en Main: sudo iptvos release-keep); se vuelve a pedir en un minuto.",
-  "admin.srv_upd_reason_held": "La actualización falló primero en otro servidor, por eso este espera. En cuanto un servidor tenga la nueva versión (Actualizar agente…), los demás siguen por sí solos.",
+  "admin.srv_upd_reason_held": "La actualización falló primero en otro servidor, por eso este espera. En cuanto la nueva versión funcione en al menos tantos servidores como han fallado (Actualizar agente…), los demás siguen por sí solos.",
   "admin.srv_upd_reason_too_old": "Su agente es anterior al protocolo de enlace 21: no recibe canales ni espectadores hasta que se actualice (Actualizar agente).",
   "admin.srv_cert_title": "Certificado",
   "admin.srv_cert_kind_play": "El certificado del dominio de reproducción (Ajustes › Streaming), renovado por el panel.",

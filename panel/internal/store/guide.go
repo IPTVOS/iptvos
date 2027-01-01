@@ -42,7 +42,7 @@ func (s *Store) ReadGuide(ctx context.Context, f func(*GuideSnapshot) error) err
 const guideBest = `WITH best AS (
 		SELECT n, id, lo, hi, source_id, shift, ` + guideFrom + `
 		FROM (SELECT w.n, w.id, w.lo, w.hi, c.source_id, s.priority, make_interval(mins => s.time_offset) AS shift,
-				(SELECT p.stop FROM epg_programmes p WHERE p.source_id = c.source_id AND p.channel_id = c.channel_id ORDER BY p.start DESC LIMIT 1)
+				(SELECT max(stop) FROM (SELECT p.stop FROM epg_programmes p WHERE p.source_id = c.source_id AND p.channel_id = c.channel_id ORDER BY p.start DESC LIMIT 10) l)
 					+ make_interval(mins => s.time_offset) AS until
 			FROM unnest($1::text[], $2::timestamptz[], $3::timestamptz[]) WITH ORDINALITY AS w(id, lo, hi, n)
 			JOIN epg_channels c ON c.channel_id = w.id JOIN epg_sources s ON s.id = c.source_id AND s.enabled) x

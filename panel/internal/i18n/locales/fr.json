@@ -8582,7 +8582,7 @@
   "admin.srv_upd_reason_busy": "Une mise à jour par SSH est en cours.",
   "admin.srv_upd_reason_main": "Le serveur du panneau : son agent suit la mise à jour du panneau (sudo iptvos agent-sync sur le serveur).",
   "admin.srv_upd_reason_not_kept": "Main ne conserve pas encore cette version pour ses répartiteurs de charge (sur Main : sudo iptvos release-keep) ; la demande est refaite dans une minute.",
-  "admin.srv_upd_reason_held": "La mise à jour a d'abord échoué sur un autre serveur, celui-ci attend donc. Dès qu'un serveur a la nouvelle version (Mettre à jour l'agent…), les autres suivent d'eux-mêmes.",
+  "admin.srv_upd_reason_held": "La mise à jour a d'abord échoué sur un autre serveur, celui-ci attend donc. Dès qu'au moins autant de serveurs ont la nouvelle version que de serveurs en échec (Mettre à jour l'agent…), les autres suivent d'eux-mêmes.",
   "admin.srv_upd_reason_too_old": "Son agent est antérieur au protocole de liaison 21 : il ne reçoit ni chaînes ni spectateurs tant qu'il n'est pas mis à jour (Mettre à jour l'agent).",
   "admin.srv_cert_title": "Certificat",
   "admin.srv_cert_kind_play": "Le certificat du domaine de lecture (Paramètres › Streaming), renouvelé par le panneau.",

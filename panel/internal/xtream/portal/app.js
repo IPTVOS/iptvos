@@ -355,7 +355,7 @@
   var messages = [];
   function drawMessage() {
     var el = document.getElementById('message'), m = messages[0];
-    el.innerHTML = m ? '<div class="dialog"><h2>' + esc(T('message')) + '</h2><p>' + esc(m.text) + '</p><div class="btns"><span class="btn focus">' + esc(T('ok')) + '</span></div></div>' : '';
+    el.innerHTML = m ? '<div class="dialog"><h2>' + esc(T('message')) + '</h2><p id="messagetext">' + esc(m.text) + '</p><div class="btns"><span class="btn focus">' + esc(T('ok')) + '</span></div></div>' : '';
   }
 
   function header(title) {
@@ -1008,6 +1008,7 @@
     if (messages.length) {
       e.preventDefault();
       if (k === KEY.OK || k === KEY.BACK || k === KEY.EXIT) { messages.shift(); drawMessage(); }
+      else if (k === KEY.UP || k === KEY.DOWN) document.getElementById('messagetext').scrollTop += k === KEY.UP ? -150 : 150; // a long one
       return;
     }
     if (k === KEY.BACK || (k >= 112 && k <= 123) || k === 33 || k === 34 || (k >= 37 && k <= 40)) e.preventDefault();

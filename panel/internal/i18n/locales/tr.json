@@ -8582,7 +8582,7 @@
   "admin.srv_upd_reason_busy": "SSH ile bir güncelleme sürüyor.",
   "admin.srv_upd_reason_main": "Panelin kendi sunucusu: ajanı panelin güncellemesini izler (sunucuda sudo iptvos agent-sync).",
   "admin.srv_upd_reason_not_kept": "Ana sunucu bu sürümü yük dengeleyicileri için henüz tutmuyor (Ana sunucuda sudo iptvos release-keep); bir dakika sonra yeniden sorulur.",
-  "admin.srv_upd_reason_held": "Güncelleme önce başka bir sunucuda başarısız oldu, bu yüzden bu sunucu bekliyor. Bir sunucu yeni sürüme geçince (Ajanı güncelle…) diğerleri kendiliğinden devam eder.",
+  "admin.srv_upd_reason_held": "Güncelleme önce başka bir sunucuda başarısız oldu, bu yüzden bu sunucu bekliyor. Yeni sürümü çalıştıran sunucular en az başarısız olanlar kadar olunca (Ajanı güncelle…) diğerleri kendiliğinden devam eder.",
   "admin.srv_upd_reason_too_old": "Ajanı bağlantı protokolü 21'den eski: güncellenene kadar kanal ve izleyici almaz (Ajanı güncelle).",
   "admin.srv_cert_title": "Sertifika",
   "admin.srv_cert_kind_play": "Oynatma alan adının sertifikası (Ayarlar › Yayın), panel tarafından yenilenir.",

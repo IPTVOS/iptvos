@@ -31,7 +31,7 @@ func TestGuideGoesOnWithTheNextSource(t *testing.T) {
 	}
 	h := time.Hour
 	first, second, off := src("gap-first", 1, 0, true), src("gap-second", 5, 60, true), src("gap-off", 2, 0, false)
-	for _, id := range []string{"gap.short", "gap.empty", "gap.full"} {
+	for _, id := range []string{"gap.short", "gap.empty", "gap.full", "gap.over"} {
 		ch(first, id)
 		ch(second, id)
 		ch(off, id)
@@ -39,7 +39,7 @@ func TestGuideGoesOnWithTheNextSource(t *testing.T) {
 	}
 	ch(second, "gap.only")
 	// the second source's times are an hour early: its time offset corrects them
-	for _, id := range []string{"gap.short", "gap.empty", "gap.full", "gap.only"} {
+	for _, id := range []string{"gap.short", "gap.empty", "gap.full", "gap.only", "gap.over"} {
 		prog(second, id, "B1", -1*h, 1*h)
 		prog(second, id, "B2", 1*h, 3*h)
 		prog(second, id, "B3", 3*h, 5*h)
@@ -47,6 +47,8 @@ func TestGuideGoesOnWithTheNextSource(t *testing.T) {
 	prog(first, "gap.short", "A1", 0, 1*h)
 	prog(first, "gap.short", "A2", 2*h, 3*h) // a hole between them stays one
 	prog(first, "gap.full", "A1", 0, 6*h)
+	prog(first, "gap.over", "A1", 0, 4*h) // a short item within the last film does not end it
+	prog(first, "gap.over", "A2", 1*h, 2*h)
 
 	type p struct {
 		title    string
@@ -56,6 +58,7 @@ func TestGuideGoesOnWithTheNextSource(t *testing.T) {
 		"gap.short": {{"A1", 0, 1 * h}, {"A2", 2 * h, 3 * h}, {"B2", 3 * h, 4 * h}, {"B3", 4 * h, 6 * h}},
 		"gap.empty": {{"B1", 0, 2 * h}, {"B2", 2 * h, 4 * h}, {"B3", 4 * h, 6 * h}},
 		"gap.full":  {{"A1", 0, 6 * h}},
+		"gap.over":  {{"A1", 0, 4 * h}, {"A2", 1 * h, 2 * h}, {"B3", 4 * h, 6 * h}},
 		"gap.only":  {{"B1", 0, 2 * h}, {"B2", 2 * h, 4 * h}, {"B3", 4 * h, 6 * h}},
 	}
 	check := func(how, id string, got []EPGProgramme, want []p) {
@@ -69,7 +72,7 @@ func TestGuideGoesOnWithTheNextSource(t *testing.T) {
 			}
 		}
 	}
-	ids := []string{"gap.short", "gap.empty", "gap.full", "gap.only", "gap.none"}
+	ids := []string{"gap.short", "gap.empty", "gap.full", "gap.only", "gap.none", "gap.over"}
 	all, err := s.Programmes(ctx, ids, day, day.Add(24*h), 0)
 	if err != nil {
 		t.Fatal(err)
@@ -99,7 +102,7 @@ func TestGuideGoesOnWithTheNextSource(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if len(listed) != 6 || !listed[0] || !listed[1] || !listed[2] || !listed[3] || listed[4] || !listed[5] {
+		if len(listed) != 7 || !listed[0] || !listed[1] || !listed[2] || !listed[3] || listed[4] || !listed[5] || !listed[6] {
 			t.Errorf("listed %v", listed)
 		}
 		got := make([][]EPGProgramme, len(ws))
@@ -109,7 +112,7 @@ func TestGuideGoesOnWithTheNextSource(t *testing.T) {
 		for i, id := range ids {
 			check("Each", id, got[i], want[id])
 		}
-		check("Each", "the last window", got[5], want["gap.short"][3:])
+		check("Each", "the last window", got[6], want["gap.short"][3:])
 		return nil
 	}); err != nil {
 		t.Fatal(err)

@@ -166,6 +166,26 @@ type lbNow struct {
 	fresh     bool
 	rep       uplink.Report
 	repAt     time.Time
+	up        time.Time // since when its control stream stands
+}
+
+// lbOf is a load balancer with what its control stream says (e.mu held).
+func lbOf(s Server, l *lbLive, now time.Time) lbNow {
+	return lbNow{s: s, connected: l.connected, rep: l.rep, repAt: l.repAt, up: l.upSince,
+		fresh: l.connected && !l.repAt.IsZero() && now.Sub(l.repAt) <= reportFresh}
+}
+
+// updateSettled is how long a new agent stays up before it counts.
+func (e *Engine) updateSettled() time.Duration {
+	if t := e.o.UpdateTimeout; t > 0 {
+		return min(updateSettle, t/20)
+	}
+	return updateSettle
+}
+
+// settled: the server is here, and has been for updateSettled.
+func (e *Engine) settled(n lbNow) bool {
+	return n.fresh && !n.up.IsZero() && time.Since(n.up) >= e.updateSettled()
 }
 
 // lbsNow lists the active, enrolled load balancers in the operator's order.
@@ -184,8 +204,7 @@ func (e *Engine) lbsNow(ctx context.Context) ([]lbNow, error) {
 		}
 		n := lbNow{s: s}
 		if l := e.live[s.ID]; l != nil {
-			n.connected, n.rep, n.repAt = l.connected, l.rep, l.repAt
-			n.fresh = l.connected && !l.repAt.IsZero() && now.Sub(l.repAt) <= reportFresh
+			n = lbOf(s, l, now)
 		}
 		out = append(out, n)
 	}
@@ -203,8 +222,7 @@ func (e *Engine) lbOne(id uint32) (lbNow, bool) {
 	}
 	n := lbNow{s: s}
 	if l := e.live[id]; l != nil {
-		n.connected, n.rep, n.repAt = l.connected, l.rep, l.repAt
-		n.fresh = l.connected && !l.repAt.IsZero() && now.Sub(l.repAt) <= reportFresh
+		n = lbOf(s, l, now)
 	}
 	return n, true
 }
@@ -269,7 +287,8 @@ func (e *Engine) agentUpdateRound(ctx context.Context) {
 		behind := v != "" && versionLess(v, target)
 		r := u.rec[n.s.ID]
 		if !behind {
-			if r != nil && r.State != UpdUpdated && v != "" { // updated by hand, or it came back updated
+			// updated by hand, or it came back updated; one that failed has to stay up first
+			if r != nil && r.State != UpdUpdated && v != "" && (r.State != UpdFailed || e.settled(n)) {
 				r.State, r.Reason, r.Detail, r.At = UpdUpdated, "", "", time.Now()
 			}
 			continue
@@ -330,32 +349,37 @@ func (e *Engine) agentUpdateRound(ctx context.Context) {
 // rolloutHeld tells whether the rollout stands still: the update failed on
 // more servers than run the version. Updating one of them by hand lets it go
 // on (a round looks every updateEvery). A server that only refused (its
-// viewers would reconnect) or that Main has no release for is no failure.
+// viewers would reconnect) or that Main has no release for is no failure, and
+// one whose new agent came up and died runs nothing: only a server that is
+// here counts.
 func (e *Engine) rolloutHeld(target string) bool {
 	e.mu.Lock()
-	current := 0
+	var lbs []lbNow
 	for id, s := range e.servers {
-		if (s.Role != RoleLB && s.Role != RoleProxy) || s.Status != StatusActive {
-			continue
+		if (s.Role == RoleLB || s.Role == RoleProxy) && s.Status == StatusActive {
+			n := lbNow{s: s}
+			if l := e.live[id]; l != nil {
+				n = lbOf(s, l, time.Now())
+			}
+			lbs = append(lbs, n)
 		}
-		v := s.AgentVersion
-		if l := e.live[id]; l != nil && !l.repAt.IsZero() && l.rep.AgentVersion != "" {
-			v = l.rep.AgentVersion
-		}
-		if v != "" && !versionLess(v, target) {
+	}
+	e.mu.Unlock()
+	e.upd.mu.Lock()
+	defer e.upd.mu.Unlock()
+	failed, current := 0, 0
+	for _, n := range lbs {
+		r := e.upd.rec[n.s.ID]
+		switch {
+		case r != nil && r.State == UpdFailed:
+			if r.Reason == ReasonUpdateFailed || r.Reason == ReasonTimeout {
+				failed++
+			}
+		case r != nil && r.State == UpdUpdating:
+		case n.version() != "" && !versionLess(n.version(), target) && e.settled(n):
 			current++
 		}
 	}
-	active := func(id uint32) bool { s, ok := e.servers[id]; return ok && s.Status == StatusActive }
-	e.upd.mu.Lock()
-	failed := 0
-	for id, r := range e.upd.rec {
-		if r.State == UpdFailed && (r.Reason == ReasonUpdateFailed || r.Reason == ReasonTimeout) && active(id) {
-			failed++
-		}
-	}
-	e.upd.mu.Unlock()
-	e.mu.Unlock()
 	return failed > current
 }
 
@@ -389,7 +413,7 @@ func (e *Engine) updateOne(ctx context.Context, id uint32, target string) {
 	defer deadline.Stop()
 	poll := time.NewTicker(min(updatePoll, timeout/4))
 	defer poll.Stop()
-	settle := min(updateSettle, timeout/20)
+	settle := e.updateSettled()
 	var upAt time.Time // since when the new agent is here without a break
 	for {
 		select {
@@ -519,7 +543,7 @@ var reasonText = map[string]string{
 	ReasonTimeout:        "no answer within 15 minutes",
 	ReasonBusy:           "an update over SSH runs",
 	ReasonNotKept:        "Main does not keep this release for load balancers yet (sudo iptvos release-keep on Main); tried again in a minute",
-	ReasonHeld:           "the update failed on another server; it waits until one server runs it (press Update agent on a server page to go on)",
+	ReasonHeld:           "the update failed on another server; it waits until at least as many servers run it as failed (press Update agent on a server page to go on)",
 }
 
 // LogLines are the rollout's lines for the update's terminal, in the host

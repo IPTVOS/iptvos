@@ -726,7 +726,7 @@ func (s *Store) Programmes(ctx context.Context, channelIDs []string, from, to ti
 		WITH best AS (
 			SELECT n AS channel_id, source_id, shift, `+guideFrom+`
 			FROM (SELECT c.channel_id AS n, c.source_id, s.priority, make_interval(mins => s.time_offset) AS shift,
-					(SELECT p.stop FROM epg_programmes p WHERE p.source_id = c.source_id AND p.channel_id = c.channel_id ORDER BY p.start DESC LIMIT 1)
+					(SELECT max(stop) FROM (SELECT p.stop FROM epg_programmes p WHERE p.source_id = c.source_id AND p.channel_id = c.channel_id ORDER BY p.start DESC LIMIT 10) l)
 						+ make_interval(mins => s.time_offset) AS until
 				FROM epg_channels c JOIN epg_sources s ON s.id = c.source_id AND s.enabled
 				WHERE c.channel_id = ANY($1)) x
