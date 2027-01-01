@@ -98,4 +98,23 @@ func TestWebhookLimitPerAccount(t *testing.T) {
 	if code := add(team); code >= 300 {
 		t.Errorf("the team's first hook: %d", code)
 	}
+	// The team's events: not for a reseller's hook, whoever changes it.
+	hooks, err := h.st.ListWebhooks(ctx, []int64{res.ID})
+	if err != nil || len(hooks) == 0 {
+		t.Fatal(hooks, err)
+	}
+	change := func(a *store.Admin, event string) int {
+		r := httptest.NewRequest("PUT", "/api/admin/webhooks/1", strings.NewReader(`{"url":"https://hooks.example.test/x","events":["`+event+`"]}`))
+		w := httptest.NewRecorder()
+		h.saveWebhook(w, r.WithContext(adminauth.WithPrincipal(ctx, &adminauth.Principal{Admin: a, Role: a.Role})), &hooks[0])
+		return w.Code
+	}
+	for _, a := range []*store.Admin{res, team} {
+		if code := change(a, "server.down"); code != http.StatusBadRequest {
+			t.Errorf("%s: server.down on a reseller's hook: %d", a.Role, code)
+		}
+		if code := change(a, "ticket.created"); code >= 300 {
+			t.Errorf("%s: ticket.created on a reseller's hook: %d", a.Role, code)
+		}
+	}
 }

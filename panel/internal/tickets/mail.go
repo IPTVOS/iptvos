@@ -24,6 +24,9 @@ func Ref(t *store.Ticket) string { return fmt.Sprintf("#%d-%s", t.ID, t.ReplyTok
 // announce tells the other side about a new message (in the background).
 func (s *Service) announce(ctx context.Context, t *store.Ticket, m store.TicketMessage, created bool) {
 	ctx = context.WithoutCancel(ctx)
+	if m.Side == "handler" && !created {
+		s.hooks.Ticket(ctx, "ticket.answered", t)
+	}
 	switch m.Side {
 	case "requester":
 		if t.HandlerID == nil {

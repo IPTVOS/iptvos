@@ -3894,6 +3894,154 @@
             }
           }
         }
+      },
+      "TicketEvent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "event": {
+            "type": "string",
+            "enum": [
+              "ticket.created",
+              "ticket.answered"
+            ]
+          },
+          "created": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "customer",
+                  "escalation"
+                ],
+                "description": "From a customer, or from a reseller to the account above it."
+              },
+              "subject": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "priority": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "account_id": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "The reseller that asked (escalation)."
+              },
+              "handler_id": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "The reseller that answers; null: the team."
+              },
+              "line_id": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      },
+      "ChannelEvent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "event": {
+            "type": "string",
+            "enum": [
+              "channel.down",
+              "channel.up"
+            ]
+          },
+          "created": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "playing",
+                  "off",
+                  "quiet"
+                ],
+                "description": "channel.up only. `playing`: it runs again; `off`: it is not to run any more (stopped, switched off or deleted); `quiet`: no new failure for a day."
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      },
+      "ServerEvent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "event": {
+            "type": "string",
+            "enum": [
+              "server.down",
+              "server.up"
+            ]
+          },
+          "created": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        }
       }
     },
     "responses": {
@@ -4066,6 +4214,126 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/CreditsLowEvent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Received (any 2xx)."
+          }
+        }
+      }
+    },
+    "ticket.created": {
+      "post": {
+        "summary": "ticket.created",
+        "description": "A support ticket was opened, in the panel, the customer area or by e-mail. Sent to everybody who may read the ticket: the team, the account that answers it and those above it, and the account that asked. What was written is not in it. Signed like every webhook: `X-IPTVOS-Signature: sha256=<HMAC-SHA256 of the body with the hook's secret>`.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketEvent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Received (any 2xx)."
+          }
+        }
+      }
+    },
+    "ticket.answered": {
+      "post": {
+        "summary": "ticket.answered",
+        "description": "The side that handles a ticket answered it (not for internal notes). Sent to everybody who may read the ticket: the team, the account that answers it and those above it, and the account that asked. What was written is not in it. Signed like every webhook: `X-IPTVOS-Signature: sha256=<HMAC-SHA256 of the body with the hook's secret>`.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketEvent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Received (any 2xx)."
+          }
+        }
+      }
+    },
+    "channel.down": {
+      "post": {
+        "summary": "channel.down",
+        "description": "A channel is down: sent once per outage, together with the panel's alert, so a short drop sends nothing. The team only. Signed like every webhook: `X-IPTVOS-Signature: sha256=<HMAC-SHA256 of the body with the hook's secret>`.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelEvent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Received (any 2xx)."
+          }
+        }
+      }
+    },
+    "channel.up": {
+      "post": {
+        "summary": "channel.up",
+        "description": "The outage of a channel is over; `reason` says how. The team only. Signed like every webhook: `X-IPTVOS-Signature: sha256=<HMAC-SHA256 of the body with the hook's secret>`.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelEvent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Received (any 2xx)."
+          }
+        }
+      }
+    },
+    "server.down": {
+      "post": {
+        "summary": "server.down",
+        "description": "A stream server has not responded for a good minute, together with the panel's alert. The team only. Signed like every webhook: `X-IPTVOS-Signature: sha256=<HMAC-SHA256 of the body with the hook's secret>`.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServerEvent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Received (any 2xx)."
+          }
+        }
+      }
+    },
+    "server.up": {
+      "post": {
+        "summary": "server.up",
+        "description": "The stream server responds again, or is no longer part of the panel. The team only. Signed like every webhook: `X-IPTVOS-Signature: sha256=<HMAC-SHA256 of the body with the hook's secret>`.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServerEvent"
               }
             }
           }

@@ -26,6 +26,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/alert"
@@ -88,6 +89,7 @@ type Service struct {
 	telegram   string                          // API base, replaced in tests
 	paths      func() (admin, reseller string) // panel access codes for links
 	panelURL   func() string                   // the address the panel is opened under (settings)
+	onHealth   atomic.Pointer[func(key string, args map[string]string, link string)]
 
 	queue chan Event
 	mu    sync.Mutex

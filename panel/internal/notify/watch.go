@@ -149,9 +149,18 @@ func (s *Service) WatchHealth(ctx context.Context, issues func(context.Context) 
 		case <-t.C:
 			for _, ev := range w.step(issues(ctx)) {
 				s.Notify(ev)
+				if f := s.onHealth.Load(); f != nil {
+					(*f)(ev.Key, ev.Args, ev.Link)
+				}
 			}
 		}
 	}
+}
+
+// OnHealth calls f with every event of the health watcher (a problem that
+// lasts, and its end): the API's webhooks.
+func (s *Service) OnHealth(f func(key string, args map[string]string, link string)) {
+	s.onHealth.Store(&f)
 }
 
 // ExpiryConfig is read on every check (settings may change).

@@ -351,6 +351,12 @@ The events:
 | `order.paid` | an order was paid |
 | `order.pending` | a manual order waits for payment |
 | `customer.registered` | a customer registered |
+| `ticket.created` | a support ticket was opened |
+| `ticket.answered` | a support ticket was answered (not for internal notes) |
+| `channel.down` | a channel is down; once per outage, together with the alert, so a short drop sends nothing |
+| `channel.up` | the outage is over; `reason` says how: `playing` (it runs again), `off` (stopped, switched off or deleted) or `quiet` (no new failure for a day) |
+| `server.down` | a stream server does not respond, together with the alert |
+| `server.up` | the stream server responds again, or was removed from the panel |
 
 Every call carries the headers `X-IPTVOS-Event`, `X-IPTVOS-Delivery` and
 `X-IPTVOS-Signature` (HMAC-SHA256 with the secret). If your server does not
@@ -375,7 +381,11 @@ Per webhook there is:
 
 Each account can create up to 20 webhooks. The webhooks of a disabled account
 get no events. A reseller's webhooks get the events of their own
-lines and of the lines below them; the team's webhooks get all events. The team
+lines and of the lines below them, and of the tickets they may read; the team's
+webhooks get all events. The channel and server events are for the team only and
+are not offered to resellers. A staff account gets channel, server and ticket
+events only with the right **Channels**, **Servers** or **Requests & reports**. A ticket
+event holds the subject and the status, not what was written. The team
 also sees the resellers' webhooks in this card, the **Viewer** role does not.
 
 The card loads the list through the **Settings** area. Staff without that right

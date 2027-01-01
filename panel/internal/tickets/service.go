@@ -20,6 +20,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/settings"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/webhooks"
 )
 
 var (
@@ -52,6 +53,7 @@ type Service struct {
 	set       *settings.Service
 	c         *cache.Cache
 	notify    Notifier
+	hooks     *webhooks.Service // ticket.created, ticket.answered (nil: none)
 	publicURL string
 	active    func(ctx context.Context, lineID int64) int
 	tz        func() *time.Location // support hours
@@ -66,6 +68,9 @@ func New(st *store.Store, box *secure.Box, mail *mailer.Mailer, b *i18n.Bundle, 
 	return &Service{st: st, box: box, mail: mail, b: b, log: log, set: set, c: c, publicURL: strings.TrimRight(publicURL, "/"),
 		wake: make(chan struct{}, 1)}
 }
+
+// SetWebhooks sends the tickets' events to the API's webhooks.
+func (s *Service) SetWebhooks(h *webhooks.Service) { s.hooks = h }
 
 // serverName is the panel's name (Settings › General).
 func (s *Service) serverName() string {
@@ -322,6 +327,7 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (*store.T
 	}
 	s.applySLA(ctx, created)
 	s.linkIncident(ctx, created)
+	s.hooks.Ticket(ctx, "ticket.created", created) // before a rule answers it
 	s.runRules(ctx, created, "created", m.Body)
 	if nt, err := s.st.TicketByID(ctx, created.ID); err == nil {
 		created = nt
