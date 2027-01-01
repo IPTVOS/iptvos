@@ -161,6 +161,37 @@ func (s *Store) SetAccountGroup(ctx context.Context, id int64, group int) error 
 	return s.exec1(ctx, `UPDATE admins SET group_id = $2, updated_at = now() WHERE id = $1 AND role = 'reseller'`, id, group)
 }
 
+// ErrHasPlan: an account with an unlimited plan of its own is at the top of
+// its tree.
+var ErrHasPlan = errors.New("the account has an unlimited plan of its own")
+
+// MoveAccount puts a reseller account, with everything below it, under
+// another one (nil: the top). The prices the account above had set for it
+// go. ErrInvalid: under itself or an account below it, or under no reseller;
+// ErrHasPlan: it has a plan and would no longer be at the top.
+func (s *Store) MoveAccount(ctx context.Context, id int64, parent *int64) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		// no plan begins meanwhile (StartPlan books on this row)
+		var plan, same bool
+		err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM account_plans p WHERE p.account_id = a.id), a.parent_id IS NOT DISTINCT FROM $2::bigint
+			FROM admins a WHERE a.id = $1 AND a.role = 'reseller' FOR UPDATE OF a`, id, parent).Scan(&plan, &same)
+		if err != nil {
+			return mapErr(err)
+		}
+		if same {
+			return nil
+		}
+		if plan && parent != nil {
+			return ErrHasPlan
+		}
+		if _, err := tx.Exec(ctx, `UPDATE admins SET parent_id = $2, updated_at = now() WHERE id = $1`, id, parent); err != nil {
+			return mapErr(err)
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM reseller_prices WHERE account_id = $1`, id)
+		return err
+	})
+}
+
 // SetRightsOverride replaces the rights an account overrides (only the keys in o).
 func (s *Store) SetRightsOverride(ctx context.Context, id int64, o map[string]json.RawMessage) error {
 	if o == nil {

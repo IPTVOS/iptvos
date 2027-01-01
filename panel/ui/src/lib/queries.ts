@@ -332,10 +332,10 @@ export function useCreateAccount() {
 export function useAccountAction() {
   const invalidate = useInvalidate('accounts', 'me', 'credit-log', 'users');
   return useMutation({
-    mutationFn: ({ id, action, body }: { id: number; action: 'patch' | 'delete' | 'reset-2fa' | 'invite' | 'credits'; body?: unknown }) =>
+    mutationFn: ({ id, action, body }: { id: number; action: 'patch' | 'delete' | 'reset-2fa' | 'invite' | 'credits' | 'parent'; body?: unknown }) =>
       action === 'patch' ? api('PATCH', `/api/admin/accounts/${id}`, body)
         : action === 'delete' ? api('DELETE', `/api/admin/accounts/${id}`)
-          : api('POST', `/api/admin/accounts/${id}/${action}`, body),
+          : api(action === 'parent' ? 'PUT' : 'POST', `/api/admin/accounts/${id}/${action}`, body),
     onSuccess: invalidate,
   });
 }

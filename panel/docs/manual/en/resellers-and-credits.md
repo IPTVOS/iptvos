@@ -209,8 +209,20 @@ The form has no starting balance. You book credits afterwards (step 4).
 
 In practice `muster-media` usually creates `kanalwerk` itself in its reseller
 panel (**Sub-Resellers › New sub-reseller**), in one of its sub-reseller groups.
-You do not have to do it for it. An account can only be placed below another
-when it is created; it cannot be moved to another account above later.
+You do not have to do it for it.
+
+### Move an account
+
+**Actions › Move** puts a reseller below another account or at the top level
+(**None (top level)**). Only the team can do this. The accounts below it, its
+lines and its credits move along, and its group stays.
+
+- The prices set for the account are deleted. It pays the package's credits
+  until you or the new account above set new ones.
+- Permissions, brand and DNS that come from above change at once, and so does a
+  pause of all lines.
+- An account with an unlimited plan of its own stays at the top level. End the
+  plan first. Below an account with a plan, its lines cost no credits.
 
 ### Resellers who register themselves
 

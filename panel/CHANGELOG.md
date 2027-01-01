@@ -11,6 +11,7 @@
 - **Busy servers:** a warning on the server's page and the dashboard when its processor or memory stays above 90 % for ten minutes. Under the charts of the last 24 hours the page says whether the server has room or what is tight.
 - **Watch history of a line:** the line's **Actions** menu shows which channels, movies and episodes it watched, when and for how long. Off until you turn on **Record** under **Settings › Data & logs**; kept for 7 days unless you change it, without IP addresses and adult content.
 - **Maintenance video:** while announced maintenance runs, viewers of a channel that does not play see a short video about it (**Settings → Streaming → Status videos**).
+- **Move a reseller:** **Actions → Move** under **Resellers** puts an account below another one or at the top level, with the accounts below it, its lines and its credits. The prices set for it are deleted; permissions, brand and DNS that come from above change at once. Also `PUT /api/admin/accounts/{id}/parent`.
 
 ### Fixed
 - **Logo library:** logos with a percent sign in their name can be used.

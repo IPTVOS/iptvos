@@ -34,6 +34,7 @@ func (s *Service) registerResellerGroups(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/reseller-groups/creatable", s.ProtectAny(s.creatableGroups))
 	mux.HandleFunc("GET /api/admin/accounts/{id}/permissions", s.ProtectAny(s.accountRights))
 	mux.HandleFunc("PUT /api/admin/accounts/{id}/permissions", s.ProtectAny(s.setAccountRights))
+	mux.HandleFunc("PUT /api/admin/accounts/{id}/parent", s.ProtectAny(s.moveAccount))
 	mux.HandleFunc("GET /api/admin/accounts/{id}/prices", s.ProtectAny(s.accountPrices))
 	mux.HandleFunc("PUT /api/admin/accounts/{id}/prices", s.ProtectAny(s.setAccountPrices))
 }
@@ -455,6 +456,65 @@ func (s *Service) setAccountRights(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, body)
+}
+
+// moveAccount: PUT …/accounts/{id}/parent {parent_id} (null: top level), the
+// team only. The accounts below it, its lines and its credits stay its own.
+func (s *Service) moveAccount(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.resellerTarget(w, r, false)
+	if !ok {
+		return
+	}
+	p := PrincipalFrom(r.Context())
+	if !p.IsStaff() {
+		s.fail(w, r, http.StatusForbidden, "error.insufficient_role")
+		return
+	}
+	var in struct {
+		ParentID json.RawMessage `json:"parent_id"`
+	}
+	var parent *int64
+	if !decode(w, r, &in) || in.ParentID == nil || json.Unmarshal(in.ParentID, &parent) != nil {
+		s.fail(w, r, http.StatusBadRequest, "error.bad_request", "detail", "parent_id: an account or null")
+		return
+	}
+	ctx, above := r.Context(), "–"
+	if parent != nil {
+		up, err := s.st.AdminByID(ctx, *parent)
+		if err != nil || !store.IsResellerRole(up.Role) {
+			s.fail(w, r, http.StatusBadRequest, "error.parent_required")
+			return
+		}
+		above = up.Username
+	}
+	err := s.st.MoveAccount(ctx, a.ID, parent)
+	switch {
+	case errors.Is(err, store.ErrHasPlan):
+		s.fail(w, r, http.StatusConflict, "error.move_has_plan")
+		return
+	case errors.Is(err, store.ErrInvalid):
+		s.fail(w, r, http.StatusConflict, "error.move_below_itself")
+		return
+	case errors.Is(err, store.ErrNotFound):
+		s.fail(w, r, http.StatusNotFound, "error.not_found")
+		return
+	case err != nil:
+		s.internal(w, r, err)
+		return
+	}
+	if s.brands != nil {
+		s.brands.Invalidate() // brand and domain come from above
+	}
+	if s.linesPaused != nil {
+		s.linesPaused(ctx) // so do a pause and a suspended plan
+	}
+	s.log.Info("log.account_moved", "user", a.Username, "parent", above, "by", inviterName(p))
+	updated, err := s.st.AdminByID(ctx, a.ID)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, view(p, updated))
 }
 
 // ---- prices (K-245) ------------------------------------------------------------
