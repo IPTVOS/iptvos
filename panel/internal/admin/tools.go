@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
@@ -78,6 +79,13 @@ func lineTool(key string) store.LineTool {
 		return t
 	}
 	return ""
+}
+
+// mayDeleteLines: the caller may write lines (a staff account's right, an API
+// key's scope), which a tool that deletes lines needs besides this page's right.
+func mayDeleteLines(r *http.Request) bool {
+	p := principal(r)
+	return p.Writes("lines") && p.KeyMay(adminauth.ScopeLinesWrite)
 }
 
 // toolCounts holds the counts of the tools that delete lines: each asks the
@@ -170,7 +178,7 @@ func (h *Handler) listTools(w http.ResponseWriter, r *http.Request) {
 		}
 		var err error
 		if lineTool(t.Key) != "" {
-			t.NoRight = !principal(r).Writes("lines")
+			t.NoRight = !mayDeleteLines(r)
 			t.Count, t.Pending, err = h.toolCounts.count(t.Key+"/"+strconv.Itoa(days), func() (int, error) {
 				ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
 				defer cancel()
@@ -315,8 +323,10 @@ func (h *Handler) toolTargets(ctx context.Context, key string, days int, at time
 func (h *Handler) runTool(w http.ResponseWriter, r *http.Request) {
 	key := r.PathValue("key")
 	known := false
+	hasDays := false
 	for _, t := range toolOrder {
 		known = known || t.Key == key
+		hasDays = hasDays || t.Key == key && t.Days
 	}
 	if !known {
 		http.NotFound(w, r)
@@ -329,7 +339,7 @@ func (h *Handler) runTool(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = decode(w, r, &in)
 	days := toolDays
-	if in.Days != nil {
+	if in.Days != nil && hasDays {
 		if days = *in.Days; days < toolMinDays(key) || days > 3650 {
 			httpx.Error(w, r, h.b, http.StatusBadRequest, "error.tool_days", "n", strconv.Itoa(toolMinDays(key)))
 			return
@@ -338,7 +348,7 @@ func (h *Handler) runTool(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	at := time.Now()
 	if lineTool(key) != "" {
-		if !principal(r).Writes("lines") {
+		if !mayDeleteLines(r) {
 			httpx.Error(w, r, h.b, http.StatusForbidden, "error.insufficient_role")
 			return
 		}
@@ -433,7 +443,9 @@ func (h *Handler) runTool(w http.ResponseWriter, r *http.Request) {
 		}
 		// the log names the lines: the request only says which tool ran
 		details, _ := json.Marshal(map[string]any{"tool": key, "days": days, "deleted": done, "lines": names, "more": done - len(names)})
-		h.guard.Audit(r, store.AuditEntry{Action: "tools.lines_deleted", TargetType: "tools", TargetID: key, TargetName: key, Status: http.StatusOK, Details: details})
+		if h.guard != nil {
+			h.guard.Audit(r, store.AuditEntry{Action: "tools.lines_deleted", TargetType: "tools", TargetID: key, TargetName: key, Status: http.StatusOK, Details: details})
+		}
 		h.toolCounts.forget()
 	case "reset_isp_locks":
 		for _, id := range ids {
