@@ -5,6 +5,8 @@
 ### Check after the update
 - **Free trials in a reseller's storefront count towards the reseller's test lines**: per day and at the same time, as set for the account, its group or under **Settings › General** (5 a day and 20 at the same time unless you changed it). Raise the numbers where a shop hands out more.
 - **Update your stream servers** (**Servers → Update agent**): several of the fixes below come with their new version.
+- **Figures of your resellers** rise where lines are created or extended without a charge, and credits used rise where unlimited plans are charged: both were left out before.
+- **11Pay:** orders open for more than 30 days are checked once more and closed within about an hour.
 
 ### Added
 - **Renewal reminders for test lines** can be set: from which length on a test gets the e-mail (24 hours unless you change it), all or none. A test is reminded once half of its time is over, not right after it began.
@@ -19,6 +21,7 @@
 - **Content languages:** Portuguese (Brazil), Spanish (Mexico) and French (Canada).
 - **Web players on other websites** can play your lines: the player addresses allow requests from any origin.
 - **Search (Ctrl K / ⌘ K)** also finds lines by MAC address, notes and the customer's e-mail.
+- **Customers:** the list has pages, and its search and sorting cover all accounts. `GET /api/admin/customers` takes `page`, `per_page`, `q`, `sort` and `dir`; without `page` it answers as before.
 
 ### Changed
 - **Free trials** of a reseller's storefront keep to the reseller's limits for test lines, and are not offered when it may make none. Trials of your own storefronts have no limit, as before.
@@ -28,6 +31,11 @@
 - **Newsletter:** while the number of recipients is loading or could not be read, the page says so instead of showing 0.
 - **Lines:** the list, its search and its counts are loaded a page at a time, so it opens at once on panels with many thousand lines. **Select all** selects every line the filters match.
 - **Playlists:** entries ending in `.mkv`, `.mp4`, `.avi` or `.m4v` are imported as films, unless the playlist calls them a channel. Channels already made from such files stay channels. A group's remembered choices may have to be made once more at the next import.
+- **Owner of a line:** for a customer choose **A customer …**, then search by e-mail or name.
+- **Reseller reports** also count lines created and extended without a charge, test lines included. This counts from this update on.
+- **TMDB:** a title is only matched when its name is similar or its year is at most one year off. Otherwise it stays without a match, where you can choose one. Titles already matched stay as they are.
+- **11Pay:** an order still open after 72 hours is checked every hour. After 30 days without a payment it is closed, and its coupon and reward balance are free again.
+- **Dashboard, tools, live connections** and the API's statistics no longer load every line to count them.
 
 ### Fixed
 - **Channels that broke off every few seconds** although the source was fine: sources that send several seconds at once and then pause are played through. Before, each pause counted as a failure and the source was opened again and again. **Update your stream servers** for this and the next four points.
@@ -53,6 +61,16 @@
 - **Episode names** such as `T01E05`, "2. Staffel 5. Folge" and, in series groups, `Show E05` are recognised; a TMDB tag in a series' name is used.
 - **Playlists:** groups given by `#EXTGRP` and values in single quotes are read.
 - **MAG boxes:** a channel in several categories stands once in the list of all channels and in the favorites.
+- **Customers** beyond the newest 5,000 can be found and chosen as a line's owner, and a ticket can name a channel beyond the first 5,000.
+- **The daily channel report** keeps its day until it is sent: when the mail server refuses it or the panel restarts, it is tried again every 30 minutes.
+- **Webhooks:** lines deleted by a cleanup tool send `line.deleted`; lines disabled for account sharing send `line.updated` and `line.suspended`.
+- **Title sync** tries a failed download again after 30 minutes.
+- **Credits used** are the same on every page, the fee of an unlimited plan included.
+- **VOD overview:** titles are counted on their day in the panel's time zone.
+- **Lines bought in the shop** have the customer's language.
+- **New lines** are saved together with their PIN, network rules and VOD mode, or not at all.
+- **Referral rewards** go to the order that was paid first.
+- **Orders with nothing to pay** need no payment method.
 
 ## [2.0.6] - 2027-01-01
 
