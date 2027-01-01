@@ -253,8 +253,8 @@ The list shows `muster-kunde` in red with 70 points:
 ## 4. Stream health
 
 Under **Settings › Streaming** is the **Stream health** card: "Watches the
-channels without extra connections: running channels count as working, failed
-starts are counted."
+channels: running ones count as working, failed starts are counted. Neither
+uses an extra connection."
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -262,10 +262,32 @@ starts are counted."
 | **Time window** | last 6 h | 1 to 48 hours |
 | **Check duration** | 15 s | How long **Check source** may take at most. A provider connection is in use for that long. |
 
-The panel checks no source on its own, since every check would use a provider
-connection. It only evaluates what is running anyway. You check a
-channel nobody watches one by one with **Check source** (chapter
-[Live Streams](./live-streams.md)).
+| **Check channels nobody watches** | Off | After how long without a sign of life a channel is checked, see below |
+
+The panel opens no source on its own as long as **Check channels nobody
+watches** is off: it only evaluates what is running anyway. You check a single
+channel with **Check source** (chapter [Live Streams](./live-streams.md)).
+
+### Check channels nobody watches
+
+Channels start when a viewer opens them. One that nobody has opened for days may
+have stopped working without anyone noticing. With this setting the panel starts
+a channel that has neither played nor been checked for the chosen time (6 hours
+to 7 days) on its stream server, as for a viewer, and stops it once it plays or
+all its sources have failed. That takes a few seconds, at most 40.
+
+- A channel without a working source shows **Source down** in the list of live
+  streams, as after **Check source**; one that works stays **Waiting**. The reason
+  is in the channel's start history.
+- A provider is only used while it has at least two connections free, one for
+  the check and one for a viewer who comes meanwhile. A provider with one
+  connection is never checked.
+- At most four channels are checked at a time and one per provider. With many
+  channels a round takes hours: 1,000 channels of one provider take about two
+  hours or more.
+- **Direct stream** and custom channels are left out.
+- Channels that stopped working come in one notification, at most every six
+  hours. A check raises no alarm and opens no incident for a single channel.
 
 ### What the panel detects
 

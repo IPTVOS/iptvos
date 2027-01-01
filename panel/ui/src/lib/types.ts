@@ -750,6 +750,7 @@ export interface SettingsValues {
   title_sync_hours: number; // 0 = off
   health_window_hours: number;
   health_unstable_fails: number;
+  health_check_hours: number; // 0 = off
   stream_ts_output: 'ts' | 'hls';
   retain_audit_days: number;
   credit_refund_minutes: number;

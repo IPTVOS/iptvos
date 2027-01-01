@@ -264,19 +264,42 @@ Die Liste zeigt `muster-kunde` rot mit 70 Punkten:
 ## 4. Stream-Zustand
 
 Unter **Einstellungen › Streaming** steht die Karte **Stream-Zustand**:
-„Überwacht die Kanäle ohne zusätzliche Verbindungen: Laufende Kanäle gelten als
-funktionierend, fehlgeschlagene Starts werden gezählt.“
+„Überwacht die Kanäle: Laufende gelten als funktionierend, fehlgeschlagene Starts
+werden gezählt. Beides braucht keine zusätzliche Verbindung.“
 
 | Feld | Vorgabe | Bedeutung |
 |---|---|---|
 | **Instabil ab … Ausfällen** | 10 | „Ausfälle (Neustarts) innerhalb des Zeitfensters; du bekommst eine Benachrichtigung.“ |
 | **Zeitfenster** | letzte 6 h | 1 bis 48 Stunden |
 | **Prüfdauer** | 15 s | Wie lange **Quelle prüfen** höchstens dauert. So lange ist eine Provider-Verbindung belegt. |
+| **Kanäle prüfen, die niemand schaut** | Aus | Nach wie langer Zeit ohne Lebenszeichen ein Kanal geprüft wird, siehe unten |
 
-Von selbst prüft das Panel keine Quelle, denn jede Prüfung würde eine
-Provider-Verbindung belegen. Es wertet nur aus, was ohnehin läuft. Einen
-Kanal, den niemand schaut, prüfst du einzeln mit **Quelle prüfen**
-(Kapitel [Live-Streams](./live-streams.md)).
+Solange **Kanäle prüfen, die niemand schaut** aus ist, öffnet das Panel von
+selbst keine Quelle: Es wertet nur aus, was ohnehin läuft. Einen einzelnen Kanal
+prüfst du mit **Quelle prüfen** (Kapitel [Live-Streams](./live-streams.md)).
+
+### Kanäle prüfen, die niemand schaut
+
+Kanäle starten, wenn ein Zuschauer sie öffnet. Einer, den tagelang niemand
+geöffnet hat, kann ausgefallen sein, ohne dass es jemand merkt. Mit dieser
+Einstellung startet das Panel einen Kanal, der in der gewählten Zeit (6 Stunden
+bis 7 Tage) weder lief noch geprüft wurde, auf seinem Stream-Server wie für einen
+Zuschauer und stoppt ihn, sobald er läuft oder alle Quellen ausgefallen sind. Das
+dauert ein paar Sekunden, höchstens 40.
+
+- Ein Kanal ohne funktionierende Quelle steht in der Liste der Live-Streams als
+  **Quelle ausgefallen**, wie nach **Quelle prüfen**; einer, der läuft, bleibt auf
+  **Wartet**. Der Grund steht im Startverlauf des Kanals.
+- Ein Provider wird nur benutzt, solange er mindestens zwei Verbindungen frei
+  hat: eine für die Prüfung und eine für einen Zuschauer, der währenddessen
+  kommt. Ein Provider mit einer Verbindung wird nie geprüft.
+- Höchstens vier Kanäle werden gleichzeitig geprüft, je Provider einer. Bei
+  vielen Kanälen dauert eine Runde Stunden: 1.000 Kanäle eines Providers
+  brauchen etwa zwei Stunden oder mehr.
+- **Direct-Stream-** und eigene Kanäle bleiben außen vor.
+- Kanäle, die nicht mehr laufen, kommen in einer Benachrichtigung, höchstens
+  alle sechs Stunden. Eine Prüfung löst für einen einzelnen Kanal weder Alarm
+  noch Vorfall aus.
 
 ### Was das Panel erkennt
 

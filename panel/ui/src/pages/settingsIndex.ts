@@ -49,6 +49,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   {s: 'streaming', l: 'admin.health_title'},
   {s: 'streaming', l: 'admin.health_unstable_after', k: 'health_unstable_fails'},
   {s: 'streaming', l: 'admin.health_window', k: 'health_window_hours'},
+  {s: 'streaming', l: 'admin.health_check', k: 'health_check_hours'},
   {s: 'streaming', l: 'admin.check_duration', k: 'stream_check_seconds'},
   {s: 'streaming', l: 'admin.title_history'},
   {s: 'streaming', l: 'admin.title_sync'},

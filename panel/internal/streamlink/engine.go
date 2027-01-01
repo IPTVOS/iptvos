@@ -269,16 +269,17 @@ type Engine struct {
 	// providers, the connections their lines have open elsewhere, the
 	// slots the servers hold, each channel's last account per provider,
 	// the sources the servers got per channel, since when slots are counted
-	pools     map[int64]*provPool
-	elsewhere map[int64]int
-	slots     map[slotKey]*poolSlot
-	titleAcct map[slotKey]lastAcct  // the account a title was read with last (pooltitles.go)
-	released  map[slotKey]time.Time // slots given back lately (a report built before must not bring them back)
-	slotAcct  map[string]int64
-	chanSrc   map[string][]uplink.Source
-	chanRows  map[string][]int       // where chanSrc's sources stand in the channel's list, when some are left out (sources.go)
-	chanFirst map[string]chanSources // the lists of agents before backupsProtocol (sources.go)
-	poolSince time.Time
+	pools      map[int64]*provPool
+	elsewhere  map[int64]int
+	slots      map[slotKey]*poolSlot
+	titleAcct  map[slotKey]lastAcct  // the account a title was read with last (pooltitles.go)
+	released   map[slotKey]time.Time // slots given back lately (a report built before must not bring them back)
+	slotAcct   map[string]int64
+	chanSrc    map[string][]uplink.Source
+	idleChecks map[string]time.Time   // channels a check runs, until when (idlecheck.go)
+	chanRows   map[string][]int       // where chanSrc's sources stand in the channel's list, when some are left out (sources.go)
+	chanFirst  map[string]chanSources // the lists of agents before backupsProtocol (sources.go)
+	poolSince  time.Time
 
 	// the admin views (#82): kicked sessions, the start history and health
 	// events waiting for the main loop, the statistics' minute (views.go,

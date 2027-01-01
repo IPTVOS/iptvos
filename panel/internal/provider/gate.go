@@ -137,6 +137,24 @@ func (s *Gate) ReserveCheck(ctx context.Context, p *store.Provider) (release fun
 	return release, wait, nil
 }
 
+// Room is how many connections the panel may still open on provider id, as
+// ReserveCheck counts (limited false: no limit).
+func (s *Gate) Room(ctx context.Context, id int64) (free int, limited bool, err error) {
+	p, err := s.st.ProviderByID(ctx, id)
+	if err != nil {
+		return 0, false, err
+	}
+	limit, limited := s.limitFor(ctx, p)
+	if !limited {
+		return 0, false, nil
+	}
+	running, err := s.Running(ctx)
+	if err != nil {
+		return 0, true, err
+	}
+	return max(limit-len(running[id])-s.titlesOf(id), 0), true, nil
+}
+
 // Running returns, per provider, the slugs of the live channels running
 // on the stream servers; a channel on a backup source counts against that
 // source's provider (none: not at all).
