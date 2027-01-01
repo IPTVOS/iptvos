@@ -18,6 +18,19 @@
 // the connection (an encoder restart: the next connection starts the clock
 // again); /jump/<n>.ts moves its clock one hour ahead inside the connection.
 //
+// Damaged and protected sources (tstest.Faults), for the readers' handling of
+// them: /torn/<n>.ts cuts a packet short in the middle of a write and
+// /flip/<n>.ts sends one without its sync byte, each about every two seconds;
+// /wide192/<n>.ts and /wide204/<n>.ts send 192- and 204-byte packets;
+// /cookie/<n>.ts sets a cookie and redirects to /cookied/<n>.ts, which
+// answers 403 without it; /empty/<n>.ts answers 200 without a byte. As HLS,
+// with addresses that run out after -token-ttl (403 from then on):
+// /token/<n>/master.m3u8 (the master playlist issues the token of the media
+// playlist and its segments; with ?audio=1 the sound is a rendition of its
+// own) and /token/<n>/index.m3u8 (a media playlist without a master, every
+// answer of which issues a new token for its segments). These routes write
+// no events.
+//
 // GET /events?since=<seq> lists what happened (connect, close, silent, end,
 // jump) per channel with the wall clock, for the bench collector to match the
 // agent's stall detection and recovery against.
@@ -47,6 +60,7 @@ func main() {
 	tlsListen := flag.String("tls-listen", "", "also serve over HTTPS on this address")
 	tlsDir := flag.String("tls-dir", "", "with -tls-listen: directory for the generated cert.pem")
 	tlsHosts := flag.String("tls-hosts", "127.0.0.1,localhost", "with -tls-listen: names and addresses of the certificate")
+	tokenTTL := flag.Duration("token-ttl", 20*time.Second, "how long an address of the /token routes is good")
 	flag.Parse()
 
 	frame := *kbps * 1000 / 8 / 25 // bytes per frame at 25 fps
@@ -58,13 +72,7 @@ func main() {
 			return &tstest.Gen{Base: int64(n) * 1_000_000, KeySize: frame * 3, FrameSize: frame * 22 / 24}
 		},
 	}
-	mux := http.NewServeMux()
-	for _, m := range []string{"ch", "short", "stall", "silent", "restart", "jump"} {
-		mux.HandleFunc("GET /"+m+"/{n}", s.route(m))
-	}
-	mux.HandleFunc("GET /dead/{n}", http.NotFound)
-	mux.HandleFunc("GET /flaky/{n}", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) })
-	mux.HandleFunc("GET /events", s.events.serve)
+	mux := s.routes(*tokenTTL)
 	if *tlsListen != "" {
 		cfg, err := selfSigned(strings.Split(*tlsHosts, ","), *tlsDir)
 		if err != nil {
@@ -76,6 +84,19 @@ func main() {
 	}
 	log.Printf("test sources on %s (%d channels, ~%d kbit/s)", *listen, *channels, *kbps)
 	log.Fatal(http.ListenAndServe(*listen, mux))
+}
+
+// routes are the tool's routes.
+func (s *server) routes(tokenTTL time.Duration) *http.ServeMux {
+	mux := http.NewServeMux()
+	for _, m := range []string{"ch", "short", "stall", "silent", "restart", "jump"} {
+		mux.HandleFunc("GET /"+m+"/{n}", s.route(m))
+	}
+	mux.HandleFunc("GET /dead/{n}", http.NotFound)
+	mux.HandleFunc("GET /flaky/{n}", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) })
+	mux.HandleFunc("GET /events", s.events.serve)
+	(&tstest.Faults{Gen: s.gen, TokenTTL: tokenTTL}).Register(mux)
+	return mux
 }
 
 type server struct {
