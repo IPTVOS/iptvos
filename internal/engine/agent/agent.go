@@ -194,6 +194,7 @@ type Agent struct {
 	pushWant     atomic.Pointer[[]uplink.PushTarget]
 	pushP        atomic.Pointer[pusher]   // nil before StartPushes: channels sent to other platforms (push.go)
 	recP         atomic.Pointer[recorder] // the recording (timeshift.go); swapped after a failed upgrade
+	keep         keeper                   // the channels that keep running (keep.go)
 	meter        meter                    // the reports' channel detail (report_detail.go)
 	prov         providerState            // provider connections and Main's shares (providers.go)
 	slots        slotState                // provider connections from Main's account pool (slots.go)

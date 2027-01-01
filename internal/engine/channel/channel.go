@@ -64,6 +64,9 @@ type Config struct {
 	// Fingerprint: every viewer's output carries its line's invisible mark
 	// (LB mode, #108; the agent's business, not the channel's).
 	Fingerprint bool `json:"fingerprint,omitempty"`
+	// KeepRunning: the agent starts the channel and keeps it running without a
+	// viewer (keep.go of the agent; the channel itself does not use it).
+	KeepRunning bool `json:"keep_running,omitempty"`
 
 	record.Settings // recording, catch-up and Minute Delay (phase 5)
 	Options         // the settings of plan §8 (#102, options.go)

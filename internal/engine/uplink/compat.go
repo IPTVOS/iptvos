@@ -92,7 +92,8 @@ import "time"
 // Version 28 adds VODImport.Record: a part of a channel's recording becomes a
 // library file. MsgPushes and Report.Pushes: channels sent on to other
 // platforms. Playout.Zone: 24/7 channels with titles at fixed times.
-// Channel.Transcode (an older agent passes the channel on as it is). Main
+// Channel.Transcode (an older agent passes the channel on as it is).
+// Channel.KeepRunning (an older agent starts the channel on demand). Main
 // asks only agents of 28 for these.
 const ProtocolVersion = 28
 
