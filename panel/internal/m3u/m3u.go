@@ -12,6 +12,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -42,7 +43,27 @@ const maxHeaderBytes = 512
 // ErrTooLarge: the playlist is larger than MaxPlaylistBytes.
 var ErrTooLarge = fmt.Errorf("the playlist is larger than %d MB – nothing was imported", MaxPlaylistBytes>>20)
 
-var attrRe = regexp.MustCompile(`([a-zA-Z0-9_-]+)="([^"]*)"`)
+var attrRe = regexp.MustCompile(`([a-zA-Z0-9_-]+)=(?:"([^"]*)"|'(.*?)'(?:[\s,]|$))`)
+
+// attrs reads the attributes of a #EXTINF or #EXTM3U line, their names in
+// lower case. Values are in double or single quotes.
+func attrs(line string) [][2]string {
+	var out [][2]string
+	for _, m := range attrRe.FindAllStringSubmatch(line, -1) {
+		out = append(out, [2]string{strings.ToLower(m[1]), m[2] + m[3]}) // one of the two is empty
+	}
+	return out
+}
+
+// filmExt are the endings of files: an entry with one is a film, no channel
+// (a .ts may be either and stays a channel).
+var filmExt = map[string]bool{".mkv": true, ".mp4": true, ".avi": true, ".m4v": true}
+
+// isFile tells whether the address names a film file.
+func isFile(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && filmExt[strings.ToLower(path.Ext(u.Path))]
+}
 
 // Result is a parsed playlist and what was left out of it.
 type Result struct {
@@ -144,7 +165,8 @@ func readLine(br *bufio.Reader) (line string, long bool, err error) {
 }
 
 // Parse reads an extended M3U playlist (#EXTINF with tvg-* / group-title
-// attributes). Per-channel request headers (#EXTVLCOPT http-user-agent /
+// attributes; #EXTGRP names the group of an entry without group-title).
+// Per-channel request headers (#EXTVLCOPT http-user-agent /
 // http-referrer, #EXTHTTP, #KODIPROP stream headers, a "|User-Agent=…" URL
 // suffix) are kept on the entry. A playlist over MaxPlaylistBytes fails with
 // ErrTooLarge.
@@ -152,7 +174,9 @@ func Parse(r io.Reader) (Result, error) {
 	br := bufio.NewReaderSize(&capReader{r: r, n: MaxPlaylistBytes}, 64<<10)
 	var res Result
 	var cur *store.ImportEntry
-	var hdr headers // options seen since the last URL (some lists put them before #EXTINF)
+	var group string // the #EXTGRP of the entry
+	live := false    // its tvg-type says it is a channel
+	var hdr headers  // options seen since the last URL (some lists put them before #EXTINF)
 	for {
 		raw, long, err := readLine(br)
 		if err == io.EOF {
@@ -163,7 +187,7 @@ func Parse(r io.Reader) (Result, error) {
 		}
 		if long {
 			res.LongLines++
-			cur, hdr = nil, headers{}
+			cur, hdr, group = nil, headers{}, ""
 			continue
 		}
 		line := cleanLine(decodeLine(raw))
@@ -173,33 +197,36 @@ func Parse(r io.Reader) (Result, error) {
 		case strings.HasPrefix(line, "#EXTINF"):
 			e := store.ImportEntry{}
 			head, name := splitExtinf(line)
-			for _, m := range attrRe.FindAllStringSubmatch(head, -1) {
-				switch strings.ToLower(m[1]) {
+			live = false
+			for _, m := range attrs(head) {
+				switch m[0] {
 				case "tvg-name":
 					if e.Name == "" {
-						e.Name = m[2]
+						e.Name = m[1]
 					}
 				case "tvg-logo":
-					e.Logo = m[2]
+					e.Logo = m[1]
 				case "tvg-id":
-					e.TvgID = m[2]
+					e.TvgID = m[1]
 				case "group-title":
-					e.Group = m[2]
+					e.Group = m[1]
 				case "tvg-type":
-					switch strings.ToLower(strings.TrimSpace(m[2])) {
+					switch strings.ToLower(strings.TrimSpace(m[1])) {
+					case "live", "stream", "channel", "radio":
+						live = true
 					case "movie", "movies", "vod":
 						e.Kind = "movie"
 					case "series", "serie", "episode":
 						e.Kind = "series"
 					}
 				case "catchup-days", "tvg-rec", "timeshift":
-					if d := atoi(m[2]); d > e.CatchupDays {
+					if d := atoi(m[1]); d > e.CatchupDays {
 						e.CatchupDays = min(d, maxCatchupDays)
 					}
 				case "tvg-shift":
-					e.EPGShift = shiftMinutes(m[2])
+					e.EPGShift = shiftMinutes(m[1])
 				case "tvg-chno":
-					if n := atoi(m[2]); n > 0 && n < 1_000_000 {
+					if n := atoi(m[1]); n > 0 && n < 1_000_000 {
 						e.ChNo = n
 					}
 				}
@@ -209,16 +236,18 @@ func Parse(r io.Reader) (Result, error) {
 			}
 			cur = &e
 		case hdr.directive(line):
+		case strings.HasPrefix(line, "#EXTGRP:"):
+			group = strings.TrimSpace(line[len("#EXTGRP:"):])
 		case line == "" || strings.HasPrefix(line, "#"):
-			// other directives (#EXTM3U, #EXTGRP, #EXT-X-…) are ignored
+			// other directives (#EXT-X-…) are ignored
 		case cur == nil:
-			hdr = headers{} // a URL without #EXTINF
+			hdr, group = headers{}, "" // a URL without #EXTINF
 		default:
 			u, suffix := splitURLHeaders(line)
 			hdr.pipe(suffix)
 			if !store.ValidSourceURL(u) {
 				res.Rejected++ // not a stream protocol (file:, pipe:, …): left out
-				cur, hdr = nil, headers{}
+				cur, hdr, group = nil, headers{}, ""
 				continue
 			}
 			cur.URL = u
@@ -226,14 +255,17 @@ func Parse(r io.Reader) (Result, error) {
 			cur.Name = truncate(strings.TrimSpace(cur.Name), maxNameBytes)
 			cur.Group = strings.TrimSpace(cur.Group)
 			if cur.Group == "" {
+				cur.Group = group
+			}
+			if cur.Group == "" {
 				cur.Group = "Uncategorized"
 			}
 			cur.Type = "live"
-			if p := strings.ToLower(u); cur.Kind != "" || strings.Contains(p, "/movie/") || strings.Contains(p, "/series/") {
+			if p := strings.ToLower(u); cur.Kind != "" || strings.Contains(p, "/movie/") || strings.Contains(p, "/series/") || !live && isFile(u) {
 				cur.Type = "vod"
 			}
 			res.Entries = append(res.Entries, *cur)
-			cur, hdr = nil, headers{}
+			cur, hdr, group = nil, headers{}, ""
 		}
 	}
 	return res, nil
@@ -263,11 +295,11 @@ func shiftMinutes(s string) int {
 // appendGuides adds the guide URLs of an #EXTM3U header (comma-separated in
 // x-tvg-url / url-tvg) that are not there yet.
 func appendGuides(out []string, line string) []string {
-	for _, m := range attrRe.FindAllStringSubmatch(line, -1) {
-		if k := strings.ToLower(m[1]); k != "x-tvg-url" && k != "url-tvg" {
+	for _, m := range attrs(line) {
+		if k := m[0]; k != "x-tvg-url" && k != "url-tvg" {
 			continue
 		}
-		for _, u := range strings.Split(m[2], ",") {
+		for _, u := range strings.Split(m[1], ",") {
 			u = strings.TrimSpace(u)
 			p, err := url.Parse(u)
 			if err != nil || (p.Scheme != "http" && p.Scheme != "https") || p.Host == "" || len(u) > 2048 || slices.Contains(out, u) || len(out) >= 10 {
@@ -360,16 +392,25 @@ func splitURLHeaders(line string) (string, string) {
 	return line, ""
 }
 
+var singleQuoted = regexp.MustCompile(`^='.*?'(?:[\s,]|$)`)
+
 // splitExtinf splits "#EXTINF:-1 attr="x, y" ...,Display Name" at the first
-// comma outside quotes.
+// comma outside quotes. A single quote counts only around a whole value
+// (attr='x, y'): a name may have an apostrophe.
 func splitExtinf(line string) (head, name string) {
-	inQuote := false
+	inQuote, skip := false, 0
 	for i, r := range line {
 		switch r {
 		case '"':
-			inQuote = !inQuote
+			if i >= skip {
+				inQuote = !inQuote
+			}
+		case '=':
+			if m := singleQuoted.FindStringIndex(line[i:]); m != nil && !inQuote && i >= skip {
+				skip = i + m[1] - 1
+			}
 		case ',':
-			if !inQuote {
+			if !inQuote && i >= skip {
 				return line[:i], strings.TrimSpace(line[i+1:])
 			}
 		}
