@@ -9,12 +9,15 @@ import { Alert, Button, Field, FormModal, Input, Select } from '../components/ui
 // Keep a programme (streamlink/keep.go): a part of the channel's catch-up
 // recording becomes a title of a library, on the server that recorded it.
 
-interface Span { server: number; name: string; from: string; to: string; why: '' | 'update' | 'library' }
-interface Programme { title: string; sub_title: string; start: string; stop: string }
+interface Span { server: number; name: string; from: string; to: string; why: '' | 'update' | 'library'; missing: number }
+interface Programme { title: string; sub_title: string; start: string; stop: string; missing: number }
 interface Recording { spans: Span[]; programmes: Programme[]; libraries: { id: number; name: string; kind: 'movie' | 'series' }[] }
 
 const MAX_HOURS = 12;
 const when = (iso: string, lang: string) => new Date(iso).toLocaleString(lang, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+/** How much is missing in the gaps of a recording ("": less than a minute). */
+const gaps = (t: ReturnType<typeof useI18n>['t'], seconds: number) => (seconds < 60 ? '' : ` · ${t('admin.keep_gaps', { n: Math.round(seconds / 60) })}`);
 
 /** The recordings of a channel; null while loading, or when they may not be read. */
 function useRecording(streamId: number) {
@@ -29,26 +32,32 @@ export function KeepProgramme({ streamId, disabled }: { streamId: number; disabl
   const [open, setOpen] = useState(false);
   if (!rec || rec.spans.length === 0) return null;
   const usable = rec.spans.filter((s) => s.why === '');
-  const first = usable[0] ?? rec.spans[0];
+  const shown = usable.length > 0 ? usable : rec.spans.slice(0, 1);
+  const first = shown[0];
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 space-y-1.5">
           <div className="text-[13px] font-medium text-text-2">{t('admin.keep_recorded')}</div>
-          <p className="text-[13px] text-text">{t('admin.keep_span', { from: when(first.from, lang), to: when(first.to, lang), server: first.name })}</p>
+          {shown.map((s) => <p key={s.server} className="text-[13px] text-text">
+            {t('admin.keep_span', { from: when(s.from, lang), to: when(s.to, lang), server: s.name })}{gaps(t, s.missing)}
+          </p>)}
         </div>
         <Button icon={<Film />} disabled={disabled || usable.length === 0 || rec.libraries.length === 0} onClick={() => setOpen(true)}>{t('admin.keep_button')}</Button>
       </div>
       {usable.length === 0 && <Alert tone="info">{t(first.why === 'update' ? 'admin.keep_why_update' : 'admin.keep_why_library', { server: first.name })}</Alert>}
       {usable.length > 0 && rec.libraries.length === 0 && <Alert tone="info">{t('admin.keep_no_library')}</Alert>}
-      {open && <KeepModal streamId={streamId} rec={rec} span={first} onClose={() => setOpen(false)} />}
+      {open && <KeepModal streamId={streamId} rec={rec} spans={usable} onClose={() => setOpen(false)} />}
     </div>
   );
 }
 
-function KeepModal({ streamId, rec, span, onClose }: { streamId: number; rec: Recording; span: Span; onClose: () => void }) {
+function KeepModal({ streamId, rec, spans, onClose }: { streamId: number; rec: Recording; spans: Span[]; onClose: () => void }) {
   const { t, lang } = useI18n();
-  const [pick, setPick] = useState('');
+  // from the oldest to the newest of all servers; which one keeps the part is the panel's choice
+  const span = { from: spans.map((s) => s.from).sort((a, b) => Date.parse(a) - Date.parse(b))[0],
+    to: spans.map((s) => s.to).sort((a, b) => Date.parse(b) - Date.parse(a))[0] };
+  const [pick, setPick] = useState(''); // the programme's start: the list grows while the dialog is open
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [title, setTitle] = useState('');
@@ -59,7 +68,7 @@ function KeepModal({ streamId, rec, span, onClose }: { streamId: number; rec: Re
   const series = rec.libraries.find((l) => String(l.id) === library)?.kind === 'series';
   const choose = (v: string) => {
     setPick(v);
-    const p = v === '' ? undefined : rec.programmes[Number(v)];
+    const p = rec.programmes.find((x) => x.start === v);
     if (!p) return;
     setFrom(toLocalInput(p.start)); setTo(toLocalInput(p.stop)); setTitle(p.title);
   };
@@ -80,7 +89,7 @@ function KeepModal({ streamId, rec, span, onClose }: { streamId: number; rec: Re
       {rec.programmes.length > 0 && <Field label={t('admin.keep_programme')}>
         {(id) => <Select id={id} value={pick} onChange={(e) => choose(e.target.value)}>
           <option value="">{t('admin.keep_own_time')}</option>
-          {rec.programmes.map((p, i) => <option key={`${p.start}${i}`} value={i}>{when(p.start, lang)} · {p.title}{p.sub_title ? ` · ${p.sub_title}` : ''}</option>)}
+          {rec.programmes.map((p) => <option key={p.start} value={p.start}>{when(p.start, lang)} · {p.title}{p.sub_title ? ` · ${p.sub_title}` : ''}{gaps(t, p.missing)}</option>)}
         </Select>}
       </Field>}
       <div className="grid gap-3 sm:grid-cols-2">

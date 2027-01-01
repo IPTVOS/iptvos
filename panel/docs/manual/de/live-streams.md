@@ -501,7 +501,10 @@ Der Server, der aufgenommen hat, kopiert den Teil und importiert ihn. Er braucht
 also eine Bibliothek und währenddessen zweimal Platz für den Teil. Der Titel
 erscheint, sobald er fertig ist; wie weit er ist, steht unter **Bibliotheken** in
 der Liste der Dateien auf den Stream-Servern, mit **aus einer Aufnahme**. Lücken der Aufnahme
-fehlen auch im Titel. Die Aufnahme selbst bleibt, bis sie abläuft. Ist der Knopf
+fehlen auch im Titel: Die Minuten stehen hinter der Sendung, und ein Teil, dem
+mehr als ein Zehntel fehlt, lässt sich nicht behalten. Wird der Anfang gelöscht,
+bevor die Kopie gemacht ist, schlägt der Import fehl, statt eine halbe Sendung zu
+behalten. Jeder behaltene Film ist ein eigener Titel, auch bei gleichem Namen. Die Aufnahme selbst bleibt, bis sie abläuft. Ist der Knopf
 ausgegraut, steht darunter, warum. Prüfe, ob du die Sendung behalten und wieder
 anbieten darfst: Ein Recht auf Catch-up gilt oft nur für ein paar Tage.
 

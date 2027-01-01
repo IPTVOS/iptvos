@@ -13,6 +13,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/agent"
 	"github.com/IPTVOS/iptvos/internal/engine/record"
 	"github.com/IPTVOS/iptvos/internal/engine/tstest"
+	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/internal/engine/vod"
 )
 
@@ -113,10 +114,14 @@ func TestKeepProgramme(t *testing.T) {
 	if c := r.call("POST", url, part(films, from, to, nil), &film); c != http.StatusCreated {
 		t.Fatalf("keep: %d", c)
 	}
-	if c := r.call("POST", url, part(shows, from, to.Add(time.Second), map[string]any{"title": "Some Show", "year": 0, "season": 2, "episode": 5}), &ep); c != http.StatusCreated {
+	if c := r.call("POST", url, part(shows, from, to.Add(time.Second), map[string]any{"title": "CSI: Some S09E01 Show", "year": 0, "season": 2, "episode": 5}), &ep); c != http.StatusCreated {
 		t.Fatalf("keep an episode: %d", c)
 	}
-	for _, f := range []VODFile{film, ep} {
+	var again VODFile // the same name once more: a title of its own
+	if c := r.call("POST", url, part(films, from, to.Add(500*time.Millisecond), nil), &again); c != http.StatusCreated {
+		t.Fatalf("keep another: %d", c)
+	}
+	for _, f := range []VODFile{film, ep, again} {
 		waitUntil(t, f.Name+" a title", 15*time.Second, func() bool {
 			v := r.vodFile(f.ID)
 			if v.State == vodFailed || v.Error != "" {
@@ -126,11 +131,11 @@ func TestKeepProgramme(t *testing.T) {
 		})
 	}
 	items, err := r.st.CatalogItems(r.ctx, films)
-	if err != nil || len(items) != 1 || items[0].Title != "A Night: Part 1 2" {
+	if err != nil || len(items) != 2 || items[0].Title != "A Night: Part 1/2" || items[1].Title != items[0].Title {
 		t.Errorf("film %+v %v", items, err)
 	}
-	if v := r.vodFile(ep.ID); v.EpisodeID == nil {
-		t.Errorf("episode %+v", v.VODFile)
+	if v := r.vodFile(ep.ID); v.EpisodeID == nil || v.Title != "CSI: Some S09E01 Show · S02E05" {
+		t.Errorf("episode %+v", v)
 	}
 	waitUntil(t, "the copy beside the library gone", 10*time.Second, func() bool {
 		left, _ := os.ReadDir(filepath.Join(dir, "state", "incoming"))
@@ -148,6 +153,44 @@ func TestKeepName(t *testing.T) {
 		{"Show", 0, 1, 0, true, ""}, {"", 2020, 0, 0, false, ""}, {"Film", 20, 0, 0, false, ""}} {
 		if got, ok := keepName(c.title, c.year, c.se, c.ep, c.series); got != c.want || ok != (c.want != "") {
 			t.Errorf("%+v: %q %v", c, got, ok)
+		}
+	}
+}
+
+// TestKeptSpans: a server's recording with a gap is one span; a part with a
+// small gap is kept from the server that has the most of it, one with a large
+// gap, or outside, is not.
+func TestKeptSpans(t *testing.T) {
+	now := time.Now().Truncate(time.Second)
+	at := func(min int) time.Time { return now.Add(time.Duration(min-600) * time.Minute) }
+	rep := func(proto int, pieces ...int) *lbLive {
+		rec := &uplink.RecordReport{Archives: []uplink.RecordArchive{{Channel: "c2", First: 1, Last: 2}}}
+		for i := 0; i < len(pieces); i += 2 {
+			rec.Archives = append(rec.Archives, uplink.RecordArchive{Channel: "c1", First: at(pieces[i]).UnixMilli(), Last: at(pieces[i+1]).UnixMilli()})
+		}
+		return &lbLive{connected: true, repAt: now, rep: uplink.Report{Protocol: proto, Record: rec, VOD: &uplink.VODStatus{Library: true}}}
+	}
+	e := &Engine{live: map[uint32]*lbLive{1: rep(keepProtocol, 0, 100, 102, 400), 2: rep(keepProtocol, 90, 110), 3: rep(keepProtocol-1, 0, 600)},
+		servers: map[uint32]Server{1: {Name: "one"}, 2: {Name: "two"}, 3: {Name: "old"}}}
+	spans := e.keptSpans("c1", now)
+	if len(spans) != 3 || spans[0].Server != 1 || spans[0].Missing != 120 || !spans[0].From.Equal(at(0)) || !spans[0].To.Equal(at(400)) || spans[2].Why != "update" {
+		t.Fatalf("%+v", spans)
+	}
+	for _, c := range []struct {
+		from, to int
+		want     uint32
+		gap      int
+	}{{10, 90, 1, 0}, {50, 170, 1, 2}, {95, 109, 2, 0}, {92, 110, 2, 0}, {97, 112, 0, 0}, {-5, 50, 0, 0}, {390, 401, 0, 0}} {
+		i, gap := keptIn(spans, at(c.from), at(c.to))
+		var got uint32
+		if i >= 0 {
+			got = spans[i].Server
+		}
+		if got != c.want || got != 0 && gap != time.Duration(c.gap)*time.Minute {
+			t.Errorf("%d to %d: server %d, %v missing", c.from, c.to, got, gap)
+		}
+		if id, err := e.keepServer(1, at(c.from), at(c.to), now); id != c.want || (err == nil) != (c.want != 0) {
+			t.Errorf("%d to %d: keepServer %d %v", c.from, c.to, id, err)
 		}
 	}
 }
