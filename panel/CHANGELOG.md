@@ -4,6 +4,7 @@
 
 ### Check after the update
 - **Free trials in a reseller's storefront count towards the reseller's test lines**: per day and at the same time, as set for the account, its group or under **Settings › General** (5 a day and 20 at the same time unless you changed it). Raise the numbers where a shop hands out more.
+- **Update your stream servers** (**Servers → Update agent**): several of the fixes below come with their new version.
 
 ### Added
 - **Renewal reminders for test lines** can be set: from which length on a test gets the e-mail (24 hours unless you change it), all or none. A test is reminded once half of its time is over, not right after it began.
@@ -11,6 +12,13 @@
 - **Web player:** a title can be requested in all five languages; the player's own comes first.
 - **Custom channels:** **Add titles** has **Show more**, so every title of a library can be reached.
 - **Unsaved text:** the panel asks before you leave an unsent ticket answer or escalation, a changed storefront post, **Permissions & Prices** or the e-mail template editor. Customers are asked in their area too.
+- **IP history of a line:** **Refused lately** shows why a line was turned away, with time and address, now also when it had reached its connections. Resellers see it for their own lines.
+- **EPG from a file:** an XMLTV source of your own can be a file you upload (plain or gzip, up to 256 MB). The panel keeps it and reads it again at every refresh; a new file replaces it and is imported at once.
+- **Fix match** takes a title's TMDB number or its themoviedb.org link.
+- **Sources:** `rtp://` is read like `udp://`.
+- **Content languages:** Portuguese (Brazil), Spanish (Mexico) and French (Canada).
+- **Web players on other websites** can play your lines: the player addresses allow requests from any origin.
+- **Search (Ctrl K / ⌘ K)** also finds lines by MAC address, notes and the customer's e-mail.
 
 ### Changed
 - **Free trials** of a reseller's storefront keep to the reseller's limits for test lines, and are not offered when it may make none. Trials of your own storefronts have no limit, as before.
@@ -18,6 +26,8 @@
 - **Parental PIN of a box:** shown only to who may change the line. The **Viewer** role and read-only API keys see that one is set.
 - **Web player:** lists and details that could not be loaded say so and offer **Try again**; recently watched channels keep their order while the list is open.
 - **Newsletter:** while the number of recipients is loading or could not be read, the page says so instead of showing 0.
+- **Lines:** the list, its search and its counts are loaded a page at a time, so it opens at once on panels with many thousand lines. **Select all** selects every line the filters match.
+- **Playlists:** entries ending in `.mkv`, `.mp4`, `.avi` or `.m4v` are imported as films, unless the playlist calls them a channel. Channels already made from such files stay channels. A group's remembered choices may have to be made once more at the next import.
 
 ### Fixed
 - **Channels that broke off every few seconds** although the source was fine: sources that send several seconds at once and then pause are played through. Before, each pause counted as a failure and the source was opened again and again. **Update your stream servers** for this and the next four points.
@@ -39,6 +49,10 @@
 - **E-mail templates:** the preview always shows the latest text.
 - **Lists:** deleting a bouquet, deleting or extending a line and an import update every list they affect.
 - **Copy buttons** work on a panel opened over plain HTTP.
+- **Two episodes in one file** (`S01E01E02`): the file plays for both.
+- **Episode names** such as `T01E05`, "2. Staffel 5. Folge" and, in series groups, `Show E05` are recognised; a TMDB tag in a series' name is used.
+- **Playlists:** groups given by `#EXTGRP` and values in single quotes are read.
+- **MAG boxes:** a channel in several categories stands once in the list of all channels and in the favorites.
 
 ## [2.0.6] - 2027-01-01
 
