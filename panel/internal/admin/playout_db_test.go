@@ -11,9 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/timetable"
 	"github.com/IPTVOS/iptvos/panel/internal/db"
 	"github.com/IPTVOS/iptvos/panel/internal/epg"
 	"github.com/IPTVOS/iptvos/panel/internal/playout"
+	"github.com/IPTVOS/iptvos/panel/internal/settings"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
@@ -73,7 +75,7 @@ func TestPlayoutCheckBeforeSaving(t *testing.T) {
 	}
 	here, there, none := title("Here", 0), title("There", 1), title("None", -1)
 	h := testHandler(t)
-	h.st, h.play = st, playout.New(st, nil, nil)
+	h.st, h.set, h.play = st, settings.New(st), playout.New(st, nil, nil)
 	call := func(do http.HandlerFunc, id int64, body string) map[string]any {
 		t.Helper()
 		r := httptest.NewRequest("POST", "/api/admin/playout", strings.NewReader(body))
@@ -112,6 +114,37 @@ func TestPlayoutCheckBeforeSaving(t *testing.T) {
 	if got := says(fmt.Sprintf(`{%s,"stream_id":%d}`, list, id)); got != want {
 		t.Fatalf("saved channel: %s, want %s", got, want)
 	}
+	// a fixed time is kept, a bad one and one for an old agent are refused
+	refused := func(id int64, body string) int {
+		r := httptest.NewRequest("PUT", "/api/admin/playout", strings.NewReader(body))
+		r.SetPathValue("id", fmt.Sprint(id))
+		w := httptest.NewRecorder()
+		h.updatePlayout(w, r)
+		return w.Code
+	}
+	timed := func(at string, days int) string {
+		return fmt.Sprintf(`{"items":[{"item_id":%d},{"item_id":%d,"at":%q,"days":%d}]}`, here, here, at, days)
+	}
+	for _, body := range []string{timed("24:00", 0), timed("8:15", 0), timed("20:15", 128), timed("20:15", -1), timed("", 3)} {
+		if c := refused(id, body); c != http.StatusBadRequest {
+			t.Errorf("%s: %d", body, c)
+		}
+	}
+	if _, err := pool.Exec(ctx, `UPDATE engine_servers SET protocol = $2 WHERE id = $1`, servers[0], timetable.Protocol-1); err != nil {
+		t.Fatal(err)
+	}
+	if c := refused(id, timed("20:15", 3)); c != http.StatusConflict {
+		t.Errorf("an old agent: %d", c)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE engine_servers SET protocol = $2 WHERE id = $1`, servers[0], timetable.Protocol); err != nil {
+		t.Fatal(err)
+	}
+	call(h.updatePlayout, id, timed("20:15", 3))
+	saved := call(h.getPlayout, id, "")["items"].([]any)
+	if first, second := saved[0].(map[string]any), saved[1].(map[string]any); first["at"] != "" || second["at"] != "20:15" || second["days"] != 3.0 {
+		t.Errorf("saved %v", saved)
+	}
+	call(h.updatePlayout, id, fmt.Sprintf(`{%s}`, list))
 	call(h.updatePlayout, id, `{"mode":null,"height":1080,"audio_lang":"eng"}`)
 	view := call(h.getPlayout, id, "")
 	ch := view["channel"].(map[string]any)
@@ -128,7 +161,7 @@ func TestPlayoutCheckBeforeSaving(t *testing.T) {
 func TestPlayoutChannelNames(t *testing.T) {
 	ctx, st := epgTestStore(t)
 	h := testHandler(t)
-	h.st, h.play = st, playout.New(st, nil, nil)
+	h.st, h.set, h.play = st, settings.New(st), playout.New(st, nil, nil)
 	var ids []int64
 	t.Cleanup(func() { _, _ = st.Pool().Exec(ctx, `DELETE FROM streams WHERE id = ANY($1)`, ids) })
 	for _, c := range [][2]string{{"Names Test", "247-names-test"}, {"Names Test", "247-names-test-2"}, {"Кино", "247-channel"}, {"Новости", "247-channel-2"}} {
@@ -166,7 +199,7 @@ func TestPlayoutTooManyItems(t *testing.T) {
 func TestPlayoutChannelBouquetGone(t *testing.T) {
 	ctx, st := epgTestStore(t)
 	h := testHandler(t)
-	h.st, h.play = st, playout.New(st, nil, nil)
+	h.st, h.set, h.play = st, settings.New(st), playout.New(st, nil, nil)
 	w := httptest.NewRecorder()
 	h.createPlayout(w, httptest.NewRequest("POST", "/api/admin/playout", strings.NewReader(`{"name":"Bouquet Gone","bouquet_ids":[2000000000],"items":[]}`)))
 	tag, err := st.Pool().Exec(ctx, `DELETE FROM streams WHERE name = 'Bouquet Gone'`)

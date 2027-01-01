@@ -1096,6 +1096,7 @@ export interface PlayoutChannel {
   logo_url: string;
   enabled: boolean;
   epoch: string;
+  zone: string; // the time zone of its fixed times ('': none)
   updated_at: string;
   items: number;
   duration_ms: number;

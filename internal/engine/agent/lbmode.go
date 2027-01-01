@@ -363,6 +363,8 @@ func (l *LB) onMessage(m uplink.Message) {
 	case uplink.MsgRoutes:
 		applied, ignored := l.a.ApplyRoutes(m.Routes)
 		l.log.Info("routes from Main applied", "routes", applied, "ignored", ignored)
+	case uplink.MsgPushes:
+		l.a.SetPushes(m.Pushes)
 	case uplink.MsgControl:
 		for _, c := range m.Controls {
 			l.a.Control(c.Channel, c.Action)
@@ -640,7 +642,7 @@ func (l *LB) report() uplink.Report {
 	l.a.drainReport(&rep)
 	rep.Relays = l.a.relayHops()
 	rep.Record = l.a.recordReport()
-	rep.Pushes = l.a.pushReport()
+	rep.Pushes = l.a.Pushes()
 	l.a.detailReport(&rep, time.Now())
 	rep.Providers = l.a.providerReport()
 	rep.Slots = l.a.slotReport()

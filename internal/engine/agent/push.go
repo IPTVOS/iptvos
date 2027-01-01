@@ -1,24 +1,28 @@
 package agent
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"sort"
 	"sync"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/ffsrc"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 )
 
-// Pushes: channels this server sends on to other platforms (channel.Push in
-// Main's list, protocol 28). Like a recorder a push keeps its channel running
-// and reads its output; its own FFmpeg publishes it (ffsrc.Push). A push that
-// fails is tried again after a pause that grows to a minute.
+// Pushes: channels this server sends on to other platforms (uplink.MsgPushes,
+// protocol 28). Like a recorder a push keeps its channel running and reads its
+// output; its own FFmpeg publishes it (ffsrc.Push). A push that fails is tried
+// again after a pause that grows to a minute. Without a word from Main all end
+// after uplink.PushLinkless: Main may give them to another server.
 
 const (
 	pushPauseMin = 5 * time.Second
 	pushPauseMax = time.Minute
 	// pushGood: a push that ran this long starts with the short pause again.
-	pushGood = time.Minute
+	pushGood = 5 * time.Minute
 )
 
 type pusher struct {
@@ -26,11 +30,12 @@ type pusher struct {
 	ctx context.Context
 	end context.CancelFunc
 	wg  sync.WaitGroup
-	min time.Duration // pushPauseMin; tests shorten it
+	min time.Duration
 
 	mu     sync.Mutex
 	closed bool
 	m      map[int64]*push
+	ending map[string]chan struct{} // the last push to an address, until it has ended
 }
 
 type push struct {
@@ -57,16 +62,50 @@ func (p *push) set(state, err string) {
 	p.err = err
 }
 
-// StartPushes starts sending the channels that are to be pushed from here;
-// later lists start and stop them.
+// StartPushes lets Main's pushes run from here on (SetPushes).
 func (a *Agent) StartPushes() {
-	p := &pusher{a: a, m: map[int64]*push{}, min: pushPauseMin}
+	p := &pusher{a: a, m: map[int64]*push{}, ending: map[string]chan struct{}{}, min: cmp.Or(a.pushMin, pushPauseMin)}
 	p.ctx, p.end = context.WithCancel(a.ctx)
-	a.pushP.Store(p)
-	p.sync()
+	a.pushP.Swap(p).close()
+	p.sync() // the list may have come before, or is from before a failed upgrade
+	if a.lb != nil {
+		p.wg.Add(1)
+		go func() {
+			defer p.wg.Done()
+			p.watch(a.lb.client.LastContact)
+		}()
+	}
 }
 
-// sync applies the channel list.
+// SetPushes applies Main's list of pushes.
+func (a *Agent) SetPushes(list []uplink.PushTarget) {
+	a.pushWant.Store(&list)
+	a.pushP.Load().sync()
+}
+
+// watch ends the pushes while Main is out of reach.
+func (p *pusher) watch(contact func() time.Time) {
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-p.ctx.Done():
+			return
+		case <-t.C:
+		}
+		if time.Since(contact()) > uplink.PushLinkless {
+			p.mu.Lock()
+			n := len(p.m)
+			p.mu.Unlock()
+			if n > 0 {
+				p.a.log.Warn("pushes ended: no contact with Main", "count", n)
+				p.a.SetPushes(nil)
+			}
+		}
+	}
+}
+
+// sync makes the pushes those of the list: what is not in it ends.
 func (p *pusher) sync() {
 	if p == nil {
 		return
@@ -77,12 +116,16 @@ func (p *pusher) sync() {
 		return
 	}
 	want := map[int64]*push{}
-	for id, c := range p.a.tab().configs {
-		if c.Direct() {
-			continue
+	if list := p.a.pushWant.Load(); list != nil {
+		for _, t := range *list {
+			want[t.ID] = &push{id: t.ID, ch: t.Channel, url: t.URL}
 		}
-		for _, t := range c.Push {
-			want[t.ID] = &push{id: t.ID, ch: id, url: t.URL}
+	}
+	for url, done := range p.ending {
+		select {
+		case <-done:
+			delete(p.ending, url)
+		default:
 		}
 	}
 	prev := map[int64]chan struct{}{}
@@ -92,7 +135,7 @@ func (p *pusher) sync() {
 			continue
 		}
 		x.cancel()
-		prev[id] = x.done
+		prev[id], p.ending[x.url] = x.done, x.done
 		delete(p.m, id)
 	}
 	for id, x := range want {
@@ -101,11 +144,14 @@ func (p *pusher) sync() {
 		x.done, x.state, x.since = make(chan struct{}), uplink.PushStarting, time.Now()
 		p.m[id] = x
 		p.wg.Add(1)
+		before := []chan struct{}{prev[id], p.ending[x.url]}
 		go func() {
 			defer p.wg.Done()
 			defer close(x.done)
-			if before := prev[id]; before != nil { // a platform takes one sender per key
-				<-before
+			for _, done := range before { // a platform takes one sender per key
+				if done != nil {
+					<-done
+				}
 			}
 			p.run(ctx, x)
 		}()
@@ -136,6 +182,10 @@ func (p *pusher) run(ctx context.Context, x *push) {
 		x.mu.Lock()
 		x.total, x.size = x.total+x.size, 0
 		x.mu.Unlock()
+		if errors.Is(err, ffsrc.ErrPushChanged) { // another source: again at once, for its codecs
+			log.Info("push starts again: the channel's codecs changed")
+			continue
+		}
 		msg := ""
 		if err != nil {
 			msg = err.Error()
@@ -158,9 +208,6 @@ func (p *pusher) run(ctx context.Context, x *push) {
 
 // send pushes until it fails.
 func (p *pusher) send(ctx context.Context, x *push) error {
-	if p.a.lb != nil && p.a.lb.decide().Stop {
-		return errPushStopped
-	}
 	ch, err := p.a.channel(x.ch)
 	if err != nil {
 		return err
@@ -183,13 +230,10 @@ type pushError string
 
 func (e pushError) Error() string { return string(e) }
 
-const (
-	errPushStopped   = pushError("the server is not to run channels now")
-	errPushNoPicture = pushError("the channel has no picture")
-)
+const errPushNoPicture = pushError("the channel has no picture")
 
-// pushReport is the pushes for the report.
-func (a *Agent) pushReport() []uplink.PushState {
+// Pushes is how the pushes do, for the report.
+func (a *Agent) Pushes() []uplink.PushState {
 	p := a.pushP.Load()
 	if p == nil {
 		return nil

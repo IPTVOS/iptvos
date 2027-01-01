@@ -308,7 +308,8 @@ export function PlayoutEditPage() {
   };
 
   if (!isNew && !detail.data) return <><PageHeader title={t('admin.nav_playout')} /><Skeleton className="h-96" /></>;
-  const time = (v: string) => new Date(v).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' });
+  const zone = ch?.zone || undefined; // of the fixed times: the schedule shows the same
+  const time = (v: string) => new Date(v).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', timeZone: zone });
 
   return (
     <form onSubmit={(e) => { e.preventDefault(); submit(); }}>
@@ -362,7 +363,7 @@ export function PlayoutEditPage() {
                 return (
                   <li key={g.key}>
                     <div className="flex items-center gap-3 px-4 py-2">
-                      <span className="w-6 shrink-0 text-right text-xs text-muted tabular">{i + 1}</span>
+                      <span className="hidden w-6 shrink-0 text-right text-xs text-muted tabular sm:block">{i + 1}</span>
                       {(() => {
                         const worst = g.rows.reduce<Status>((a, r) => (statusRank[r.status] > statusRank[a] ? r.status : a), 'ok');
                         return <StatusIcon status={worst} reasons={[...new Set(g.rows.flatMap((r) => r.reasons))]} />;
@@ -469,7 +470,7 @@ export function PlayoutEditPage() {
 
           {detail.data && detail.data.schedule.length > 0 && (
             <Card>
-              <CardHeader icon={<Clock />} title={t('admin.playout_schedule')} description={t('admin.playout_schedule_sub')} />
+              <CardHeader icon={<Clock />} title={t('admin.playout_schedule')} description={zone ? `${t('admin.playout_schedule_sub')} (${zone})` : t('admin.playout_schedule_sub')} />
               <ul className="divide-y divide-border">
                 {detail.data.schedule.slice(0, 15).map((s, i) => (
                   <li key={s.start} className={cn('flex gap-3 px-4 py-1.5 text-[13px]', i === 0 && 'bg-primary-soft')}>

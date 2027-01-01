@@ -546,11 +546,13 @@ den Server eines Partners. Die Karte **An andere Plattformen senden** steht unte
 4. Speichere. Ist **Aktiviert** an, geht es sofort los.
 
 Einer der Stream-Server des Kanals sendet ihn: normalerweise der Quellserver, ein
-anderer, wenn dieser ausfällt. Die Liste zeigt, von welchem, wie viel schon
+anderer, wenn dieser geleert wird oder etwa eine Minute weg ist; nie zwei zugleich.
+Die Liste zeigt, von welchem, wie viel schon
 gesendet wurde und wie es steht: **Startet**, **Sendet**, **Fehlgeschlagen, neuer
 Versuch folgt** mit dem Grund, oder **Kein Server kann senden**. Nach einem Fehler
 wird es spätestens nach einer Minute wieder versucht. Dauert der Fehler länger als
-30 Sekunden, kommt eine Benachrichtigung, und eine weitere, wenn es wieder geht.
+30 Sekunden, kommt eine Benachrichtigung, und eine weitere, wenn es seit zwei Minuten
+wieder geht.
 
 - Ein gesendeter Kanal läuft ständig und belegt eine Verbindung seines Providers.
 - Das Bild wird unverändert weitergegeben. Die Plattform muss es also annehmen,

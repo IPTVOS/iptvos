@@ -497,6 +497,7 @@ func (e *Engine) recordTick(now time.Time) {
 		return
 	}
 	a := &e.recAl
+	seen := map[string]bool{}
 	// set feeds a state; a new problem's event comes from build, the
 	// all-clear from the event that raised it
 	set := func(key, state string, wait time.Duration, build func() alert.Event) {
@@ -511,6 +512,9 @@ func (e *Engine) recordTick(now time.Time) {
 		case prev != "":
 			ev := raised
 			ev.Level, ev.Key, ev.Dedupe, ev.Window = alert.LevelResolved, resolvedKey(key), "", 0
+			if strings.HasPrefix(key, "push/") && !seen[key] { // switched off or deleted: not sent again
+				ev.Key = "notify.push_off"
+			}
 			evs = append(evs, ev)
 		}
 	}
@@ -527,7 +531,6 @@ func (e *Engine) recordTick(now time.Time) {
 		return ch
 	}
 	chLink := func(ch string) string { return "/channels/" + strings.TrimPrefix(ch, "c") }
-	seen := map[string]bool{}
 	for id, s := range e.servers {
 		if s.Status != StatusActive {
 			continue // its alarms are cleared below
@@ -637,10 +640,7 @@ func (e *Engine) recordTick(now time.Time) {
 			return alert.Event{Level: alert.LevelCritical, Key: "notify.record_no_server", Args: args, Link: chLink(ch)}
 		})
 	}
-	e.pushAlarms(now, func(key, state string, build func() alert.Event) {
-		seen[key] = true
-		set(key, state, after, build)
-	})
+	e.pushAlarms(now, after, seen, set)
 	// what is gone (a server cancelled or removed, a channel no longer
 	// recorded or delayed, the engine not in use) is fine again at once
 	var gone []string

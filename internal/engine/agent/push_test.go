@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -60,19 +62,13 @@ func TestPush(t *testing.T) {
 		t.Cleanup(func() { c.Process.Kill(); c.Wait() })
 		return c
 	}
-	config := func(urls ...string) []channel.Config {
-		c := channel.Config{ID: "c1", Num: 1, Sources: []source.Spec{{URL: src.URL}}}
-		for i, u := range urls {
-			c.Push = append(c.Push, channel.PushTarget{ID: int64(i + 1), URL: u})
-		}
-		return []channel.Config{c}
-	}
-	a := New(Config{BufferBudgetMB: 64, Channels: config(first)}, channel.Timing{}, nil)
+	a := New(Config{BufferBudgetMB: 64, Channels: []channel.Config{{ID: "c1", Num: 1, Sources: []source.Spec{{URL: src.URL}}}}}, channel.Timing{}, nil)
 	defer a.Close()
+	a.pushMin = 300 * time.Millisecond
+	a.SetPushes([]uplink.PushTarget{{ID: 1, Channel: "c1", URL: first}}) // before they may start: kept
 	a.StartPushes()
-	a.pushP.Load().min = 300 * time.Millisecond
 	state := func() uplink.PushState {
-		if r := a.pushReport(); len(r) == 1 {
+		if r := a.Pushes(); len(r) == 1 {
 			return r[0]
 		}
 		return uplink.PushState{}
@@ -117,11 +113,121 @@ func TestPush(t *testing.T) {
 
 	listen(second, "three.ts")
 	started := a.runningChannels()
-	a.ApplyChannels(config(second))
+	a.SetPushes([]uplink.PushTarget{{ID: 1, Channel: "c1", URL: second}})
 	wait("the new address", 30*time.Second, func() bool { return state().State == uplink.PushSending && size("three.ts") > 20_000 })
 	if now := a.runningChannels(); len(now) != 1 || len(started) != 1 || now[0] != started[0] {
 		t.Error("another address restarted the channel")
 	}
-	a.ApplyChannels(config())
-	wait("none left", 10*time.Second, func() bool { return len(a.pushReport()) == 0 && a.ff.Procs() == 0 })
+	a.SetPushes(nil)
+	wait("none left", 10*time.Second, func() bool { return len(a.Pushes()) == 0 && a.ff.Procs() == 0 })
+}
+
+// TestPushFollowsCodecs: a source with another audio codec takes over and the
+// sound goes on.
+func TestPushFollowsCodecs(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("no ffmpeg")
+	}
+	dir := t.TempDir()
+	serve := func(codec string, secs int) string {
+		file := filepath.Join(dir, codec+".ts")
+		if out, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+			"-t", fmt.Sprint(secs), "-c:v", "libx264", "-preset", "ultrafast", "-g", "25", "-b:v", "300k", "-c:a", codec, "-f", "mpegts", file).CombinedOutput(); err != nil {
+			t.Fatalf("ffmpeg: %v\n%s", err, out)
+		}
+		ts, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var once atomic.Bool
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if codec == "mp2" && once.Swap(true) { // the first source works once
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			step := len(ts) / (10 * secs) / 188 * 188
+			for i := 0; i < len(ts) && r.Context().Err() == nil; i += step {
+				w.Write(ts[i:min(i+step, len(ts))])
+				http.NewResponseController(w).Flush()
+				time.Sleep(100 * time.Millisecond)
+			}
+		}))
+		t.Cleanup(srv.Close)
+		return srv.URL
+	}
+	a := New(Config{BufferBudgetMB: 64, Channels: []channel.Config{{ID: "c1", Num: 1, Sources: []source.Spec{{URL: serve("mp2", 8)}, {URL: serve("ac3", 60)}}}}}, channel.Timing{}, nil)
+	defer a.Close()
+	a.pushMin = 300 * time.Millisecond
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := fmt.Sprintf("rtmp://%s/live/key", l.Addr())
+	l.Close()
+	ctx, stop := context.WithCancel(t.Context())
+	received := make(chan struct{})
+	n := 0
+	go func() { // one file per connection
+		defer close(received)
+		for ; ctx.Err() == nil; n++ {
+			exec.CommandContext(ctx, "ffmpeg", "-y", "-v", "error", "-listen", "1", "-i", url, "-c", "copy", "-f", "mpegts", filepath.Join(dir, fmt.Sprintf("got%d.ts", n))).Run()
+		}
+	}()
+	a.SetPushes([]uplink.PushTarget{{ID: 1, Channel: "c1", URL: url}})
+	a.StartPushes()
+	time.Sleep(35 * time.Second)
+	s := a.Pushes()
+	a.SetPushes(nil)
+	time.Sleep(time.Second)
+	stop()
+	<-received
+	if len(s) != 1 || s[0].State != uplink.PushSending {
+		t.Errorf("state %+v", s)
+	}
+	var audio []string
+	for i := range n {
+		out, _ := exec.Command("ffprobe", "-v", "error", "-select_streams", "a", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", filepath.Join(dir, fmt.Sprintf("got%d.ts", i))).Output()
+		audio = append(audio, strings.Fields(string(out) + " 0")[0])
+	}
+	t.Log("audio packets per connection", audio)
+	good := 0
+	for _, x := range audio {
+		if len(x) >= 3 { // 100 packets are two seconds
+			good++
+		}
+	}
+	if good < 2 {
+		t.Errorf("no sound after the change: %v", audio)
+	}
+}
+
+// TestPushWithoutMain: pushes end when Main is not heard of.
+func TestPushWithoutMain(t *testing.T) {
+	a := New(Config{BufferBudgetMB: 64}, channel.Timing{}, nil)
+	defer a.Close()
+	a.StartPushes()
+	a.SetPushes([]uplink.PushTarget{{ID: 1, Channel: "gone", URL: "rtmp://127.0.0.1:1/live/key"}})
+	if len(a.Pushes()) != 1 {
+		t.Fatal("no push")
+	}
+	p := a.pushP.Load()
+	p.wg.Add(1)
+	go func() {
+		defer p.wg.Done()
+		p.watch(func() time.Time { return time.Now().Add(-uplink.PushLinkless / 2) })
+	}()
+	time.Sleep(1500 * time.Millisecond)
+	if len(a.Pushes()) != 1 {
+		t.Fatal("ended too early")
+	}
+	p.wg.Add(1)
+	go func() {
+		defer p.wg.Done()
+		p.watch(func() time.Time { return time.Now().Add(-uplink.PushLinkless - time.Second) })
+	}()
+	for end := time.Now().Add(5 * time.Second); len(a.Pushes()) > 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("goes on without Main")
+		}
+	}
 }

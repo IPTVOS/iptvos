@@ -1,6 +1,7 @@
 package streamlink
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -22,11 +23,16 @@ import (
 // Sending a channel to other platforms over RTMP (YouTube, a partner's
 // server): one of the channel's stream servers keeps it running and publishes
 // it (agent/push.go). Which one is chosen here, one at a time: a platform
-// takes one sender per stream key.
+// takes one sender per stream key. Another one is told only when the one before
+// was seen to have ended, or has been out of reach for so long that it has
+// (uplink.PushMove).
 
 const (
-	pushProtocol = 28 // uplink.Channel.Push
+	pushProtocol = 28 // uplink.MsgPushes
 	maxPushes    = 5  // per channel
+	// pushClear is how long a push must send again before its alarm ends, as
+	// a multiple of the time it must fail before there is one.
+	pushClear = 4
 )
 
 // ChannelPush is a place a channel is sent to. Its stream key is never given
@@ -46,6 +52,7 @@ type ChannelPush struct {
 
 	stream int64
 	key    string // sealed
+	broken bool   // its key cannot be read
 }
 
 // pushTarget is the address FFmpeg publishes to.
@@ -59,6 +66,9 @@ func checkPush(name, rawURL, key string) (string, string, string, bool) {
 		(u.Scheme == "rtmp" || u.Scheme == "rtmps") && u.Hostname() != "" && strings.Trim(u.Path, "/") != "" &&
 		u.User == nil && u.RawQuery == "" && u.Fragment == "" && // what is secret goes into the key
 		!strings.ContainsFunc(rawURL+key, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
+	if _, err := url.Parse(pushTarget(rawURL, key)); err != nil { // the agent reads them as one
+		ok = false
+	}
 	return name, rawURL, key, ok
 }
 
@@ -87,14 +97,13 @@ func (e *Engine) readPushes(ctx context.Context) (map[string][]ChannelPush, map[
 	}
 	by, targets := map[string][]ChannelPush{}, map[string][]uplink.PushTarget{}
 	for _, p := range list {
-		key, err := e.o.Box.Open(p.key)
-		if err != nil {
-			e.log.Warn("a channel is not sent: its stream key cannot be read (SECRET_KEY changed?)", "channel", p.stream, "push", p.ID)
-			continue
-		}
 		ch := chanID(p.stream)
+		key, err := e.o.Box.Open(p.key)
+		p.broken = err != nil // pushState says so
 		by[ch] = append(by[ch], p)
-		targets[ch] = append(targets[ch], uplink.PushTarget{ID: p.ID, URL: pushTarget(p.URL, key)})
+		if err == nil {
+			targets[ch] = append(targets[ch], uplink.PushTarget{ID: p.ID, Channel: ch, URL: pushTarget(p.URL, key)})
+		}
 	}
 	return by, targets, nil
 }
@@ -118,6 +127,71 @@ func pushServer(plan *seed.Plan, current uint32, order []uint32, can func(uint32
 	return 0
 }
 
+// planPushes sets which server sends each channel (pushAt) and returns what
+// the connected servers are to be told; one that is not in it is told nothing
+// yet (e.mu held). carry is what the plan gives each usable server.
+func (e *Engine) planPushes(plans map[string]*seed.Plan, orders map[string][]uint32, carry map[uint32]map[string]bool, up map[uint32]bool, now time.Time) map[uint32][]uplink.PushTarget {
+	out := map[uint32][]uplink.PushTarget{}
+	for id, l := range e.live {
+		// after a new connection it says first what it sends
+		if l.connected && l.rep.Protocol >= pushProtocol && l.repAt.After(l.upSince) {
+			out[id] = []uplink.PushTarget{}
+		}
+	}
+	can := func(ch string) func(uint32) bool {
+		return func(id uint32) bool {
+			l := e.live[id]
+			if l == nil || l.rep.Protocol < pushProtocol {
+				return false
+			}
+			if up[id] {
+				return carry[id][ch]
+			}
+			// its report is late: no reason to move, unlike a drain
+			return l.connected && l.carry[ch] && !l.rep.Draining && !e.servers[id].Drain && takesPart(e.servers[id])
+		}
+	}
+	at := map[string]uint32{}
+	for ch, targets := range e.pushTo {
+		if len(e.chanSrc[ch]) == 0 { // the channel is stopped
+			continue
+		}
+		cur := e.pushing(ch)
+		if l := e.live[cur]; cur != 0 && l != nil && !l.connected && !l.lostAt.IsZero() && now.Sub(l.lostAt) < uplink.PushMove {
+			at[ch] = cur // it may still send
+			continue
+		}
+		id := pushServer(plans[ch], cur, orders[ch], can(ch))
+		at[ch] = id
+		if out[id] == nil || e.sentElsewhere(ch, id) {
+			continue
+		}
+		out[id] = append(out[id], targets...)
+	}
+	e.pushAt = at
+	for _, list := range out {
+		slices.SortFunc(list, func(a, b uplink.PushTarget) int { return cmp.Compare(a.ID, b.ID) })
+	}
+	return out
+}
+
+// sentElsewhere tells whether a server other than id says it sends channel ch,
+// and id does not (e.mu held).
+func (e *Engine) sentElsewhere(ch string, id uint32) bool {
+	sends := func(l *lbLive) bool {
+		return l.connected && slices.ContainsFunc(l.rep.Pushes, func(p uplink.PushState) bool { return p.Channel == ch })
+	}
+	if sends(e.live[id]) {
+		return false
+	}
+	for _, l := range e.live {
+		if sends(l) {
+			return true
+		}
+	}
+	return false
+}
+
 // pushing is the server that sent channel ch last, also over a restart of
 // the panel: the connected servers' reports name it (e.mu held).
 func (e *Engine) pushing(ch string) uint32 {
@@ -136,17 +210,22 @@ func (e *Engine) pushing(ch string) uint32 {
 func (e *Engine) pushState(p *ChannelPush, now time.Time) {
 	p.State = "off"
 	ch := chanID(p.stream)
-	if !p.Enabled || len(e.chanSrc[ch]) == 0 { // switched off, or the channel is stopped
+	i := slices.IndexFunc(e.pushes[ch], func(x ChannelPush) bool { return x.ID == p.ID })
+	if !p.Enabled || i < 0 || len(e.chanSrc[ch]) == 0 { // switched off, or the channel is stopped or direct
+		return
+	}
+	if e.pushes[ch][i].broken {
+		p.State, p.Error = uplink.PushFailed, "the stream key cannot be read any more: enter it again"
 		return
 	}
 	id := e.pushAt[ch]
 	l := e.live[id]
-	if id == 0 || l == nil || !l.connected {
+	if id == 0 || l == nil {
 		p.State = "no_server"
 		return
 	}
 	p.State, p.ServerName = uplink.PushStarting, e.servers[id].Name
-	if now.Sub(l.repAt) > reportFresh {
+	if !l.connected || now.Sub(l.repAt) > reportFresh {
 		return
 	}
 	for _, s := range l.rep.Pushes {
@@ -157,7 +236,8 @@ func (e *Engine) pushState(p *ChannelPush, now time.Time) {
 }
 
 // pushAlarms feeds the pushes' states to the alarms (recordTick; e.mu held).
-func (e *Engine) pushAlarms(now time.Time, set func(key, state string, build func() alert.Event)) {
+// One that is starting says nothing yet: seen only.
+func (e *Engine) pushAlarms(now time.Time, after time.Duration, seen map[string]bool, set func(key, state string, after time.Duration, build func() alert.Event)) {
 	for ch, list := range e.pushes {
 		info, ok := e.chanInfo[ch]
 		if !ok {
@@ -165,11 +245,19 @@ func (e *Engine) pushAlarms(now time.Time, set func(key, state string, build fun
 		}
 		for _, p := range list {
 			e.pushState(&p, now)
-			state := ""
-			if p.State == uplink.PushFailed || p.State == "no_server" {
-				state = p.State
+			if p.State == "off" { // the channel is stopped
+				continue
 			}
-			set("push/"+strconv.FormatInt(p.ID, 10), state, func() alert.Event {
+			key := "push/" + strconv.FormatInt(p.ID, 10)
+			seen[key] = true
+			state, wait := p.State, after
+			switch state {
+			case uplink.PushStarting:
+				continue
+			case uplink.PushSending:
+				state, wait = "", after*pushClear
+			}
+			set(key, state, wait, func() alert.Event {
 				return alert.Event{Level: alert.LevelWarning, Key: "notify.push_" + state, Link: "/channels/" + strings.TrimPrefix(ch, "c"),
 					Args: map[string]string{"channel": info.Name, "name": p.Name, "error": p.Error}}
 			})

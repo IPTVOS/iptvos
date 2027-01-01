@@ -4911,6 +4911,7 @@
   "notify.push_failed": "{channel} is not being sent to {name}: {error}",
   "notify.push_no_server": "{channel} is not being sent to {name}: none of its stream servers can send it now (offline, or the agent is too old).",
   "notify.push_ok": "{channel} is being sent to {name} again.",
+  "notify.push_off": "{channel} is no longer to be sent to {name}.",
   "notify.delay_no_server_live": "The timeshift server of {channel} cannot be reached: viewers watch it live, without the Minute Delay.",
   "notify.delay_no_server_stop": "The timeshift server of {channel} cannot be reached: the delayed channel is stopped.",
   "notify.delay_restored": "{channel} plays with its Minute Delay again.",

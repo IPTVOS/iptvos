@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/ts"
 )
 
 // A push sends a channel to another platform (RTMP, RTMPS): FFmpeg reads
@@ -40,6 +42,68 @@ func CheckPush(target string) error {
 	return nil
 }
 
+// ErrPushChanged: the channel's codecs changed (another source), which the
+// running FFmpeg does not follow.
+var ErrPushChanged = errors.New("the channel's codecs changed")
+
+// codecWatch follows the codecs of a channel's output in its program map
+// tables.
+type codecWatch struct {
+	pat, pmt ts.Section
+	pid      int // of the PMT; 0: not known
+	codecs   string
+}
+
+// changed tells whether the codecs in b (whole packets) differ from before.
+func (w *codecWatch) changed(b []byte) bool {
+	for ; len(b) >= ts.PacketSize; b = b[ts.PacketSize:] {
+		p := b[:ts.PacketSize]
+		switch pid := int(ts.PID(p)); {
+		case p[0] != ts.SyncByte:
+		case pid == ts.PIDPAT:
+			if sec, ok := w.pat.Write(p); ok {
+				if _, pmt, ok := ts.ParsePAT(sec); ok {
+					w.pid = int(pmt)
+				}
+			}
+		case pid == w.pid && w.pid != 0:
+			sec, ok := w.pmt.Write(p)
+			if !ok {
+				continue
+			}
+			m, ok := ts.ParsePMT(sec)
+			if !ok {
+				continue
+			}
+			now := codecsOf(m)
+			if w.codecs != "" && now != w.codecs {
+				return true
+			}
+			w.codecs = now
+		}
+	}
+	return false
+}
+
+// codecsOf names the stream types of m, and what private streams say of
+// their codec (a registration, AC-3, E-AC-3, DTS, AAC, an extension).
+func codecsOf(m ts.PMT) string {
+	var b strings.Builder
+	for _, s := range m.Streams {
+		fmt.Fprintf(&b, "%d", s.Type)
+		for in := s.Info; len(in) >= 2 && len(in) >= 2+int(in[1]); in = in[2+int(in[1]):] {
+			switch in[0] {
+			case 0x05:
+				fmt.Fprintf(&b, ":%x", in[2:2+int(in[1])])
+			case 0x6A, 0x7A, 0x7B, 0x7C, 0x7F:
+				fmt.Fprintf(&b, ":%d", in[0])
+			}
+		}
+		b.WriteByte(' ')
+	}
+	return b.String()
+}
+
 func pushArgs(target string, timeout time.Duration) []string {
 	return []string{"-hide_banner", "-nostats", "-loglevel", "error", "-progress", "pipe:1", "-stats_period", "2",
 		"-protocol_whitelist", "pipe", "-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0?", "-map", "0:a:0?", "-dn", "-sn",
@@ -62,13 +126,18 @@ func (r *Runner) Push(ctx context.Context, target string, read func(context.Cont
 	defer cancel()
 	var last atomic.Int64 // when it last sent something
 	last.Store(time.Now().UnixNano())
-	go progress(p.out, func(n int64) { last.Store(time.Now().UnixNano()); sent(n) })
+	var some atomic.Bool // it got as far as sending
+	go progress(p.out, func(n int64) { last.Store(time.Now().UnixNano()); some.Store(true); sent(n) })
 	var readErr atomic.Pointer[error]
 	go func() {
 		defer p.in.Close()
 		b := make([]byte, 64<<10/188*188)
+		var watch codecWatch
 		for {
 			n, err := read(ctx, b)
+			if err == nil && watch.changed(b[:n]) {
+				err = ErrPushChanged
+			}
 			if err != nil {
 				readErr.Store(&err)
 				return
@@ -90,7 +159,7 @@ func (r *Runner) Push(ctx context.Context, target string, read func(context.Cont
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return pushError(p.stderr.all(), target)
+			return pushError(p.stderr.all(), target, some.Load())
 		case <-ctx.Done():
 			p.stop()
 			return ctx.Err()
@@ -119,33 +188,67 @@ func progress(out io.Reader, grown func(int64)) {
 
 var fromRe = regexp.MustCompile(`^(\[[^\]]* @ 0x[0-9a-f]+\] )+`)
 
-// pushError is why FFmpeg ended by itself: its first line names the cause
-// (the following ones only say that the output failed). What the address holds
-// behind the host is taken out: a platform may repeat the stream key in its
-// answer.
-func pushError(stderr, target string) error {
-	for _, line := range strings.Split(stderr, "\n") {
-		line = redact(strings.TrimSpace(fromRe.ReplaceAllString(strings.TrimSpace(line), "")))
-		if line == "" {
-			continue
-		}
-		if u, err := url.Parse(target); err == nil {
-			parts := strings.Split(strings.Trim(u.Path, "/"), "/")
-			parts = append(parts[min(1, len(parts)):], u.RawQuery) // the first is the application ("live")
-			for _, v := range u.Query() {
-				parts = append(parts, v...)
-			}
-			if pw, ok := u.User.Password(); ok {
-				parts = append(parts, pw)
-			}
-			slices.SortFunc(parts, func(a, b string) int { return len(b) - len(a) })
-			for _, k := range parts {
-				if len(k) > 3 {
-					line = strings.ReplaceAll(line, k, "…")
-				}
-			}
-		}
-		return errors.New(line)
+// pushNoise are messages about single frames, no reason to end.
+var pushNoise = regexp.MustCompile(`(?i)header missing|submitting packet|while decoding|decode error|non-existing|no frame|timestamps? |\bdts\b|\bpts\b`)
+
+// pushLost is the line that says how a running push lost the platform.
+var pushLost = regexp.MustCompile(`(?i)broken pipe|connection (reset|refused|timed out)|timed out|input/output error|end of file`)
+
+// pushError is why FFmpeg ended by itself. When nothing was sent yet its first
+// line names the cause (the following ones only say that the output failed),
+// later the one about the connection. What the address holds behind its
+// application is taken out: a platform may repeat the stream key in its answer.
+func pushError(stderr, target string, sending bool) error {
+	var lines []string
+	all := strings.Split(stderr, "\n")
+	if len(stderr) >= tailSize { // its beginning is cut off, maybe within the key
+		all = all[1:]
 	}
-	return errors.New("the platform ended the connection")
+	for _, line := range all {
+		if line = strings.TrimSpace(fromRe.ReplaceAllString(strings.TrimSpace(line), "")); line != "" && !pushNoise.MatchString(line) {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) == 0 {
+		return errors.New("the platform ended the connection")
+	}
+	line := lines[0]
+	if sending {
+		line = lines[len(lines)-1]
+		if i := slices.IndexFunc(lines, pushLost.MatchString); i >= 0 {
+			line = lines[i]
+		}
+	}
+	if strings.Contains(line, "incompatible with output codec") || strings.Contains(line, "not compatible with flv") {
+		return errors.New("the picture has a codec that cannot be sent over RTMP")
+	}
+	return errors.New(hideKey(redact(line), target))
+}
+
+// hideKey takes the parts of target behind its application out of line, as
+// they are written and as they are read.
+func hideKey(line, target string) string {
+	_, rest, _ := strings.Cut(target, "://")
+	host, path, _ := strings.Cut(rest, "/")
+	_, secret, ok := strings.Cut(path, "/")
+	if !ok {
+		secret = path
+	}
+	parts := []string{secret}
+	if login, _, ok := strings.Cut(host, "@"); ok {
+		parts = append(parts, login)
+	}
+	parts = append(parts, strings.FieldsFunc(secret, func(r rune) bool { return strings.ContainsRune("/?&=#\"'<>", r) })...)
+	for _, p := range slices.Clone(parts) {
+		if d, err := url.PathUnescape(p); err == nil && d != p {
+			parts = append(parts, d)
+		}
+	}
+	slices.SortFunc(parts, func(a, b string) int { return len(b) - len(a) })
+	for _, k := range parts {
+		if len(k) > 3 {
+			line = strings.ReplaceAll(line, k, "…")
+		}
+	}
+	return line
 }

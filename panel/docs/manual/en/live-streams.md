@@ -525,11 +525,11 @@ custom channels.
 4. Save. It starts at once if **Enabled** is on.
 
 One of the channel's stream servers sends it: normally the source server, another
-one when that is gone. The list shows from which one, how much has been sent and
+one when that is drained or gone for about a minute; never two at once. The list shows from which one, how much has been sent and
 how it is doing: **Starting**, **Sending**, **Failed, tried again** with the
 reason, or **No server can send it**. After a failure it is tried again, at most a
 minute later. When it fails for longer than 30 seconds, a notification goes out,
-and another when it works again.
+and another when it has worked again for two minutes.
 
 - A channel that is sent runs all the time and keeps one connection of its provider
   busy.

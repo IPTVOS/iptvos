@@ -4911,6 +4911,7 @@
   "notify.push_failed": "{channel} no se está enviando a {name}: {error}",
   "notify.push_no_server": "{channel} no se está enviando a {name}: ninguno de sus servidores de streaming puede enviarlo ahora (sin conexión, o el agente es demasiado antiguo).",
   "notify.push_ok": "{channel} se vuelve a enviar a {name}.",
+  "notify.push_off": "{channel} ya no debe enviarse a {name}.",
   "notify.delay_no_server_live": "No se puede acceder al servidor de timeshift de {channel}: los espectadores lo ven en directo, sin el Minute Delay.",
   "notify.delay_no_server_stop": "No se puede acceder al servidor de timeshift de {channel}: el canal con retraso está detenido.",
   "notify.delay_restored": "{channel} vuelve a emitirse con su Minute Delay.",

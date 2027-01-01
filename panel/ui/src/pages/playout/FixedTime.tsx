@@ -24,7 +24,7 @@ export function FixedTimeModal({ title, several, value, onSave, onClose }: { tit
   const [at, setAt] = useState(value.at || '20:15');
   const [days, setDays] = useState(value.days && value.days !== ALL ? value.days : 1);
   return (
-    <FormModal title={t('admin.playout_time')} description={title} width={460} success={false} onClose={onClose}
+    <FormModal title={t('admin.playout_time')} description={title} width={460} success={false} submitLabel={t('admin.done')} onClose={onClose}
       onSubmit={() => onSave(mode === 'off' ? { at: '', days: 0 } : { at, days: mode === 'weekly' && days !== ALL ? days : 0 })}>
       <Field label={t('admin.playout_time_when')} hint={mode === 'off' ? t('admin.playout_time_off_hint') : undefined}>
         {(id) => <Select id={id} value={mode} onChange={(e) => setMode(e.target.value)} className="w-full">
