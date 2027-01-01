@@ -650,7 +650,7 @@ A click on a customer opens their overview:
 | **Lines** | Their lines. **Add line** attaches a line by username, **Take out of the account** detaches it. |
 | **Rewards** | Balance and history, **Adjust balance**. |
 | **Orders & invoices** | Their orders with status. |
-| **Notes** | "Only visible in the panel." |
+| **Notes** | "Only visible in the panel." Saved when you leave the field or close the window. |
 
 Plus **New password for the customer** and **View as customer**: this opens
 the customer area as the customer sees it, for one hour and view only.
@@ -682,7 +682,8 @@ consent.
    - **Signed up, no line yet**
 
    Optionally a language as well. The panel shows the number of recipients
-   and how many it skips.
+   and how many it skips. If the number could not be read, **Try again** asks
+   for it once more; until then the newsletter cannot be sent.
 4. **Test to me** sends it to your own address.
 5. **Send**, or pick a date and **Schedule** (up to 6 months ahead). **Save
    draft** keeps it.

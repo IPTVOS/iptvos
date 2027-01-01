@@ -490,7 +490,8 @@ den Editor:
 3. Platzhalter wie den Namen des Kunden fügst du per Klick ein.
 4. Die **Vorschau (Beispielwerte)** zeigt die E-Mail auf Desktop und Handy.
 5. **Test an mich** schickt sie dir, **Speichern** übernimmt sie, **Zurück zum
-   Standard** verwirft deine Fassung.
+   Standard** verwirft deine Fassung. Wählst du vor dem Speichern eine andere
+   Sprache oder schließt den Editor, fragt das Panel „Ohne Speichern verlassen?“.
 
 Logo und Farbe der E-Mails kommen aus der Karte **Eigenes Portal für MAG und Smart
 STB** im Bereich **Set-Top-Boxen** (Abschnitt 10.1), nicht aus dem Logo im

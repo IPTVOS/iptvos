@@ -64,3 +64,6 @@ export function lastChannel<C extends Channel>(recent: number[], current: number
   const id = recent.find((r) => r !== current && byId.has(r));
   return id === undefined ? undefined : byId.get(id);
 }
+
+/** The recently watched channels while their list is open: they keep their places when one of them plays, a new one comes first. */
+export const keepPlaces = (open: number[], recent: number[]): number[] => [...recent.filter((id) => !open.includes(id)), ...open];

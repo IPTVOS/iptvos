@@ -1,6 +1,7 @@
 import { HostFlag } from '../../components/HostFlag';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle, ArrowLeft, ArrowUpRight, CheckCircle2, ChevronDown, ChevronRight, Clock, ExternalLink, Globe, History, KeyRound, RotateCcw,
   ShieldOff, Tv, User,
@@ -11,10 +12,10 @@ import { useBackToList } from '../../lib/backToList';
 import { useAuth } from '../../lib/auth';
 import { fmtDate, fmtRelative } from '../../lib/format';
 import {
-  apiForm, fmtDuration, minutesLeft, useSavedReplies, useTicketMeta, useTicketMutation, useTicketView, type LineContext, type Ticket, type TicketStatus, type TicketView,
+  apiForm, fmtDuration, minutesLeft, useSavedReplies, useTicketMeta, useTicketMutation, useTicketRefresh, useTicketView, type LineContext, type Ticket, type TicketStatus, type TicketView,
 } from '../../lib/tickets';
 import { Stars, RateBox } from './Rating';
-import { Alert, Badge, Button, buttonClass, Card, CardBody, CardHeader, Checkbox, Field, Input, Select, Skeleton, Textarea, useToast } from '../../components/ui';
+import { Alert, Badge, Button, buttonClass, Card, CardBody, CardHeader, Checkbox, Field, Input, Select, Skeleton, Textarea, useLeaveGuard, useToast } from '../../components/ui';
 import { Composer, PriorityBadge, Prop, StatusBadge, Thread } from './parts';
 
 /** One ticket on its own page: the conversation left, details and the line right. */
@@ -39,6 +40,9 @@ function TicketScreen({ v }: { v: TicketView }) {
   const requester = v.level === 'requester' && canWrite;
   const replies = useSavedReplies().data;
   const [escalating, setEscalating] = useState(false);
+  const [answer, setAnswer] = useState(false); // written and not sent
+  const [escalation, setEscalation] = useState(false);
+  const leave = useLeaveGuard(answer || (escalating && escalation));
   const [showSource, setShowSource] = useState(true);
   const reply = useTicketMutation((x: { body: string; note: boolean; status: string; files: File[] }) =>
     apiForm<Ticket>('POST', `/api/admin/tickets/${tk.id}/messages`, { body: x.body, note: x.note, status: x.status }, x.files), tk.id);
@@ -76,7 +80,11 @@ function TicketScreen({ v }: { v: TicketView }) {
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-4">
-          {escalating && <EscalateBox v={v} onDone={(nid) => { setEscalating(false); if (nid) navigate(`/tickets/${nid}`); }} />}
+          {escalating && <EscalateBox v={v} onDirty={setEscalation} onDone={(nid) => {
+            setEscalating(false);
+            if (!nid) return;
+            if (answer) navigate(`/tickets/${nid}`); else leave(() => navigate(`/tickets/${nid}`)); // an answer still written here: asks
+          }} />}
           {v.source && v.source_messages && (
             <Card>
               <button type="button" className="flex w-full items-center gap-2 px-5 py-3 text-left" onClick={() => setShowSource(!showSource)}>
@@ -95,7 +103,7 @@ function TicketScreen({ v }: { v: TicketView }) {
             labels={{ requester: tk.kind === 'customer' ? t('admin.tk_side_customer') : tk.account_name, handler: tk.handler_name || t('admin.tk_the_operator') }}
             onOpenTicket={(nid) => navigate(`/tickets/${nid}`)} />
           {(handler || requester) && (
-            <Composer canNote={handler} sending={reply.isPending} replies={handler ? replies : undefined} vars={vars}
+            <Composer onDirty={setAnswer} canNote={handler} sending={reply.isPending} replies={handler ? replies : undefined} vars={vars}
               statuses={handler ? ['pending', 'resolved', 'open', 'closed'] : undefined}
               onSend={(x) => reply.mutateAsync(x).catch((e) => { toast((e as Error).message, 'error'); throw e; })} />
           )}
@@ -128,10 +136,12 @@ function TicketScreen({ v }: { v: TicketView }) {
 }
 
 /** Escalation to the tier above, inline on the page. */
-function EscalateBox({ v, onDone }: { v: TicketView; onDone: (id?: number) => void }) {
+function EscalateBox({ v, onDirty, onDone }: { v: TicketView; onDirty: (dirty: boolean) => void; onDone: (id?: number) => void }) {
   const { t } = useI18n();
   const toast = useToast();
   const [body, setBody] = useState('');
+  const dirty = !!body.trim();
+  useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
   const [share, setShare] = useState(true);
   const [priority, setPriority] = useState(v.ticket.priority);
   const go = useTicketMutation((x: { body: string; share_source: boolean; priority: string }) => api<Ticket>('POST', `/api/admin/tickets/${v.ticket.id}/escalate`, x), v.ticket.id);
@@ -239,6 +249,8 @@ const denialTone = (r: string) => (r === 'wrong_password' || r === 'max_connecti
 function LineCard({ ctx, snapshot, ticket, actions }: { ctx: LineContext; snapshot?: LineContext; ticket: Ticket; actions: boolean }) {
   const { t, lang } = useI18n();
   const toast = useToast();
+  const qc = useQueryClient();
+  const refresh = useTicketRefresh();
   const [then, setThen] = useState(false);
   const c = then && snapshot?.line ? snapshot : ctx;
   const l = c.line;
@@ -247,6 +259,8 @@ function LineCard({ ctx, snapshot, ticket, actions }: { ctx: LineContext; snapsh
     try {
       await api('PATCH', `/api/admin/lines/${l.id}`, body);
       await log(action);
+      refresh(ticket.id);
+      for (const k of ['users', 'line', 'stats', 'dashboard']) qc.invalidateQueries({ queryKey: [k] });
       toast(t('admin.saved'));
     } catch (e) { toast((e as Error).message, 'error'); }
   };

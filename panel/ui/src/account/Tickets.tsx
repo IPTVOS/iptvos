@@ -6,7 +6,7 @@ import { api, ApiError } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { fmtRelative } from '../lib/format';
 import { apiForm, type Category, type Ticket, type TicketMessage } from '../lib/tickets';
-import { Alert, Button, Card, CardBody, EmptyState, Field, Input, Select, Skeleton, Textarea, buttonClass, cn, useToast } from '../components/ui';
+import { Alert, Button, Card, CardBody, EmptyState, Field, Input, Select, Skeleton, Textarea, buttonClass, cn, useLeaveGuard, useToast } from '../components/ui';
 import { FilePicker, StatusBadge, Thread } from '../pages/tickets/parts';
 import { Frame, WithSession } from './AccountPage';
 import { HelpSuggestions, IncidentBanner } from './Help';
@@ -91,16 +91,19 @@ function NewTicketForm() {
   const [body, setBody] = useState('');
   const [email, setEmail] = useState('');
   const [files, setFiles] = useState<File[]>([]);
+  const leave = useLeaveGuard(!!subject.trim() || !!body.trim() || files.length > 0, { title: t('account.tk_leave_title'), text: t('account.tk_leave_text') });
   useEffect(() => { if (meta && !line && meta.lines.length > 0) setLine(meta.lines[0].id); }, [meta, line]);
+  const [search, setSearch] = useState(''); // what is asked for: the typing, a moment later
+  useEffect(() => { const h = setTimeout(() => setSearch(chQ.trim()), 300); return () => clearTimeout(h); }, [chQ]);
   const channels = useQuery({
-    queryKey: ['acc-ticket-channels', line, chQ], enabled: !!line && !!cat?.needs_channel,
-    queryFn: () => api<{ id: number; name: string }[]>('GET', `/api/account/tickets/channels?line_id=${line}&q=${encodeURIComponent(chQ)}`),
+    queryKey: ['acc-ticket-channels', line, search], enabled: !!line && !!cat?.needs_channel,
+    queryFn: () => api<{ id: number; name: string }[]>('GET', `/api/account/tickets/channels?line_id=${line}&q=${encodeURIComponent(search)}`),
   });
   const create = useMutation({
     mutationFn: () => apiForm<{ id: number }>('POST', '/api/account/tickets', {
       subject, body, category_id: cat?.id ?? null, line_id: line, stream_id: channel?.id ?? null, device, email: meta?.email ? '' : email,
     }, files),
-    onSuccess: (r) => nav(`/account/tickets/${r.id}`, { replace: true }),
+    onSuccess: (r) => leave(() => nav(`/account/tickets/${r.id}`, { replace: true })),
   });
   if (metaQ.isLoadingError) return <Alert tone="danger">{(metaQ.error as Error).message}</Alert>;
   if (!meta) return <Skeleton className="h-96" />;
@@ -121,7 +124,7 @@ function NewTicketForm() {
           {meta.lines.length > 1 && (
             <Field label={t('account.tk_which_line')}>
               {(id) => (
-                <Select id={id} value={line ?? ''} onChange={(e) => setLine(Number(e.target.value))}>
+                <Select id={id} value={line ?? ''} onChange={(e) => { setLine(Number(e.target.value)); setChannel(null); }}>
                   {meta.lines.map((l) => <option key={l.id} value={l.id}>{l.username}</option>)}
                 </Select>
               )}
@@ -207,6 +210,7 @@ function TicketView() {
   const q = useQuery({ queryKey: ['acc-ticket', id], queryFn: () => api<{ ticket: Ticket; messages: TicketMessage[]; incident?: { title: string; message: string; status: string } }>('GET', `/api/account/tickets/${id}`), refetchInterval: 20_000 });
   const [body, setBody] = useState('');
   const [files, setFiles] = useState<File[]>([]);
+  useLeaveGuard(!!body.trim() || files.length > 0, { title: t('account.tk_leave_title'), text: t('account.tk_leave_text') });
   const refresh = () => { qc.invalidateQueries({ queryKey: ['acc-ticket', id] }); qc.invalidateQueries({ queryKey: ['acc-tickets'] }); };
   const reply = useMutation({
     mutationFn: () => apiForm('POST', `/api/account/tickets/${id}/messages`, { body }, files),

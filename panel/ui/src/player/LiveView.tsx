@@ -10,7 +10,8 @@ import { useShortcuts } from './shortcuts';
 import { PinDialog, RelockButton } from './Dialogs';
 import { adultCategories, isAdult, type AdultLock } from './adult';
 import type { GuideIntent } from './GuideView';
-import { channelByNumber, lastChannel } from './titles';
+import { LoadError } from './LoadError';
+import { channelByNumber, keepPlaces, lastChannel } from './titles';
 
 const ROW = 52;
 
@@ -156,15 +157,17 @@ export function LiveView({ xc, onReport, adult, intent, onIntent }: { xc: XC; on
     return m;
   }, [streams.data]);
 
+  // Zapping through the recently watched: the list keeps its order while it is open.
+  const opened = useMemo(() => recent, [cat]); // eslint-disable-line react-hooks/exhaustive-deps
   const list = useMemo(() => {
     let l: LiveStream[];
     if (cat === 'fav') l = favs.map((id) => byId.get(id)).filter(Boolean) as LiveStream[];
-    else if (cat === 'recent') l = recent.map((id) => byId.get(id)).filter(Boolean) as LiveStream[];
+    else if (cat === 'recent') l = keepPlaces(opened, recent).map((id) => byId.get(id)).filter(Boolean) as LiveStream[];
     else if (cat === 'all') l = every;
     else l = (streams.data ?? []).filter((s) => s.category_id === cat);
     const needle = q.trim().toLowerCase();
     return needle ? l.filter((s) => s.name.toLowerCase().includes(needle)) : l;
-  }, [cat, favs, recent, byId, every, streams.data, q]);
+  }, [cat, favs, recent, opened, byId, every, streams.data, q]);
 
   const play = (s: LiveStream) => {
     setCatchup(null);
@@ -221,8 +224,9 @@ export function LiveView({ xc, onReport, adult, intent, onIntent }: { xc: XC; on
     ...Object.fromEntries([...'0123456789'].map((d) => [d, () => setDigits((x) => (x + d).replace(/^0+/, '').slice(0, 5))])),
     ...(digits ? { Enter: goNumber, Escape: () => setDigits(''), Backspace: () => setDigits((x) => x.slice(0, -1)) } : { Backspace: goLast }),
     l: goLast,
+    ...(current && { ' ': () => player.current?.togglePlay(), k: () => player.current?.togglePlay() }),
     ...(catchup && {
-      ' ': () => player.current?.togglePlay(), k: () => player.current?.togglePlay(), ArrowLeft: () => player.current?.seek(-10), ArrowRight: () => player.current?.seek(10),
+      ArrowLeft: () => player.current?.seek(-10), ArrowRight: () => player.current?.seek(10),
       '<': () => player.current?.speed(-1), '>': () => player.current?.speed(1),
     }),
     ArrowUp: () => zap(-1), ArrowDown: () => zap(1), PageUp: () => zap(-1), PageDown: () => zap(1),
@@ -230,10 +234,11 @@ export function LiveView({ xc, onReport, adult, intent, onIntent }: { xc: XC; on
     '/': () => searchRef.current?.focus(),
   });
 
+  const listed = (ids: number[]) => ids.filter((id) => byId.has(id)).length; // not the removed and the locked ones
   const specials: { id: Special; label: string; icon: ReactNode; count: number }[] = [
     { id: 'all', label: t('ui.all_channels'), icon: <LayoutList />, count: every.length },
-    { id: 'fav', label: t('ui.favorites'), icon: <Star />, count: favs.length },
-    { id: 'recent', label: t('ui.recent'), icon: <Clock />, count: recent.length },
+    { id: 'fav', label: t('ui.favorites'), icon: <Star />, count: listed(favs) },
+    { id: 'recent', label: t('ui.recent'), icon: <Clock />, count: listed(recent) },
   ];
 
   return (
@@ -302,7 +307,8 @@ export function LiveView({ xc, onReport, adult, intent, onIntent }: { xc: XC; on
           <SearchInput value={q} onChange={setQ} placeholder={t('ui.search_channels')} className="w-full" />
         </div>
         {streams.isLoading && <p className="p-4 text-sm text-muted">{t('ui.loading')}</p>}
-        {!streams.isLoading && list.length === 0 && <p className="p-4 text-sm text-muted">{cat === 'fav' ? t('ui.no_favorites') : t('ui.no_streams')}</p>}
+        <LoadError list className="m-2" queries={[all, cats]} />
+        {streams.data && list.length === 0 && <p className="p-4 text-sm text-muted">{cat === 'fav' ? t('ui.no_favorites') : t('ui.no_streams')}</p>}
         <VirtualList items={list} active={activeIndex} keyOf={(s) => s.stream_id} row={(s) => (
           <button type="button" onClick={() => play(s)}
             className={cn('flex h-full w-full items-center gap-3 px-3 text-left', current?.stream_id === s.stream_id ? 'bg-primary text-white' : 'hover:bg-surface-2')}>

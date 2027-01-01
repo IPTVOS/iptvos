@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from './api';
 import { useAuth } from './auth';
 import type { StoreModule, StorePageData } from './store';
@@ -80,8 +80,8 @@ export function useSaveUser() {
 }
 
 export function useDeleteUser() {
-  const invalidate = useInvalidate('users', 'stats', 'connections');
-  const credits = useInvalidate('credit-log', 'me');
+  const invalidate = useInvalidate('users', 'stats', 'dashboard', 'connections');
+  const credits = useInvalidate('credit-log', 'me', 'accounts');
   return useMutation({
     mutationFn: (id: number) => api<{ refunded: number } | undefined>('DELETE', `/api/admin/lines/${id}`),
     onSuccess: () => { invalidate(); credits(); },
@@ -267,12 +267,12 @@ export function useSaveBouquet() {
 }
 
 export function useDeleteBouquet() {
-  const invalidate = useInvalidate('bouquets', 'users', 'categories');
+  const invalidate = useInvalidate('bouquets', 'bouquet', 'users', 'vod-libraries', 'categories', 'packages', 'restream-packages', 'setup');
   return useMutation({ mutationFn: (id: number) => api('DELETE', `/api/admin/bouquets/${id}`), onSuccess: invalidate });
 }
 
 export function useDeleteBouquets() {
-  const invalidate = useInvalidate('bouquets', 'users', 'categories');
+  const invalidate = useInvalidate('bouquets', 'bouquet', 'users', 'vod-libraries', 'categories', 'packages', 'restream-packages', 'setup');
   return useMutation({ mutationFn: (ids: number[]) => deleteEach(ids, (id) => `/api/admin/bouquets/${id}`), onSettled: invalidate });
 }
 
@@ -472,7 +472,7 @@ export const useLineAccess = (id: number | null) =>
   useQuery({ queryKey: ['line-access', id], queryFn: () => api<LineAccess>('GET', `/api/admin/lines/${id}/access`), enabled: !!id });
 
 export function useExtendLine() {
-  const invalidate = useInvalidate('users', 'dashboard', 'me');
+  const invalidate = useInvalidate('users', 'dashboard', 'me', 'credit-log', 'accounts');
   return useMutation({
     mutationFn: ({ id, body }: { id: number; body: { package_id?: number; days?: number } }) => api<User & { charged?: number }>('POST', `/api/admin/lines/${id}/extend`, body),
     onSuccess: invalidate,
@@ -620,7 +620,7 @@ export type ImportRequest = ImportSource & ImportDelivery & { mapping: ImportMap
   update_servers?: boolean; update_archive?: boolean; update_epg?: boolean }; // what updated live channels take over (else they keep their own)
 
 export function useImportRun(onPhase?: (p: ImportPhase) => void) {
-  const invalidate = useInvalidate('streams', 'categories', 'bouquets', 'stats', 'vod-libraries');
+  const invalidate = useInvalidate('streams', 'categories', 'bouquets', 'stats', 'vod-libraries', 'vod-items', 'titles');
   return useMutation({ mutationFn: (body: ImportRequest) => importJob<ImportResult>('run', body, onPhase), onSuccess: invalidate });
 }
 
@@ -932,15 +932,13 @@ export function useLibraryAction() {
 
 
 
-export interface ItemQuery { library_id: number; q: string; filter: string; sort: string; page: number }
-
-export const useVODItems = (f: ItemQuery) =>
-  useQuery({
-    queryKey: ['vod-items', f],
-    queryFn: () => api<{ items: VODItem[]; total: number; per_page: number }>('GET',
-      `/api/admin/vod/items?${new URLSearchParams({ library_id: String(f.library_id), q: f.q, filter: f.filter, sort: f.sort, page: String(f.page) })}`),
-    enabled: f.library_id > 0,
-    placeholderData: (prev) => prev,
+/** The titles of a library by name, one page after the other (to pick from). */
+export const useVODItemPages = (library: number, q: string) =>
+  useInfiniteQuery({
+    queryKey: ['vod-items', 'pages', library, q], enabled: library > 0, initialPageParam: 1, placeholderData: keepPreviousData,
+    queryFn: ({ pageParam }) => api<{ items: VODItem[]; total: number; per_page: number }>('GET',
+      `/api/admin/vod/items?${new URLSearchParams({ library_id: String(library), q, filter: '', sort: 'title', page: String(pageParam) })}`),
+    getNextPageParam: (last, _, page) => (page * last.per_page < last.total ? page + 1 : undefined),
   });
 
 /** `poll` false (no TMDB key): metadata will not arrive, so the item is not re-fetched every 5 s. */

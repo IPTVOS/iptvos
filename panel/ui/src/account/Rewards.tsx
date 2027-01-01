@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Check, Copy, Gift, Send, Share2, Users } from 'lucide-react';
 import { api } from '../lib/api';
+import { copyText } from '../lib/clipboard';
 import { useI18n } from '../lib/i18n';
 import { fmtDate } from '../lib/format';
 import { fmtMoney } from '../lib/money';
@@ -53,7 +54,7 @@ export function InviteCard({ s }: { s: Session }) {
   const cur = rw.currency;
   const link = `${location.origin}/shop?ref=${rw.code}`;
   const money = (c: number) => fmtMoney(c, cur, lang);
-  const copy = async () => { try { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* no clipboard */ } };
+  const copy = async () => { if (await copyText(link)) { setCopied(true); setTimeout(() => setCopied(false), 1500); } };
   const text = encodeURIComponent(t('account.rw_share_text', { name: s.server_name, amount: money(rw.referred_cents), link }));
   const share = async () => { try { if (navigator.share) await navigator.share({ title: s.server_name, text: t('account.rw_share_text', { name: s.server_name, amount: money(rw.referred_cents), link }) }); else copy(); } catch { /* cancelled */ } };
   const reason = (e: RewardEntry) => e.reason === 'referral' ? t('account.rw_r_referral', { who: e.other ?? '' }) : e.reason === 'referred' ? t('account.rw_r_referred') : e.reason === 'loyalty' ? t('account.rw_r_loyalty')

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Contact, Eye, Gift, Plus, Trash2, X } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, openCustomerArea } from '../lib/api';
@@ -134,6 +134,17 @@ function CustomerDrawer({ id, currency, onClose }: { id: number; currency: strin
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [notes, setNotes] = useState<string | null>(null);
+  // The notes are saved when the field is left and when the window closes: Escape leaves no field.
+  const savingNotes = useRef<{ notes: string; done: Promise<unknown> } | null>(null);
+  const saveNotes = async () => {
+    if (notes === null || notes === detail.data?.customer.notes) return;
+    if (savingNotes.current?.notes !== notes) {
+      const done = patch.mutateAsync({ notes }).finally(() => { savingNotes.current = null; });
+      savingNotes.current = { notes, done };
+    }
+    await savingNotes.current!.done;
+  };
+  const close = () => { saveNotes().then(onClose, () => {}); }; // not saved: the window stays and says why
   const d = detail.data;
   const c = d?.customer;
   const unlink = async (l: User) => {
@@ -144,10 +155,10 @@ function CustomerDrawer({ id, currency, onClose }: { id: number; currency: strin
   };
   const err = patch.error ?? addLine.error ?? removeLine.error ?? del.error;
   return (
-    <Modal open onClose={onClose} width={620} title={c?.email ?? '…'} description={c?.name || t('admin.customers_sub')}
+    <Modal open onClose={close} width={620} title={c?.email ?? '…'} description={c?.name || t('admin.customers_sub')}
       footer={<>{canWrite && <Button variant="danger-ghost" icon={<Trash2 />} onClick={remove} loading={del.isPending} className="mr-auto">{t('admin.delete')}</Button>}
         <Button icon={<Eye />} onClick={() => openCustomerArea(`/api/admin/customers/${id}/view-as`).catch((e) => toast((e as Error).message, 'error'))}>{t('admin.view_as_customer')}</Button>
-        <Button variant="primary" onClick={onClose}>{t('admin.done')}</Button></>}>
+        <Button variant="primary" onClick={close}>{t('admin.done')}</Button></>}>
       {err && <Alert tone="danger">{(err as Error).message}</Alert>}
       {c && <>
         <div className="grid grid-cols-2 gap-3 text-sm">
@@ -200,7 +211,7 @@ function CustomerDrawer({ id, currency, onClose }: { id: number; currency: strin
         {canWrite && (
           <section className="space-y-4 border-t border-border pt-5">
             <Field label={t('admin.notes')} hint={t('admin.notes_hint')}>
-              {(fid) => <Textarea id={fid} rows={2} value={notes ?? c.notes} onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== null && notes !== c.notes && patch.mutate({ notes })} />}
+              {(fid) => <Textarea id={fid} rows={2} value={notes ?? c.notes} onChange={(e) => setNotes(e.target.value)} onBlur={() => { saveNotes().catch(() => {}); }} />}
             </Field>
             <Field label={t('admin.customer_set_password')} hint={t('admin.customer_set_password_hint')}>
               {(fid) => (
