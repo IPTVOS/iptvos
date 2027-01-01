@@ -3964,7 +3964,7 @@
   "admin.health_check_hint": "Démarre pendant quelques secondes sur son serveur de streaming une chaîne qui n’a été ni lue ni vérifiée depuis cette durée, essaie aussi ses sources de secours et l’affiche comme « Source en panne » si aucune ne fonctionne. Uniquement tant que son fournisseur garde une connexion libre pour un spectateur : un fournisseur à une seule connexion n’est jamais vérifié. Les chaînes en flux direct et personnalisées sont exclues.",
   "admin.health_check_hours": "si non vue depuis {n} h",
   "admin.health_check_days": "si non vue depuis {n} jours",
-  "notify.stream_checks_failed": "{n} chaîne(s) que personne ne regarde ne fonctionnent plus : {streams}",
+  "notify.stream_checks_failed": "{n} chaîne(s) que personne ne regarde ne fonctionnent plus : {names}",
   "admin.check_duration": "Durée de vérification",
   "admin.check_duration_hint": "Durée maximale d’une vérification manuelle (la connexion fournisseur reste ouverte pendant ce temps). Ensuite, la chaîne est marquée Fonctionne ou Ne fonctionne pas.",
   "admin.check_running": "en cours actuellement, aucune vérification nécessaire",

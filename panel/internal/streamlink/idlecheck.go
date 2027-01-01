@@ -2,6 +2,8 @@ package streamlink
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
@@ -18,8 +20,10 @@ const (
 	// idleCheckWait is the longest a check waits for the outcome.
 	idleCheckWait = 40 * time.Second
 	// idleCheckAfter is how long the reports may still show what the check
-	// did after it ended.
+	// did after it ended; idleCheckStops for a server that stops the channel
+	// only after its idle time.
 	idleCheckAfter = 10 * time.Second
+	idleCheckStops = 70 * time.Second
 )
 
 // IdleCheck is how a check went.
@@ -27,6 +31,7 @@ type IdleCheck struct {
 	OK     bool
 	Source int    // the source that played (0 the primary)
 	Error  string // why none did
+	Busy   bool   // no result: the provider had no connection to give, or wants fewer requests
 }
 
 // CheckIdle checks channel id. done false: it says nothing about the channel,
@@ -36,11 +41,15 @@ func (e *Engine) CheckIdle(ctx context.Context, id int64) (res IdleCheck, done b
 	key, sent := chanID(id), time.Now()
 	e.mu.Lock()
 	target := e.idleTarget(key, sent)
+	sources, after := len(e.chanSrc[key]), idleCheckAfter
+	if l := e.live[target]; l != nil && l.rep.Protocol < zapProtocol {
+		after = idleCheckStops
+	}
 	if target != 0 {
 		if e.idleChecks == nil {
 			e.idleChecks = map[string]time.Time{}
 		}
-		e.idleChecks[key] = sent.Add(idleCheckWait + idleCheckAfter)
+		e.idleChecks[key] = sent.Add(idleCheckWait + after)
 	}
 	e.mu.Unlock()
 	if target == 0 {
@@ -55,7 +64,7 @@ func (e *Engine) CheckIdle(ctx context.Context, id int64) (res IdleCheck, done b
 				delete(e.idleChecks, k)
 			}
 		}
-		e.idleChecks[key] = now.Add(idleCheckAfter)
+		e.idleChecks[key] = now.Add(after)
 		e.mu.Unlock()
 	}()
 	if e.control(target, key, uplink.ControlStart) != nil {
@@ -65,7 +74,14 @@ func (e *Engine) CheckIdle(ctx context.Context, id int64) (res IdleCheck, done b
 	defer cancel()
 	t := time.NewTicker(200 * time.Millisecond)
 	defer t.Stop()
-	failed := "" // the last failure; other sources may still be tried
+	failed, busy := "", false // the last failure of a source, and that one was not tried for want of a connection
+	tried, fails := map[int]bool{}, uint64(0)
+	over := func(all bool) (IdleCheck, bool) {
+		if busy {
+			return IdleCheck{Busy: true}, false
+		}
+		return IdleCheck{Error: failed}, all && failed != ""
+	}
 	for {
 		e.mu.Lock()
 		cs, ok := e.stateAfter(target, key, sent)
@@ -74,11 +90,16 @@ func (e *Engine) CheckIdle(ctx context.Context, id int64) (res IdleCheck, done b
 			if cs.State == uplink.ChannelRunning {
 				return IdleCheck{OK: true, Source: cs.Source}, true
 			}
+			tried[cs.Source], fails = true, uint64(cs.Failures)
 			if cs.Failures > 0 && cs.LastFailure != "" {
-				failed = cs.LastFailure
+				if noVerdict(cs.LastFailure) {
+					busy = true
+				} else {
+					failed = cs.LastFailure
+				}
 			}
 			if cs.State == uplink.ChannelDown && cs.Reason == uplink.ReasonBreakerOpen {
-				return idleFailed(failed)
+				return over(true)
 			}
 		}
 		select {
@@ -86,17 +107,19 @@ func (e *Engine) CheckIdle(ctx context.Context, id int64) (res IdleCheck, done b
 			if ctx.Err() != context.DeadlineExceeded {
 				return res, false // the panel stops
 			}
-			return idleFailed(failed)
+			// a source is tried twice before the next one
+			return over(len(tried) >= sources || fails >= uint64(2*sources))
 		case <-t.C:
 		}
 	}
 }
 
-// idleFailed is the result of a check without a playing source. Nothing
-// failed: it waited for a connection; too many requests: the provider's
-// limit, not the channel.
-func idleFailed(msg string) (IdleCheck, bool) {
-	return IdleCheck{Error: msg}, msg != "" && failureReason(msg) != store.StartProviderRateLimit
+// noVerdict: a failure that says nothing about the source. It was not read
+// for want of a provider connection (the agent's words: errProviderFull,
+// errSlotUnavailable), or the provider wants fewer requests.
+func noVerdict(msg string) bool {
+	return strings.Contains(msg, "provider are in use") || strings.Contains(msg, "no provider connection") ||
+		failureReason(msg) == store.StartProviderRateLimit
 }
 
 // idleTarget is the server that checks channel key (0: no check) (e.mu held).
@@ -131,17 +154,39 @@ func (e *Engine) checkingIdle(cs uplink.ChannelState, now time.Time) bool {
 	return cs.Viewers == 0 && now.Before(e.idleChecks[cs.ID])
 }
 
-// PoolRoom is how many connections provider id has free, when the panel hands
-// them out itself (ok).
-func (e *Engine) PoolRoom(id int64) (free int, ok bool) {
+// PoolRoom is how many connections provider id has free for channel ch, when
+// the panel hands them out itself (ok): those of the accounts that can open
+// one of its addresses.
+func (e *Engine) PoolRoom(id, ch int64) (free int, ok bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	p := e.pools[id]
 	if p == nil {
 		return 0, false
 	}
+	fits := func(a poolAccount) bool {
+		return slices.ContainsFunc(e.chanSrc[chanID(ch)], func(s uplink.Source) bool {
+			if s.Provider != id {
+				return false
+			}
+			_, ok := p.accountURL(s.URL, a)
+			return ok
+		})
+	}
 	for _, a := range p.accounts {
+		if !fits(a) {
+			continue
+		}
 		free += max(e.capOf(id, p, a)-e.slotsOn(id, a.id), 0)
 	}
 	return max(free-e.titlesOn(id), 0), true
+}
+
+// withoutChecks is a report without the channels that run for a check only
+// (e.mu held).
+func (e *Engine) withoutChecks(rep uplink.Report, now time.Time) uplink.Report {
+	if len(e.idleChecks) > 0 {
+		rep.ChannelStates = slices.DeleteFunc(slices.Clone(rep.ChannelStates), func(cs uplink.ChannelState) bool { return e.checkingIdle(cs, now) })
+	}
+	return rep
 }

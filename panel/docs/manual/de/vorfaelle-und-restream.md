@@ -293,12 +293,16 @@ dauert ein paar Sekunden, höchstens 40.
 - Ein Provider wird nur benutzt, solange er mindestens zwei Verbindungen frei
   hat: eine für die Prüfung und eine für einen Zuschauer, der währenddessen
   kommt. Ein Provider mit einer Verbindung wird nie geprüft.
+- Eine Prüfung, die keine Verbindung bekommt oder vom Provider wegen zu vieler
+  Anfragen abgewiesen wird, sagt nichts über den Kanal. Sie wird frühestens nach
+  einer Stunde wiederholt.
 - Höchstens vier Kanäle werden gleichzeitig geprüft, je Provider einer. Bei
   vielen Kanälen dauert eine Runde Stunden: 1.000 Kanäle eines Providers
   brauchen etwa zwei Stunden oder mehr.
 - **Direct-Stream-** und eigene Kanäle bleiben außen vor.
 - Kanäle, die nicht mehr laufen, kommen in einer Benachrichtigung, höchstens
-  alle sechs Stunden. Eine Prüfung löst für einen einzelnen Kanal weder Alarm
+  alle sechs Stunden; in einer langen Runde nach etwa einer Stunde mit dem, was
+  bis dahin gefunden ist. Eine Prüfung löst für einen einzelnen Kanal weder Alarm
   noch Vorfall aus.
 
 ### Was das Panel erkennt

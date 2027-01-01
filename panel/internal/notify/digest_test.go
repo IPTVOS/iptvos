@@ -99,3 +99,12 @@ func TestDigestCountsWindowOnce(t *testing.T) {
 		t.Fatalf("report off: %d messages, want 1", len(s.queue))
 	}
 }
+
+// The message about the channels the checks found broken is sent at once: it is
+// no event of one channel for the stream report.
+func TestCheckSummaryIsNoChannelEvent(t *testing.T) {
+	ev := Event{Type: TypeStream, Level: LevelWarning, Key: "notify.stream_checks_failed", Args: map[string]string{"n": "2", "names": "a, b"}, Link: "/channels?health=dead"}
+	if channelEvent(ev) || incidentKey(ev) != "" {
+		t.Error("the summary goes to the stream report or opens an incident")
+	}
+}

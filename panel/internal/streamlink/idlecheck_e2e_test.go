@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/tstest"
+	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 )
 
 // TestCheckIdle checks channels nobody watches on a real stream server: one
@@ -54,7 +55,7 @@ func TestCheckIdle(t *testing.T) {
 		}
 		return n == 4 && r.servers()[lb.id].Connected
 	})
-	waitUntil(t, "the provider's room", 10*time.Second, func() bool { n, ok := r.e.PoolRoom(prov); return ok && n == 2 })
+	waitUntil(t, "the provider's room", 10*time.Second, func() bool { n, ok := r.e.PoolRoom(prov, good); return ok && n == 2 })
 	runs := func(id int64) bool {
 		_, on := r.e.LiveChannels()[id]
 		return on
@@ -64,7 +65,7 @@ func TestCheckIdle(t *testing.T) {
 		t.Fatalf("good: %+v %v", res, done)
 	}
 	waitUntil(t, "the channel stopped after its check", 10*time.Second, func() bool { return !runs(good) })
-	waitUntil(t, "its connection is free", 10*time.Second, func() bool { n, _ := r.e.PoolRoom(prov); return n == 2 })
+	waitUntil(t, "its connection is free", 10*time.Second, func() bool { n, _ := r.e.PoolRoom(prov, good); return n == 2 })
 	if res, done := r.e.CheckIdle(r.ctx, backed); !done || !res.OK || res.Source != 1 {
 		t.Fatalf("backed: %+v %v", res, done)
 	}
@@ -91,8 +92,34 @@ func TestCheckIdle(t *testing.T) {
 	if _, done := r.e.CheckIdle(r.ctx, good); done {
 		t.Fatal("a running channel was checked")
 	}
-	if n, _ := r.e.PoolRoom(prov); n != 1 {
+	if n, _ := r.e.PoolRoom(prov, good); n != 1 {
 		t.Fatalf("room %d", n)
 	}
 	v.playing(t)
+}
+
+// TestPoolRoomOfAChannel: an account that cannot open the channel's address
+// has no room for it.
+func TestPoolRoomOfAChannel(t *testing.T) {
+	for msg, want := range map[string]bool{"All connections of this channel's provider are in use. Try again later.": true,
+		"no provider connection: the panel did not answer": true, "source: status 429 Too Many Requests": true,
+		"source: status 404 Not Found": false, "dial tcp: connection refused": false} {
+		if noVerdict(msg) != want {
+			t.Errorf("%q: %v", msg, !want)
+		}
+	}
+	e := &Engine{pools: map[int64]*provPool{7: {lineUser: "u", linePass: "p", accounts: []poolAccount{{max: 1}, {id: 5, user: "u2", pass: "p2", max: 3}}}},
+		slots: map[slotKey]*poolSlot{}, chanSrc: map[string][]uplink.Source{
+			chanID(1): {{URL: "http://tv.example.test/u/p/1", Provider: 7, Pool: true}}, chanID(2): {{URL: "http://tv.example.test/other/login/2", Provider: 7, Pool: true}}}}
+	for ch, want := range map[int64]int{1: 4, 2: 1, 3: 0} {
+		if n, ok := e.PoolRoom(7, ch); !ok || n != want {
+			t.Errorf("channel %d: room %d %v, want %d", ch, n, ok, want)
+		}
+	}
+	now := time.Now()
+	e.idleChecks = map[string]time.Time{"c1": now.Add(time.Minute)}
+	rep := uplink.Report{ChannelStates: []uplink.ChannelState{{ID: "c1"}, {ID: "c2"}}}
+	if got := e.withoutChecks(rep, now).ChannelStates; len(got) != 1 || got[0].ID != "c2" || len(rep.ChannelStates) != 2 || rep.ChannelStates[0].ID != "c1" {
+		t.Errorf("without checks: %+v, the report %+v", got, rep.ChannelStates)
+	}
 }

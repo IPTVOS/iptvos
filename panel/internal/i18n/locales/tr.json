@@ -3964,7 +3964,7 @@
   "admin.health_check_hint": "Bu süre boyunca ne oynatılan ne de kontrol edilen bir kanalı yayın sunucusunda birkaç saniyeliğine başlatır, yedeklerini de dener ve hiçbiri çalışmazsa “Kaynak çalışmıyor” olarak gösterir. Yalnızca sağlayıcısında bir izleyici için boş bağlantı kalıyorsa – tek bağlantılı bir sağlayıcı hiç kontrol edilmez. Direct stream ve özel kanallar dışarıda kalır.",
   "admin.health_check_hours": "{n} saattir görülmediyse",
   "admin.health_check_days": "{n} gündür görülmediyse",
-  "notify.stream_checks_failed": "Kimsenin izlemediği {n} kanal artık çalışmıyor: {streams}",
+  "notify.stream_checks_failed": "Kimsenin izlemediği {n} kanal artık çalışmıyor: {names}",
   "admin.check_duration": "Kontrol süresi",
   "admin.check_duration_hint": "Manuel bir kontrolün en fazla ne kadar sürebileceği (sağlayıcı bağlantısı bu süre açık kalır). Ardından kanal Çalışıyor veya Çalışmıyor olur.",
   "admin.check_running": "şu anda yayında, kontrol gerekmez",

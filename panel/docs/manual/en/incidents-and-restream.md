@@ -261,7 +261,6 @@ uses an extra connection."
 | **Unstable after … failures** | 10 | "Failures (restarts) within the time window; you get a notification." |
 | **Time window** | last 6 h | 1 to 48 hours |
 | **Check duration** | 15 s | How long **Check source** may take at most. A provider connection is in use for that long. |
-
 | **Check channels nobody watches** | Off | After how long without a sign of life a channel is checked, see below |
 
 The panel opens no source on its own as long as **Check channels nobody
@@ -282,12 +281,15 @@ all its sources have failed. That takes a few seconds, at most 40.
 - A provider is only used while it has at least two connections free, one for
   the check and one for a viewer who comes meanwhile. A provider with one
   connection is never checked.
+- A check that gets no connection, or that the provider turns away because of
+  too many requests, says nothing about the channel. It is tried again after an
+  hour at the earliest.
 - At most four channels are checked at a time and one per provider. With many
   channels a round takes hours: 1,000 channels of one provider take about two
   hours or more.
 - **Direct stream** and custom channels are left out.
 - Channels that stopped working come in one notification, at most every six
-  hours. A check raises no alarm and opens no incident for a single channel.
+  hours; during a long round after about an hour, with what was found by then. A check raises no alarm and opens no incident for a single channel.
 
 ### What the panel detects
 

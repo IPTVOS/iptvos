@@ -65,6 +65,13 @@ func TestCheckIdle(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE streams SET enabled = false WHERE id = $1`, off); err != nil {
 		t.Fatal(err)
 	}
+	direct, vod, darkProv := ch("direct", u, free), ch("vod", u, free), id(`INSERT INTO providers (name, url_enc, enabled) VALUES ($1, '', false) RETURNING id`, fmt.Sprintf("dark%d", stamp))
+	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM providers WHERE id = $1`, darkProv) })
+	dark := ch("dark", u, darkProv)
+	if _, err := pool.Exec(ctx, `UPDATE streams SET engine_options = CASE WHEN id = $1 THEN '{"direct_stream":true}'::jsonb ELSE engine_options END,
+		stream_type = CASE WHEN id = $2 THEN 'vod' ELSE stream_type END WHERE id IN ($1, $2)`, direct, vod); err != nil {
+		t.Fatal(err)
+	}
 	var alerts sent
 	set := settings.New(st)
 	if _, err := set.Update(ctx, map[string]any{"health_check_hours": float64(24)}); err != nil {
@@ -72,24 +79,24 @@ func TestCheckIdle(t *testing.T) {
 	}
 	t.Cleanup(func() { _, _ = set.Update(ctx, map[string]any{"health_check_hours": float64(0)}) })
 	s := New(st, set, i18n.NewLogger(b, "en", slog.Default()))
-	s.notify, s.idlePause = &alerts, time.Millisecond
+	s.notify, s.idlePause, s.idleSettle = &alerts, time.Millisecond, time.Millisecond
 	s.Record(ctx, stillDead, false, "x")
 	if _, err := pool.Exec(ctx, `UPDATE stream_health SET checked_at = now() - interval '2 days' WHERE stream_id = $1`, stillDead); err != nil {
 		t.Fatal(err)
 	}
 	s.markRunningIDs(ctx, map[int64]int{played: 0})
 	e := &idleEngine{res: map[int64]streamlink.IdleCheck{ok: {OK: true}, backup: {OK: true, Source: 1}, broke: {Error: "status 404"}, stillDead: {Error: "status 404"}}}
-	room := func(_ context.Context, p int64) (int, bool, error) {
+	room := func(_ context.Context, p, _ int64) (int, bool, error) {
 		if p == full {
 			return 1, true, nil
 		}
 		return 2, true, nil
 	}
-	failed := s.checkIdle(ctx, e, room, 24*time.Hour)
-	if !slices.Equal(failed, []string{"broke"}) {
-		t.Errorf("newly broken: %v", failed)
+	s.checkIdle(ctx, e, room, 24*time.Hour)
+	if failed, err := st.FailedChecks(ctx); err != nil || len(failed) != 1 || failed[0].ID != broke {
+		t.Errorf("newly broken: %v %v", failed, err)
 	}
-	for _, c := range []int64{busy, played, files, off} {
+	for _, c := range []int64{busy, played, files, off, direct, vod, dark} {
 		if slices.Contains(e.asks, c) {
 			t.Errorf("channel %d was checked", c)
 		}
@@ -107,13 +114,56 @@ func TestCheckIdle(t *testing.T) {
 	}
 	e.asks = nil
 	s.checkIdle(ctx, e, room, 24*time.Hour)
-	for _, c := range []int64{ok, backup, broke, stillDead} {
+	for _, c := range []int64{ok, backup, broke, stillDead, unknown} { // unknown: its check said nothing, not again at once
 		if slices.Contains(e.asks, c) {
 			t.Errorf("channel %d was checked again at once", c)
 		}
 	}
-	s.notifyIdle([]string{"a", "b", "c", "d", "e", "f"})
-	if !slices.Equal(alerts, sent{"_checks_failed"}) {
+	if s.tellIdle(ctx, true) {
+		t.Error("told in the middle of a round, after a moment")
+	}
+	if !s.tellIdle(ctx, false) || s.tellIdle(ctx, false) || !slices.Equal(alerts, sent{"_checks_failed"}) {
 		t.Errorf("message: %v", alerts)
+	}
+
+	// a channel that works again before the message is not in it
+	if err := st.CheckFailed(ctx, broke); err != nil {
+		t.Fatal(err)
+	}
+	s.works(ctx, []int64{broke}, "ok", false)
+	if s.tellIdle(ctx, false) {
+		t.Error("told of a channel that works again")
+	}
+
+	// checks that fail during an outage do not keep it open
+	if _, err := st.HealthFailed(ctx, broke, "x", false, 3, 3); err != nil {
+		t.Fatal(err)
+	}
+	if _, opened, err := st.OpenOutage(ctx, broke); err != nil || !opened {
+		t.Fatal(opened, err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE stream_health SET fail_at = now() - interval '25 hours' WHERE stream_id = $1`, broke); err != nil {
+		t.Fatal(err)
+	}
+	s.Record(ctx, broke, false, "status 404")
+	if ended, err := st.EndQuietOutages(ctx, outageQuiet); err != nil || !slices.Contains(ended, broke) {
+		t.Errorf("the outage did not end: %v %v", ended, err)
+	}
+
+	// a provider's count that still has the channel just checked
+	if _, err := pool.Exec(ctx, `UPDATE stream_health SET checked_at = now() - interval '2 days', ok_at = NULL WHERE stream_id = ANY($1)`, []int64{ok, backup}); err != nil {
+		t.Fatal(err)
+	}
+	e.asks = nil
+	n := 0
+	s.checkIdle(ctx, e, func(_ context.Context, p, _ int64) (int, bool, error) {
+		if p == full {
+			return 1, true, nil
+		}
+		n++
+		return 2 - n%3/2, true, nil // every third question: one connection less
+	}, 24*time.Hour)
+	if !slices.Contains(e.asks, ok) || !slices.Contains(e.asks, backup) {
+		t.Errorf("checked %v", e.asks)
 	}
 }

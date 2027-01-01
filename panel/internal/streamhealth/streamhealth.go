@@ -48,7 +48,9 @@ type Service struct {
 	qual   qualityTracker
 	hooks  atomic.Pointer[webhooks.Service] // nil: none
 
-	idlePause time.Duration // between two checks (idle.go)
+	idlePause  time.Duration       // between two checks (idle.go)
+	idleSettle time.Duration       // until the servers' reports show that one ended
+	idleWait   map[int64]time.Time // channels whose check said nothing: not before
 
 	openLast map[int64]string // channels with an outage at the last look (Run)
 }
@@ -68,7 +70,7 @@ type RunningEngine interface {
 func (s *Service) SetEngine(e RunningEngine) { s.engine.Store(&e) }
 
 func New(st *store.Store, set *settings.Service, log *i18n.Logger) *Service {
-	return &Service{st: st, set: set, log: log, notify: (*notify.Service)(nil), idlePause: idlePause}
+	return &Service{st: st, set: set, log: log, notify: (*notify.Service)(nil), idlePause: idlePause, idleSettle: 6 * time.Second}
 }
 
 func (s *Service) SetNotifier(n *notify.Service) { s.notify = n }

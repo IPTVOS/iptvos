@@ -3964,7 +3964,7 @@
   "admin.health_check_hint": "Starts a channel that has neither played nor been checked for this long for a few seconds on its stream server, tries its backups too, and shows it as “Source down” when none works. Only while its provider keeps a connection free for a viewer – a provider with one connection is never checked. Direct stream and custom channels are left out.",
   "admin.health_check_hours": "when it was not seen for {n} h",
   "admin.health_check_days": "when it was not seen for {n} days",
-  "notify.stream_checks_failed": "{n} channel(s) nobody watches stopped working: {streams}",
+  "notify.stream_checks_failed": "{n} channel(s) nobody watches stopped working: {names}",
   "admin.check_duration": "Check duration",
   "admin.check_duration_hint": "How long a manual check may take at most (the provider connection is open this long). After that the channel is Working or Not working.",
   "admin.check_running": "running right now, no check needed",
