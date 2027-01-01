@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/requests"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/streamlink"
 	"github.com/IPTVOS/iptvos/panel/internal/vod"
 )
 
@@ -20,13 +22,16 @@ import (
 //	GET  /api/admin/titles?kind=&library_id=&q=&state=&source=&sort=&page=   {titles, total, per_page, counts}
 //	GET  /api/admin/titles/detail?item_id=  (or library_id=&tmdb_id=)  {details, item_id, library, place}
 //	GET  /api/admin/titles/stats?kind=&library_id=&node_id=           the numbers above the list
-//	POST /api/admin/titles/bulk {kind, keys, action, …}               {done, failed, skipped, errors}
+//	POST /api/admin/titles/bulk {kind, keys, action, …}               {done, failed, skipped, errors, failed_keys}
 //	     action: refresh | category {category_id} | library {library_id} | servers {server_ids} | delete
+//	     check_files | delete_files (the faulty files; also files, titles_removed)
+//	POST /api/admin/titles/bulk/preview {kind, keys, action: delete_files}   the same answer, nothing done
 func (h *Handler) registerTitles(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/titles", h.protect(h.listTitles))
 	mux.HandleFunc("GET /api/admin/titles/detail", h.protect(h.titleDetail))
 	mux.HandleFunc("GET /api/admin/titles/stats", h.protect(h.titleStats))
 	mux.HandleFunc("POST /api/admin/titles/bulk", h.guard.Protect("admin", h.titlesBulk))
+	mux.HandleFunc("POST /api/admin/titles/bulk/preview", h.guard.Protect("admin", h.titlesBulkPreview))
 	mux.HandleFunc("GET /api/admin/titles/metadata", h.protect(h.metadataQueue))
 	mux.HandleFunc("POST /api/admin/titles/metadata", h.guard.Protect("admin", h.queueMetadata))
 	mux.HandleFunc("DELETE /api/admin/titles/metadata", h.guard.Protect("admin", h.stopMetadata))
@@ -185,7 +190,24 @@ func (h *Handler) titleDetail(w http.ResponseWriter, r *http.Request) {
 // "<library>:<tmdb>" from before is understood). Each title is done on its
 // own; failures are listed. VOD streams ("stream:<id>") are skipped: they
 // are managed under Streams › VOD streams.
-func (h *Handler) titlesBulk(w http.ResponseWriter, r *http.Request) {
+//
+// check_files and delete_files (at most 500 titles) act on the titles' faulty
+// files only; /bulk/preview says what delete_files would do, and does nothing.
+func (h *Handler) titlesBulk(w http.ResponseWriter, r *http.Request) { h.bulkTitles(w, r, false) }
+
+func (h *Handler) titlesBulkPreview(w http.ResponseWriter, r *http.Request) {
+	h.bulkTitles(w, r, true)
+}
+
+const maxBulkFiles = 500
+
+// faultyFiles: the stream engine's part in check_files and delete_files.
+type faultyFiles interface {
+	CheckFaultyVOD(ctx context.Context, items []int64) (streamlink.VODFaultyResult, error)
+	DeleteFaultyVOD(ctx context.Context, items []int64, preview bool) (streamlink.VODFaultyResult, error)
+}
+
+func (h *Handler) bulkTitles(w http.ResponseWriter, r *http.Request, preview bool) {
 	var in struct {
 		Kind       string   `json:"kind"`
 		Keys       []string `json:"keys"`
@@ -198,9 +220,19 @@ func (h *Handler) titlesBulk(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, "kind, action and 1 to 1000 keys are required")
 		return
 	}
+	files := in.Action == "check_files" || in.Action == "delete_files"
+	if files && len(in.Keys) > maxBulkFiles {
+		h.badRequest(w, r, "at most 500 keys at once")
+		return
+	}
+	if preview && in.Action != "delete_files" {
+		h.badRequest(w, r, "only delete_files has a preview")
+		return
+	}
 	ctx := context.WithoutCancel(r.Context())
 	var items []int64
 	skipped := 0
+	keyOf := map[int64]string{}
 	for _, k := range in.Keys {
 		var item int64
 		if strings.HasPrefix(k, "stream:") {
@@ -216,14 +248,20 @@ func (h *Handler) titlesBulk(w http.ResponseWriter, r *http.Request) {
 		}
 		if item > 0 {
 			items = append(items, item)
+			keyOf[item] = k
 		}
 	}
+	if files {
+		h.bulkFaulty(w, r, in.Action, items, keyOf, skipped, preview)
+		return
+	}
 	done, failed := 0, 0
-	errs := []string{}
+	errs, failedKeys := []string{}, []string{}
 	each := func(f func(item int64) error) {
 		for _, item := range items {
 			if err := f(item); err != nil {
 				failed++
+				failedKeys = append(failedKeys, keyOf[item])
 				if len(errs) < 20 {
 					errs = append(errs, h.titleError(r, err))
 				}
@@ -266,7 +304,45 @@ func (h *Handler) titlesBulk(w http.ResponseWriter, r *http.Request) {
 	}
 	h.vod.Invalidate()
 	h.log.Info("log.titles_bulk", "action", in.Action, "n", strconv.Itoa(done), "by", h.guard.PrincipalName(r))
-	httpx.JSON(w, http.StatusOK, map[string]any{"done": done, "failed": failed, "skipped": skipped, "errors": errs})
+	httpx.JSON(w, http.StatusOK, map[string]any{"done": done, "failed": failed, "skipped": skipped, "errors": errs, "failed_keys": failedKeys})
+}
+
+// bulkFaulty checks or deletes the titles' faulty files.
+func (h *Handler) bulkFaulty(w http.ResponseWriter, r *http.Request, action string, items []int64, keyOf map[int64]string, skipped int, preview bool) {
+	e, ok := h.engine2.(faultyFiles)
+	if !ok {
+		h.badRequest(w, r, "the stream engine is off")
+		return
+	}
+	ctx := context.WithoutCancel(r.Context())
+	var res streamlink.VODFaultyResult
+	var err error
+	if action == "check_files" {
+		res, err = e.CheckFaultyVOD(ctx, items)
+	} else {
+		res, err = e.DeleteFaultyVOD(ctx, items, preview)
+	}
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	errs, failed := []string{}, []string{}
+	for item, err := range res.Failed {
+		failed = append(failed, keyOf[item])
+		if msg := h.titleError(r, err); !slices.Contains(errs, msg) { // the same server's once
+			errs = append(errs, msg)
+		}
+	}
+	slices.Sort(errs)
+	slices.Sort(failed)
+	if !preview {
+		if action == "delete_files" {
+			h.vod.Invalidate()
+		}
+		h.log.Info("log.titles_bulk", "action", action, "n", strconv.Itoa(res.Done), "by", h.guard.PrincipalName(r))
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"done": res.Done, "failed": len(failed), "skipped": skipped + res.Skipped, "errors": errs,
+		"failed_keys": failed, "files": res.Files, "titles_removed": res.Removed})
 }
 
 // TMDB scans by hand (#516). A new title gets its metadata once by itself

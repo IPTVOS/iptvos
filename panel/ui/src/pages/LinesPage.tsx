@@ -118,7 +118,7 @@ export function LinesPage() {
   useEffect(() => {
     if (!extendParam) return;
     // the line may be on another page; one that is gone just opens the list
-    if (canWrite) api<User>('GET', `/api/admin/lines/${extendParam}`).then(setExtending, () => undefined);
+    if (canWrite) api<User>('GET', `/api/admin/lines/${extendParam}`).then(setExtending, (e) => { if (!(e instanceof ApiError && e.status === 404)) toast((e as Error).message, 'error'); });
     setParams((p) => { p.delete('extend'); if (p.get('filter') === 'due') { p.delete('filter'); p.set('f', 'due'); } return p; }, { replace: true }); // both in one step: a second one would undo the first
   }, [extendParam]); // eslint-disable-line react-hooks/exhaustive-deps
 

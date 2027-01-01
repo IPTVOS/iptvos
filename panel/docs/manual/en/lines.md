@@ -41,8 +41,8 @@ You can filter by:
 - **Search…**: username, notes, customer e-mail, MAC address.
 
 The list loads one page at a time; the search, the filters and the sorting cover all
-lines. The checkbox in the table's head selects the lines of the page, **Select all
-…** above it every line the filters match.
+lines. The checkbox in the table's head selects the lines of the page. If the filters
+match more, **Select all …** then appears above the table and selects every one of them.
 
 **Views** keeps the filters and the search under a name: choose
 **Save this view**, and later open it from the same menu. **Manage views** renames

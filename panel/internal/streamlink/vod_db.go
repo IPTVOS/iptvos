@@ -198,6 +198,13 @@ func (d db) dropVODTitle(ctx context.Context, f VODFile) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if err := dropVODTitleIn(ctx, tx, f); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func dropVODTitleIn(ctx context.Context, tx pgx.Tx, f VODFile) error {
 	rows, err := tx.Query(ctx, `DELETE FROM vod_files WHERE root_id IS NULL AND source_url = $1 RETURNING COALESCE(episode_id, 0)`, vodSourceURL(f.ID))
 	if err != nil {
 		return err
@@ -218,7 +225,7 @@ func (d db) dropVODTitle(ctx context.Context, f VODFile) error {
 			return err
 		}
 	}
-	return tx.Commit(ctx)
+	return nil
 }
 
 // vodFirstEpisode is the episode a stream server file with episode id plays

@@ -108,6 +108,9 @@ const (
 	vodErrUploadCut = "upload_cut" // the upload did not finish (a panel restart)
 )
 
+// vodStageGone: the home server's library is away (VODStatus.LibraryGone).
+const vodStageGone = "waiting for the library's disk"
+
 // vodSrv is a server as the VOD part sees it.
 type vodSrv struct {
 	id        uint32
@@ -387,6 +390,10 @@ func (e *Engine) vodFollow(ctx context.Context, f *VODFile, srv map[uint32]vodSr
 	s := srv[*f.Home]
 	if !s.connected || s.st == nil {
 		f.Stage = "waiting for the server"
+		return
+	}
+	if s.st.LibraryGone {
+		f.Stage = vodStageGone
 		return
 	}
 	e.vod.mu.Lock()
@@ -685,7 +692,7 @@ func (e *Engine) vodDeleteOn(ctx context.Context, f *VODFile, srv map[uint32]vod
 		return
 	}
 	s := srv[*f.Home]
-	if !s.connected || s.st == nil {
+	if !s.connected || s.st == nil || s.st.LibraryGone {
 		return // when it is back
 	}
 	var jobs []string
@@ -733,14 +740,22 @@ func (e *Engine) vodDeleteOn(ctx context.Context, f *VODFile, srv map[uint32]vod
 // twice on its home (the download and the imported copy) and the
 // headroom.
 func (e *Engine) vodPlaceHome(srv map[uint32]vodSrv, size int64) (uint32, error) {
-	var nodes []place.Node
+	var nodes, waiting []place.Node // waiting: catch-up needs the disk, imports wait there
 	for id, s := range srv {
-		if s.usable && s.st.Library {
-			nodes = append(nodes, place.Node{ID: lbID(id), Online: true, Capacity: s.st.Capacity, Free: s.st.Free})
+		if s.usable && s.st.Library && !s.st.LibraryGone {
+			n := place.Node{ID: lbID(id), Online: true, Capacity: s.st.Capacity, Free: s.st.Free}
+			if s.st.CatchupFirst {
+				waiting = append(waiting, n)
+			} else {
+				nodes = append(nodes, n)
+			}
 		}
 	}
 	size *= 2
 	p, err := place.Place(nodes, place.Request{Size: size})
+	if err != nil && len(waiting) > 0 {
+		p, err = place.Place(waiting, place.Request{Size: size})
+	}
 	if err != nil {
 		return 0, err
 	}

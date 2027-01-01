@@ -34,7 +34,11 @@ type FFmedia struct {
 
 // Probe runs FFprobe.
 func (m *FFmedia) Probe(ctx context.Context, path string) (ffx.Probe, error) {
-	return m.R.ProbeSource(ctx, path)
+	p, err := m.R.ProbeSource(ctx, path)
+	if err == nil {
+		m.R.AACVaries(ctx, path, &p)
+	}
+	return p, err
 }
 
 // Conform remuxes or encodes src into dst (MP4, faststart).

@@ -7,11 +7,12 @@
 - **Update your stream servers** (**Servers → Update agent**): several of the fixes below come with their new version.
 - **Figures of your resellers** rise where lines are created or extended without a charge, and credits used rise where unlimited plans are charged: both were left out before.
 - **11Pay:** orders open for more than 30 days are checked once more and closed within about an hour.
+- **Films imported earlier whose sound broke off** after a change between stereo and surround have to be imported again (**Replace file**).
 
 ### Added
 - **Renewal reminders for test lines** can be set: from which length on a test gets the e-mail (24 hours unless you change it), all or none. A test is reminded once half of its time is over, not right after it began.
 - **Open the backup early** (**Settings › Streaming**, on): when a channel starts and its main source sends nothing for 1.2 seconds, the first backup is opened beside it, and whichever has a picture first plays. Only when the provider has a free connection for it; providers with a limit you do not have enforced are left out. **Update your stream servers** for this.
-- **Web player:** a title can be requested in all five languages; the player's own comes first.
+- **Web player:** a title can be requested in all five languages; the player's own is chosen first when the panel has a library in it.
 - **Custom channels:** **Add titles** has **Show more**, so every title of a library can be reached.
 - **Unsaved text:** the panel asks before you leave an unsent ticket answer or escalation, a changed storefront post, **Permissions & Prices** or the e-mail template editor. Customers are asked in their area too.
 - **IP history of a line:** **Refused lately** shows why a line was turned away, with time and address, now also when it had reached its connections. Resellers see it for their own lines.
@@ -22,6 +23,7 @@
 - **Web players on other websites** can play your lines: the player addresses allow requests from any origin.
 - **Search (Ctrl K / ⌘ K)** also finds lines by MAC address, notes and the customer's e-mail.
 - **Customers:** the list has pages, and its search and sorting cover all accounts. `GET /api/admin/customers` takes `page`, `per_page`, `q`, `sort` and `dir`; without `page` it answers as before.
+- **Movies and Series:** select titles with a faulty file and check their files again or delete them together. Before deleting, the panel says how many files go and how many titles leave the library.
 
 ### Changed
 - **Free trials** of a reseller's storefront keep to the reseller's limits for test lines, and are not offered when it may make none. Trials of your own storefronts have no limit, as before.
@@ -36,16 +38,18 @@
 - **TMDB:** a title is only matched when its name is similar or its year is at most one year off. Otherwise it stays without a match, where you can choose one. Titles already matched stay as they are.
 - **11Pay:** an order still open after 72 hours is checked every hour. After 30 days without a payment it is closed, and its coupon and reward balance are free again.
 - **Dashboard, tools, live connections** and the API's statistics no longer load every line to count them.
+- **Imports** wait while catch-up recordings on the same disk are deleted for space; new files go to another server that has room. **Update your stream servers** for this.
+- **Staff with the right for movies and series** can check and delete a title's file and use its new file. Importing and replacing files still takes the right for the servers.
 
 ### Fixed
-- **Channels that broke off every few seconds** although the source was fine: sources that send several seconds at once and then pause are played through. Before, each pause counted as a failure and the source was opened again and again. **Update your stream servers** for this and the next four points.
+- **Channels that broke off every few seconds** although the source was fine: sources that send several seconds at once and then pause are played through. Before, each pause counted as a failure and the source was opened again and again. **Update your stream servers** for this and the next three points.
 - **Sources that need a few seconds to their first picture** start, instead of being given up after 1.5 seconds.
 - Sources that send much faster than real time are slowed to real time instead of being passed on to every viewer at that speed.
 - HLS sources whose playlist names a far too long segment length lose no more pieces.
 - **Two people on one line who change channels at the same moment** no longer end each other's channel, when their players differ.
 - **Restarting the panel** (an update, for example) while somebody changes channels no longer ends the channel they went to.
-- **24/7 channels keep to their guide:** a channel that fell more than 10 seconds behind catches up at the next title.
-- A change of the server's clock no longer stops channels too early, keeps them running without viewers or deletes their catch-up.
+- **24/7 channels keep to their guide:** a channel that fell more than 10 seconds behind catches up at the next title. **Update your stream servers** for this.
+- A change of the server's clock no longer stops channels too early, keeps them running without viewers or deletes their catch-up. **Update your stream servers** for this.
 - **Web player:** a paused live channel can be started again, and a film asked for again plays. Playback stopped by a lost connection starts again when the connection is back. On an iPhone, films continue where you stopped. The counts of favourites and recently watched leave out removed and locked titles.
 - **Newsletter:** a draft opens with its last saved text, and text typed during a save is no longer lost.
 - **Checkout:** the pay button waits for the price of the chosen plan and coupon, so a coupon just applied is always in the order. Orders by message show the price in the usual format.
@@ -71,6 +75,11 @@
 - **New lines** are saved together with their PIN, network rules and VOD mode, or not at all.
 - **Referral rewards** go to the order that was paid first.
 - **Orders with nothing to pay** need no payment method.
+- **A library whose disk is not mounted** is noticed, also with a single title or after a restart. Nothing is imported or deleted there until it is back; then its marked files are checked at once. **Update your stream servers** for this and the next three points.
+- **Imported films whose sound changes between stereo and surround** keep their sound.
+- **A film is no longer called too short** because its subtitles run longer.
+- When something else fills the recording disk, the stream server no longer deletes all catch-up.
+- **Movies and Series:** "back" keeps search, filters and page; the numbers on the tabs follow the filters; titles an action failed for stay selected; no empty page after deleting; titles can be selected on touch screens; **Check again** shows its result by itself.
 
 ## [2.0.6] - 2027-01-01
 

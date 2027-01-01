@@ -71,12 +71,27 @@ func AreasOf(path string) []string {
 	if !ok {
 		return nil
 	}
+	if titleFile(rest) {
+		return []string{"servers", "vod"}
+	}
 	prefix, rest, _ := strings.Cut(rest, "/")
 	part, _, _ := strings.Cut(rest, "/")
 	if areas, ok := areaOfPart[prefix+"/"+part]; ok {
 		return areas
 	}
 	return areaOfPrefix[prefix]
+}
+
+// titleFile: what the page of a movie or series does with one file of it:
+// engine/vod/<id> (delete), …/check and …/use. Importing, moving and the
+// settings of the stream servers' library stay with the servers.
+func titleFile(path string) bool {
+	id, ok := strings.CutPrefix(path, "engine/vod/")
+	if !ok {
+		return false
+	}
+	id, action, _ := strings.Cut(id, "/")
+	return id != "" && strings.Trim(id, "0123456789") == "" && (action == "" || action == "check" || action == "use")
 }
 
 // ValidPermission reports whether a permission value is known.

@@ -58,6 +58,11 @@ func (h *Handler) titleError(r *http.Request, err error) string {
 	if _, key := titleErrorKey(err); key != "" {
 		return h.b.T(i18n.LangFrom(r.Context()), key)
 	}
+	var m interface{ Message() (string, []string) } // the stream engine's refusals
+	if errors.As(err, &m) {
+		key, args := m.Message()
+		return h.b.T(i18n.LangFrom(r.Context()), key, args...)
+	}
 	return err.Error()
 }
 

@@ -114,19 +114,34 @@ func (r *Runner) run(ctx context.Context, bin string, args []string) ([]byte, er
 
 // runTo is run with the end of the error output left in errb.
 func (r *Runner) runTo(ctx context.Context, bin string, args []string, errb *tailBuffer) ([]byte, error) {
-	if err := ctx.Err(); err != nil {
+	var out limitedBuffer
+	out.max = maxStdout
+	err := r.stream(ctx, bin, args, &out, errb)
+	var re *RunError
+	switch {
+	case err != nil && !errors.As(err, &re):
 		return nil, err
+	case err != nil:
+		return out.Bytes(), err
+	case out.over:
+		return nil, &RunError{Program: bin, Err: errors.New("output too large")}
+	}
+	return out.Bytes(), nil
+}
+
+// stream runs a program with its output written to out.
+func (r *Runner) stream(ctx context.Context, bin string, args []string, out io.Writer, errb *tailBuffer) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	cmd := exec.Command(bin, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // stopped as a group
 	if f := inputOf(ctx); f != nil {
 		cmd.ExtraFiles = []*os.File{f} // descriptor 3: InputFD
 	}
-	var out limitedBuffer
-	out.max = maxStdout
-	cmd.Stdout, cmd.Stderr = &out, errb
+	cmd.Stdout, cmd.Stderr = out, errb
 	if err := cmd.Start(); err != nil {
-		return nil, &RunError{Program: bin, Err: err}
+		return &RunError{Program: bin, Err: err}
 	}
 	pid := cmd.Process.Pid
 	// right after the start, before the program has opened its input or
@@ -154,15 +169,12 @@ func (r *Runner) runTo(ctx context.Context, bin string, args []string, errb *tai
 			err = <-done
 		}
 		_ = syscall.Kill(-pid, syscall.SIGKILL) // anything the program left in its group
-		return nil, ctx.Err()
+		return ctx.Err()
 	}
 	if err != nil {
-		return out.Bytes(), &RunError{Program: bin, Err: err, Stderr: strings.TrimSpace(errb.String())}
+		return &RunError{Program: bin, Err: err, Stderr: strings.TrimSpace(errb.String())}
 	}
-	if out.over {
-		return nil, &RunError{Program: bin, Err: errors.New("output too large")}
-	}
-	return out.Bytes(), nil
+	return nil
 }
 
 type limitedBuffer struct {

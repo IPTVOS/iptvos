@@ -358,3 +358,30 @@ func TestStorageSetupHandSpelling(t *testing.T) {
 		}
 	}
 }
+
+// An update while the library's disk is not mounted: its directories are not
+// made on the mount point, but stay the service's to write.
+func TestStorageSetupUnmounted(t *testing.T) {
+	dir, state, vol, disk := setupDirs(t)
+	root := filepath.Join(vol, "iptvos-vod")
+	conf := filepath.Join(dir, "agent.json")
+	os.WriteFile(conf, []byte(`{"main": {"state_dir": "`+state+`"}}`), 0o644)
+	var first, second bytes.Buffer
+	if err := storageSetup(conf, state, root, "", disk, &first); err != nil {
+		t.Fatal(err)
+	}
+	// what the agent keeps of a library it has seen
+	os.WriteFile(filepath.Join(state, "vod-library.json"), []byte(`{"library": "`+root+`/library", "id": "ab"}`), 0o640)
+	if err := os.RemoveAll(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := storageSetup(conf, state, root, "", disk, &second); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Fatalf("made on the mount point: %v", err)
+	}
+	if second.String() != "same"+strings.TrimPrefix(first.String(), "changed") {
+		t.Fatalf("output %q", second.String())
+	}
+}

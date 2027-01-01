@@ -150,7 +150,12 @@ function CustomerDrawer({ id, currency, onClose }: { id: number; currency: strin
     }
     await savingNotes.current!.done;
   };
-  const close = () => { saveNotes().then(onClose, () => {}); }; // not saved: the window stays and says why
+  // not saved: the window stays and says why; closing it once more leaves the text
+  const unsaved = useRef<string | null>(null);
+  const close = () => {
+    if (notes !== null && unsaved.current === notes) { onClose(); return; }
+    saveNotes().then(onClose, () => { unsaved.current = notes; });
+  };
   const d = detail.data;
   const c = d?.customer;
   const unlink = async (l: User) => {

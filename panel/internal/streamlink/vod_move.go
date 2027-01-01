@@ -138,7 +138,7 @@ func vodHomeLost(f VODFile, rows map[uint32]vodServerAway, days int, now time.Ti
 
 // vodCanHome: a server that can be a file's new home now.
 func vodCanHome(s vodSrv, size int64) bool {
-	if !s.usable || s.st == nil || !s.st.Library || !s.st.Moves {
+	if !s.usable || s.st == nil || !s.st.Library || !s.st.Moves || s.st.LibraryGone || s.st.CatchupFirst {
 		return false
 	}
 	return s.st.Capacity <= 0 || s.st.Free-2*size >= int64(float64(s.st.Capacity)*place.Headroom)
@@ -289,6 +289,10 @@ func (e *Engine) vodMoveFollow(f *VODFile, srv map[uint32]vodSrv, known map[uint
 	s := srv[to]
 	if !s.connected || s.st == nil {
 		f.Stage = "waiting for the server"
+		return
+	}
+	if s.st.LibraryGone {
+		f.Stage = vodStageGone
 		return
 	}
 	if !s.st.Library || !s.st.Moves {
@@ -512,7 +516,7 @@ func (e *Engine) vodLeftTick(f *VODFile, srv map[uint32]vodSrv, rows map[uint32]
 			continue // the file moved back there: its copy is the file again
 		}
 		s := srv[lb]
-		if !s.connected || s.st == nil {
+		if !s.connected || s.st == nil || s.st.LibraryGone {
 			keep = append(keep, c)
 			continue
 		}

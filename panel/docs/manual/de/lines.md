@@ -42,8 +42,8 @@ Filtern kannst du nach:
 - **Suchen…**: Benutzername, Notizen, E-Mail des Kunden, MAC-Adresse.
 
 Die Liste lädt immer nur eine Seite; Suche, Filter und Sortierung gelten für alle
-Lines. Das Kästchen im Tabellenkopf markiert die Lines der Seite, **Alle …
-auswählen** darüber alle, die zum Filter passen.
+Lines. Das Kästchen im Tabellenkopf markiert die Lines der Seite. Passen mehr zum
+Filter, erscheint dann **Alle … auswählen** über der Tabelle und markiert alle.
 
 **Ansichten** merkt sich Filter und Suche unter einem Namen: Wähle
 **Diese Ansicht speichern** und öffne sie später im selben Menü. Mit **Ansichten

@@ -368,6 +368,9 @@ func startRecording(a *agent.Agent, cfg agent.Config, log *slog.Logger) error {
 		return fmt.Errorf("recording: %w", err)
 	}
 	if cfg.VOD != nil {
+		if cfg.Main != nil {
+			cfg.VOD.KeepDir = cfg.Main.StateDir // the library's disk may be away, this one is not
+		}
 		if err := a.EnableVOD(*cfg.VOD); err != nil {
 			log.Error("vod is off: it could not start (the report tells Main why)", "err", err)
 		}

@@ -52,7 +52,7 @@ func TestPinnedFiles(t *testing.T) {
 
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		if _, ok := l.store.Has("small"); ok {
+		if _, ok := l.store().Has("small"); ok {
 			break
 		}
 		if time.Now().After(deadline) {

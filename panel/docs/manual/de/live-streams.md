@@ -437,7 +437,7 @@ Was du wissen solltest:
 | Belegt | Was passiert | Meldung |
 |---|---|---|
 | ab 85 % | Warnung | „Die Aufnahme-Disk von {server} ist zu {used} % voll ({free} GB frei).“ |
-| ab 92 % oder weniger als 5 GB frei | Die ältesten Aufnahmen, egal welches Kanals, werden gelöscht, bis wieder Platz ist | „… Das älteste Catch-up wird gelöscht.“ |
+| ab 92 % oder weniger als 5 GB frei | Die ältesten Aufnahmen, egal welches Kanals, werden gelöscht, bis wieder Platz ist. Importe von Filmen auf dieselbe Disk warten so lange. Bringt das Löschen nichts, weil etwas anderes die Disk füllt, setzt es aus | „… Das älteste Catch-up wird gelöscht.“ |
 | ab 97 % | Die Aufnahme hält an; sie geht weiter, sobald wieder Platz ist. Live-Zuschauer schauen weiter. | „Die Aufnahme-Disk von {server} ist voll …: Die Aufnahme ist angehalten.“ |
 
 Diese Meldungen gehen an deine Benachrichtigungen (Kapitel

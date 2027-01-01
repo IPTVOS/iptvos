@@ -31,7 +31,10 @@ import (
 //     slot and never more than half the time;
 //   - at once: a file a viewer could not be given, and one Main asks about;
 //   - every hour again: a file that could not be read (a disk or a mount may
-//     have failed for a moment).
+//     have failed for a moment), and all of them once one can be read again;
+//   - every minute: is the library's disk there (library.go). While it is
+//     away nothing is said about the files; once it is back every file with
+//     a fault is checked at once.
 const (
 	checkLook  = time.Hour
 	checkEvery = 7 * 24 * time.Hour
@@ -69,7 +72,8 @@ type checker struct {
 	m    map[string]checkState
 	ask  map[string]bool // files to check now; true: decode parts again
 	done []string        // files checked because they were asked for, the newest last
-	gone bool
+	gone bool            // the library's disk is away
+	dead error           // gone, although its directory answers: no file does
 	wake chan struct{}
 
 	dirty bool // m has more than the file says
@@ -80,17 +84,92 @@ func newChecker(n *Node) *checker {
 	c := &checker{n: n, file: filepath.Join(n.cfg.StateDir, "checks.json"), now: time.Now, m: map[string]checkState{}, ask: map[string]bool{}, done: []string{},
 		wake: make(chan struct{}, 1), damage: n.runner.Damaged,
 		decode: func() bool { return n.ffmpeg && n.runner.Available() == nil }}
+	return c
+}
+
+// load reads the checks of an earlier run.
+func (c *checker) load() {
+	m := map[string]checkState{}
 	b, err := os.ReadFile(c.file)
 	if err == nil {
-		err = json.Unmarshal(b, &c.m)
+		err = json.Unmarshal(b, &m)
 	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		n.log.Warn("vod: file checks unreadable, started over", "err", err)
+		c.n.log.Warn("vod: file checks unreadable, started over", "err", err)
 	}
-	if c.m == nil {
-		c.m = map[string]checkState{}
+	if m == nil {
+		m = map[string]checkState{}
 	}
-	return c
+	c.mu.Lock()
+	c.m = m
+	c.mu.Unlock()
+}
+
+func (c *checker) isGone() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.gone
+}
+
+func (c *checker) deadErr() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.dead
+}
+
+// away notes that the library's disk is not there.
+func (c *checker) away(why error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.gone {
+		c.n.log.Error("vod: the library is not there: nothing is imported or deleted until it is back", "library", c.n.cfg.Library, "err", why)
+	}
+	c.gone = true
+}
+
+// see looks whether the library's disk is there; when it is back, its files
+// with a fault are checked now. true: it is away. Only the checker's own
+// goroutine asks (a library away since the start is loaded here).
+func (c *checker) see() bool {
+	loaded := c.n.pipe.Loaded()
+	var ready []ingest.Job
+	if loaded {
+		ready = c.n.pipe.Ready()
+	} else {
+		ready = readyJobs(c.n.cfg.StateDir, c.n.log)
+	}
+	err := c.n.lib.look(ready)
+	if err == nil && !loaded {
+		err = c.n.load()
+	}
+	if dead := c.deadErr(); err == nil && dead != nil && !c.anyThere() {
+		err = dead
+	}
+	if err != nil {
+		c.away(err)
+		return true
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.dead = nil
+	if c.gone {
+		c.n.log.Info("vod: the library is there again", "library", c.n.cfg.Library)
+		c.gone = false
+		for id, s := range c.m {
+			if s.Reason != "" {
+				c.ask[id] = c.ask[id]
+			}
+		}
+	}
+	return false
+}
+
+// poke has the checker look now.
+func (c *checker) poke() {
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
 }
 
 // CheckFile checks a file of the library again, at once.
@@ -104,10 +183,7 @@ func (c *checker) soon(id string, sample bool) {
 	c.mu.Lock()
 	c.ask[id] = c.ask[id] || sample
 	c.mu.Unlock()
-	select {
-	case c.wake <- struct{}{}:
-	default:
-	}
+	c.poke()
 }
 
 func (c *checker) run(ctx context.Context) {
@@ -121,6 +197,11 @@ func (c *checker) run(ctx context.Context) {
 			return
 		case <-wait.C:
 		case <-c.wake:
+		}
+		if c.see() {
+			looked = time.Time{} // look as soon as it is back
+			wait.Reset(time.Minute)
+			continue
 		}
 		if c.now().Sub(looked) >= checkLook {
 			c.look()
@@ -224,28 +305,36 @@ func (c *checker) path(id string) string { return filepath.Join(c.n.cfg.Library,
 
 // look sees which files are there, and forgets those no longer in the library.
 func (c *checker) look() {
+	if c.see() {
+		return // nothing to say about the files themselves
+	}
 	jobs := c.n.pipe.Ready()
 	missing := map[string]bool{}
 	size := map[string]string{}
+	var bad error
+	lost := 0
 	for _, j := range jobs {
 		st, err := os.Stat(c.path(j.ID))
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			missing[j.ID] = true
-		case err == nil && st.Size() != j.Output.Size:
+			lost++
+		case err != nil:
+			bad = err
+			lost++
+		case st.Size() != j.Output.Size:
 			size[j.ID] = sizes(st.Size(), j.Output.Size)
 		}
 	}
-	gone := len(jobs) > 1 && len(missing) == len(jobs)
+	if bad != nil && len(jobs) > 1 && lost == len(jobs) { // the disk answers, but for no file
+		c.mu.Lock()
+		c.dead = bad
+		c.mu.Unlock()
+		c.away(bad)
+		return
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if gone && !c.gone {
-		c.n.log.Error("vod: no file of the library is there: is its disk mounted?", "library", c.n.cfg.Library, "files", len(jobs))
-	}
-	c.gone = gone
-	if gone {
-		return // nothing to say about the files themselves
-	}
 	known, changed := map[string]bool{}, false
 	for _, j := range jobs {
 		known[j.ID] = true
@@ -280,6 +369,13 @@ func (c *checker) set(j ingest.Job, s checkState, reason, detail string) bool {
 	}
 	if reason == "" {
 		c.n.log.Info("vod: file is in order again", "file", j.ID, "name", filepath.Base(j.Source))
+		if s.Reason == uplink.VODFaultUnreadable { // the disk reads again: the others too, maybe
+			for id, o := range c.m {
+				if id != j.ID && o.Reason == uplink.VODFaultUnreadable {
+					c.ask[id] = c.ask[id]
+				}
+			}
+		}
 	} else {
 		c.n.log.Warn("vod: something is wrong with a file", "file", j.ID, "name", filepath.Base(j.Source), "reason", reason, "detail", detail)
 	}
@@ -300,12 +396,12 @@ func (c *checker) one(ctx context.Context, id string, sample bool) {
 	if !ok {
 		return
 	}
-	c.mu.Lock()
-	s, away := c.m[id], c.gone
-	c.mu.Unlock()
-	if away {
-		c.look() // the disk may be back
+	if c.see() {
+		return
 	}
+	c.mu.Lock()
+	s := c.m[id]
+	c.mu.Unlock()
 	reason, detail := c.content(j)
 	if ctx.Err() != nil {
 		return
@@ -328,7 +424,7 @@ func (c *checker) one(ctx context.Context, id string, sample bool) {
 		reason, detail = s.Reason, s.Detail // found by decoding: only that clears it
 	}
 	if (reason == uplink.VODFaultMissing || reason == uplink.VODFaultUnreadable) && !c.anyThere() {
-		c.look() // all of them gone is the disk's fault, not the file's
+		c.look() // all of them lost is the disk's fault, not the file's
 	}
 	if _, ok := c.n.local(id); !ok {
 		return // deleted meanwhile
@@ -386,12 +482,13 @@ func (c *checker) content(j ingest.Job) (reason, detail string) {
 
 // short: the file ends long before its source said it would, as an
 // incomplete download does. Only containers that state their length count;
-// a transport stream's is a guess from its clock.
+// a transport stream's is a guess from its clock. Picture and sound are
+// compared: subtitles may run on after them.
 func short(j ingest.Job) (got, want float64, ok bool) {
 	if j.Probe == nil || j.Output.Probe == nil || !statesLength(*j.Probe) {
 		return 0, 0, false
 	}
-	got, want = j.Output.Probe.Duration, j.Probe.Duration
+	got, want = j.Output.Probe.Length(), j.Probe.Length()
 	return got, want, got > 0 && got < want*shortPart && want-got > shortLeft
 }
 

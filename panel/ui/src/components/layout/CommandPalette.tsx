@@ -152,7 +152,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     const live = (c: Stream) => c.stream_type === 'live' && c.enabled;
     const wanted = mayRestart ? restartQuery(q, t('admin.ctl_restart')) : null;
     if (wanted) return channel(wanted).filter(live).slice(0, 8).map(restartItem);
-    const userItems: Item[] = (users.data ?? []).map((u) => ({
+    const userItems: Item[] = (titleQ === q.trim() && !users.isPlaceholderData ? users.data ?? [] : []).map((u) => ({
       id: `u-${u.id}`, group: t('admin.cmd_lines'), label: u.username, hint: u.macs[0] || u.customer_email || undefined, icon: <User />, run: open_(`/lines/${u.id}/edit`, u.username),
     }));
     const found = channel(needle).slice(0, 6);
@@ -171,7 +171,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       id: `s-${h.s}-${h.l}`, group: t('admin.nav_settings'), label: h.label, hint: h.l ? sections.label(h.s) : undefined, icon: <Settings />, run: go(`/settings#${h.s}`, h.l ? { setting: h.label } : undefined),
     })) : [];
     return [...pages.filter((i) => match(i.label)), ...actions.filter((i) => match(i.label)), ...userItems, ...chanItems, ...titleItems, ...accountItems, ...settingItems];
-  }, [q, t, nav, onClose, users.data, streams.data, accounts.data, movies.data, series.data, titlesOn, ticketMeta.data, sections, recent, restart, resolved, setPref, isStaff, can, canSee, visible, admin]);
+  }, [q, t, nav, onClose, users.data, users.isPlaceholderData, titleQ, streams.data, accounts.data, movies.data, series.data, titlesOn, ticketMeta.data, sections, recent, restart, resolved, setPref, isStaff, can, canSee, visible, admin]);
 
   useEffect(() => { setActive(0); }, [q]);
   useEffect(() => {

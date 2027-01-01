@@ -50,6 +50,12 @@ func add(t *testing.T, n *Node, name string, body []byte) ingest.Job {
 	}
 }
 
+func reread(n *Node) *checker {
+	c := newChecker(n)
+	c.load()
+	return c
+}
+
 func TestCheckFile(t *testing.T) {
 	body := film()
 	n, j := home(t, "film.mkv", body, nil)
@@ -96,12 +102,13 @@ func TestCheckFile(t *testing.T) {
 	}
 
 	// known again after a restart
-	if again := newChecker(n); again.m[j.ID].Reason != uplink.VODFaultMissing {
+	if again := reread(n); again.m[j.ID].Reason != uplink.VODFaultMissing {
 		t.Fatalf("after a restart: %+v", again.m)
 	}
 
-	// every file gone: the disk, not the files
-	os.Rename(c.path(other.ID), c.path(other.ID)+".away")
+	// the library gone: the disk, not the files
+	lib := n.cfg.Library
+	os.Rename(lib, lib+".away")
 	c.look()
 	if _, _, gone := c.faults(10); !gone {
 		t.Fatal("an empty library is not noticed")
@@ -109,7 +116,7 @@ func TestCheckFile(t *testing.T) {
 	if _, _, ok := c.next(); ok {
 		t.Fatal("files are checked without their disk")
 	}
-	os.Rename(c.path(other.ID)+".away", c.path(other.ID))
+	os.Rename(lib+".away", lib)
 	os.WriteFile(p, body, 0o640)
 	c.look()
 	wantFault(t, n, j.ID, "")
@@ -168,6 +175,24 @@ func TestShort(t *testing.T) {
 		if _, _, ok := short(j); ok != x.short {
 			t.Errorf("%+v: %v", x, ok)
 		}
+	}
+}
+
+// The last subtitle of a film may come long after its end.
+func TestShortSubtitles(t *testing.T) {
+	src := func(film float64) *ffx.Probe {
+		return &ffx.Probe{Format: "matroska,webm", Duration: max(film, 455), Streams: []ffx.Stream{{Type: "video", Duration: film},
+			{Type: "audio", Duration: film}, {Type: "subtitle", Duration: 455}}}
+	}
+	out := &ingest.Output{Probe: &ffx.Probe{Format: "mov,mp4,m4a,3gp,3g2,mj2", Duration: 300}}
+	if got, want, ok := short(ingest.Job{Probe: src(300), Output: out}); ok {
+		t.Errorf("whole film: %v/%v", got, want)
+	}
+	if _, _, ok := short(ingest.Job{Probe: src(0), Output: out}); ok {
+		t.Error("the film's length is not stated")
+	}
+	if got, want, ok := short(ingest.Job{Probe: src(1000), Output: out}); !ok || got != 300 || want != 1000 {
+		t.Errorf("cut film: %v/%v %v", got, want, ok)
 	}
 }
 

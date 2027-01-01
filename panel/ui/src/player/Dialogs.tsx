@@ -74,7 +74,10 @@ export function RequestDialog({ xc, onClose }: { xc: XC; onClose: () => void }) 
   const qc = useQueryClient();
   const [tab, setTab] = useState<'new' | 'mine'>('new');
   const [kind, setKind] = useState<'movie' | 'series'>('movie');
-  const [language, setLanguage] = useState(lang);
+  const [chosen, setLanguage] = useState('');
+  const has = useQuery({ queryKey: ['line-request-languages', kind], queryFn: () => xc.requestLanguages(kind), retry: false, staleTime: 10 * 60_000 }).data;
+  // the player's language, or one the panel has a library in
+  const language = chosen || (!has?.length || has.includes(lang) ? lang : has[0]);
   const [q, setQ] = useState('');
   const [debounced, setDebounced] = useState('');
   useEffect(() => { const h = setTimeout(() => setDebounced(q.trim()), 350); return () => clearTimeout(h); }, [q]);

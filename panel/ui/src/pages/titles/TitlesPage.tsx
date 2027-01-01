@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileWarning,
@@ -16,6 +16,8 @@ import {
 import { useTitleServerNames } from '../ServerPicker';
 import { Poster, resLabel } from '../vod/Poster';
 import { CategoryModal, LibraryModal, ServersModal } from './TitleDialogs';
+import { rememberList } from '../../lib/backToList';
+import { runTitleBulk, type TitleBulkResult } from '../../lib/titleBulk';
 import { titlePath } from './TitlePage';
 import { VodGaps } from './VodOsPage';
 import { CategoryLine, Languages, PlayButton, PlayModal, streamLine } from './TitlePlaces';
@@ -70,12 +72,12 @@ function EpisodeBar({ it }: { it: Title }) {
   return <span className="text-xs text-muted">{it.episodes > 0 ? t('admin.n_episodes', { n: it.episodes }) : '–'}</span>;
 }
 
-export function Tile({ it, selected, onToggle, selecting }: { it: Title; selected: boolean; onToggle: () => void; selecting: boolean }) {
+export function Tile({ it, selected, onToggle, selecting }: { it: Title; selected: boolean; /** none: an account that may not change titles */ onToggle?: () => void; selecting: boolean }) {
   const { t } = useI18n();
   const inLib = it.files > 0;
   return (
     <div className="group relative space-y-1.5">
-      <Link to={linkOf(it)} className="block" onClick={(e) => { if (selecting) { e.preventDefault(); onToggle(); } }}>
+      <Link to={linkOf(it)} className="block" onClick={(e) => { if (selecting && onToggle) { e.preventDefault(); onToggle(); } }}>
         <div className={cn('relative rounded-md', selected && 'ring-2 ring-primary ring-offset-2 ring-offset-surface')}>
           <Poster item={it} className={cn('transition-transform group-hover:scale-[1.02] group-hover:shadow-pop', !inLib && 'opacity-70 saturate-50')} />
           <div className="absolute top-1.5 left-9 flex flex-wrap gap-1">
@@ -94,9 +96,9 @@ export function Tile({ it, selected, onToggle, selecting }: { it: Title; selecte
           <div className="absolute right-1.5 bottom-1.5"><SourceBadge source={it.source} provider={it.provider} overlay /></div>
         </div>
       </Link>
-      {!it.stream_id && <button type="button" onClick={onToggle} aria-label={t('admin.select')} aria-pressed={selected}
+      {!it.stream_id && onToggle && <button type="button" onClick={onToggle} aria-label={t('admin.select')} aria-pressed={selected}
         className={cn('absolute top-1.5 left-1.5 flex size-6 items-center justify-center rounded-md border transition-opacity',
-          selected ? 'border-primary bg-primary text-white opacity-100' : 'border-white/70 bg-black/40 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
+          selected ? 'border-primary bg-primary text-white opacity-100' : 'border-white/70 bg-black/40 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100',
           selecting && 'opacity-100')}>
         {selected && <Check className="size-3.5" strokeWidth={3} />}
       </button>}
@@ -112,7 +114,7 @@ export function Tile({ it, selected, onToggle, selecting }: { it: Title; selecte
   );
 }
 
-function TableView({ rows, sel, toggle, toggleAll }: { rows: Title[]; sel: Set<string>; toggle: (k: string) => void; toggleAll: () => void }) {
+function TableView({ rows, sel, toggle, toggleAll }: { rows: Title[]; sel: Set<string>; toggle?: (k: string) => void; toggleAll: () => void }) {
   const { t, lang } = useI18n();
   const names = useTitleServerNames();
   const [play, setPlay] = useState<Title | null>(null);
@@ -122,7 +124,7 @@ function TableView({ rows, sel, toggle, toggleAll }: { rows: Title[]; sel: Set<s
     <div className="overflow-x-auto">
       <table className="w-full min-w-[1140px] text-[13px]">
         <thead><tr className="border-b border-border text-left text-xs text-muted">
-          <th className="w-10 px-3 py-2"><input type="checkbox" checked={all} onChange={toggleAll} aria-label={t('admin.select_page')} className="accent-[var(--color-primary)]" /></th>
+          <th className="w-10 px-3 py-2">{toggle && <input type="checkbox" checked={all} onChange={toggleAll} aria-label={t('admin.select_page')} className="accent-[var(--color-primary)]" />}</th>
           <th className="py-2 pr-3 font-medium">{t('admin.col_title')}</th>
           <th className="py-2 pr-3 font-medium">{t('admin.tp_categories')}</th>
           <th className="py-2 pr-3 font-medium">{t('admin.nav_bouquets')}</th>
@@ -140,7 +142,7 @@ function TableView({ rows, sel, toggle, toggleAll }: { rows: Title[]; sel: Set<s
             const st = streamLine(it.stream);
             return (
               <tr key={it.key} className={cn('border-b border-border align-top last:border-0 hover:bg-surface-2', sel.has(it.key) && 'bg-primary-soft/40')}>
-                <td className="px-3 py-2">{!it.stream_id && <input type="checkbox" checked={sel.has(it.key)} onChange={() => toggle(it.key)} aria-label={it.title} className="accent-[var(--color-primary)]" />}</td>
+                <td className="px-3 py-2">{!it.stream_id && toggle && <input type="checkbox" checked={sel.has(it.key)} onChange={() => toggle(it.key)} aria-label={it.title} className="accent-[var(--color-primary)]" />}</td>
                 <td className="max-w-64 py-2 pr-3">
                   <Link to={linkOf(it)} className="font-medium text-text hover:text-primary">{it.title}</Link>{it.year && <span className="ml-1.5 text-muted">{it.year}</span>}
                   <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted"><SourceBadge source={it.source} provider={it.provider} />
@@ -186,23 +188,18 @@ function TableView({ rows, sel, toggle, toggleAll }: { rows: Title[]; sel: Set<s
 }
 
 type BulkAction = 'refresh' | 'category' | 'library' | 'servers' | 'delete';
-type BulkResult = { done: number; failed: number; skipped: number; errors: string[] };
 
 /** One action on the selected titles. */
-function BulkDialog({ kind, titles, action, onClose, onDone }: { kind: 'movie' | 'series'; titles: Title[]; action: BulkAction; onClose: () => void; onDone: () => void }) {
+function BulkDialog({ kind, titles, action, onClose, onDone }: { kind: 'movie' | 'series'; titles: Title[]; action: BulkAction; onClose: () => void; /** left: the keys it was not done for */ onDone: (left: string[]) => void }) {
   const { t } = useI18n();
   const toast = useToast();
   const n = titles.length;
   const label = t('admin.t_bulk_selected', { n });
   const run = async (args: Record<string, unknown> = {}) => {
-    const sum: BulkResult = { done: 0, failed: 0, skipped: 0, errors: [] };
-    for (let i = 0; i < n; i += 500) { // the server takes 1000 at a time
-      const r = await api<BulkResult>('POST', '/api/admin/titles/bulk', { kind, keys: titles.slice(i, i + 500).map((x) => x.key), action, ...args });
-      sum.done += r.done; sum.failed += r.failed; sum.skipped += r.skipped; sum.errors.push(...r.errors);
-    }
+    const sum = await runTitleBulk((keys) => api<TitleBulkResult>('POST', '/api/admin/titles/bulk', { kind, keys, action, ...args }), titles.map((x) => x.key));
     toast(sum.failed ? t('admin.t_bulk_partial', { done: sum.done, failed: sum.failed, error: sum.errors[0] ?? '' })
       : sum.skipped ? t('admin.t_bulk_skipped', { done: sum.done, skipped: sum.skipped }) : t('admin.t_bulk_done', { n: sum.done }), sum.failed ? 'error' : 'success');
-    onDone();
+    onDone(sum.left);
   };
   switch (action) {
     case 'category': return <CategoryModal kind={kind} title={label} onClose={onClose} onSave={(id) => run({ category_id: id })} />;
@@ -215,6 +212,36 @@ function BulkDialog({ kind, titles, action, onClose, onDone }: { kind: 'movie' |
       <p className="text-sm text-text-2">{label}</p>
     </FormModal>;
   }
+}
+
+const postFiles = (kind: string, action: 'check_files' | 'delete_files', path = '') => (keys: string[]) =>
+  api<TitleBulkResult>('POST', `/api/admin/titles/bulk${path}`, { kind, keys, action });
+
+/** Deletes the faulty files of the selected titles, after saying how many and what leaves the library with them. */
+function DeleteFilesDialog({ kind, titles, onClose, onDone }: { kind: 'movie' | 'series'; titles: Title[]; onClose: () => void; onDone: (left: string[]) => void }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const keys = titles.map((x) => x.key);
+  const q = useQuery({ queryKey: ['titles-files-preview', kind, keys], queryFn: () => runTitleBulk(postFiles(kind, 'delete_files', '/preview'), keys), gcTime: 0, retry: false });
+  const p = q.data;
+  const line = (label: string, n: number) => <div className="flex justify-between gap-4"><dt className="text-text-2">{label}</dt><dd className="tabular font-semibold">{n.toLocaleString(formatLocale())}</dd></div>;
+  return (
+    <DangerModal title={t('admin.t_bulk_files_title')} description={t('admin.t_bulk_files_desc')} confirmLabel={t('admin.delete')} success={false} onClose={onClose} submitDisabled={!p?.files}
+      onConfirm={async () => {
+        const r = await runTitleBulk(postFiles(kind, 'delete_files'), keys);
+        toast(r.failed ? t('admin.t_bulk_partial', { done: r.done, failed: r.failed, error: r.errors.join(' ') }) : t('admin.t_bulk_files_deleted', { n: r.files }), r.failed ? 'error' : 'success');
+        onDone(r.left);
+      }}>
+      {q.isLoading && <Skeleton className="h-16" />}
+      {q.isError && <Alert tone="danger">{(q.error as Error).message}</Alert>}
+      {p && <dl className="space-y-1.5 text-sm">
+        {line(t('admin.t_bulk_files_n'), p.files)}
+        {p.titles_removed > 0 && line(t('admin.t_bulk_files_removed'), p.titles_removed)}
+        {p.skipped > 0 && line(t('admin.t_bulk_files_kept'), p.skipped)}
+      </dl>}
+      {p && p.errors.length > 0 && <Alert tone="warning">{p.errors.join(' ')}</Alert>}
+    </DangerModal>
+  );
 }
 
 const PER_PAGE = [24, 48, 96, 200];
@@ -241,19 +268,24 @@ export function TitlesPage({ kind }: { kind: 'movie' | 'series' }) {
   const [perPage, setPerPage] = useState(() => { try { return Number(localStorage.getItem('titles.per_page')) || 48; } catch { return 48; } });
   const [view, setView] = useState<'grid' | 'table'>(() => { try { return (localStorage.getItem('titles.view') as 'grid' | 'table') || 'grid'; } catch { return 'grid'; } });
   const [q, setQ] = useState(debounced);
+  const written = useRef(debounced); // the search this page put in the address
   const [sel, setSel] = useState<Map<string, Title>>(new Map());
   const [bulk, setBulk] = useState<BulkAction | null>(null);
+  const [deleteFiles, setDeleteFiles] = useState(false);
   const nomatch = (kind === 'movie' ? inbox.data?.nomatch_movies : inbox.data?.nomatch_series) ?? 0;
+  useEffect(() => rememberList(kind === 'movie' ? '/movies' : '/series', params.toString()), [kind, params]); // a title's "back"
   const update = (patch: Record<string, string>) => setParams((prev) => {
     const next = new URLSearchParams(prev);
     for (const [k, v] of Object.entries(patch)) { if (v) next.set(k, v); else next.delete(k); }
     return next;
   }, { replace: true });
   useEffect(() => {
-    const h = setTimeout(() => { if (q !== debounced) update({ q, page: '' }); }, 250);
+    const h = setTimeout(() => { if (q !== debounced) { written.current = q; update({ q, page: '' }); } }, 250);
     return () => clearTimeout(h);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q]);
+  // another search from outside (the menu, "back"): the box follows
+  useEffect(() => { if (debounced !== written.current) { written.current = debounced; setQ(debounced); } }, [debounced]);
   useEffect(() => { setSel(new Map()); }, [kind]);
   const scope = { kind, library_id: String(libraryId), node_id: String(nodeId) };
   const list = useQuery({
@@ -266,6 +298,8 @@ export function TitlesPage({ kind }: { kind: 'movie' | 'series' }) {
   const stats = useQuery({ queryKey: ['titles-stats', kind, libraryId, nodeId], queryFn: () => api<Stats>('GET', `/api/admin/titles/stats?${new URLSearchParams(scope)}`), refetchInterval: 60_000 });
   const data = list.data;
   const pages = data ? Math.max(1, Math.ceil(data.total / data.per_page)) : 1;
+  // the last page's titles are gone (deleted, or a filter's): the last page there is
+  useEffect(() => { if (data && !list.isPlaceholderData && page > pages) update({ page: pages > 1 ? String(pages) : '' }); }); // eslint-disable-line react-hooks/exhaustive-deps
   const c = data?.counts;
   const st = stats.data;
   const title = t(kind === 'movie' ? 'admin.nav_movies' : 'admin.nav_series');
@@ -279,12 +313,28 @@ export function TitlesPage({ kind }: { kind: 'movie' | 'series' }) {
     for (const r of pickable) { if (all) n.delete(r.key); else n.set(r.key, r); }
     return n;
   });
-  const done = () => { setSel(new Map()); ['titles', 'titles-stats', 'vod-libraries'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); };
+  // what an action was not done for stays selected
+  const done = (left: string[]) => { setSel((m) => new Map([...m].filter(([k]) => left.includes(k)))); ['titles', 'titles-stats', 'vod-libraries'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); };
+  const toast = useToast();
+  // the selected titles as they are now, those with a faulty file, and how many files that is
+  const picked = [...sel.values()].map((x) => rows.find((r) => r.key === x.key) ?? x);
+  const faulty = picked.filter((x) => x.faulty > 0);
+  const faultyFiles = faulty.reduce((n, x) => n + x.faulty, 0);
+  const [checking, setChecking] = useState(false);
+  const checkFiles = async () => {
+    setChecking(true);
+    try {
+      const r = await runTitleBulk(postFiles(kind, 'check_files'), faulty.map((x) => x.key));
+      toast(r.failed ? t('admin.t_bulk_partial', { done: r.done, failed: r.failed, error: r.errors.join(' ') }) : t('admin.t_bulk_checking', { n: r.files }), r.failed ? 'error' : 'success');
+      done(r.left);
+    } catch (e) { toast((e as Error).message, 'error'); } finally { setChecking(false); }
+  };
   const noTitles = <EmptyState icon={<Library />} title={t(own.length > 0 ? 'admin.t_empty_title' : kind === 'movie' ? 'admin.t_no_movie_library' : 'admin.t_no_series_library')} description={t('admin.t_empty_import')}
     action={<div className="flex flex-wrap justify-center gap-2"><Link to="/import" className={buttonClass({ variant: 'primary' })}>{t('admin.import_m3u')}</Link>
       <Link to="/libraries" className={buttonClass({ variant: 'secondary' })}>{t('admin.nav_libraries')}</Link></div>} />;
   // no library of the kind: the ways to one, unless VOD streams fill the movies
-  if (libs.data && own.length === 0 && (kind === 'series' || (c !== undefined && !c['source:stream']))) {
+  const plain = !debounced && !res && !source && state === 'all' && !nodeId && !libraryId; // the counts follow the filters
+  if (libs.data && own.length === 0 && (kind === 'series' || (plain && c !== undefined && !c['source:stream']))) {
     return <><PageHeader title={title} /><Card>{noTitles}</Card></>;
   }
   return (
@@ -374,9 +424,9 @@ export function TitlesPage({ kind }: { kind: 'movie' | 'series' }) {
           )}
           {view === 'grid'
             ? <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
-              {rows.map((it) => <Tile key={it.key} it={it} selected={sel.has(it.key)} onToggle={() => toggle(it)} selecting={sel.size > 0} />)}
+              {rows.map((it) => <Tile key={it.key} it={it} selected={sel.has(it.key)} onToggle={canWrite ? () => toggle(it) : undefined} selecting={sel.size > 0} />)}
             </div>
-            : rows.length > 0 && <TableView rows={rows} sel={new Set(sel.keys())} toggle={(k) => { const it = rows.find((r) => r.key === k); if (it) toggle(it); }} toggleAll={toggleAll} />}
+            : rows.length > 0 && <TableView rows={rows} sel={new Set(sel.keys())} toggle={canWrite ? (k) => { const it = rows.find((r) => r.key === k); if (it) toggle(it); } : undefined} toggleAll={toggleAll} />}
         </div>
         {data && (
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-2.5 text-[13px] text-muted">
@@ -393,6 +443,10 @@ export function TitlesPage({ kind }: { kind: 'movie' | 'series' }) {
       </Card>
       {canWrite && (
         <BulkBar count={sel.size} label={t('admin.t_bulk_selected', { n: sel.size })} clearLabel={t('admin.cancel')} onClear={() => setSel(new Map())}>
+          {faulty.length > 0 && <>
+            <Button size="sm" variant="ghost" icon={<FileWarning />} loading={checking} onClick={() => void checkFiles()}>{t('admin.t_bulk_check', { n: faultyFiles })}</Button>
+            <Button size="sm" variant="danger" icon={<Trash2 />} onClick={() => setDeleteFiles(true)}>{t('admin.t_bulk_files', { n: faultyFiles })}</Button>
+          </>}
           <Button size="sm" variant="ghost" icon={<RefreshCw />} onClick={() => setBulk('refresh')}>{t('admin.t_bulk_refresh')}</Button>
           <Button size="sm" variant="ghost" icon={<FolderTree />} onClick={() => setBulk('category')}>{t('admin.t_bulk_category')}</Button>
           <Button size="sm" variant="ghost" icon={<Server />} onClick={() => setBulk('servers')}>{t('admin.t_bulk_servers')}</Button>
@@ -400,6 +454,7 @@ export function TitlesPage({ kind }: { kind: 'movie' | 'series' }) {
           <Button size="sm" variant="danger" icon={<Trash2 />} onClick={() => setBulk('delete')}>{t('admin.t_bulk_delete')}</Button>
         </BulkBar>
       )}
+      {deleteFiles && <DeleteFilesDialog kind={kind} titles={faulty} onClose={() => setDeleteFiles(false)} onDone={done} />}
       {bulk && <BulkDialog kind={kind} titles={[...sel.values()]} action={bulk} onClose={() => setBulk(null)} onDone={done} />}
     </>
   );

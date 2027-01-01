@@ -146,9 +146,18 @@ type Config struct {
 	// store's check when they share a disk); conform and derive wait while
 	// it is false. nil: always.
 	Writable func() bool
+	// CatchupFirst: the recordings on the same disk are being deleted for
+	// space; conform and derive wait, as with Writable. nil: never.
+	CatchupFirst func() bool
 	// Faulty says that an imported file is broken on this node's disk: its
 	// source may be imported again and is no duplicate of it. nil: none is.
 	Faulty func(id string) bool
+	// Away says why the library's disk is not there (nil: it is). Nothing is
+	// taken in or removed then, and the queue waits. nil: it always is.
+	Away func() error
+	// Hold: Open makes no directory and reads no job; Load does, once the
+	// library is there.
+	Hold bool
 }
 
 // diskWait is how often a paused import checks the disk again.
@@ -171,6 +180,7 @@ type Pipeline struct {
 	queue   map[Stage][]string
 	running map[string]time.Time // job → when its current stage started
 	paused  bool                 // waiting for Writable
+	loaded  bool
 	closed  bool
 }
 
@@ -188,11 +198,6 @@ func Open(cfg Config, media Media, slots *ffx.Slots, log *slog.Logger) (*Pipelin
 	if !filepath.IsAbs(cfg.LibraryDir) {
 		return nil, fmt.Errorf("ingest: library directory %q is not absolute", cfg.LibraryDir)
 	}
-	for _, d := range []string{filepath.Join(cfg.StateDir, "jobs"), cfg.LibraryDir} {
-		if err := os.MkdirAll(d, 0o750); err != nil {
-			return nil, err
-		}
-	}
 	if slots == nil {
 		slots = ffx.NewSlots(1, 1)
 	}
@@ -200,34 +205,73 @@ func Open(cfg Config, media Media, slots *ffx.Slots, log *slog.Logger) (*Pipelin
 	p := &Pipeline{cfg: cfg, media: media, slots: slots, log: log, ctx: ctx, cancel: cancel,
 		jobs: map[string]*Job{}, queue: map[Stage][]string{}, running: map[string]time.Time{}}
 	p.cond = sync.NewCond(&p.mu)
-	ents, err := os.ReadDir(filepath.Join(cfg.StateDir, "jobs"))
-	if err != nil {
-		return nil, err
-	}
-	var loaded []*Job
-	for _, e := range ents {
-		if !strings.HasSuffix(e.Name(), ".json") {
-			continue
-		}
-		b, err := os.ReadFile(filepath.Join(cfg.StateDir, "jobs", e.Name()))
-		if err != nil {
+	if !cfg.Hold {
+		if err := p.Load(); err != nil {
+			cancel()
 			return nil, err
 		}
-		j := &Job{}
-		if err := json.Unmarshal(b, j); err != nil || j.ID+".json" != e.Name() {
-			log.Warn("ingest: unreadable job state skipped", "file", e.Name(), "err", err)
-			continue
-		}
-		loaded = append(loaded, j)
 	}
-	sort.Slice(loaded, func(a, b int) bool { return loaded[a].Created.Before(loaded[b].Created) })
-	for _, j := range loaded {
-		p.jobs[j.ID] = j
+	return p, nil
+}
+
+// Load makes the directories and reads the jobs (Config.Hold: later than Open).
+func (p *Pipeline) Load() error {
+	for _, d := range []string{filepath.Join(p.cfg.StateDir, "jobs"), p.cfg.LibraryDir} {
+		if err := os.MkdirAll(d, 0o750); err != nil {
+			return err
+		}
+	}
+	list, err := ReadJobs(p.cfg.StateDir, p.log)
+	if err != nil {
+		return err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.loaded {
+		return nil
+	}
+	for _, j := range list {
+		p.jobs[j.ID] = &j
 		if !j.Stage.Final() {
 			p.queue[j.Stage] = append(p.queue[j.Stage], j.ID)
 		}
 	}
-	return p, nil
+	p.loaded = true
+	p.cond.Broadcast()
+	return nil
+}
+
+// Loaded reports whether the jobs were read.
+func (p *Pipeline) Loaded() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.loaded
+}
+
+// ReadJobs reads the jobs of a state directory, the oldest first.
+func ReadJobs(stateDir string, log *slog.Logger) ([]Job, error) {
+	ents, err := os.ReadDir(filepath.Join(stateDir, "jobs"))
+	if err != nil {
+		return nil, err
+	}
+	var out []Job
+	for _, e := range ents {
+		if !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(stateDir, "jobs", e.Name()))
+		if err != nil {
+			return nil, err
+		}
+		j := Job{}
+		if err := json.Unmarshal(b, &j); err != nil || j.ID+".json" != e.Name() {
+			log.Warn("ingest: unreadable job state skipped", "file", e.Name(), "err", err)
+			continue
+		}
+		out = append(out, j)
+	}
+	sort.Slice(out, func(a, b int) bool { return out[a].Created.Before(out[b].Created) })
+	return out, nil
 }
 
 // Start runs the stage workers.
@@ -279,6 +323,9 @@ func (p *Pipeline) Add(path, kind string) (Job, bool, error) {
 func (p *Pipeline) AddWithSubs(path, kind string, subs []Subtitle) (Job, bool, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
+		return Job{}, false, err
+	}
+	if err := p.away(); err != nil {
 		return Job{}, false, err
 	}
 	st, pinned, err := p.stat(abs)
@@ -409,8 +456,12 @@ func (p *Pipeline) Retry(id string) error {
 // Remove deletes a file that is no longer wanted: the job becomes removed
 // (a job still in a stage too: a running stage's result is dropped) and
 // its library directory is deleted; the duplicates of it are removed too
-// (they are the same content).
+// (they are the same content). Not while the library's disk is away: the
+// files would stay on it, unknown to the panel.
 func (p *Pipeline) Remove(id string) error {
+	if err := p.away(); err != nil {
+		return err
+	}
 	p.mu.Lock()
 	j := p.jobs[id]
 	if j == nil {
@@ -476,7 +527,7 @@ type QueueView struct {
 	Counts map[Stage]int `json:"counts"`
 	Jobs   []JobView     `json:"jobs"` // oldest first
 	Slots  ffx.Usage     `json:"slots"`
-	Paused bool          `json:"paused,omitempty"` // the disk is full: conform and derive wait
+	Paused bool          `json:"paused,omitempty"` // the disk is full, or catch-up needs it: conform and derive wait
 }
 
 // Queue returns the visible queue.
@@ -561,8 +612,34 @@ func (p *Pipeline) worker(s Stage) {
 	}
 }
 
+func (p *Pipeline) away() error {
+	if p.cfg.Away == nil {
+		return nil
+	}
+	return p.cfg.Away()
+}
+
+// waitLibrary holds a stage while the library's disk is away.
+func (p *Pipeline) waitLibrary() {
+	for said := false; ; said = true {
+		err := p.away()
+		if err == nil {
+			return
+		}
+		if !said {
+			p.log.Warn("vod import waits", "err", err)
+		}
+		select {
+		case <-p.ctx.Done():
+			return
+		case <-time.After(diskWait):
+		}
+	}
+}
+
 // run does one stage of a job and moves it on.
 func (p *Pipeline) run(id string, s Stage) {
+	p.waitLibrary()
 	p.mu.Lock()
 	j := *p.jobs[id]
 	p.mu.Unlock()
@@ -578,6 +655,16 @@ func (p *Pipeline) run(id string, s Stage) {
 		err = p.conform(&j)
 	case StageDerive:
 		err = p.derive(&j)
+	}
+	if (err != nil || s == StageConform || s == StageDerive) && p.ctx.Err() == nil && p.away() != nil {
+		// the disk went meanwhile: what was written is on the empty mount
+		// point, or nowhere. The stage runs again once the disk is back (a
+		// derive needs the file conform makes)
+		if s == StageConform || s == StageDerive {
+			os.RemoveAll(p.dir(&j))
+			s = StageConform
+		}
+		j.Stage, j.Output, err = s, nil, nil
 	}
 	p.mu.Lock()
 	delete(p.running, id)
@@ -785,13 +872,16 @@ func (p *Pipeline) dir(j *Job) string { return filepath.Join(p.cfg.LibraryDir, j
 
 // waitWritable holds a writing stage while the disk may not be written.
 func (p *Pipeline) waitWritable() error {
-	if p.cfg.Writable == nil {
-		return nil
-	}
-	for !p.cfg.Writable() {
+	for {
+		full, catchup := p.cfg.Writable != nil && !p.cfg.Writable(), p.cfg.CatchupFirst != nil && p.cfg.CatchupFirst()
+		if !full && !catchup {
+			break
+		}
 		p.mu.Lock()
-		if !p.paused {
+		if !p.paused && full {
 			p.log.Warn("vod import paused: the disk is full")
+		} else if !p.paused {
+			p.log.Warn("vod import paused: it would push catch-up recordings off the disk")
 		}
 		p.paused = true
 		p.mu.Unlock()

@@ -42,7 +42,7 @@ func TestCreditsUsedEverywhere(t *testing.T) {
 	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM admins WHERE id = $1`, a.ID) })
 	today := func() int64 {
 		t.Helper()
-		days, err := st.BusinessDays(ctx, time.Now(), "UTC")
+		days, err := st.BusinessDays(ctx, time.Now().UTC().Truncate(24*time.Hour), "UTC")
 		if err != nil || len(days) != 1 {
 			t.Fatalf("days %+v: %v", days, err)
 		}

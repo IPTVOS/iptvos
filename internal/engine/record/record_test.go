@@ -650,3 +650,67 @@ func TestOpenSkipsStrayDirectoriesAndChecksThresholds(t *testing.T) {
 		t.Fatal("stop below prune accepted")
 	}
 }
+
+// Once recordings are deleted for space, imports wait until there is clearly
+// room again, or nothing is recorded that they could push out.
+func TestCatchupFirst(t *testing.T) {
+	r := newRig(t)
+	f := r.feeder("news")
+	f.seconds(60)
+	f.close()
+	u, _ := r.disk.usage(r.dir)
+	rec := r.disk.total - u.Free
+	r.disk.total = rec * 10 // recordings are 10 %
+	at := func(pct uint64, want bool) {
+		t.Helper()
+		r.disk.set(r.disk.total * pct / 100)
+		if r.s.Check(); r.s.CatchupFirst() != want {
+			u, _ := r.disk.usage(r.dir)
+			t.Fatalf("other %d %%: %v at %.1f %%", pct, !want, u.UsedPct())
+		}
+	}
+	at(70, false)
+	at(84, true) // 94 %: pruned to just below 92 %
+	if !r.s.Writable() {
+		t.Fatal("recording goes on")
+	}
+	r.s.Check()
+	if !r.s.CatchupFirst() {
+		t.Fatal("imports would push the next ones out")
+	}
+	at(70, false)
+	for r.s.dropOldest() {
+	}
+	at(96, false) // nothing is left to lose: as before, up to the stop level
+}
+
+// Deleting that frees nothing does not go on chunk by chunk with every
+// check; it goes on at once when the space comes late.
+func TestPruneFreesNothing(t *testing.T) {
+	r := newRig(t)
+	f := r.feeder("news")
+	f.seconds(300)
+	f.close()
+	chunks := func() int { return r.s.Lookup("news").Status().Chunks }
+	all := chunks()
+	if all < 20 {
+		t.Fatalf("%d chunks", all)
+	}
+	free := uint64(40)
+	r.s.opt.Disk.FloorBytes = 1
+	r.s.opt.Disk.Usage = func(string) (Usage, error) { return Usage{Total: 1000, Free: free}, nil }
+	for range 360 { // an hour of checks
+		r.s.Check()
+		r.clk.Add(10 * time.Second)
+	}
+	if left := chunks(); left < all-3 || left == all {
+		t.Fatalf("%d chunks, %d left after an hour", all, left)
+	}
+	// the space of the last one shows up late: the next goes at once
+	left := chunks()
+	free = 50
+	r.s.Check()
+	if chunks() != left-1 {
+		t.Fatalf("%d chunks, want %d", chunks(), left-1)
+	}
+}
