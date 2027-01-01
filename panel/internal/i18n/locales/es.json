@@ -3881,7 +3881,7 @@
   "admin.sc_offline": "Canal sin conexión",
   "admin.sc_offline_when": "Todas las fuentes del canal están caídas, o no arranca.",
   "admin.sc_maintenance": "Mantenimiento",
-  "admin.sc_maintenance_when": "Durante un mantenimiento anunciado de los canales en directo o de los servidores de streaming, cuando un canal no se reproduce.",
+  "admin.sc_maintenance_when": "Un canal no se reproduce durante un mantenimiento anunciado.",
   "admin.sc_own": "Vídeo propio",
   "admin.sc_standard": "Estándar",
   "admin.sc_uploaded_at": "subido {when}",

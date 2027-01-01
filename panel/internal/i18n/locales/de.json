@@ -3881,7 +3881,7 @@
   "admin.sc_offline": "Kanal offline",
   "admin.sc_offline_when": "Alle Quellen des Kanals sind ausgefallen, oder er startet nicht.",
   "admin.sc_maintenance": "Wartung",
-  "admin.sc_maintenance_when": "Während einer angekündigten Wartung der Live-Kanäle oder Stream-Server, wenn ein Kanal nicht läuft.",
+  "admin.sc_maintenance_when": "Ein Kanal läuft während einer angekündigten Wartung nicht.",
   "admin.sc_own": "Eigenes Video",
   "admin.sc_standard": "Standard",
   "admin.sc_uploaded_at": "hochgeladen {when}",
