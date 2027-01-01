@@ -332,6 +332,11 @@ type Channel struct {
 	LLOD          string `json:"llod,omitempty"`            // low latency on demand: "" off, "v2" (FFmpeg sources) or "v3" (the Go readers)
 	RestartOnEdit bool   `json:"restart_on_edit,omitempty"` // a running channel restarts at once on a change; off: at its next start
 
+	// Transcode (protocol 28): the channel's picture becomes H.264 of at most
+	// this height ("1080p", "720p", "480p") and its sound AAC on the server
+	// that reads the source ("": passed as they are, as an older agent does).
+	Transcode string `json:"transcode,omitempty"`
+
 	// Fingerprint (protocol 11, #108): every viewer's output carries the
 	// invisible mark of its line (signed with Fingerprint.Key).
 	Fingerprint bool `json:"fingerprint,omitempty"`
@@ -918,6 +923,10 @@ type ChannelState struct {
 	// Protocol 16 (#131): what the output's bitstream shows (nil: no
 	// problem, or an agent before 16).
 	Quality *ChannelQuality `json:"quality,omitempty"`
+
+	// Protocol 28: the server converts the channel (Channel.Transcode) more
+	// slowly than it plays.
+	TranscodeSlow bool `json:"transcode_slow,omitempty"`
 
 	// Protocol 27: how long the first picture took when the channel was
 	// started (0: none yet, a Direct Source, or an older agent).

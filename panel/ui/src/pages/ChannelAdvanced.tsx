@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Settings2 } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import type { ChannelOptions } from '../lib/types';
-import { Badge, Card, CardBody, CardHeader, Field, Input, NumberInput, Segmented, Select, Switch } from '../components/ui';
+import { Card, CardBody, CardHeader, Field, Input, NumberInput, Segmented, Select, Switch } from '../components/ui';
 
 // The channel editor's Advanced card: the channel settings of plan §8 (#102).
 // Sensible defaults; one short line of help per setting. The settings the 2.0
@@ -16,6 +16,9 @@ export const recordable = (o: ChannelOptions) => o.allow_recording && !o.direct_
 
 /** The catch-up days offered (0 = off). */
 export const ARCHIVE_DAYS = [1, 2, 3, 5, 7, 14, 30];
+
+/** The heights a channel can be converted to (store.ChannelOptions). */
+const TRANSCODE = ['1080p', '720p', '480p'] as const;
 
 export function ChannelAdvanced({ value, onChange, engine, disabled, nameSync, onNameSync, hasProvider }: {
   value: ChannelOptions; onChange: (o: ChannelOptions) => void;
@@ -81,12 +84,15 @@ export function ChannelAdvanced({ value, onChange, engine, disabled, nameSync, o
           <Switch checked={value.allow_recording && delivery === 'normal'} onChange={(v) => set('allow_recording', v)} disabled={disabled || delivery !== 'normal'}
             label={t('admin.adv_allow_recording')} description={t('admin.adv_allow_recording_hint')} />
           {engine && (
-            <>
-              <Field label={t('admin.adv_transcode')} hint={<Badge tone="neutral">{t('admin.adv_next_release')}</Badge>}>
-                {(id) => <Select id={id} value="" disabled><option value="">{t('admin.adv_llod_off')}</option></Select>}
-              </Field>
-              <Switch checked={false} onChange={() => {}} disabled label={<>{t('admin.adv_adaptive')} <Badge tone="neutral">{t('admin.adv_next_release')}</Badge></>} />
-            </>
+            <Field label={t('admin.adv_transcode')} hint={t(delivery === 'normal' ? 'admin.adv_transcode_hint' : 'admin.adv_transcode_direct')}>
+              {(id) => (
+                <Select id={id} value={delivery === 'normal' ? value.transcode : ''} disabled={disabled || delivery !== 'normal'}
+                  onChange={(e) => set('transcode', e.target.value as ChannelOptions['transcode'])}>
+                  <option value="">{t('admin.adv_llod_off')}</option>
+                  {TRANSCODE.map((p) => <option key={p} value={p}>{t('admin.adv_transcode_to', { p })}</option>)}
+                </Select>
+              )}
+            </Field>
           )}
         </Group>
 

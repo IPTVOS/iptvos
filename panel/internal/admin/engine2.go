@@ -146,6 +146,7 @@ func engineChannelState(cs *channelState, c streamlink.ChannelLive) {
 	if c.Online {
 		q := streamhealth.QualityOf(c)
 		cs.Frozen, cs.NoAudio, cs.Loops, cs.LowBitrate = q.Frozen, q.NoAudio, q.Loops, q.LowBitrate
+		cs.TranscodeSlow = c.TranscodeSlow
 	}
 }
 

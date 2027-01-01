@@ -304,6 +304,8 @@ type channelState struct {
 	NoAudio    bool `json:"no_audio,omitempty"` // no audio, or only silence
 	Loops      int  `json:"loops,omitempty"`    // in the last 10 min
 	LowBitrate bool `json:"low_bitrate,omitempty"`
+	// TranscodeSlow: its server converts it more slowly than it plays.
+	TranscodeSlow bool `json:"transcode_slow,omitempty"`
 }
 
 func (h *Handler) stats(w http.ResponseWriter, r *http.Request) {
