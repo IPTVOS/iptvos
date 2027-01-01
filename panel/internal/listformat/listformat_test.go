@@ -115,13 +115,13 @@ func TestStructuredFormatsParse(t *testing.T) {
 	var tvs struct {
 		TV []struct {
 			Title string `xml:"title,attr"`
-			Icon  string `xml:"iconsrc,attr"`
+			URL   string `xml:"url,attr"`
 		} `xml:"webtv"`
 	}
 	if err := xml.Unmarshal([]byte(render(f, hostile)), &tvs); err != nil {
 		t.Fatal(err)
 	}
-	if len(tvs.TV) != len(hostile) || tvs.TV[3].Title != hostile[3].Name || tvs.TV[3].Icon != hostile[3].Logo {
+	if len(tvs.TV) != len(hostile) || tvs.TV[3].Title != hostile[3].Name || tvs.TV[3].URL != hostile[3].URL {
 		t.Errorf("spark: %+v", tvs.TV)
 	}
 }

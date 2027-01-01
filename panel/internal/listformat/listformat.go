@@ -167,13 +167,11 @@ func DeviceLinks(v Vars, link func(key string) string) []DeviceLink {
 	return out
 }
 
-// Channels tells whether the list holds channels only (see LiveOnly).
-func (f *Format) Channels() bool {
-	if f.Of != "" {
-		return byKey[f.Of].LiveOnly
-	}
-	return f.LiveOnly
-}
+// Channels tells whether the list holds channels only: a format that takes
+// nothing else (LiveOnly), and every script. A script is built whole before
+// it is sent, because the word that ends its list depends on the list; with
+// the channels alone it stays small, whatever the library holds.
+func (f *Format) Channels() bool { return f.LiveOnly || f.Script != nil }
 
 // FileName is the name the list is downloaded under. Most receivers look for
 // exactly this name.

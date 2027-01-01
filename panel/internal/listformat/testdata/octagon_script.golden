@@ -1,6 +1,6 @@
 #!/bin/sh
 # IPTVOS channel list for Octagon receivers. Run on the receiver (telnet):
-#   wget -qO- "<this URL>" | sh
+#   wget -qO- '<this URL>' | sh
 set -e
 cat > /var/freetvplus/internettv.feed <<'IPTVOS_LIST_END_'
 [TITLE]

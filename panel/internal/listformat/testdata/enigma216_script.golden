@@ -1,6 +1,6 @@
 #!/bin/sh
 # IPTVOS channel list for Enigma2. Run on the receiver (telnet / SSH):
-#   wget -qO- "<this URL>" | sh
+#   wget -qO- '<this URL>' | sh
 set -e
 cat > /etc/enigma2/userbouquet.my_iptv_x.tv <<'IPTVOS_LIST_END'
 #NAME My  IPTV "x"
