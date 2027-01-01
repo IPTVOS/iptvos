@@ -38,6 +38,7 @@ type Client struct {
 	lastContact atomic.Pointer[time.Time]          // keeps the monotonic reading: a clock step does not count
 	cancelled   atomic.Bool
 	once        sync.Once
+	soon        chan struct{} // ReportSoon
 }
 
 func (c *Client) init() {
@@ -45,6 +46,7 @@ func (c *Client) init() {
 		if c.ReportEvery <= 0 {
 			c.ReportEvery = 5 * time.Second
 		}
+		c.soon = make(chan struct{}, 1)
 		if c.Silence <= 0 {
 			c.Silence = 4 * c.ReportEvery
 		}
@@ -229,6 +231,16 @@ func (c *Client) pong(ctx context.Context, seq uint64) {
 	resp.Body.Close()
 }
 
+// ReportSoon sends the next report now instead of at the next interval:
+// Main waits for an answer that is in it.
+func (c *Client) ReportSoon() {
+	c.init()
+	select {
+	case c.soon <- struct{}{}:
+	default:
+	}
+}
+
 func (c *Client) reports(ctx context.Context) {
 	t := time.NewTicker(c.ReportEvery)
 	defer t.Stop()
@@ -237,6 +249,7 @@ func (c *Client) reports(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		case <-c.soon:
 		}
 		if c.Report == nil {
 			continue
