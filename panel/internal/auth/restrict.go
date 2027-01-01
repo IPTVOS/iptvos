@@ -47,6 +47,28 @@ func (s *Service) Observe(ctx context.Context, u *store.User, ip, ua string) {
 	}
 }
 
+// Used notes the first use of the lines (users.first_used_at) where the use is
+// not recorded as an address: a portal app's calls from its vendor's servers,
+// and lines a stream server reports watching. A line costs one write per run
+// of the panel, not one per request: what this process has noted, it skips.
+func (s *Service) Used(ctx context.Context, ids ...int64) {
+	var fresh []int64
+	for _, id := range ids {
+		if _, seen := s.used.Load(id); !seen && id != 0 {
+			fresh = append(fresh, id)
+		}
+	}
+	if len(fresh) == 0 || s.st == nil {
+		return
+	}
+	if err := s.st.MarkLinesUsed(ctx, fresh); err != nil {
+		return // tried again with the next use
+	}
+	for _, id := range fresh {
+		s.used.Store(id, struct{}{})
+	}
+}
+
 // SetCountries enables country rules (nil = country rules are not enforced).
 func (s *Service) SetCountries(c Countries) { s.geo = c }
 

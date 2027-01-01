@@ -22,6 +22,7 @@ import { IPLine } from './ServerParts';
 import { CertificateCard, ServerIssueList } from './ServerIssues';
 import { AddressesTab } from './ServerAddresses';
 import { PreferCard } from './ServerPrefer';
+import { MoveChannelsCard } from './ServerMoveChannels';
 import { ServerVitalsRow, stateTone, useStateWord } from './ServerVitals';
 import {
   Alert, BackLink, Badge, Button, Card, CardBody, CardFooter, CardHeader, DataTable, EmptyState, EntityHeader, Field, Input,
@@ -396,6 +397,7 @@ function SettingsTab({ s, onInstall }: { s: EngineServer; onInstall: () => void 
             {s.draining && !s.drain && <p className="text-xs text-muted">{t('admin.srv_drain_agent')}</p>}
           </CardBody>
         </Card>
+        {s.role !== 'proxy' && <MoveChannelsCard s={s} disabled={!canWrite} />}
         <Card>
           <CardHeader icon={<KeyRound />} accent="slate" title={t('admin.srv_ssh')} />
           <CardBody className="space-y-4">

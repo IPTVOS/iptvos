@@ -100,6 +100,7 @@ type Service struct {
 	extraMu  sync.Mutex
 	extraAt  time.Time
 	extraMap map[int64]int
+	used     sync.Map // line id → struct{}: its first use is on record (Used)
 }
 
 func NewService(st *store.Store, c *cache.Cache) *Service {

@@ -29,6 +29,7 @@ import (
 //	                                                 vod_direct | vod_proxy (VOD titles only) |
 //	                                                 categories_add | categories_remove | categories_set |
 //	                                                 bouquets_add | bouquets_remove | restart |
+//	                                                 advanced (the advanced options, bulkadvanced.go)
 //
 // Up to maxBulk ids per request; larger selections run as a background job
 // (POST …/bulk/jobs, bulkjobs.go), which also reports its progress.
@@ -62,6 +63,8 @@ type bulkResult struct {
 	// Restarting: running channels that move to their new servers in the
 	// background (bulk server change).
 	Restarting int `json:"restarting,omitempty"`
+	// Unchanged: channels that had all of it already (advanced options).
+	Unchanged int `json:"unchanged,omitempty"`
 	// Starting: channels being started in the background (start, restart of
 	// stopped ones, always on); GET /api/admin/start-passes/{id} tells
 	// how many came up.
@@ -157,6 +160,10 @@ type bulkIn struct {
 	Text            string  `json:"text"` // lines: a message for their boxes (days: how long it waits)
 	// streams: automatic restarts (action restart_schedule)
 	RestartSchedule *store.RestartSchedule `json:"restart_schedule"`
+	// streams: the advanced options to change (action advanced, bulkadvanced.go)
+	Advanced      map[string]json.RawMessage `json:"advanced"`
+	MinuteDelay   *int                       `json:"minute_delay"`
+	DelayFallback *string                    `json:"delay_fallback"`
 }
 
 func (h *Handler) readBulk(w http.ResponseWriter, r *http.Request) (*bulkIn, bool) {
@@ -368,6 +375,16 @@ func (h *Handler) bulkStreams(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res = patch(map[string]any{"provider_id": *in.ProviderID})
+	case "advanced":
+		c, err := advancedOf(in)
+		if err != nil {
+			h.badRequest(w, r, err.Error())
+			return
+		}
+		if res, err = h.bulkAdvanced(r, in, c); err != nil {
+			h.fail(w, r, err)
+			return
+		}
 	case "categories_add", "categories_remove", "categories_set":
 		mode := in.Action[len("categories_"):]
 		res = h.each(r, in.IDs, http.MethodPatch, h.updateStream, func(id int64) (any, error) {
@@ -413,8 +430,8 @@ func (h *Handler) bulkStreams(w http.ResponseWriter, r *http.Request) {
 			streams = append(streams, s)
 		}
 		// stop keeps them stopped until start or restart, which end it (see streamctl.go):
-		// like Stop on one channel, the running ones and those with catch-up (they
-		// run all the time); another idle channel of the selection stays ready for its viewers.
+		// like Stop on one channel, the running ones and those with catch-up or "Keep
+		// running" (they run without a viewer); another idle channel of the selection stays ready for its viewers.
 		ready := map[string]bool{}
 		engine := h.engine2 != nil
 		if in.Action == "stop" && engine { // the running ones by the servers' reports (#82)
@@ -425,7 +442,7 @@ func (h *Handler) bulkStreams(w http.ResponseWriter, r *http.Request) {
 		}
 		ids := make([]int64, 0, len(streams))
 		for _, s := range streams {
-			if in.Action != "stop" || s.ArchiveDays > 0 || ready["live/"+s.Slug] {
+			if in.Action != "stop" || s.ArchiveDays > 0 || s.EngineOptions.KeepRunning || ready["live/"+s.Slug] {
 				ids = append(ids, s.ID)
 			}
 		}

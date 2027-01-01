@@ -22,6 +22,8 @@ var (
 	// line. Both are ErrConflict too.
 	ErrUsernameTaken    = fmt.Errorf("%w: username taken", ErrConflict)
 	ErrExternalRefTaken = fmt.Errorf("%w: external_ref taken", ErrConflict)
+	// ErrChangedMeanwhile: what the caller read was changed by another before it wrote.
+	ErrChangedMeanwhile = fmt.Errorf("%w: changed meanwhile", ErrConflict)
 )
 
 type User struct {
@@ -407,10 +409,13 @@ func createUserTx(ctx context.Context, tx pgx.Tx, in NewUser, charge *LineCharge
 		penc = &in.PasswordEnc
 	}
 	u, err := scanUser(tx.QueryRow(ctx, `
-		INSERT INTO users (username, password, status, exp_date, max_connections, lang_preference, is_trial, owner_id, password_enc, package_id, notes, adult_mode, allowed_ips, allowed_countries, allowed_uas, kind, customer_id, restream_package_id, extra_connections, portal_token, external_ref, admin_notes, start_hours)
+		INSERT INTO users (username, password, status, exp_date, max_connections, lang_preference, is_trial, owner_id, password_enc, package_id, notes, adult_mode, allowed_ips, allowed_countries, allowed_uas, kind, customer_id, restream_package_id, extra_connections, portal_token, external_ref, admin_notes, start_hours, trial_until)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE(NULLIF($12, ''), 'allow'),
 		        COALESCE($13::text[], '{}'), COALESCE($14::text[], '{}'), COALESCE($15::text[], '{}'), COALESCE(NULLIF($16, ''), 'line'), $17, $18, $19,
-		        CASE WHEN $16 = 'mag' THEN $20 END, $21, $22, NULLIF($23::int, 0))
+		        CASE WHEN $16 = 'mag' THEN $20 END, $21, $22, NULLIF($23::int, 0),
+		        -- a test line's end as its trial package sets it: what "Delete test lines" goes by (linetools.go)
+		        CASE WHEN $7 THEN (SELECT LEAST($4::timestamptz, now() + make_interval(hours => COALESCE(p.trial_hours, p.duration_days * 24)) + interval '1 minute')
+		                             FROM packages p WHERE p.id = $10 AND p.is_trial) END)
 		RETURNING `+userCols,
 		in.Username, in.PasswordHash, in.Status, in.ExpDate, in.MaxConnections, in.LangPreference, in.IsTrial,
 		in.OwnerID, penc, in.PackageID, in.Notes, in.AdultMode, in.AllowedIPs, in.AllowedCountries, in.AllowedUAs, in.Kind, in.CustomerID, in.RestreamPackageID, in.ExtraConnections, NewPortalToken(), in.ExternalRef, in.AdminNotes, in.StartHours))
@@ -506,6 +511,7 @@ func extendUserTx(ctx context.Context, tx pgx.Tx, id int64, days int, pkg *Packa
 			package_id = COALESCE($3, package_id),
 			max_connections = CASE WHEN $4::int IS NULL THEN max_connections WHEN $4 = 0 THEN 0 ELSE $4 + extra_connections END,
 			trial_converted_at = CASE WHEN is_trial AND $3::int IS NOT NULL THEN now() ELSE trial_converted_at END,
+			-- without a package too, a test line whose end moves beyond its trial becomes a normal one (trigger users_trial_outgrown)
 			is_trial = CASE WHEN $3::int IS NULL THEN is_trial ELSE false END,
 			updated_at = now()
 		WHERE id = $1 AND exp_date IS NOT NULL RETURNING `+userCols, id, days, pkgID, maxConn))
@@ -1063,6 +1069,10 @@ type StreamPatch struct {
 	SourceHLSMaxBandwidth *int64             // bits/s; 0 = the highest variant
 	EngineOptions         *ChannelOptions    // replaces them; checked by the caller (Clean)
 	Backups               *[]StreamSource    // replaces the backup sources, in one step with the main one; checked by the caller
+
+	// EngineOptionsWas: the options the caller read before it worked out
+	// EngineOptions. Another change in between: nothing is saved (ErrChangedMeanwhile).
+	EngineOptionsWas *ChannelOptions
 }
 
 func (s *Store) UpdateStream(ctx context.Context, id int64, p StreamPatch) (*Stream, error) {
@@ -1075,6 +1085,15 @@ func (s *Store) UpdateStream(ctx context.Context, id int64, p StreamPatch) (*Str
 	var curType string
 	if err := tx.QueryRow(ctx, `SELECT stream_type FROM streams WHERE id = $1 FOR UPDATE`, id).Scan(&curType); err != nil {
 		return nil, mapErr(err)
+	}
+	if p.EngineOptionsWas != nil { // the row is locked: what is compared here is what is replaced below
+		var cur ChannelOptions
+		if err := tx.QueryRow(ctx, `SELECT engine_options FROM streams WHERE id = $1`, id).Scan(&cur); err != nil {
+			return nil, mapErr(err)
+		}
+		if cur != *p.EngineOptionsWas {
+			return nil, ErrChangedMeanwhile
+		}
 	}
 	if p.StreamType != nil {
 		curType = *p.StreamType

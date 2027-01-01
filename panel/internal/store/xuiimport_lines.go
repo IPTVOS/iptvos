@@ -287,7 +287,9 @@ func (w *xuiWriter) lines(ctx context.Context) error {
 		if err != nil {
 			return mapErr(err)
 		}
-		if _, err := w.tx.Exec(ctx, `UPDATE users SET created_at = COALESCE($2, created_at), isp_lock = $3, isp_asn = $4, isp_name = $5 WHERE id = $1`,
+		if _, err := w.tx.Exec(ctx, `UPDATE users SET created_at = COALESCE($2, created_at), isp_lock = $3, isp_asn = $4, isp_name = $5,
+				use_tracked = false, trial_until = NULL -- how it was used before is not known here: the deleting tools leave it (linetools.go)
+			WHERE id = $1`,
 			u.ID, l.CreatedAt, l.ISPLock, l.ISPASN, l.ISPName); err != nil {
 			return mapErr(err)
 		}
