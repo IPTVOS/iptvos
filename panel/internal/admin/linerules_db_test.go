@@ -17,6 +17,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
 	"github.com/IPTVOS/iptvos/panel/internal/cache"
+	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"github.com/IPTVOS/iptvos/panel/internal/words"
 )
@@ -498,5 +499,75 @@ func TestConvertLine(t *testing.T) {
 	}
 	if code, body := e.call(e.h.convertLine, e.res, "POST", id, `{"to":"mag","mac":"`+mac(7)+`"}`); code != http.StatusConflict || !strings.Contains(body, "line_banned") {
 		t.Errorf("a reseller's banned line: %d %s", code, body)
+	}
+}
+
+// TestLineRulesRights: who the new routes admit. Staff needs the Lines right
+// to write, the viewer role only reads, a reseller never reaches a
+// package's defaults.
+func TestLineRulesRights(t *testing.T) {
+	e := newRulesEnv(t)
+	mux := http.NewServeMux()
+	e.h.registerLineRules(mux)
+	e.h.registerLineConvert(mux)
+	mux.HandleFunc("POST /api/admin/lines/bulk", e.h.guard.ProtectAny(e.h.bulkLines))
+	pkg := e.pkg("rights", "")
+	line := e.line(e.owner, "rr-a", pkg, "")
+	session := func(name, role string, perms map[string]string) string {
+		a, err := e.h.st.CreateAdmin(e.ctx, store.NewAdmin{Username: name + e.sfx, Email: name + e.sfx + "@example.com", PasswordHash: "x", Role: role, Lang: "en"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.h.st.SetAdminPermissions(e.ctx, a.ID, perms); err != nil {
+			t.Fatal(err)
+		}
+		tok := name + e.sfx
+		if err := e.h.c.KVSet(e.ctx, "as:"+secure.HashToken(tok), strconv.FormatInt(a.ID, 10), time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		return tok
+	}
+	who := map[string]string{
+		"admin": session("rradmin", "admin", nil), "viewer": session("rrviewer", "viewer", nil), "reseller": session("rrres", store.RoleReseller, nil),
+		"lines":   session("rrlines", "staff", map[string]string{"lines": "write"}),
+		"reads":   session("rrreads", "staff", map[string]string{"lines": "read"}),
+		"support": session("rrsup", "staff", map[string]string{"support": "write"}),
+	}
+	// allowed: the guard let the request through (a reseller then finds no
+	// line of its own: 404 – it is not refused for its role)
+	allowed := func(as, method, path, body string) bool {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.AddCookie(&http.Cookie{Name: "iptvos_session", Value: who[as]})
+		r.Header.Set("X-Requested-With", "iptvos")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code == http.StatusUnauthorized {
+			t.Fatalf("%s %s as %s: %d", method, path, as, w.Code)
+		}
+		return w.Code != http.StatusForbidden
+	}
+	lp, pp := fmt.Sprintf("/api/admin/lines/%d/convert", line.ID), fmt.Sprintf("/api/admin/packages/%d/line-rules", pkg)
+	ids := fmt.Sprintf(`{"ids":[%d],"action":"rules","rules":{"isp_lock":false}}`, line.ID)
+	for _, c := range []struct {
+		method, path, body, may string
+	}{
+		{"GET", lp + "?to=mag", "", "admin viewer reseller lines reads"},
+		{"POST", lp, `{"to":"restream"}`, "admin reseller lines"}, // nothing is changed: 400 behind the right
+		{"POST", "/api/admin/lines/bulk/preview", ids, "admin reseller lines"},
+		{"POST", "/api/admin/lines/bulk", ids, "admin reseller lines"},
+		// a package's defaults are the team's, like the package (its area is Lines)
+		{"GET", pp, "", "admin lines reads"},
+		{"POST", pp, "", "admin lines"},
+	} {
+		for as := range who {
+			want := strings.Contains(" "+c.may+" ", " "+as+" ")
+			if got := allowed(as, c.method, c.path, c.body); got != want {
+				t.Errorf("%s %s as %s: allowed %v, want %v", c.method, c.path, as, got, want)
+			}
+		}
+	}
+	if got := e.get(line.ID); got.Kind != "line" || got.Username != line.Username {
+		t.Errorf("the line changed: %+v", got)
 	}
 }
