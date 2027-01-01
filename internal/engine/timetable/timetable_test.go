@@ -54,7 +54,9 @@ func TestTable(t *testing.T) {
 	}{
 		// B (5 h) does not fit before 20:00 and is first in line after it
 		"passed over": {[]Title{{Dur: 16 * h}, {Dur: 5 * h}, {Dur: 2 * h}, {Dur: 2 * h, At: "20:00"}}, mon, 8,
-			"Mon00:00A Mon16:00C Mon18:00C Mon20:00D Mon22:00B Tue03:00A Tue19:00C- Tue20:00D"},
+			"Mon00:00A Mon16:00C Mon18:00B- Mon20:00D Mon22:00B Tue03:00A Tue19:00C- Tue20:00D"},
+		"a short one steps in once": {[]Title{{Dur: 15 * h}, {Dur: 15 * h}, {Dur: h / 6}, {Dur: h, At: "20:00"}}, mon, 7,
+			"Mon00:00A Mon15:00C Mon15:10B- Mon20:00D Mon21:00B Tue12:00C Tue12:10A-"},
 		"taking turns": {[]Title{{Dur: 23 * h}, {Dur: h, At: "20:00"}, {Dur: h, At: "20:00"}}, mon, 6,
 			"Mon00:00A- Mon20:00B Mon21:00A Tue20:00C Tue21:00A Wed20:00B"},
 		"a day of its own": {[]Title{{Dur: 23 * h}, {Dur: h, At: "20:00"}, {Dur: h, At: "20:00", Days: 1 << 1}}, mon, 6,

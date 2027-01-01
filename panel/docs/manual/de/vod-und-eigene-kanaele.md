@@ -185,7 +185,11 @@ startet dann auf die Minute genau.
 - Die übrigen Titel füllen die Zeit davor, in der Reihenfolge der Liste. Einer, der
   für den Rest zu lang ist, wird übergangen und kommt gleich danach an die Reihe.
 - Passt keiner mehr, wird der nächste Titel abgeschnitten, sobald der Titel mit
-  fester Sendezeit startet, und läuft später noch einmal von vorn.
+  fester Sendezeit startet, und läuft später noch einmal von vorn. Ein Titel, der
+  länger ist als die Zeit zwischen zwei festen Sendezeiten, läuft nie bis zum Ende.
+- Ein kurzer Titel springt vor einer festen Sendezeit höchstens einmal ein.
+- Eine feste Sendezeit schneidet auch einen Titel mit früherer Sendezeit ab, der
+  noch läuft.
 - Eine ganze Staffel um 20:15 zeigt jeden Abend eine Folge. Auch Einträge mit
   derselben Uhrzeit und denselben Tagen wechseln sich ab.
 - Ein Titel für einzelne Tage geht zur selben Uhrzeit vor einem für jeden Tag.
@@ -194,7 +198,8 @@ Beispiel: die Nachrichten täglich um 20:00, die Krimiserie freitags um 20:15,
 dazwischen Filme. Der TV-Guide zeigt dieselben Zeiten.
 
 Die Stream-Server des Kanals brauchen dafür den aktuellen Agenten (**Server →
-Agent aktualisieren**); bis dahin speichert das Panel keine feste Sendezeit.
+Agent aktualisieren**); bis dahin speichert das Panel keine feste Sendezeit. Änderst du die Zeitzone des
+Panels, ziehen die Zeiten mit, sobald du die Liste wieder speicherst.
 
 Gespeichert wird mit **Speichern**. Läuft der Kanal gerade, startet er mit dem
 neuen Programm neu.

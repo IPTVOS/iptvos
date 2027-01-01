@@ -179,7 +179,10 @@ to the minute.
 - The other titles fill the time before it, in the order of the list. One that is
   too long for the rest is passed over and has its turn right after.
 - When none fits into the rest, the next title is cut off as soon as the fixed
-  title starts, and plays again from its beginning later.
+  title starts, and plays again from its beginning later. A title that is longer
+  than the time between two fixed times never plays to its end.
+- A short title steps in at most once before a fixed time.
+- A fixed time also cuts off a title with an earlier one that is still playing.
 - A whole season at 20:15 shows one episode each evening. Entries with the same
   time and the same days take turns as well.
 - A title that is meant for single days goes before one for every day at the same
@@ -189,7 +192,8 @@ Example: the news daily at 20:00, the detective series on Fridays at 20:15, movi
 around them. The TV guide shows the same times.
 
 The channel's stream servers need the current agent for this (**Servers → Update
-agent**); until then the panel does not save a fixed time.
+agent**); until then the panel does not save a fixed time. When you change the
+panel's time zone, the times move with it once you save the list again.
 
 You save with **Save**. If the channel is running, it restarts with the new
 programme.

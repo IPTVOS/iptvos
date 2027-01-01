@@ -129,7 +129,7 @@ func (h *Handler) oldServers(w http.ResponseWriter, r *http.Request, items []sto
 	if !slices.ContainsFunc(items, func(it store.PlayoutItem) bool { return it.At != "" }) {
 		return false
 	}
-	names, err := h.st.OldPlayoutServers(r.Context(), append([]int{}, servers...), timetable.Protocol)
+	names, err := store.OldPlayoutServers(r.Context(), h.st.Pool(), append([]int{}, servers...), timetable.Protocol)
 	if err != nil {
 		h.fail(w, r, err)
 		return true

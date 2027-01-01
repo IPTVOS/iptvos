@@ -4,12 +4,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/seed"
 	"github.com/IPTVOS/iptvos/internal/engine/timetable"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/panel/internal/playout"
@@ -420,7 +422,7 @@ func files(pl *uplink.Playout) string {
 // servers play them, and an agent that does not know them is not given the
 // channel.
 func TestPlayoutFixedTimes(t *testing.T) {
-	p := newPlayoutRig(newRig(t), "fixed", 1)
+	p := newPlayoutRig(newRig(t), "fixed", 2)
 	for _, n := range []string{"one", "two", "news", "late"} {
 		p.file(n, p.servers[0], "h264")
 	}
@@ -437,6 +439,19 @@ func TestPlayoutFixedTimes(t *testing.T) {
 	p.r.e.mu.Unlock()
 	if pl == nil || pl.Zone != "Europe/Berlin" || len(pl.Files) != 4 || pl.Files[2].At != "20:15" || pl.Files[3].Days != 1<<4 || pl.Files[0].At != "" {
 		t.Fatalf("sent %+v", pl)
+	}
+	old := p.servers[1]
+	if _, err := p.r.st.Pool().Exec(p.r.ctx, `UPDATE engine_servers SET protocol = $2 WHERE id = $1`, old, timetable.Protocol-1); err != nil {
+		t.Fatal(err)
+	}
+	conf := chanConf{Mode: seed.Single, Dist: seed.Weighted, Servers: []chanServer{{ID: uint32(p.servers[0]), Source: true}, {ID: uint32(old)}}}
+	var refused oldServers
+	if err := p.r.e.d.setChannelConf(p.r.ctx, p.ch, conf); !errors.As(err, &refused) {
+		t.Errorf("a server with an old agent: %v", err)
+	}
+	conf.Servers = conf.Servers[:1]
+	if err := p.r.e.d.setChannelConf(p.r.ctx, p.ch, conf); err != nil {
+		t.Error(err)
 	}
 	c := uplink.Channel{Sources: []uplink.Source{{URL: playoutPrefix, Playout: pl}}}
 	if _, ok := forProtocol(c, timetable.Protocol-1); ok || needProtocol(c) != timetable.Protocol {

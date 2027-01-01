@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/internal/engine/seed"
 	"github.com/IPTVOS/iptvos/internal/engine/source"
+	"github.com/IPTVOS/iptvos/internal/engine/timetable"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
@@ -606,8 +608,26 @@ func (d db) channelConfs(ctx context.Context) (map[int64]chanConf, error) {
 }
 
 // setChannelConf replaces a channel's settings; an empty server list
-// removes them (the channel runs on every server again).
+// removes them (the channel runs on every server again). A custom channel
+// with fixed times gets no server whose agent cannot play them (oldServers).
 func (d db) setChannelConf(ctx context.Context, id int64, c chanConf) error {
+	var timed bool
+	if err := d.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM playout_items WHERE stream_id = $1 AND at_time <> '')`, id).Scan(&timed); err != nil {
+		return err
+	}
+	if timed {
+		ids := make([]int, 0, len(c.Servers))
+		for _, s := range c.Servers {
+			ids = append(ids, int(s.ID))
+		}
+		names, err := store.OldPlayoutServers(ctx, d.pool, ids, timetable.Protocol)
+		if err != nil {
+			return err
+		}
+		if len(names) > 0 {
+			return oldServers(strings.Join(names, ", "))
+		}
+	}
 	tx, err := d.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -636,6 +656,11 @@ func (d db) setChannelConf(ctx context.Context, id int64, c chanConf) error {
 	}
 	return tx.Commit(ctx)
 }
+
+// oldServers names servers whose agents cannot play fixed times.
+type oldServers string
+
+func (e oldServers) Error() string { return "agents too old for fixed times: " + string(e) }
 
 // liveStream tells whether id is a live channel.
 func (d db) liveStream(ctx context.Context, id int64) (bool, error) {

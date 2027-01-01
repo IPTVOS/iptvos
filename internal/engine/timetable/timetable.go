@@ -6,7 +6,8 @@
 // titles that share a time take turns, one each time. The others fill the time
 // between in the order of the list: the first one that ends before the next
 // fixed time plays, one passed over is first in line afterwards. When none
-// fits, the first in line is cut off, and plays from its start later.
+// fits that did not step in already since the last fixed time, the first in
+// line is cut off, and plays from its start later.
 package timetable
 
 import (
@@ -56,7 +57,10 @@ type Table struct {
 	queue *list.List // the titles without a fixed time, the next one first
 	now   time.Time  // where the next slot begins
 	fresh bool       // a fixed title ended at now
-	day   time.Time  // the last day whose fixed times are in coming
+	// stepped are the titles that played before their turn since the last
+	// fixed time: a short one is not repeated to fill the time.
+	stepped map[int]bool
+	day     time.Time // the last day whose fixed times are in coming
 	// coming are the fixed times from now on.
 	coming []start
 	recent []Slot // the last ones made, for a look back
@@ -179,7 +183,7 @@ func (t *Table) reset() {
 	for _, f := range t.fixed {
 		f.next = 0
 	}
-	t.now, t.fresh, t.coming, t.recent = t.epoch, true, nil, nil
+	t.now, t.fresh, t.stepped, t.coming, t.recent = t.epoch, true, map[int]bool{}, nil, nil
 	y, m, d := t.epoch.In(t.zone).Date()
 	t.day = time.Date(y, m, d-1, 12, 0, 0, 0, t.zone)
 }
@@ -224,15 +228,18 @@ func (t *Table) step() Slot {
 			s.End = at
 		}
 		t.fresh = true
+		clear(t.stepped)
 	} else {
 		e := t.queue.Front()
 		whole := true
 		if d := t.titles[e.Value.(int)].Dur; d > gap && !(t.fresh && d > t.longest) {
-			for e != nil && t.titles[e.Value.(int)].Dur > gap {
+			for e != nil && (t.titles[e.Value.(int)].Dur > gap || t.stepped[e.Value.(int)]) {
 				e = e.Next()
 			}
 			if e == nil {
 				e, whole = t.queue.Front(), false
+			} else {
+				t.stepped[e.Value.(int)] = true
 			}
 		}
 		s.Title = e.Value.(int)

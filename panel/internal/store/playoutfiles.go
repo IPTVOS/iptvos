@@ -199,8 +199,8 @@ func (s *Store) PlayoutServers(ctx context.Context, streamID int64) (servers []i
 // OldPlayoutServers names the servers with an agent before protocol proto
 // among servers (none: every active one). One that never connected is not
 // known to be old.
-func (s *Store) OldPlayoutServers(ctx context.Context, servers []int, proto int) ([]string, error) {
-	rows, err := s.pool.Query(ctx, `SELECT name FROM engine_servers WHERE status = 'active' AND protocol > 0 AND protocol < $2
+func OldPlayoutServers(ctx context.Context, pool *pgxpool.Pool, servers []int, proto int) ([]string, error) {
+	rows, err := pool.Query(ctx, `SELECT name FROM engine_servers WHERE status = 'active' AND protocol > 0 AND protocol < $2
 		AND (cardinality($1::int[]) = 0 OR id = ANY($1)) ORDER BY name`, servers, proto)
 	if err != nil {
 		return nil, err
