@@ -23,13 +23,15 @@ type HLSSegment struct {
 	Data []byte
 	Dur  float64 // seconds
 	Disc bool    // EXT-X-DISCONTINUITY before it
+	Init []byte  // its EXT-X-MAP section (fMP4), nil: none
 }
 
 // HLS serves a live HLS window over Segs: it starts with Initial segments
 // visible and adds one per segment duration (until FreezeAt, or the end).
 // Paths: /live/index.m3u8 (also /live/noext, served as a playlist without
 // the extension), /redirect.m3u8 (302 to the playlist), /live/key.bin,
-// /live/seg/<n>.ts. Segment n has media sequence n.
+// /live/seg/<n>.ts, /live/init/<n>.mp4 (the EXT-X-MAP of segment n and the
+// ones after it with the same bytes). Segment n has media sequence n.
 type HLS struct {
 	Segs    []HLSSegment
 	Window  int
@@ -91,9 +93,14 @@ func (h *HLS) Playlist() string {
 	if h.Key != nil {
 		sb.WriteString("#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\n")
 	}
+	init := -1
 	for i := first; i < n; i++ {
 		if h.Segs[i].Disc {
 			sb.WriteString("#EXT-X-DISCONTINUITY\n")
+		}
+		if in := h.initOf(i); in >= 0 && in != init {
+			fmt.Fprintf(&sb, "#EXT-X-MAP:URI=\"init/%d.mp4\"\n", in)
+			init = in
 		}
 		fmt.Fprintf(&sb, "#EXTINF:%.3f,\nseg/%d.ts\n", h.Segs[i].Dur, i)
 	}
@@ -101,6 +108,18 @@ func (h *HLS) Playlist() string {
 		sb.WriteString("#EXT-X-ENDLIST\n")
 	}
 	return sb.String()
+}
+
+// initOf is the first segment of the run with segment i's EXT-X-MAP; -1:
+// it has none.
+func (h *HLS) initOf(i int) int {
+	if h.Segs[i].Init == nil {
+		return -1
+	}
+	for i > 0 && bytes.Equal(h.Segs[i-1].Init, h.Segs[i].Init) {
+		i--
+	}
+	return i
 }
 
 func (h *HLS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -122,6 +141,13 @@ func (h *HLS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Write(h.Key)
+	case strings.HasPrefix(r.URL.Path, "/live/init/"):
+		i, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/live/init/"), ".mp4"))
+		if err != nil || i < 0 || i >= len(h.Segs) || h.Segs[i].Init == nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write(h.Segs[i].Init) // in the clear, also with Key, as FFmpeg writes it
 	case strings.HasPrefix(r.URL.Path, "/live/seg/"):
 		i, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/live/seg/"), ".ts"))
 		if err != nil || i < 0 || i >= len(h.Segs) {
@@ -174,7 +200,7 @@ func HLSSegments(g *Gen, n, frames int) []HLSSegment {
 }
 
 // LoadHLS reads the segments of a media playlist FFmpeg wrote (its EXTINF
-// lines and segment files, next to the playlist).
+// lines, segment files and EXT-X-MAP, next to the playlist).
 func LoadHLS(playlist string) ([]HLSSegment, error) {
 	f, err := os.Open(playlist)
 	if err != nil {
@@ -183,6 +209,7 @@ func LoadHLS(playlist string) ([]HLSSegment, error) {
 	defer f.Close()
 	var out []HLSSegment
 	dur, disc := -1.0, false
+	var init []byte
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -194,13 +221,18 @@ func LoadHLS(playlist string) ([]HLSSegment, error) {
 			}
 		case line == "#EXT-X-DISCONTINUITY":
 			disc = true
+		case strings.HasPrefix(line, "#EXT-X-MAP:URI="):
+			name := strings.Split(line, "\"")[1]
+			if init, err = os.ReadFile(filepath.Join(filepath.Dir(playlist), name)); err != nil {
+				return nil, err
+			}
 		case line == "" || strings.HasPrefix(line, "#"):
 		case dur >= 0:
 			b, err := os.ReadFile(filepath.Join(filepath.Dir(playlist), line))
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, HLSSegment{Data: b, Dur: dur, Disc: disc})
+			out = append(out, HLSSegment{Data: b, Dur: dur, Disc: disc, Init: init})
 			dur, disc = -1, false
 		}
 	}
