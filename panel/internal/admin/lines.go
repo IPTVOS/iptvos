@@ -118,6 +118,7 @@ type lineView struct {
 	ISPName           string     `json:"isp_name"`
 	AllowVPN          bool       `json:"allow_vpn"`
 	PlayScheme        string     `json:"play_scheme"`  // #192: auto | https | http
+	ParentPin         string     `json:"parent_pin"`   // MAG lines: the box's parental PIN ("" = 0000)
 	ExternalRef       string     `json:"external_ref"` // the billing system's id (WHMCS service id)
 	// Paused: the line does not play because an account above paused its
 	// lines or its unlimited plan is suspended (auth.SuspendedOwner).
@@ -137,7 +138,7 @@ func (h *Handler) view(u *store.User, ids []int, active int) lineView {
 		AdultMode: u.AdultMode, AdultPinSet: u.AdultPinHash != "",
 		AllowedIPs: nonNil(u.AllowedIPs), AllowedCountries: nonNil(u.AllowedCountries), AllowedUAs: nonNil(u.AllowedUAs),
 		Kind: u.Kind, MACs: []string{}, CustomerID: u.CustomerID,
-		ISPLock: u.ISPLock, ISPASN: u.ISPASN, ISPName: u.ISPName, AllowVPN: u.AllowVPN, PlayScheme: u.PlayScheme,
+		ISPLock: u.ISPLock, ISPASN: u.ISPASN, ISPName: u.ISPName, AllowVPN: u.AllowVPN, PlayScheme: u.PlayScheme, ParentPin: u.ParentPin,
 		ExternalRef: u.ExternalRef,
 		Paused:      u.OwnerID != nil && auth.SuspendedOwner != nil && auth.SuspendedOwner(*u.OwnerID),
 	}
@@ -467,6 +468,7 @@ func (h *Handler) createLine(w http.ResponseWriter, r *http.Request) {
 		ExternalRef    string   `json:"external_ref"` // the billing system's id of the line
 		LangPreference string   `json:"lang_preference"`
 		AdultMode      string   `json:"adult_mode"` // "" = panel default
+		ParentPin      string   `json:"parent_pin"` // MAG line: four digits
 		AdultPin       string   `json:"adult_pin"`
 		VODMode        string   `json:"vod_mode"` // "" = auto (staff only)
 		Restrictions
@@ -576,6 +578,10 @@ func (h *Handler) createLine(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		nu.AdultMode = in.AdultMode
+	}
+	if in.ParentPin != "" && (in.Kind != "mag" || !auth.ValidParentPin(in.ParentPin)) {
+		h.badRequest(w, r, "parent_pin: four digits, for MAG lines only")
+		return
 	}
 	if in.AdultPin != "" && !auth.ValidAdultPin(in.AdultPin) {
 		h.badRequest(w, r, "adult_pin must be 4-8 digits")
@@ -710,12 +716,15 @@ func (h *Handler) createLine(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if in.ISPLock != nil || in.AllowVPN != nil || in.VODMode != "" || in.PlayScheme != nil {
-		var mode *string
+	if in.ISPLock != nil || in.AllowVPN != nil || in.VODMode != "" || in.PlayScheme != nil || in.ParentPin != "" {
+		var mode, pin *string
+		if in.ParentPin != "" {
+			pin = &in.ParentPin
+		}
 		if in.VODMode != "" {
 			mode = &in.VODMode
 		}
-		nu2, err := h.st.UpdateUser(r.Context(), u.ID, store.UserPatch{ISPLock: in.ISPLock, AllowVPN: in.AllowVPN, VODMode: mode, PlayScheme: in.PlayScheme})
+		nu2, err := h.st.UpdateUser(r.Context(), u.ID, store.UserPatch{ISPLock: in.ISPLock, AllowVPN: in.AllowVPN, VODMode: mode, PlayScheme: in.PlayScheme, ParentPin: pin})
 		if err != nil {
 			h.fail(w, r, err)
 			return
@@ -756,8 +765,9 @@ func (h *Handler) updateLine(w http.ResponseWriter, r *http.Request) {
 		OwnerID        *int64     `json:"owner_id"`
 		CustomerID     *int64     `json:"customer_id"` // 0 = none
 		AdultMode      *string    `json:"adult_mode"`
-		AdultPin       *string    `json:"adult_pin"` // "" removes the PIN
-		VODMode        *string    `json:"vod_mode"`  // staff only
+		ParentPin      *string    `json:"parent_pin"` // MAG line: four digits, "" = 0000
+		AdultPin       *string    `json:"adult_pin"`  // "" removes the PIN
+		VODMode        *string    `json:"vod_mode"`   // staff only
 		Restrictions
 	}
 	b, _ := json.Marshal(raw)
@@ -893,6 +903,13 @@ func (h *Handler) updateLine(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		patch.AdultMode = in.AdultMode
+	}
+	if in.ParentPin != nil {
+		if *in.ParentPin != "" && (u0.Kind != "mag" || !auth.ValidParentPin(*in.ParentPin)) {
+			h.badRequest(w, r, "parent_pin: four digits, for MAG lines only")
+			return
+		}
+		patch.ParentPin = in.ParentPin
 	}
 	if in.AdultPin != nil {
 		ph := ""

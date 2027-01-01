@@ -193,6 +193,12 @@ Unter **Geräte** siehst du, ob die Box schon **gebunden** ist oder noch
 **wartet auf erste Anmeldung**. **Lösen** gibt die Bindung frei, z. B. wenn der
 Kunde eine neue Box hat.
 
+Manche Boxen und Portal-Apps fragen selbst nach einer Jugendschutz-PIN. Sie ist
+**0000**, bis du unter **Jugendschutz-PIN der Box** (Abschnitt **Inhalte für Erwachsene**
+im Formular) 4 Ziffern einträgst. An einer Box, die das anbietet, kann auch der
+Kunde die PIN ändern. Eine im Panel geänderte PIN bekommt die Box beim nächsten
+Start. Diese PIN ist unabhängig von der **PIN** für **Mit PIN sperren**.
+
 Emulatoren (Stb Emulator for Windows, StbEmu) und Apps mit Stalker-Portal
 (TiviMate, Formuler / MYTVOnline und andere) nutzen dieselbe Portal-URL und MAC.
 Einrichtung und Fehlersuche: Abschnitt „Emulatoren und ältere Boxen“ im Kapitel
@@ -347,7 +353,7 @@ Tiefe. Außerdem:
   wenn ein Reseller seine Auswahl ändert. Ein Paket ohne Bouquets lässt keine
   Wahl.
 - Ändern können Reseller: Benutzername, Passwort, Notizen, Sprache, Status
-  (**Aktiv** / **Deaktiviert**), Erwachseneninhalte mit PIN, die Grenzen unter
+  (**Aktiv** / **Deaktiviert**), Erwachseneninhalte mit PIN, die Jugendschutz-PIN einer Box, die Grenzen unter
   **Zugriff einschränken** und die **ISP-Sperre**.
 - Das Formular zeigt die Kosten und das Guthaben danach. Reicht das Guthaben
   nicht, lässt sich die Line nicht speichern.

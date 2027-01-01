@@ -130,6 +130,9 @@ func (s *Service) extraConnections() map[int64]int {
 // cost as line passwords), so usernames cannot be found by timing.
 var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("iptvos-unknown-line"), bcrypt.DefaultCost)
 
+// ValidParentPin reports whether pin is four digits (the parental PIN of a box).
+func ValidParentPin(pin string) bool { return len(pin) == 4 && ValidAdultPin(pin) }
+
 // ValidAdultPin reports whether pin is 4–8 digits (adult lock of a line).
 func ValidAdultPin(pin string) bool {
 	if len(pin) < 4 || len(pin) > 8 {

@@ -188,6 +188,12 @@ Under **Devices** you see whether the box is already **bound** or still
 **waiting for first sign-in**. **Unbind** releases the binding, e.g. when the
 customer has a new box.
 
+Some boxes and portal apps ask for a parental PIN by themselves. It is **0000**
+until you set 4 digits under **Parental PIN of the box** (section **Adult
+content** of the form). On a box that offers it, the customer can change the PIN
+there too. The box gets a PIN changed in the panel when it starts again. This PIN
+is separate from the **PIN** for **Lock with PIN**.
+
 Emulators (Stb Emulator for Windows, StbEmu) and apps with a Stalker portal
 (TiviMate, Formuler / MYTVOnline and others) use the same portal URL and MAC.
 Setup and troubleshooting: section "Emulators and older boxes" in chapter
@@ -335,7 +341,7 @@ depth. Also:
   line besides stay when a reseller changes its choice. A package without
   bouquets gives no choice.
 - Resellers can change: username, password, notes, language, status
-  (**Active** / **Disabled**), adult content with PIN, the limits under
+  (**Active** / **Disabled**), adult content with PIN, the parental PIN of a box, the limits under
   **Restrict access** and the **ISP lock**.
 - The form shows the cost and the balance afterwards. If the balance is too low,
   the line cannot be saved.

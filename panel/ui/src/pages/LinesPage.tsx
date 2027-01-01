@@ -545,6 +545,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { lin
   const [adultMode, setAdultMode] = useState<string>(line?.adult_mode ?? '');
   const [adultPin, setAdultPin] = useState('');
   const [pinRemoved, setPinRemoved] = useState(false);
+  const [parentPin, setParentPin] = useState(line?.parent_pin ?? '');
   const [ips, setIps] = useState((line?.allowed_ips ?? []).join('\n'));
   const [countries, setCountries] = useState<string[]>(line?.allowed_countries ?? []);
   const [uas, setUas] = useState((line?.allowed_uas ?? []).join('\n'));
@@ -596,7 +597,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { lin
   if (line) {
     Object.assign(patch, linePatch(line, {
       ...lineFields(line), username: mag ? line.username : typedName, notes, status, lang_preference: userLang, adult_mode: adultMode,
-      allowed_ips: listOf(ips), allowed_countries: countries, allowed_uas: listOf(uas), isp_lock: ispLock, allow_vpn: allowVpn, play_scheme: playScheme,
+      allowed_ips: listOf(ips), allowed_countries: countries, allowed_uas: listOf(uas), isp_lock: ispLock, allow_vpn: allowVpn, play_scheme: playScheme, parent_pin: parentPin,
       ...(isStaff ? { admin_notes: adminNotes.trim(), vod_mode: vodMode, max_connections: mag ? line.max_connections : maxConn, exp, is_trial: trial, bouquet_ids: bouquetIds, owner: ownerKey } : {}),
     }));
     if (password && !mag) patch.password = password;
@@ -608,7 +609,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { lin
   const dirty = !edit || macsTouched || Object.keys(patch).length > 0;
   // a new line counts as changed once something was entered: not by its generated name and password,
   // its default package and dates
-  const entered = (typedName !== '' && typedName !== generated) || !!(notes || adminNotes || macs || adultPin || adultMode || ips.trim() || uas.trim())
+  const entered = (typedName !== '' && typedName !== generated) || !!(notes || adminNotes || macs || adultPin || parentPin || adultMode || ips.trim() || uas.trim())
     || countries.length > 0 || pickedPkg || status !== 'active' || ispLock || allowVpn || trial || bouquetIds.length > 0 || pickedBq !== null || ownerKey !== ''
     || maxConn !== 1 || exp !== addMonths(1) || vodMode !== 'auto' || playScheme !== 'auto';
   const leave = useLeaveGuard(edit ? dirty : entered);
@@ -619,6 +620,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { lin
     if (mag && macList.length === 0 && (!edit || macsTouched)) { setError(t('admin.mag_need_mac')); return; }
     if (!mag && nameError) { setError(nameError); return; }
     if (adultPin && !/^[0-9]{4,8}$/.test(adultPin)) { setError(t('error.adult_pin_format')); return; }
+    if (parentPin && !/^[0-9]{4}$/.test(parentPin)) { setError(t('admin.parent_pin_format')); return; }
     if (!isStaff && pkgBq.length > 0 && resellerBq.length === 0) { setError(t('error.line_bouquet_required')); return; }
     const body: UserInput = edit ? patch : { notes, lang_preference: userLang };
     if (!edit) {
@@ -634,6 +636,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { lin
       if (playScheme !== 'auto') body.play_scheme = playScheme;
       if (adultMode) body.adult_mode = adultMode;
       if (adultPin) body.adult_pin = adultPin;
+      if (mag && parentPin) body.parent_pin = parentPin;
       // Unlimited plan: any expiry (without a change the package's duration).
       if (unlimited && expTouched && exp) body.exp_date = endOfDay(exp);
       if (!isStaff && pkgBq.length > 0) body.bouquet_ids = resellerBq;
@@ -807,6 +810,12 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { lin
                 )}
               </div>
             )}
+          </Field>
+        )}
+        {mag && (
+          <Field label={t('admin.parent_pin')} hint={t('admin.parent_pin_hint')}>
+            {(id) => <Input id={id} value={parentPin} inputMode="numeric" maxLength={4} autoComplete="off" placeholder="0000" className="font-mono tracking-widest"
+              onChange={(e) => setParentPin(e.target.value.replace(/[^0-9]/g, ''))} />}
           </Field>
         )}
       </CardBody></Card>

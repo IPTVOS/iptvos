@@ -21,6 +21,8 @@ type Sink interface {
 	TouchDevice(ctx context.Context, deviceID int64, model, ip string) error
 	// SetAdultPin changes a line's adult PIN; the updated line is returned.
 	SetAdultPin(ctx context.Context, userID int64, hash string) (*store.User, error)
+	// SetParentPin changes the parental PIN of a line's box; the updated line is returned.
+	SetParentPin(ctx context.Context, userID int64, pin string) (*store.User, error)
 	// SaveProgress / DeleteProgress: where a line stopped watching a title.
 	SaveProgress(ctx context.Context, userID int64, key string, pos, dur float64) error
 	DeleteProgress(ctx context.Context, userID int64, key string) error
@@ -38,6 +40,10 @@ type Local struct{ *store.Store }
 
 func (l Local) SetAdultPin(ctx context.Context, userID int64, hash string) (*store.User, error) {
 	return l.UpdateUser(ctx, userID, store.UserPatch{AdultPinHash: &hash})
+}
+
+func (l Local) SetParentPin(ctx context.Context, userID int64, pin string) (*store.User, error) {
+	return l.UpdateUser(ctx, userID, store.UserPatch{ParentPin: &pin})
 }
 
 var _ Sink = Local{}

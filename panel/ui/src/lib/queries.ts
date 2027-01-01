@@ -67,6 +67,7 @@ export type UserInput = Partial<{
   allow_vpn: boolean;
   vod_mode: string; // auto | direct | variant (staff)
   play_scheme: PlayScheme; // #192
+  parent_pin: string; // MAG lines, '' = 0000
 }>;
 
 export function useSaveUser() {
