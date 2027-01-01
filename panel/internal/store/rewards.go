@@ -236,18 +236,78 @@ func (s *Store) RewardStats(ctx context.Context, customerID int64) (RewardStats,
 	return st, mapErr(err)
 }
 
-// ReferralGiven: the inviter was already rewarded for this friend.
-func (s *Store) ReferralGiven(ctx context.Context, inviter, friend int64) (bool, error) {
-	var ok bool
-	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM reward_log WHERE customer_id = $1 AND other_id = $2 AND reason = 'referral')`, inviter, friend).Scan(&ok)
-	return ok, err
+// Referral is what a friend's paid order may bring: the friend's reward and
+// the inviter's (0 = none).
+type Referral struct {
+	Friend, Inviter, Order    int64
+	FriendCents, InviterCents int
+	MaxPerInviter             int  // all referral rewards of an inviter together (0 = no limit)
+	TooSmall                  bool // below the minimum of a first order: nobody gets anything
+	Note                      string
 }
 
-// ReferralEarned: the sum of referral rewards of an inviter (the cap).
-func (s *Store) ReferralEarned(ctx context.Context, inviter int64) (int, error) {
-	var n int
-	err := s.pool.QueryRow(ctx, `SELECT COALESCE(sum(delta), 0) FROM reward_log WHERE customer_id = $1 AND reason = 'referral'`, inviter).Scan(&n)
-	return n, err
+// ReferralResult: First is false for a later order, which brings no referral.
+type ReferralResult struct {
+	First          bool
+	InviterGot     bool
+	InviterBalance int
+}
+
+// GrantReferral gives the rewards of a friend's first paid order: the one paid
+// first of all its orders, as long as nothing was given for the friend yet.
+// Orders settled at the same time are judged one after the other.
+func (s *Store) GrantReferral(ctx context.Context, in Referral) (ReferralResult, error) {
+	var out ReferralResult
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		out = ReferralResult{}
+		// a statement of its own: the next one sees what it waited for
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM customers WHERE id = $1 FOR NO KEY UPDATE`, in.Friend); err != nil {
+			return err
+		}
+		var given, here bool // for the friend at all, by this order
+		if err := tx.QueryRow(ctx, `SELECT count(*) > 0, COALESCE(bool_or(order_id = $3), false) FROM reward_log
+				WHERE reason = 'referral' AND customer_id = $2 AND other_id = $1 OR reason = 'referred' AND customer_id = $1`,
+			in.Friend, in.Inviter, in.Order).Scan(&given, &here); err != nil || given {
+			out.First = here
+			return err
+		}
+		if err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM orders o, orders me WHERE me.id = $2 AND o.id <> me.id
+				AND o.customer_id = $1 AND o.status = 'paid' AND o.method <> 'free'
+				AND (COALESCE(o.paid_at, o.created_at), o.id) < (COALESCE(me.paid_at, me.created_at), me.id))`,
+			in.Friend, in.Order).Scan(&out.First); err != nil {
+			return err
+		}
+		if !out.First || in.TooSmall {
+			return nil
+		}
+		var status string
+		if err := tx.QueryRow(ctx, `SELECT status FROM customers WHERE id = $1 FOR NO KEY UPDATE`, in.Inviter).Scan(&status); err != nil {
+			return mapErr(err)
+		}
+		if status != "active" {
+			return nil
+		}
+		if in.FriendCents > 0 {
+			if _, err := rewardTx(ctx, tx, in.Friend, in.FriendCents, "referred", &in.Order, &in.Inviter, in.Note); err != nil {
+				return err
+			}
+		}
+		if in.InviterCents <= 0 {
+			return nil
+		}
+		var earned int
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(delta), 0) FROM reward_log WHERE customer_id = $1 AND reason = 'referral'`, in.Inviter).Scan(&earned); err != nil {
+			return err
+		}
+		if in.MaxPerInviter > 0 && earned+in.InviterCents > in.MaxPerInviter {
+			return nil
+		}
+		var err error
+		out.InviterBalance, err = rewardTx(ctx, tx, in.Inviter, in.InviterCents, "referral", &in.Order, &in.Friend, in.Note)
+		out.InviterGot = err == nil
+		return err
+	})
+	return out, err
 }
 
 // PaidOrders of a customer (money orders, free ones left out).
