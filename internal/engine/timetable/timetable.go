@@ -27,6 +27,9 @@ type Title struct {
 	At string
 	// Days are the days of the week it is for, bit 0 is Monday; 0: every day.
 	Days uint8
+	// Next: of the titles that share its fixed time it is the first one's
+	// turn (none marked: the first in the list).
+	Next bool
 }
 
 // Slot is one airing: title Title of the list from Start to End.
@@ -40,6 +43,7 @@ type turns struct {
 	min    int // of the day
 	days   uint8
 	titles []int
+	first  int // whose turn it is at the table's start
 	next   int
 }
 
@@ -49,6 +53,7 @@ type Table struct {
 	epoch  time.Time
 	zone   *time.Location
 	titles []Title
+	from   int // the title the queue begins with
 	fixed  []*turns
 	// longest is the most time there is between two fixed titles: one that is
 	// longer never fits and is cut off in its turn.
@@ -82,7 +87,16 @@ func ParseAt(s string) (int, error) {
 // New makes the timetable of titles from epoch on; nil when none has a fixed
 // time, or none has a length.
 func New(epoch time.Time, zone *time.Location, titles []Title) *Table {
-	t := &Table{epoch: epoch, zone: zone, titles: titles}
+	return NewFrom(epoch, zone, titles, 0)
+}
+
+// NewFrom is New with the titles without a fixed time beginning at number
+// from of the list, and going round.
+func NewFrom(epoch time.Time, zone *time.Location, titles []Title, from int) *Table {
+	if from < 0 || from >= len(titles) {
+		from = 0
+	}
+	t := &Table{epoch: epoch, zone: zone, titles: titles, from: from}
 	some := false
 	for i, x := range titles {
 		if x.Dur <= 0 {
@@ -103,6 +117,9 @@ func New(epoch time.Time, zone *time.Location, titles []Title) *Table {
 		k := slices.IndexFunc(t.fixed, func(f *turns) bool { return f.min == min && f.days == days })
 		if k < 0 {
 			k, t.fixed = len(t.fixed), append(t.fixed, &turns{min: min, days: days})
+		}
+		if x.Next {
+			t.fixed[k].first = len(t.fixed[k].titles)
 		}
 		t.fixed[k].titles = append(t.fixed[k].titles, i)
 	}
@@ -168,20 +185,22 @@ func (t *Table) longestGap() time.Duration {
 
 func (t *Table) reset() {
 	t.queue = list.New()
-	for i, x := range t.titles {
+	for k := range t.titles {
+		i := (t.from + k) % len(t.titles)
+		x := t.titles[i]
 		if x.Dur > 0 && !slices.ContainsFunc(t.fixed, func(f *turns) bool { return slices.Contains(f.titles, i) }) {
 			t.queue.PushBack(i)
 		}
 	}
 	if t.queue.Len() == 0 { // only fixed times: the same titles fill the rest
-		for i, x := range t.titles {
-			if x.Dur > 0 {
+		for k := range t.titles {
+			if i := (t.from + k) % len(t.titles); t.titles[i].Dur > 0 {
 				t.queue.PushBack(i)
 			}
 		}
 	}
 	for _, f := range t.fixed {
-		f.next = 0
+		f.next = f.first
 	}
 	t.now, t.fresh, t.stepped, t.coming, t.recent = t.epoch, true, map[int]bool{}, nil, nil
 	y, m, d := t.epoch.In(t.zone).Date()
@@ -208,6 +227,16 @@ func (t *Table) look(n int) {
 			}
 		}
 	}
+}
+
+// Fixed is the first fixed time after at.
+func Fixed(at time.Time, zone *time.Location, titles []Title) (time.Time, bool) {
+	t := New(at.Add(time.Nanosecond), zone, titles)
+	if t == nil {
+		return time.Time{}, false
+	}
+	t.look(1)
+	return t.coming[0].at, true
 }
 
 // sliver is a rest before a fixed time that is not worth a title.

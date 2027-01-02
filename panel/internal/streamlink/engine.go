@@ -225,10 +225,11 @@ type Engine struct {
 	lease     seed.Lease
 	leaseTTL  time.Duration
 
-	routeMu sync.Mutex            // one plan at a time; holds plans
-	plans   map[string]*chanPlan  // per channel ("c<id>")
-	playing map[int64]uint32      // per custom channel: the server noted as the one that plays its files
-	seen    map[uint32]serverSeen // since when each server is usable, or not (sources.go)
+	routeMu  sync.Mutex            // one plan at a time; holds plans
+	plans    map[string]*chanPlan  // per channel ("c<id>")
+	playing  map[int64]uint32      // per custom channel: the server noted as the one that plays its files
+	playouts *playoutCache         // the custom channels' lists (sources.go; under build)
+	seen     map[uint32]serverSeen // since when each server is usable, or not (sources.go)
 
 	mu          sync.Mutex
 	servers     map[uint32]Server
@@ -1111,10 +1112,11 @@ func (e *Engine) Build(ctx context.Context) error {
 	if err := e.readIngest(ctx, chans); err != nil {
 		return err
 	}
-	playouts, err := e.d.playoutLists(ctx)
+	playouts, copies, err := e.playoutLists(ctx, time.Now())
 	if err != nil {
 		return err
 	}
+	e.playoutWants(ctx, copies, time.Now())
 	provMax, err := e.d.providerLimits(ctx)
 	if err != nil {
 		return err
