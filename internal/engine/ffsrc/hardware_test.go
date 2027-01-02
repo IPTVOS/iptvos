@@ -760,6 +760,28 @@ func TestShareOfManyThatStartTogether(t *testing.T) {
 	}
 }
 
+// A conversion that runs for a while but was not measured yet (nobody asked
+// meanwhile) still counts as its estimate, not as nothing.
+func TestEstimateUntilMeasured(t *testing.T) {
+	r := testRunner(t)
+	r.cores = 4
+	devices(t, r)
+	r.Detected(t.Context())
+	r.SetLimits(Limits{CPU: 60})
+	ticksOf(r, 0.4)
+	p := Profile{Height: 1080, MaxKbps: 6000, Hardware: HardwareCPU} // 37.5 % of four cores
+	first, second := &conv{channel: "first"}, &conv{channel: "second"}
+	r.admit(first, p)
+	r.runs(first, 1, nil)
+	r.hw.mu.Lock()
+	first.began = time.Now().Add(-time.Minute)
+	r.hw.sampled = time.Time{}
+	r.hw.mu.Unlock()
+	if r.admit(second, p); first.enc != EncCPU || second.enc != "" || second.note != NoteLimit {
+		t.Errorf("first %q, second %q %q", first.enc, second.enc, second.note)
+	}
+}
+
 // Conversions that take more than the limit for a while: the one that
 // started last is passed on, one at a time, and stays so.
 func TestOverTheLimitOneIsPassedOn(t *testing.T) {

@@ -136,6 +136,9 @@ type conv struct {
 	stop    func()    // ends pid
 	key     string    // of hardware.learnt
 	est     float64   // percent of the processor it counts as until it is measured
+	// measured: cpu is of a time after measuredAfter, not of none or of the
+	// quiet beginning
+	measured bool
 }
 
 // JobState is a channel's conversion as the report shows it.
@@ -580,13 +583,13 @@ func (h *hardware) reserve(j *conv, p Profile, cores float64) {
 }
 
 // load is what j counts for in the processor's share: what it was measured
-// to take once its FFmpeg ran for measuredAfter, its estimate before (a
+// to take once that was measured after measuredAfter, its estimate before (a
 // conversion that starts takes little at first).
-func (j *conv) load(now time.Time) float64 {
+func (j *conv) load() float64 {
 	switch {
 	case j.enc == "":
 		return 0
-	case j.pid != 0 && !j.began.IsZero() && now.Sub(j.began) >= measuredAfter:
+	case j.measured:
 		return j.cpu
 	}
 	return max(j.est, j.cpu)
@@ -595,13 +598,13 @@ func (j *conv) load(now time.Time) float64 {
 // others is the load of every channel but channel and how many of them are
 // converted (h.mu is held). A channel counts once: the session that ends and
 // the one that takes its place are one conversion.
-func (h *hardware) others(now time.Time, channel string) (load float64, n int) {
+func (h *hardware) others(channel string) (load float64, n int) {
 	by := map[string]float64{}
 	for o := range h.jobs {
 		if o.channel == channel || o.enc == "" {
 			continue
 		}
-		by[o.channel] = max(by[o.channel], o.load(now))
+		by[o.channel] = max(by[o.channel], o.load())
 	}
 	for _, v := range by {
 		load += v
@@ -635,7 +638,7 @@ func (r *Runner) admit(j *conv, p Profile) {
 	h.seq++
 	j.seq, j.codec = h.seq, p.codec()
 	h.jobs[j] = struct{}{}
-	if _, running := h.others(now, j.channel); h.limits.Channels > 0 && running >= h.limits.Channels {
+	if _, running := h.others(j.channel); h.limits.Channels > 0 && running >= h.limits.Channels {
 		j.enc, j.note = "", NoteLimit
 		return
 	}
@@ -662,20 +665,20 @@ func (r *Runner) admit(j *conv, p Profile) {
 		}
 		j.note = note
 	}
-	h.onCPU(j, p, now, cores)
+	h.onCPU(j, p, cores)
 }
 
 // onCPU puts j on the processor if the server has room for it beside the
 // conversions that run (h.mu is held). A conversion that would be alone
 // starts: only measuring shows what it takes.
-func (h *hardware) onCPU(j *conv, p Profile, now time.Time, cores float64) {
+func (h *hardware) onCPU(j *conv, p Profile, cores float64) {
 	limit := float64(h.limits.CPU)
 	if limit <= 0 {
 		limit = DefaultCPULimit
 	}
 	j.enc = EncCPU
 	h.reserve(j, p, cores)
-	if load, _ := h.others(now, j.channel); load >= limit || load > 0 && load+j.est > limit {
+	if load, _ := h.others(j.channel); load >= limit || load > 0 && load+j.est > limit {
 		j.enc, j.note, j.est = "", NoteLimit, 0
 	}
 }
@@ -716,7 +719,7 @@ func (r *Runner) failed(j *conv, p Profile, why string, ran time.Duration) {
 			go r.retest(c, j.codec)
 		}
 		j.card, j.note, j.detail = nil, NoteCardFailed, why
-		h.onCPU(j, p, now, cores)
+		h.onCPU(j, p, cores)
 	case ran >= triedLong:
 		r.Log.Warn("the conversion failed and starts again", "channel", j.channel, "err", why)
 	default:
@@ -774,7 +777,7 @@ func (r *Runner) how(j *conv) (enc, device string, onCard bool) {
 func (r *Runner) runs(j *conv, pid int, stop func()) {
 	h := &r.hw
 	h.mu.Lock()
-	j.pid, j.ticks, j.at, j.began, j.stop = pid, 0, time.Time{}, time.Now(), stop
+	j.pid, j.ticks, j.at, j.began, j.stop, j.measured = pid, 0, time.Time{}, time.Now(), stop, false
 	h.mu.Unlock()
 }
 
@@ -801,6 +804,7 @@ func (r *Runner) sample(now time.Time, force bool) {
 		if t, ok := r.cpuTicks(j.pid); ok && (j.at.IsZero() || now.Sub(j.at) >= 500*time.Millisecond) {
 			if !j.at.IsZero() && t >= j.ticks {
 				j.cpu = float64(t-j.ticks) / ticksPerSecond / now.Sub(j.at).Seconds() * 100 / cores
+				j.measured = now.Sub(j.began) >= measuredAfter
 				if now.Sub(j.began) >= learnAfter && j.enc != "" {
 					if h.learnt == nil {
 						h.learnt = map[string]float64{}
