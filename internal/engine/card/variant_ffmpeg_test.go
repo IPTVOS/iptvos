@@ -143,8 +143,8 @@ func TestVariantFFmpeg(t *testing.T) {
 			}
 			var mu sync.Mutex
 			var fed, made []keyAt
-			all := map[int64]bool{}  // every picture of the channel
-			seen := map[int64]int{}  // every picture of the variant
+			all := map[int64]bool{} // every picture of the channel
+			seen := map[int64]int{} // every picture of the variant
 			var madeBytes int
 			srcPics := &pictures{note: func(pts int64, key bool) {
 				mu.Lock()
@@ -219,6 +219,20 @@ func TestVariantFFmpeg(t *testing.T) {
 				if !all[pts] {
 					extra++
 				}
+			}
+			if missing > 3 {
+				var pts []int64
+				for p := range all {
+					pts = append(pts, p)
+				}
+				sort.Slice(pts, func(i, j int) bool { return pts[i] < pts[j] })
+				var idx []int
+				for i, p := range pts {
+					if seen[p] == 0 {
+						idx = append(idx, i)
+					}
+				}
+				t.Logf("missing pictures (by order shown): %v", idx)
 			}
 			if missing > 3 || twice > 0 || extra > 0 { // the last pictures may be cut off with the input
 				t.Fatalf("of %d pictures %d are missing in the variant, %d are there twice, %d are new", len(all), missing, twice, extra)

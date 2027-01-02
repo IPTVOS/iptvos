@@ -367,6 +367,18 @@ func (r *Reader) Hold() (release func()) {
 	}
 }
 
+// Unhold ends r's Hold before its release is called (a viewer that reads
+// another buffer from now on); the release does nothing more then.
+func (r *Reader) Unhold() {
+	b := r.b
+	b.mu.Lock()
+	if _, ok := b.holding[r]; ok {
+		delete(b.holding, r)
+		b.letGo()
+	}
+	b.mu.Unlock()
+}
+
 // letGo gives back what was kept for a reader that left or caught up, now
 // and not with the next packet: a source may be silent for long.
 func (b *Buffer) letGo() {

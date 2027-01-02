@@ -382,6 +382,8 @@ func (l *LB) onMessage(m uplink.Message) {
 		l.applyFingerprint(m.Fingerprint)
 	case uplink.MsgPictures:
 		l.a.pics.ask(m.Pictures)
+	case uplink.MsgCards:
+		l.a.cards.take(m.Cards)
 	case uplink.MsgAgentRestart:
 		l.restart()
 	case uplink.MsgAgentUpdate:
@@ -665,6 +667,7 @@ func (l *LB) report() uplink.Report {
 		l.a.pics.cpu.Store(int64(rep.Host.CPUPct))
 	}
 	rep.Pictures = l.a.pics.available(l.a.ff.FFmpeg)
+	rep.Cards = l.a.cards.report()
 	l.updateReport(&rep)
 	for _, leaf := range l.certs.Named() {
 		if ci := certInfo(leaf); ci != nil {

@@ -1,0 +1,361 @@
+package agent
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/channel"
+	"github.com/IPTVOS/iptvos/internal/engine/norm"
+	"github.com/IPTVOS/iptvos/internal/engine/source"
+	"github.com/IPTVOS/iptvos/internal/engine/ts"
+	"github.com/IPTVOS/iptvos/internal/engine/uplink"
+	"github.com/IPTVOS/iptvos/internal/engine/vod/ffx/ffxtest"
+)
+
+// cardPNG is a card's picture for tests: a dark box with a light bar.
+func cardPNG(t testing.TB) []byte {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, 960, 160))
+	for y := range 160 {
+		for x := range 960 {
+			c := color.NRGBA{16, 18, 24, 215}
+			if y > 60 && y < 100 && x > 80 && x < 880 {
+				c = color.NRGBA{255, 255, 255, 255}
+			}
+			img.SetNRGBA(x, y, c)
+		}
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// timedChunk is what a viewer got and when.
+type timedChunk struct {
+	at time.Time
+	b  []byte
+}
+
+// watchCard plays a channel as line until ctx ends and returns what came, with
+// the time of every read; first is closed at the first byte.
+func watchCard(ctx context.Context, t *testing.T, r *lbRig, line uint64, first chan<- time.Time) []timedChunk {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, r.srv.URL+"/live/101.ts?t="+r.m.token(r.id, line, testNum, "127.0.0.1"), nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Errorf("line %d: %v", line, err)
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Errorf("line %d: %d", line, resp.StatusCode)
+		return nil
+	}
+	var out []timedChunk
+	b := make([]byte, 256<<10)
+	for {
+		n, err := resp.Body.Read(b)
+		if n > 0 {
+			if first != nil {
+				first <- time.Now()
+				first = nil
+			}
+			out = append(out, timedChunk{time.Now(), bytes.Clone(b[:n])})
+		}
+		if err != nil {
+			return out
+		}
+	}
+}
+
+// unit is one PES packet a viewer got: a picture or a frame of sound.
+type unit struct {
+	pts int64
+	at  time.Time
+	sum [32]byte
+}
+
+// unitsOf lists the PES packets of pid in the order they came, and counts the
+// continuity errors of every PID.
+func unitsOf(chunks []timedChunk, pid uint16) (units []unit, ccErrors int, all []byte) {
+	cc := map[uint16]uint8{}
+	var rest, cur []byte
+	flush := func() {
+		if len(units) > 0 && cur != nil {
+			units[len(units)-1].sum = sha256.Sum256(cur)
+		}
+		cur = nil
+	}
+	for _, c := range chunks {
+		rest = append(rest, c.b...)
+		all = append(all, c.b...)
+		for len(rest) >= ts.PacketSize {
+			p := rest[:ts.PacketSize]
+			rest = rest[ts.PacketSize:]
+			id := ts.PID(p)
+			if ts.HasPayload(p) && id != 0x1FFF {
+				if last, ok := cc[id]; ok && ts.CC(p) != (last+1)&0x0F {
+					ccErrors++
+				}
+				cc[id] = ts.CC(p)
+			} else if last, ok := cc[id]; ok && ts.CC(p) != last {
+				ccErrors++
+			}
+			if id != pid || !ts.HasPayload(p) {
+				continue
+			}
+			if ts.PUSI(p) {
+				flush()
+				pts, _, _ := ts.PESTimes(p)
+				units = append(units, unit{pts: pts, at: c.at})
+				cur = []byte{}
+			}
+			if cur != nil {
+				cur = append(cur, ts.Payload(p)...)
+			}
+		}
+	}
+	flush()
+	return units, ccErrors, all
+}
+
+// TestCardOverTheChannel shows a card to one of two viewers of a real H.264
+// channel and checks what the design promises: the other viewer gets the
+// channel untouched, the one with the card gets every picture and every frame
+// of sound once and in order, without a continuity error and without a
+// decoding error, and is back on the channel's own bytes afterwards. It logs
+// the pause at both joints, the variant's delay and processor time, and how
+// fast a channel starts during a card.
+func TestCardOverTheChannel(t *testing.T) {
+	ff := ffxtest.Runner(t)
+	work := t.TempDir()
+	srcFile := filepath.Join(work, "source.ts")
+	ffxtest.Source(t, ff, srcFile, 40, 1280, 720, "libx264", "aac", "-b:v", "2500k", "-bf", "2")
+	src, err := os.ReadFile(srcFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(pacedFile(src, 40*time.Second))
+	defer srv.Close()
+
+	ctx := context.Background()
+	m := newTestMain(t)
+	state := t.TempDir()
+	id, err := uplink.Enroll(ctx, m.enrollS.URL, m.enroll.NewCode(7), state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := New(Config{BufferBudgetMB: 512, HLS: HLSConfig{Dir: t.TempDir()},
+		Channels: []channel.Config{{ID: "demo", Num: testNum, Sources: []source.Spec{{URL: srv.URL}}}}}, channel.Timing{}, nil)
+	a.ff.FFmpeg, a.ff.Dir = ff.FFmpeg, t.TempDir()
+	a.cards.minWatch = 2 * time.Second
+	lb, err := a.EnableLB(LBOptions{Identity: id, CertDir: state + "/play", PlayNames: []string{"play.test"},
+		ReportEvery: 100 * time.Millisecond, Tick: 20 * time.Millisecond, Version: "cards"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lctx, cancel := context.WithCancel(ctx)
+	hs := httptest.NewServer(a.Handler())
+	defer func() { cancel(); hs.Close(); a.Close() }()
+	go lb.Run(lctx)
+	r := &lbRig{m: m, a: a, lb: lb, srv: hs, id: 7}
+	waitUntil(t, "connected", 5*time.Second, connected(r))
+	waitUntil(t, "ffmpeg found", 5*time.Second, func() bool { return a.cards.report().Can })
+
+	const carded, plain = 1001, 1002
+	wctx, stop := context.WithCancel(ctx)
+	defer stop()
+	var wg sync.WaitGroup
+	got := map[uint64][]timedChunk{}
+	var gotMu sync.Mutex
+	for _, line := range []uint64{carded, plain} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c := watchCard(wctx, t, r, line, nil)
+			gotMu.Lock()
+			got[line] = c
+			gotMu.Unlock()
+		}()
+	}
+	// a channel start before any card, for comparison
+	startOf := func(line uint64) time.Duration {
+		c, end := context.WithTimeout(ctx, 10*time.Second)
+		defer end()
+		first := make(chan time.Time, 1)
+		t0 := time.Now()
+		go watchCard(c, t, r, line, first)
+		select {
+		case at := <-first:
+			return at.Sub(t0)
+		case <-c.Done():
+			t.Fatal("a viewer got nothing")
+			return 0
+		}
+	}
+	time.Sleep(3 * time.Second)
+	var before []time.Duration
+	for i := range 3 {
+		before = append(before, startOf(uint64(2000+i)))
+	}
+	if !m.hub.Send(r.id, uplink.Message{Type: uplink.MsgCards, Cards: &uplink.Cards{Pictures: map[string][]byte{"p": cardPNG(t)},
+		Shows: []uplink.CardShow{{ID: 1, Channel: testNum, Lines: []uint64{carded, 3000}, Picture: "p", Position: "bottom", Seconds: 5}}}}) {
+		t.Fatal("cards message not sent")
+	}
+	waitUntil(t, "the card shows", 10*time.Second, func() bool { return a.cards.active.Load() == 1 })
+	time.Sleep(time.Second)
+	var during []time.Duration
+	for _, line := range []uint64{2010, 3000, 2011} { // 3000 is named in the show and starts during it
+		during = append(during, startOf(line))
+	}
+	var res uplink.CardResult
+	waitUntil(t, "the show's result", 30*time.Second, func() bool {
+		for _, x := range a.cards.report().Results {
+			if x.ID == 1 {
+				res = x
+				return true
+			}
+		}
+		return false
+	})
+	if res.State != uplink.CardShown || len(res.Lines) != 1 || res.Lines[0] != carded {
+		t.Fatalf("result %+v", res)
+	}
+	time.Sleep(3 * time.Second)
+	if n := a.ff.Procs(); n != 0 {
+		t.Fatalf("%d FFmpeg still run after the card", n)
+	}
+	stop()
+	wg.Wait()
+
+	const video, audio = norm.OutFirstPID, norm.OutFirstPID + 1
+	cv, cErr, cAll := unitsOf(got[carded], video)
+	pv, pErr, _ := unitsOf(got[plain], video)
+	ca, _, _ := unitsOf(got[carded], audio)
+	pa, _, _ := unitsOf(got[plain], audio)
+	if cErr != 0 || pErr != 0 {
+		t.Errorf("continuity errors: %d with the card, %d without", cErr, pErr)
+	}
+	// the same pictures and the same sound, once each (a variant sends its
+	// pictures in the order they are shown, the channel in the order they are
+	// decoded: both are put in the order of their PTS)
+	same := func(what string, got, want []unit, must bool, least int) (changed map[int64]bool) {
+		t.Helper()
+		changed = map[int64]bool{}
+		byPTS := func(u []unit) []unit {
+			u = append([]unit(nil), u[:len(u)-1]...) // the last one may be cut off
+			slices.SortStableFunc(u, func(a, b unit) int { return int(ts.Diff(a.pts, b.pts)) })
+			return u
+		}
+		a, b := byPTS(got), byPTS(want)
+		// the part both have: without the first and last second of either
+		lo, hi := a[0].pts, a[len(a)-1].pts
+		if ts.Diff(b[0].pts, lo) > 0 {
+			lo = b[0].pts
+		}
+		if ts.Diff(b[len(b)-1].pts, hi) < 0 {
+			hi = b[len(b)-1].pts
+		}
+		lo, hi = ts.Add(lo, ts.ClockHz), ts.Add(hi, -ts.ClockHz)
+		cut := func(u []unit) []unit {
+			return slices.DeleteFunc(u, func(x unit) bool { return ts.Diff(x.pts, lo) < 0 || ts.Diff(x.pts, hi) > 0 })
+		}
+		a, b = cut(a), cut(b)
+		if len(a) != len(b) || len(a) < least {
+			t.Fatalf("%s: %d with the card, %d in the channel over the same time", what, len(a), len(b))
+		}
+		for i := range a {
+			if a[i].pts != b[i].pts {
+				t.Fatalf("%s %d: PTS %d, the channel has %d there: something is missing or twice", what, i, a[i].pts, b[i].pts)
+			}
+			if a[i].sum != b[i].sum {
+				if must {
+					t.Fatalf("%s %d differs from the channel's", what, i)
+				}
+				changed[a[i].pts] = true
+			}
+		}
+		return changed
+	}
+	same("sound", ca, pa, true, 15)
+	ch := same("picture", cv, pv, false, 200)
+	if len(ch) < 100 || len(ch) > 250 { // 5 s of 25 pictures, up to the next keyframe (2 s) more
+		t.Fatalf("%d pictures carry the card, want about 125 to 175", len(ch))
+	}
+	// they are one run, and the pause at its ends: how long no picture came
+	first, last := -1, -1
+	for i, u := range cv {
+		if ch[u.pts] {
+			if first < 0 {
+				first = i
+			}
+			last = i
+		}
+	}
+	if last-first+1 != len(ch) {
+		t.Fatalf("the card's %d pictures are spread over %d", len(ch), last-first+1)
+	}
+	gap := func(i int) time.Duration { return cv[i].at.Sub(cv[i-1].at) }
+	usual := time.Duration(0)
+	for i := 1; i < first; i++ {
+		usual = max(usual, gap(i))
+	}
+	in, out := gap(first), gap(last+1)
+	// decoding: no error in what the carded viewer got
+	for i := len(cAll) - ts.PacketSize; i >= 0; i -= ts.PacketSize { // without the picture the test's end cut off
+		if p := cAll[i : i+ts.PacketSize]; ts.PID(p) == video && ts.PUSI(p) {
+			cAll = cAll[:i]
+			break
+		}
+	}
+	rec := filepath.Join(work, "carded.ts")
+	if err := os.WriteFile(rec, cAll, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dec, _ := exec.Command(ff.FFmpeg, "-v", "error", "-i", rec, "-f", "null", "-").CombinedOutput()
+	if s := strings.TrimSpace(string(dec)); s != "" {
+		t.Errorf("decoding what the carded viewer got:\n%s", s)
+	}
+	if dir := os.Getenv("IPTV_CARD_EVIDENCE"); dir != "" { // a picture of the card, to look at
+		mid := float64(ts.Diff(cv[(first+last)/2].pts, cv[0].pts)) / ts.ClockHz
+		_ = exec.Command(ff.FFmpeg, "-y", "-v", "error", "-i", rec, "-ss", fmt.Sprintf("%.2f", mid), "-frames:v", "1", filepath.Join(dir, "card-720p.png")).Run()
+		_ = os.WriteFile(filepath.Join(dir, "carded.ts"), cAll, 0o644)
+	}
+	med := func(d []time.Duration) time.Duration {
+		s := append([]time.Duration(nil), d...)
+		for i := range s {
+			for j := i + 1; j < len(s); j++ {
+				if s[j] < s[i] {
+					s[i], s[j] = s[j], s[i]
+				}
+			}
+		}
+		return s[len(s)/2]
+	}
+	t.Logf("card on %d pictures (%.1f s); no picture for %v where it begins and %v where it ends (longest pause before it: %v); "+
+		"the variant was at most %d ms behind the channel; processor time %d ms; a channel start took %v before the card and %v during it (median of 3)",
+		len(ch), float64(len(ch))/25, in.Round(time.Millisecond), out.Round(time.Millisecond), usual.Round(time.Millisecond),
+		res.LateMs, res.CPUMs, med(before).Round(time.Millisecond), med(during).Round(time.Millisecond))
+	if in > 2*time.Second || out > 2*time.Second {
+		t.Errorf("a joint paused the picture for %v and %v", in, out)
+	}
+	if d := med(during) - med(before); d > 300*time.Millisecond {
+		t.Errorf("a channel start during a card took %v longer", d)
+	}
+}

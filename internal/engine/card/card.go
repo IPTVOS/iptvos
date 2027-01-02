@@ -119,7 +119,7 @@ func Args(v probe.Video, png string, pw, ph int, pos string) ([]string, error) {
 	n := strconv.Itoa
 	graph := "[1:v]scale=" + n(cw) + ":" + n(ch) + ":flags=bilinear[c];[0:v:0][c]overlay=x=" + n(x) + ":y=" + n(y) + ":format=auto:eof_action=repeat[v]"
 	args := []string{"-hide_banner", "-nostats", "-loglevel", "error",
-		"-protocol_whitelist", "pipe", "-analyzeduration", "400000", "-probesize", "1000000", "-fflags", "+nobuffer",
+		"-protocol_whitelist", "pipe", "-analyzeduration", "400000", "-probesize", "1000000",
 		"-threads", "2", "-copyts", "-f", "mpegts", "-i", "pipe:0",
 		"-protocol_whitelist", "file", "-f", "image2", "-i", png,
 		"-filter_complex_threads", "1", "-filter_complex", graph, "-map", "[v]", "-an", "-sn", "-dn",
@@ -127,7 +127,7 @@ func Args(v probe.Video, png string, pw, ph int, pos string) ([]string, error) {
 	switch v.Codec {
 	case "h264":
 		x264 := "scenecut=0:rc-lookahead=0:sync-lookahead=0:sliced-threads=1:force-cfr=0"
-		args = append(args, "-c:v", "libx264", "-threads", "4", "-preset", "veryfast", "-tune", "zerolatency", "-crf", "21")
+		args = append(args, "-c:v", "libx264", "-threads", "4", "-preset", "superfast", "-tune", "zerolatency", "-crf", "21")
 		if v.Fields { // fields stay fields: a player goes on deinterlacing
 			args = append(args, "-flags", "+ilme+ildct")
 		}

@@ -202,6 +202,7 @@ type Agent struct {
 	direct       directState              // Direct Stream viewers per channel (direct.go)
 	ov           *overlayMgr              // visible fingerprints (overlay.go)
 	pics         *pictures                // live pictures (pictures.go)
+	cards        *cardMgr                 // cards over the picture (cards.go)
 	fpMarks      atomic.Uint64            // invisible marks written (fingerprint.go)
 
 	mu      sync.Mutex
@@ -243,6 +244,7 @@ func New(cfg Config, t channel.Timing, log *slog.Logger) *Agent {
 	a.hls = newHLSServer(a, cfg.HLS)
 	a.ov = newOverlayMgr(a, cfg.Fingerprint)
 	a.pics = newPictures(a)
+	a.cards = newCardMgr(a)
 	go a.autoRestartLoop()
 	return a
 }
@@ -324,6 +326,7 @@ func (a *Agent) Close() {
 		c.Stop()
 	}
 	a.ov.stopAll()
+	a.cards.stopAll()
 	a.ff.StopAll() // a stopped channel ends its FFmpeg in the background: wait for them here
 	a.hls.close()
 	a.closeVOD()
@@ -591,19 +594,21 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 	}
 	bp := readBufs.Get().(*[]byte)
 	defer readBufs.Put(bp)
-	skips := -1 // none reported yet: a new connection counts from 0
+	skips := -1                               // none reported yet: a new connection counts from 0
+	cv := a.cards.view(ch, id, pass.line, rd) // a card over the picture, while one shows for its line (cards.go)
+	defer cv.close()
 	for {
-		n, err := rd.Read(ctx, *bp, a.GapClose)
+		n, err := cv.read(ctx, *bp, a.GapClose)
 		if err != nil {
 			if errors.Is(err, buffer.ErrIdle) {
 				a.log.Info("viewer closed after a gap", "channel", id)
-			} else if a.ho.frozen() && r.Context().Err() == nil && drainOut(r.Context(), rd, *bp, write) {
+			} else if a.ho.frozen() && r.Context().Err() == nil && drainOut(r.Context(), cv.rd, *bp, write) {
 				a.handOffTS(w, r, id, pass)
 			}
 			return
 		}
-		if rd.Skips != skips {
-			skips = rd.Skips
+		if s := cv.skips(); s != skips {
+			skips = s
 			a.lb.noteSkips(sid, skips)
 		}
 		if write((*bp)[:n]) != nil {

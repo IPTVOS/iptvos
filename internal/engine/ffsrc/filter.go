@@ -27,6 +27,30 @@ func (r *Runner) StartFilter(args []string) (*Filter, error) {
 	return &Filter{p: p}, nil
 }
 
+// StartVariant is StartFilter for a card's variant of a channel: serving
+// viewers and reading sources go first on a busy server.
+func (r *Runner) StartVariant(args []string) (*Filter, error) {
+	p, err := r.startIO(args, true, transcodeNice, r.RlimitAS)
+	if err != nil {
+		return nil, err
+	}
+	p.hard = true // what it still holds when it is stopped is of no use
+	return &Filter{p: p}, nil
+}
+
+// CPU is the processor time FFmpeg used, once it has ended (0 before).
+func (f *Filter) CPU() time.Duration {
+	select {
+	case <-f.p.done:
+	default:
+		return 0
+	}
+	if st := f.p.cmd.ProcessState; st != nil {
+		return st.UserTime() + st.SystemTime()
+	}
+	return 0
+}
+
 // In is FFmpeg's stdin; closing it ends FFmpeg's input.
 func (f *Filter) In() io.WriteCloser { return f.p.in }
 
