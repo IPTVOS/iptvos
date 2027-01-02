@@ -1018,6 +1018,9 @@ func (h *Handler) accountRewards(w http.ResponseWriter, r *http.Request, s *sess
 	}
 	for i := range log {
 		log[i].OtherMail = maskMail(log[i].OtherMail)
+		if s.NoPasswords { // the order's number, not what opens its page
+			log[i].OrderRef = log[i].OrderRef[:min(store.OrderRefShown, len(log[i].OrderRef))]
+		}
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"stats": st, "log": log, "rewards": h.bill.RewardsOf(r.Context(), s.Customer)})
 }

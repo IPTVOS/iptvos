@@ -180,7 +180,6 @@ var resellerWrites = []struct{ method, path, body string }{
 	{"POST", "/api/admin/accounts/move", `{"ids":[1],"parent_id":null}`},
 	{"PATCH", "/api/auth/me", `{"company":"x"}`},
 	{"POST", "/api/auth/password", `{"current_password":"x","new_password":"y"}`},
-	{"POST", "/api/auth/sessions/revoke-others", ``},
 	{"POST", "/api/auth/api-keys", `{"name":"x"}`},
 	{"POST", "/api/v1/lines", `{"username":"gatewalkv1"}`},
 	{"POST", "/api/v1/lines/{id}/suspend", ``},

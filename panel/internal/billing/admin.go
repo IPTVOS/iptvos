@@ -308,7 +308,7 @@ func (s *Service) listOrders(w http.ResponseWriter, r *http.Request) {
 // opens their order page (store.Order.WithoutAccess). It writes the error.
 func (s *Service) ordersFor(w http.ResponseWriter, r *http.Request, list []store.Order) bool {
 	p := adminauth.PrincipalFrom(r.Context())
-	if p.IsStaff() || s.rights == nil {
+	if p == nil || p.IsStaff() || s.rights == nil { // no principal: not a request of the panel (the guard sets one)
 		return true
 	}
 	rights, err := s.rights(r.Context(), p)

@@ -527,7 +527,6 @@ func (s *Store) SetOrderStatus(ctx context.Context, id int64, status, errText st
 	return err
 }
 
-// OrderFilter selects orders for lists (zero values = no filter).
 // OrderRefShown is how much of an order's reference is its number for
 // people (payment references, notifications).
 const OrderRefShown = 8
@@ -545,6 +544,7 @@ func (o Order) WithoutAccess() Order {
 	return o
 }
 
+// OrderFilter selects orders for lists (zero values = no filter).
 type OrderFilter struct {
 	// Seller: whose sales (nil = the operator's own orders, including the
 	// purchases and lines of its resellers). AllSellers lists every order.
