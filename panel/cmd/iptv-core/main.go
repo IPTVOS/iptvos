@@ -314,6 +314,13 @@ func run() error {
 	alerts := notify.New(st, box, bundle, log, mail, serverName, cfg.PublicURL)
 	workers.Go("notifications", alerts.Run)
 	providers.SetNotifier(alerts)
+	guide.SetGuideClient(providers.GuideClient) // a provider's guide goes out through its proxies too
+	// a provider's single proxy of before becomes an entry under Proxies (0334), once
+	if n, err := providers.AdoptLegacyProxies(ctx); err != nil {
+		base.Warn("the providers' proxies were not taken over", "err", err)
+	} else if n > 0 {
+		base.Info("the providers' proxies are entries now", "providers", n)
+	}
 	workers.Go("provider accounts", providers.RunAccounts) // provider lines: status, expiry, connections (player_api.php)
 	reqs.SetNotifier(alerts)
 	tz := func() *time.Location { return set.Get().Location() } // Settings › General
@@ -335,6 +342,7 @@ func run() error {
 	acc.SetRequests(reqs)
 	xc.SetNotifier(alerts)
 	xc.SetTitleSources(providers)
+	xc.SetSourceProxies(providers.Pool())
 	adm := admin.New(cfg, bundle, log, authSvc, st, c, sysMon, adminAuth, providers, set, logoLib, guide, library, box, reqs, play, cleanup)
 	adm.SetModuleContent(xc) // a paid module's app shows a line's content (modules.LineContent)
 	adm.SetNotifier(alerts)
@@ -395,6 +403,14 @@ func run() error {
 	workers.Go("xui sweep", adm.RunXUISweep)                 // uploaded XUI backups (lines' passwords) go after 24 hours
 	workers.Go("vod library", adm.RunVODLibrary)             // every VOD stream becomes a title of Movies or Series on its own
 	adm.SetGeo(geo)
+	// the check of a source proxy: its exit address is seen at the panel's own address
+	providers.SetProxyCheck(func() string {
+		if cfg.PublicURL != "" {
+			return cfg.PublicURL
+		}
+		return set.Get().PanelURL
+	}, geo.Country)
+	workers.Go("source proxy checks", providers.RunProxyChecks)
 	shopStats := analytics.New(pool, "shop", geo.Country) // the shop's visitors (first party, no cookies)
 	shopStats.Hosting = func(ip string) bool {            // visits from data-centre networks are kept apart
 		asn, org := geo.ASN(ip)
@@ -595,7 +611,9 @@ func run() error {
 		ASN:              geoASN(geo), // the reach watch's networks (#193)
 		GeoReady:         func() (bool, bool) { return geo.Ready(), geo.ASNReady() },
 		Events:           eventLog, // Streams › Events
-		Suspended:        func(owner int64) bool { return auth.SuspendedOwner != nil && auth.SuspendedOwner(owner) }}, cfg.PublicURL)
+		Suspended:        func(owner int64) bool { return auth.SuspendedOwner != nil && auth.SuspendedOwner(owner) },
+		// the operator's source proxies: the same set and pool as the panel's own requests to a provider
+		SourceProxies: providers.ProxySet, OwnProxies: providers.Pool()}, cfg.PublicURL)
 	engineOff := "" // why its API answers 404: Servers says what is missing (#170)
 	if err != nil {
 		base.Warn("the stream engine is off", "err", err)

@@ -77,10 +77,15 @@ type Result struct {
 type FetchOptions struct {
 	UserAgent string   // "" = IPTVOS-Importer/1.0
 	Proxy     *url.URL // optional HTTP(S)/SOCKS5 proxy
+	// Client replaces the client (a provider's playlist through its
+	// proxies); it must keep requests out of the server's own network.
+	Client *http.Client
 }
 
-// fetchTimeout bounds a playlist download: large provider lists take minutes.
-const fetchTimeout = 10 * time.Minute
+// FetchTimeout bounds a playlist download: large provider lists take minutes.
+const FetchTimeout = 10 * time.Minute
+
+const fetchTimeout = FetchTimeout
 
 // Fetch downloads and parses a playlist (a plain HTTP download, not a stream).
 func Fetch(ctx context.Context, raw string, o FetchOptions) (Result, error) {
@@ -99,7 +104,10 @@ func Fetch(ctx context.Context, raw string, o FetchOptions) (Result, error) {
 		ua = "IPTVOS-Importer/1.0"
 	}
 	req.Header.Set("User-Agent", ua)
-	client := webhooks.SourceClient(fetchTimeout, o.Proxy) // never into the server's own network
+	client := o.Client
+	if client == nil {
+		client = webhooks.SourceClient(fetchTimeout, o.Proxy) // never into the server's own network
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return Result{}, err

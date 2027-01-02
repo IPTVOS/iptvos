@@ -15,6 +15,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -55,6 +56,8 @@ func (a *Agent) remoteRelay() *vodremote.Relay {
 	defer t.mu.Unlock()
 	if t.rl == nil {
 		t.rl = vodremote.New(a.lb.id.HMACKey) // kept over restarts: the links of running HLS titles stay good
+		t.rl.Proxies = a.proxies
+		t.rl.DialProxy = (&net.Dialer{Timeout: 10 * time.Second}).DialContext
 	}
 	return t.rl
 }

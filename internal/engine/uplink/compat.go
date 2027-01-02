@@ -119,6 +119,13 @@ import "time"
 // 24/7 channels of titles in several formats and with a chosen sound
 // language (an older agent gets none of it, plays the first sound track and
 // leaves out the titles that differ from the first).
+// MsgSourceProxies,
+// Source.Via and Report.SourceProxies: sources go out through the operator's
+// proxies, one or a group with failover (an agent whose report has no
+// SourceProxies gets neither and keeps the single HTTP proxy of Source.Proxy;
+// a source whose proxies it cannot use is not sent to it). POST
+// /lb/v1/source-proxy: such an agent asks for one more connection of a proxy
+// with a limit.
 // MsgLogs and Report.Logs: the panel shows
 // the last lines of an agent's log (an agent that does not say Logs is not
 // asked). ReportSession.LagMS, StartMS, NeedBytes, Late and Missed: how well

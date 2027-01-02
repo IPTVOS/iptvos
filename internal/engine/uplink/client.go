@@ -38,7 +38,9 @@ type Client struct {
 	lastContact atomic.Pointer[time.Time]          // keeps the monotonic reading: a clock step does not count
 	cancelled   atomic.Bool
 	once        sync.Once
-	soon        chan struct{} // ReportSoon
+	soon        chan struct{}             // ReportSoon
+	up          atomic.Bool               // the control stream stands
+	unheard     atomic.Pointer[time.Time] // when SourceProxy last waited in vain
 }
 
 func (c *Client) init() {
@@ -144,6 +146,8 @@ func (c *Client) stream(ctx context.Context) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("control: HTTP %d", resp.StatusCode)
 	}
+	c.up.Store(true)
+	defer c.up.Store(false)
 	if c.OnStream != nil {
 		c.OnStream()
 	}
@@ -316,6 +320,40 @@ func (c *Client) Slot(ctx context.Context, req SlotRequest) (SlotGrant, error) {
 		return SlotGrant{}, errors.New("slot: bad answer")
 	}
 	return g, nil
+}
+
+// SourceProxy asks Main for one more connection of one of a source's proxies
+// with a limit. A start waits for it: Main has two seconds, once. While the
+// link is down, and after an answer that did not come until Main is heard
+// again, nobody waits.
+func (c *Client) SourceProxy(ctx context.Context, ids []int64) (SourceProxyGrant, error) {
+	c.init()
+	var g SourceProxyGrant
+	if t := c.unheard.Load(); !c.up.Load() || t != nil && !c.LastContact().After(*t) {
+		return g, errors.New("source proxy: no link to main")
+	}
+	body, _ := json.Marshal(SourceProxyRequest{IDs: ids})
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, c.MainURL()+"/lb/v1/source-proxy", bytes.NewReader(body))
+	if err != nil {
+		return g, err
+	}
+	hr.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(hr)
+	if err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			now := time.Now()
+			c.unheard.Store(&now)
+		}
+		return g, errors.New("source proxy: main not reachable")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return g, fmt.Errorf("source proxy: HTTP %d", resp.StatusCode)
+	}
+	err = json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&g)
+	return g, err
 }
 
 // VODSource asks Main for a remote title's source (protocol 26). ErrNoTitle:

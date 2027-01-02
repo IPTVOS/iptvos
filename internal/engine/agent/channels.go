@@ -255,6 +255,9 @@ func fromUplink(list []uplink.Channel) []channel.Config {
 				Qualities: c.Qualities, QualitiesReady: c.QualitiesReady}}
 		for _, s := range c.Sources {
 			spec := source.Spec{URL: s.URL, Proxy: s.Proxy, UserAgent: s.UserAgent, Cookie: s.Cookie, Headers: s.Headers, HLSMaxBandwidth: s.HLSMaxBandwidth}
+			if s.Via != nil { // the channel remembers the proxy it used
+				spec.Route, spec.RouteKey, spec.Proxy = s.Via, c.ID, ""
+			}
 			if p := s.Playout; p != nil {
 				file := func(f uplink.PlayoutFile) source.PlayoutFile {
 					return source.PlayoutFile{VOD: f.VOD, Path: f.Path, DurationMS: f.DurationMS, At: f.At, Days: f.Days, Next: f.Next, Copy: f.Copy, Audio: f.Audio}

@@ -60,13 +60,15 @@ The short version:
      read this provider's sources. A channel's own user agent wins. Running
      channels are not interrupted by a changed user agent; they send it from
      their next connection to the provider on.
-   - **Outgoing proxy**: playlist downloads, checks and the ingest go through
-     this HTTP proxy, so the provider never sees your server's IP.
+   - **Outgoing proxy**: **None (direct)**, one of your proxies or a group of
+     them (see [Proxies](#proxies)). Playlist downloads, account and source
+     checks and the sources themselves go out through it, so the provider sees
+     the proxy's address instead of your servers'.
 8. **Notes** (only visible in the panel), then save.
 
 When you edit a provider the **M3U URL** field stays empty: leave it empty to
-keep the current URL. A proxy that is set can be removed with **Remove proxy**. Channels
-that are running use a changed proxy from their next connection to the source on.
+keep the current URL. Channels that are running use a changed proxy from their
+next connection to the source on.
 
 ---
 
@@ -74,7 +76,7 @@ that are running use a changed proxy from their next connection to the source on
 
 | Column | Content |
 |---|---|
-| **Name** | With host and badges: **Disabled**, **Proxy**, "… new" (new entries since the last reload that are not imported yet), "… sources gone" (channels whose entry has disappeared from the playlist). |
+| **Name** | With host and badges: **Disabled**, **Proxy** (it uses a proxy or a group), "… new" (new entries since the last reload that are not imported yet), "… sources gone" (channels whose entry has disappeared from the playlist). |
 | **Connections** | Used / allowed connections, below them the channels that hold them right now, or "idle". |
 | **Provider account** | For Xtream Codes lines: status, expiry and "… / … live" (connections open on the line in total). Otherwise "plain M3U (no account info)". |
 | **Entries** | Number of entries in the playlist and when it was loaded. |
@@ -85,6 +87,111 @@ On the right: **Browse** (opens the provider page), **Reload playlist**,
 
 If you delete a provider, its channels keep their source URL but are no longer
 linked to it.
+
+### Proxies
+
+**Streams › Providers › Proxies** holds your own proxies for reading sources.
+A provider then uses **None (direct)**, one proxy or a group (**Outgoing
+proxy** in its form). The panel takes proxies from nowhere else: you enter the
+ones you run or rent.
+
+**New proxy**:
+
+1. **Name**: empty takes the address.
+2. **Kind**: **HTTP**, **HTTPS** (the connection to the proxy itself is
+   encrypted) or **SOCKS5 (the proxy resolves names)**.
+3. **Address** and **Port**, and **User** and **Password** if the proxy asks
+   for them. The password is stored encrypted and never shown again. For
+   another address or port it must be entered again.
+4. **Country**: your own note, two letters.
+5. **Connections at most**: 0 = no limit. The sources read through the proxy
+   are counted over all servers and the panel together. A server that lost its
+   connection to the panel counts with what it last had for two minutes; one
+   that was not updated yet is counted, but not held to the limit.
+   A connection that one server no longer uses can take about ten seconds
+   until another server can use it. An HLS source can open more than one
+   connection to the proxy at a time, and a source that stays silent for a
+   second is followed by a short look whether the proxy still answers: leave
+   room for both when the proxy's own limit is strict.
+6. **Enabled**: while it is off nothing goes through it. A provider that uses
+   only this proxy is then not read.
+
+**Paste a list** takes one proxy per line: `host:port`,
+`host:port:user:password`, `user:password@host:port`, or with the kind in
+front (`socks5://…`). Lines that do not say their kind get the one you choose
+above the list. Lines that cannot be read are named by their number and stay
+in the field; the others are added. A proxy that is there already is not added
+twice.
+
+| Column | Content |
+|---|---|
+| **Proxy** | Name, kind, your country note, address and user. |
+| **State** | **Works**, **Not used yet**, **Off** or **Set aside** with the server that set it aside, since when and why. A proxy that works but does not reach some sources says for how many addresses it is passed over. Each stream server and the panel judge a proxy from where they are. |
+| **Last check** | Whether the panel reached it, how long that took and the address and country it goes out from. |
+| **Connections** | Sources read through it now / the most allowed. |
+| **Used by** | The providers and groups that use it. |
+
+**Check** checks a proxy now; the panel also checks every enabled proxy every
+ten minutes, except one whose connections are all in use. A check is one
+more connection to the proxy for a moment. To see where a proxy goes out, the panel asks its own address
+through it. This needs the panel's address (`PUBLIC_URL` or **Panel URL** in
+the settings) to be reachable from the proxy; otherwise the check says
+"reachable, exit address not seen".
+
+**Groups** are for more than one proxy per provider. **New group**: a
+**Name**, the **Order** (**In order**: the first proxy that works is used, the
+next ones only when it fails; **Shared evenly**: a new source goes to the
+proxy with the fewest connections) and the proxies, in the order you give
+them.
+
+- When a source cannot be opened because of the proxy (it is not reachable,
+  does not answer or refuses the login), the next proxy of the group is used
+  at once and the failed one is **Set aside** for 5 minutes. A proxy that
+  accepts the connection and then stays silent is found out after three
+  seconds. Only the first start is held up by that, the next ones go past it.
+  After the 5 minutes it is checked beside the running channels and used again
+  once it works.
+- A proxy that works but does not reach one source, or refuses to go there, is
+  passed over for that source's address alone for 5 minutes. All other
+  channels go on through it.
+- An error of the source itself, such as 403 or 404, is not counted against
+  the proxy, and neither is a source that answers slowly.
+- A stream that runs is not moved because its proxy is slow.
+- A channel goes back to the proxy it used last, and a playlist with its
+  segments and keys stays on one proxy, because many providers bind a link to
+  the address it was opened from.
+- When all proxies of a group are set aside, the one set aside the longest is
+  tried. **Read directly when no proxy works** changes that: the source is
+  then read without a proxy, and the provider sees your servers' addresses.
+  It is off unless you turn it on. It applies only when every proxy of the
+  group is down for that server, not when a source is refused, a limit is
+  reached or a proxy is in a network the panel does not enter. Before that
+  the proxies are looked at once more, which can take up to two seconds. A stream that
+  was started directly stays so until it ends.
+- A proxy whose connections are all in use is skipped; when that is true for
+  all of them the source is not opened.
+
+Deleting a proxy or a group that a provider uses asks first and names the
+providers. A provider that loses its only proxy or its group has no proxy
+afterwards: its sources are then read directly.
+
+The panel does not go to proxies in its own or another private network, as with
+all addresses you enter. With `ALLOW_PRIVATE_SOURCES=1` in the panel's `.env`
+it does. Stream servers use such proxies always.
+
+The provider's TV guide goes out the same way as its playlist: a guide on the
+provider's own host, and one its playlist names.
+
+Sources over SRT, RTMP, RTSP, UDP and RTP cannot go through a proxy and are
+read directly. A file address that FFmpeg reads goes through HTTP proxies
+only, also from one to the next in a group, and is not read when the provider
+has none. A stream server that was not
+updated yet uses the first proxy of the choice if it is an HTTP proxy, without
+the group's failover; with another kind in front it does not read the
+provider's sources until it is updated.
+
+A proxy that was entered in a provider before this version is listed here
+under the provider's name, and the provider uses it as before.
 
 ---
 

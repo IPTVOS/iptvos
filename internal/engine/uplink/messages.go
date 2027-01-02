@@ -1,6 +1,7 @@
 package uplink
 
 import (
+	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
 	"github.com/IPTVOS/iptvos/internal/engine/vod/ffx"
 	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 )
@@ -63,6 +64,14 @@ const (
 	// may hold (protocol 12, #114). The list is whole: a provider not in it
 	// has no limit here. An agent before it ignores the message.
 	MsgProviders = "providers"
+	// MsgSourceProxies (protocol 28) carries SourceProxies: the operator's
+	// proxies the sources of this server's channels go out through
+	// (Source.Via, internal/engine/srcproxy), with their logins, and this
+	// server's part of each one's connection limit. The list is whole, and
+	// a server gets only the proxies it needs. Main sends it, and sources
+	// that need it, to agents whose report has SourceProxies; another
+	// agent keeps the single HTTP proxy (Source.Proxy).
+	MsgSourceProxies = "source_proxies"
 	// MsgAgentRestart (protocol 17, #143): the agent restarts itself now
 	// the way an upgrade does (a new process takes over the listeners and
 	// the viewers' connections; the binary on disk is started again). An
@@ -186,6 +195,8 @@ type Message struct {
 	Fingerprint *Fingerprints   `json:"fingerprint,omitempty"`
 	Providers   []ProviderShare `json:"providers,omitempty"`
 
+	SourceProxies *SourceProxies `json:"source_proxies,omitempty"` // MsgSourceProxies
+
 	Version string `json:"version,omitempty"` // MsgAgentUpdate: the release to update to (x.y.z)
 
 	BridgeSeconds *int `json:"bridge_seconds,omitempty"` // MsgPolicy: the bridge (0 is a value: at once)
@@ -223,6 +234,41 @@ type VODPace struct {
 	// Free are the lines that are never paced (restream lines: they are
 	// sold to fetch films).
 	Free []uint64 `json:"free,omitempty"`
+}
+
+// SourceProxies is the proxies a server's sources go out through.
+type SourceProxies struct {
+	List []SourceProxy `json:"list"`
+}
+
+// SourceProxy is one of them. Limited: the operator gave it a connection
+// limit, and Conns is what this server may hold of it.
+type SourceProxy struct {
+	srcproxy.Proxy
+	Limited bool `json:"limited,omitempty"`
+	Conns   int  `json:"conns,omitempty"`
+}
+
+// SourceProxyRequest asks Main for one more connection of a proxy with a
+// limit: a source starts here and this server's part is in use
+// (POST /lb/v1/source-proxy). IDs is the proxies it may go through, the first
+// choice first.
+type SourceProxyRequest struct {
+	IDs []int64 `json:"ids"`
+}
+
+// SourceProxyGrant is Main's answer: this server may hold Conns connections
+// of proxy ID from now on. None free: SlotFull.
+type SourceProxyGrant struct {
+	ID    int64 `json:"id"`
+	Conns int   `json:"conns"`
+}
+
+// SourceProxyReport is what a server knows about its source proxies: the
+// ones sources read through now, and the ones it set aside because they
+// failed from there.
+type SourceProxyReport struct {
+	States []srcproxy.State `json:"states,omitempty"`
 }
 
 // ProxyConfig is a server's part in the proxy servers (#191, protocol 23).
@@ -577,7 +623,13 @@ type Source struct {
 	UserAgent string `json:"user_agent,omitempty"`
 	// Proxy (protocol 26): the HTTP proxy its provider is read through,
 	// http://[user:pass@]host:port. For HTTP(S) sources only.
-	Proxy   string            `json:"proxy,omitempty"`
+	Proxy string `json:"proxy,omitempty"`
+	// Via (protocol 28): the proxies its provider is read through, by
+	// their ids in MsgSourceProxies: one, or a group with failover. An
+	// agent that knows it goes by it and not by Proxy; Proxy is sent
+	// beside it when a single HTTP proxy says the same for an agent that
+	// does not.
+	Via     *srcproxy.Route   `json:"via,omitempty"`
 	Cookie  string            `json:"cookie,omitempty"`
 	Headers map[string]string `json:"headers,omitempty"`
 	// Playout (protocol 8) is the file list of a "playout:" source: a 24/7
@@ -1304,6 +1356,10 @@ type Report struct {
 	// Pictures: the agent can make live pictures (MsgPictures): it knows the
 	// message and its FFmpeg is there. Additive.
 	Pictures bool `json:"pictures,omitempty"`
+	// SourceProxies (protocol 28): the agent reads sources through the
+	// operator's proxies (MsgSourceProxies, Source.Via), and what it knows
+	// about them. nil: it does not, and gets neither.
+	SourceProxies *SourceProxyReport `json:"source_proxies,omitempty"`
 	// Logs: the agent keeps its last log lines and answers MsgLogs. Additive.
 	Logs bool `json:"logs,omitempty"`
 	// Ingest (protocol 28): the agent takes own encoders (Channel.Ingest):

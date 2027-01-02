@@ -438,6 +438,7 @@ func SameSource(x, y source.Spec) bool {
 	if x.Playout != nil && y.Playout != nil && x.Playout.Key != "" && x.Playout.Key == y.Playout.Key {
 		x.Playout = y.Playout
 	}
+	x.Route, x.RouteKey = y.Route, y.RouteKey
 	return reflect.DeepEqual(x, y)
 }
 
