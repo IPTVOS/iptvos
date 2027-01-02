@@ -242,6 +242,9 @@ func TestReachDB(t *testing.T) {
 	if err := e.d.pruneReach(ctx, now.Add(-24*time.Hour), 10); err != nil || count() > 10 || count() < 5 {
 		t.Fatalf("bounded: %d %v", count(), err)
 	}
+	if rest, err := e.d.findings(ctx, ``); err != nil || len(rest) != 1 {
+		t.Fatalf("a finding of today went with the oldest quarters: %+v %v", rest, err)
+	}
 	if err := e.d.pruneReach(ctx, now.Add(time.Hour), 1000); err != nil || count() != 0 {
 		t.Fatalf("old rows: %d %v", count(), err)
 	}

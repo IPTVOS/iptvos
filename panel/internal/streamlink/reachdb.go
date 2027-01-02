@@ -44,17 +44,21 @@ func (d db) saveReach(ctx context.Context, rows []reachRow, names map[int64]stri
 }
 
 // pruneReach deletes what is older than before, and the oldest quarters
-// beyond rows.
+// beyond rows (the findings, which are few, stay their time).
 func (d db) pruneReach(ctx context.Context, before time.Time, rows int64) error {
+	quarters := before
 	var oldest *time.Time
 	if err := d.pool.QueryRow(ctx, `SELECT min(t) FROM (SELECT quarter AS t, sum(count(*)) OVER (ORDER BY quarter DESC) AS n
 		FROM reach_quarters GROUP BY quarter) x WHERE n <= $1`, rows).Scan(&oldest); err != nil {
 		return err
 	}
 	if oldest != nil && oldest.After(before) {
-		before = *oldest
+		quarters = *oldest
 	}
-	for _, q := range []string{`DELETE FROM reach_quarters WHERE quarter < $1`, `DELETE FROM reach_findings WHERE ended_at < $1`,
+	if _, err := d.pool.Exec(ctx, `DELETE FROM reach_quarters WHERE quarter < $1`, quarters); err != nil {
+		return err
+	}
+	for _, q := range []string{`DELETE FROM reach_findings WHERE ended_at < $1`,
 		`DELETE FROM reach_networks n WHERE seen_at < $1 AND NOT EXISTS (SELECT 1 FROM reach_quarters q WHERE q.asn = n.asn)`} {
 		if _, err := d.pool.Exec(ctx, q, before); err != nil {
 			return err
