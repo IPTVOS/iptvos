@@ -46,6 +46,20 @@ func TestPackageRulesOverV1(t *testing.T) {
 	if list(got["allowed_countries"]) != "[DE AT]" || got["isp_lock"] != true {
 		t.Errorf("the line read again: %v", got)
 	}
+	// how the line is served (store/linedelivery.go) is the team's to read
+	team := e.key(e.account("rules-team", "owner", nil, 0), whmcs)
+	linePath := fmt.Sprintf("/api/v1/lines/%d", lineID(line))
+	for _, f := range []string{"prefer_server", "out_formats", "conn_rule"} {
+		if _, ok := got[f]; ok {
+			t.Errorf("a reseller's key reads %s of a line", f)
+		}
+		if _, ok := seen["Home"][f]; ok {
+			t.Errorf("a reseller's key reads %s of a package", f)
+		}
+		if _, ok := e.ok(call{method: "GET", path: linePath, key: team}, 200)[f]; !ok {
+			t.Errorf("the team's key does not read %s", f)
+		}
+	}
 	// a package for MAG lines makes no line with a user name
 	if status, body, _ := e.do(call{method: "POST", path: "/api/v1/lines", key: k, body: fmt.Sprintf(`{"package_id":%d}`, magOnly)}); status != 409 {
 		t.Errorf("a line with a package for MAG lines: %d %v", status, body)

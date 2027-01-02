@@ -13,6 +13,7 @@ files = {
  'mail': ['MailSettings.tsx', 'MailTemplates.tsx', 'TicketMailbox.tsx'], 'notify': ['NotifySettings.tsx'],
  'stb': ['PortalSettings.tsx'], 'logos': ['LogoLibraryCard.tsx'], 'data': ['DataSettings.tsx'],
  'account': ['AccountLink.tsx'], 'shop': ['ShopSettingsLinks.tsx'],
+ 'playlist': ['AccessText.tsx'],
 }
 page = open(os.path.join(root, 'SettingsPage.tsx')).read()
 # inline sections of SettingsPage: the JSX between the markers
