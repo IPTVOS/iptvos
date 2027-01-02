@@ -27,6 +27,10 @@ comment. One difference from GitHub: `go`, `panel` and the package builds run on
 (`docker rmi iptv-os-ci` forces a rebuild). All logs of a run are
 kept in `~/.cache/iptv-os-ci/<date>-<commit>/` (the last 20 runs).
 
+The on-screen messages have a longer set of tests with real FFmpeg (about nine minutes, needs a quiet computer):
+`IPTV_CARD_LONG=1 go test -timeout 20m -run TestCard ./internal/engine/agent`. Run it after a change to
+`internal/engine/card` or the agent's `card*.go`; the `go` job runs the short set.
+
 The jobs run in two lanes (`go`, `pkg-amd64`, `pkg-arm64` | `panel`), because OrbStack's Linux machine
 has 12 GB and more Go builds at once get the compiler killed. `IPTVOS_CI_LANES=1` runs the jobs one after another,
 `IPTVOS_CI_GO_P` sets `go build -p` per job (default 6). The Go module and build caches, the npm cache and the

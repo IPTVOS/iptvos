@@ -65,6 +65,7 @@ func withTeletext(t *testing.T, in []byte) []byte {
 // track but the picture is the channel's, byte for byte, nothing missing and
 // nothing twice; the picture is there once from the card's first to its last.
 func TestCardTracks(t *testing.T) {
+	longCards(t)
 	for _, name := range []string{"h264 1080i25, mp2 and ac3", "hevc 720p50, ac3 and aac"} {
 		t.Run(name, func(t *testing.T) {
 			b, tracks := cardSource(t, name), 3
@@ -128,6 +129,7 @@ func TestCardTracks(t *testing.T) {
 // in the middle of a card gets all of it afterwards, in order, and the other
 // viewers of the same copy notice nothing.
 func TestCardSlowViewer(t *testing.T) {
+	longCards(t)
 	s := &switchSource{}
 	s.set(cardSource(t, "h264 720p"))
 	r := cardRigOf(t, ffxtest.Runner(t), s, channel.Config{}, 16, 1)
@@ -172,6 +174,7 @@ func TestCardSlowViewer(t *testing.T) {
 // may ever make. Those without room are told so, those the computer is too
 // slow for end early, and no viewer of any of the ten notices more than that.
 func TestCardsAtTheLimit(t *testing.T) {
+	longCards(t)
 	const channels = 10
 	s := &switchSource{}
 	s.set(cardSource(t, "h264 576p"))
@@ -231,6 +234,7 @@ func TestCardsAtTheLimit(t *testing.T) {
 // TestCardWithoutMain: the connection to Main is gone in the middle of a card.
 // It is shown to its end, and its answer is there when Main is back.
 func TestCardWithoutMain(t *testing.T) {
+	longCards(t)
 	s := &switchSource{}
 	s.set(cardSource(t, "h264 720p"))
 	r := cardRigOf(t, ffxtest.Runner(t), s, channel.Config{}, 16, 1)
@@ -292,6 +296,7 @@ func TestCardStop(t *testing.T) {
 // TestCardFaultsHLS: whatever happens to a card's FFmpeg, an HLS player gets
 // every segment, with the card or without, as fast as it must.
 func TestCardFaultsHLS(t *testing.T) {
+	longCards(t)
 	for name, do := range map[string]func(){
 		"FFmpeg dies":         func() { signalVariants(syscall.SIGKILL) },
 		"FFmpeg stands still": func() { signalVariants(syscall.SIGSTOP) },

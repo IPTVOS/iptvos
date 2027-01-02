@@ -214,6 +214,7 @@ func TestCardOverTheChannel(t *testing.T) {
 		return []string{"-b:v", "2000k", "-x265-params", "log-level=error:bframes=2:repeat-headers=1:scenecut=0" + gop}
 	}
 	t.Run("h264", func(t *testing.T) { cardOverTheChannel(t, 0, 0, "libx264", 720, h264...) })
+	longCards(t)
 	// viewers three seconds behind the channel's newest packets (the start buffer)
 	t.Run("h264-start-buffer", func(t *testing.T) { cardOverTheChannel(t, channel.StartAuto, 0, "libx264", 720, h264...) })
 	// pictures after a keyframe that are shown before it: those at the first
@@ -620,6 +621,9 @@ func TestCardBeforeTheChannel(t *testing.T) {
 		{"hevc on a small server", "libx265", "aac", "weak", 4, []string{"-x265-params", "log-level=error:repeat-headers=1"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.cores == 4 {
+				longCards(t)
+			}
 			ff := ffxtest.Runner(t)
 			srcFile := filepath.Join(t.TempDir(), "source.ts")
 			ffxtest.Source(t, ff, srcFile, 30, 1280, 720, tc.video, tc.audio, tc.enc...)

@@ -286,6 +286,15 @@ func (w way) decodes(t *testing.T, more ...string) {
 	}
 }
 
+// longCards skips what takes minutes or a quiet computer in all: the full
+// set runs with IPTV_CARD_LONG=1 (docs/ci.md) after a change to the cards.
+func longCards(t *testing.T) {
+	t.Helper()
+	if os.Getenv("IPTV_CARD_LONG") == "" {
+		t.Skip("set IPTV_CARD_LONG=1")
+	}
+}
+
 // TestCardFaults: something happens to a card's FFmpeg, or to the channel,
 // while viewers see the card.
 func TestCardFaults(t *testing.T) {
@@ -319,6 +328,11 @@ func TestCardFaults(t *testing.T) {
 		{"the channel stops", func(_ *testing.T, r *lbRig, _ *switchSource) { r.a.runningChannel("demo").Stop() }, "", 3 * time.Second},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			switch tc.name {
+			case "FFmpeg dies", "FFmpeg stands still", "the codec changes", "the source goes":
+			default:
+				longCards(t)
+			}
 			cardSource(t, "h264 576p")
 			cardSource(t, "hevc 720p")
 			s := &switchSource{}
@@ -357,6 +371,7 @@ func TestCardFaults(t *testing.T) {
 // TestCardSlowFromTheStart: a server too slow for the card from its first
 // picture on shows none, says so, and its viewers notice nothing.
 func TestCardSlowFromTheStart(t *testing.T) {
+	longCards(t)
 	s := &switchSource{}
 	s.set(cardSource(t, "h264 720p"))
 	r := cardRigOf(t, ffxtest.Runner(t), s, channel.Config{}, 16, 1)
