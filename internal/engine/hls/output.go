@@ -122,6 +122,7 @@ type Output struct {
 	keep      bool    // KeepFiles: the files outlive the output (an agent upgrade)
 	kept      *Window // the window when the output ended with keep
 	ready     chan struct{}
+	live      bool // caughtUp
 	done      chan struct{}
 }
 
@@ -236,12 +237,30 @@ func (o *Output) publish(tmp string, s Segment, full bool) error {
 	if s.Slate {
 		o.slateSegs++
 	}
+	o.readyLocked()
+	return nil
+}
+
+// readyLocked tells the waiting playlist requests that there is a segment,
+// once the segmenter has read what the channel held at its start: the first
+// playlist then lists all of it and not only its first segment. o.mu is held.
+func (o *Output) readyLocked() {
+	if !o.live || len(o.segs) == 0 {
+		return
+	}
 	select {
 	case <-o.ready:
 	default:
 		close(o.ready)
 	}
-	return nil
+}
+
+// caughtUp: the segmenter has read the channel's buffer to its end.
+func (o *Output) caughtUp() {
+	o.mu.Lock()
+	o.live = true
+	o.readyLocked()
+	o.mu.Unlock()
 }
 
 func (o *Output) setShift(v int64) {

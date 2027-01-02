@@ -2,7 +2,8 @@
 // start point (the PAT before a keyframe) to now, plus the GOP before it for
 // one window after each new start point, and longer while a reader that holds
 // its place is behind (Reader.Hold). Packets live in fixed pages that are reused, so
-// a running channel does not allocate per packet. One writer, many readers.
+// a running channel does not allocate per packet. With Prebuffer it also keeps
+// the seconds a new viewer gets at once. One writer, many readers.
 package buffer
 
 import (
@@ -49,7 +50,8 @@ type Buffer struct {
 	closed   bool
 	window   time.Duration
 	maxBytes int
-	holdMore bool // HoldUntilStart
+	holdMore bool          // HoldUntilStart
+	prebuf   time.Duration // Prebuffer
 
 	earlyLag   time.Duration // how far behind early readers began
 	earlyUntil time.Time     // until then a reader that far behind is not cut off
@@ -146,6 +148,27 @@ func (b *Buffer) keepBehind(keep int) int {
 	return keep
 }
 
+// Prebuffer has the buffer keep d of output behind the newest packet for the
+// viewers that begin there (NewReaderBehind), within the byte limit: what
+// does not fit is less. 0: nothing is kept for them. It may be changed while
+// the buffer runs.
+func (b *Buffer) Prebuffer(d time.Duration) {
+	b.mu.Lock()
+	b.prebuf = d
+	b.mu.Unlock()
+}
+
+// back is the start point for a reader that wants d of output at once: from
+// start point i back to the first one that is at least d old. Never before a
+// joint, and never to one older than twice d (5 s at least): where keyframes
+// are that rare the viewer would stay that far behind for good.
+func (b *Buffer) back(i int, d time.Duration, now time.Time) int {
+	for i > 0 && !b.starts[i].joint && now.Sub(b.starts[i].at) < d && now.Sub(b.starts[i-1].at) <= max(2*d, earlyBehind) {
+		i--
+	}
+	return i
+}
+
 // New returns a buffer that keeps the newest GOP, the GOP before it for
 // window after a new start point, and never more than maxBytes (plus one
 // page): a GOP larger than that loses its start point.
@@ -211,10 +234,14 @@ func (b *Buffer) evict() {
 	// the newest GOP, and the one before it while the newest is younger than
 	// the window: a reader up to that far behind is not cut off at a keyframe
 	keep := len(b.starts) - 1
-	if keep > 0 && b.now().Sub(b.starts[keep].at) <= b.window {
+	now := b.now()
+	if keep > 0 && now.Sub(b.starts[keep].at) <= b.window {
 		keep--
 	}
-	if now := b.now(); now.Before(b.earlyUntil) { // early readers that have not caught up yet
+	if b.prebuf > 0 { // where the next viewer begins
+		keep = min(keep, b.back(len(b.starts)-1, b.prebuf, now))
+	}
+	if now.Before(b.earlyUntil) { // early readers that have not caught up yet
 		for keep > 0 && now.Sub(b.starts[keep].at) < b.earlyLag {
 			keep--
 		}
@@ -432,6 +459,31 @@ func (b *Buffer) NewEarlyReader() (*Reader, bool) {
 		}
 	}
 	return &Reader{b: b, seq: at.seq}, true
+}
+
+// NewReaderBehind is NewReader for a player that starts and wants d of
+// output in hand before it plays: the reader begins at the newest start point
+// that is at least d old (back), so the player gets that much at once and
+// plays without waiting for its own buffer to fill at the speed of the
+// channel. It stays that far behind live. What the buffer does not hold
+// (Prebuffer, a channel that started just now) is less: it never waits.
+// Where a reader begins depends only on the buffer's content, so a player
+// that connects twice begins the second time where it would have been.
+func (b *Buffer) NewReaderBehind(d time.Duration) (*Reader, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	n := len(b.starts)
+	if n == 0 || b.closed {
+		return nil, false
+	}
+	return &Reader{b: b, seq: b.starts[b.back(n-1, d, b.now())].seq}, true
+}
+
+// Pending is how many packets the buffer holds that r has not read.
+func (r *Reader) Pending() int64 {
+	r.b.mu.Lock()
+	defer r.b.mu.Unlock()
+	return r.b.next - r.seq
 }
 
 // Read copies whole packets into dst (at least one packet must fit). It

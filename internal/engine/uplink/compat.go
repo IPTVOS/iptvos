@@ -96,6 +96,7 @@ import "time"
 // Channel.KeepRunning (an older agent starts the channel on demand). Main
 // asks only agents of 28 for these. ChannelState.Input: damaged packets of
 // the playing source (an agent that does not count them sends none).
+// Channel.StartBuffer (an older agent starts viewers at the newest keyframe).
 const ProtocolVersion = 28
 
 // SetLastContact carries the last contact with Main over an agent upgrade,

@@ -1,0 +1,188 @@
+package agent
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/channel"
+	"github.com/IPTVOS/iptvos/internal/engine/norm"
+	"github.com/IPTVOS/iptvos/internal/engine/source"
+	"github.com/IPTVOS/iptvos/internal/engine/ts"
+	"github.com/IPTVOS/iptvos/internal/engine/tstest"
+)
+
+// eachPicture reads MPEG-TS from r and hands every picture's DTS to each; it
+// ends when each returns false or the stream does.
+func eachPicture(r io.Reader, each func(dts int64) bool) {
+	pkt := make([]byte, ts.PacketSize)
+	for {
+		if _, err := io.ReadFull(r, pkt); err != nil {
+			return
+		}
+		if ts.PID(pkt) == norm.OutFirstPID && ts.PUSI(pkt) {
+			if _, dts, ok := ts.PESTimes(pkt); ok && !each(dts) {
+				return
+			}
+		}
+	}
+}
+
+// startRig keeps channels running with one viewer each, which knows the
+// newest picture: the live edge a new viewer's first picture is compared to.
+type startRig struct {
+	t    *testing.T
+	base string
+	live map[string]*atomic.Int64
+	held []io.Closer
+}
+
+func (g *startRig) close() {
+	for _, c := range g.held {
+		c.Close()
+	}
+}
+
+func (g *startRig) hold(id string) {
+	resp, err := http.Get(g.base + "/live/" + id + ".ts")
+	if err != nil || resp.StatusCode != http.StatusOK {
+		g.t.Fatalf("%s: %v", id, err)
+	}
+	g.held = append(g.held, resp.Body)
+	e := new(atomic.Int64)
+	g.live[id] = e
+	go eachPicture(resp.Body, func(dts int64) bool { e.Store(dts); return true })
+}
+
+// behind opens u and tells how far behind the live edge its first picture
+// is. The edge is read before the request, so a slow machine makes the
+// answer smaller, never larger.
+func (g *startRig) behind(id, query, userAgent string) time.Duration {
+	g.t.Helper()
+	edge := g.live[id].Load()
+	req, _ := http.NewRequest(http.MethodGet, g.base+"/live/"+id+".ts"+query, nil)
+	req.Header.Set("User-Agent", userAgent)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		g.t.Fatalf("%s: %v", id, err)
+	}
+	defer resp.Body.Close()
+	first := int64(-1)
+	eachPicture(resp.Body, func(dts int64) bool { first = dts; return false })
+	if first < 0 {
+		g.t.Fatalf("%s: no picture", id)
+	}
+	return time.Duration(ts.Diff(edge, first)) * time.Second / ts.ClockHz
+}
+
+// The start buffer: a new player of a running channel gets the seconds at
+// once; a line that passes the channel on, the players of the table on
+// Automatic and a channel with the setting off begin as before. A change of
+// the setting reaches the running channel without a restart.
+func TestStartBuffer(t *testing.T) {
+	srcs := map[string]string{}
+	conf := func(id string, sb int) channel.Config {
+		if srcs[id] == "" {
+			src := httptest.NewServer(tstest.Serve(&tstest.Gen{GOP: 12}, -1, 40*time.Millisecond))
+			t.Cleanup(src.Close)
+			srcs[id] = src.URL
+		}
+		return channel.Config{ID: id, Sources: []source.Spec{{URL: srcs[id]}}, Options: channel.Options{StartBuffer: sb}}
+	}
+	a := New(Config{BufferBudgetMB: 512, HLS: HLSConfig{Dir: t.TempDir()},
+		Channels: []channel.Config{conf("fixed", 2), conf("auto", channel.StartAuto), conf("off", 0), conf("hls", 5)}}, channel.Timing{}, nil)
+	defer a.Close()
+	srv := httptest.NewServer(a.Handler())
+	defer srv.Close()
+
+	g := &startRig{t: t, base: srv.URL, live: map[string]*atomic.Int64{}}
+	defer g.close()
+	// a cold channel gives its first keyframe as fast as ever: long before
+	// the 5 s of its start buffer could be there
+	start := time.Now()
+	for _, id := range []string{"hls", "fixed", "auto", "off"} {
+		g.hold(id)
+	}
+	for g.live["hls"].Load() == 0 {
+		if time.Since(start) > 3*time.Second {
+			t.Fatal("a cold channel with a start buffer of 5 s had no picture after 3 s")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(6 * time.Second) // the buffers fill
+
+	// the source has a keyframe every 0.48 s: as before a viewer begins 0.48
+	// to 0.96 s back, with 2 s 2 to 2.48 s, with Automatic 3 to 3.48 s
+	const player, much, little = "SomePlayer/1.0", 1700 * time.Millisecond, 1400 * time.Millisecond
+	for _, c := range []struct {
+		what, id, query, ua string
+		much                bool
+	}{
+		{"a player, 2 s", "fixed", "", player, true},
+		{"a player, automatic", "auto", "", player, true},
+		{"a player, off", "off", "", player, false},
+		{"a line that passes the channel on", "fixed", "?edge=1", player, false},
+		{"VLC, automatic", "auto", "", "VLC/3.0.20 LibVLC/3.0.20", false},
+		{"FFmpeg, automatic", "auto", "", "Lavf/60.16.100", false},
+		{"VLC, 2 s: a number is for everybody", "fixed", "", "VLC/3.0.20 LibVLC/3.0.20", true},
+	} {
+		d := g.behind(c.id, c.query, c.ua)
+		if c.much && d < much || !c.much && d > little || d > 4*time.Second {
+			t.Errorf("%s: begins %v behind live", c.what, d)
+		}
+	}
+	// twice in a row: the second start is not further behind than the first
+	if first, second := g.behind("fixed", "", player), g.behind("fixed", "", player); second > first+500*time.Millisecond {
+		t.Errorf("a second start begins %v behind live, the first %v", second, first)
+	}
+
+	// a new HLS output of the running channel has whole segments at once
+	resp, err := http.Get(srv.URL + "/live/hls/index.m3u8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if n := strings.Count(string(pl), "#EXTINF"); resp.StatusCode != http.StatusOK || n < 2 {
+		t.Errorf("the first playlist: status %d, %d segments\n%s", resp.StatusCode, n, pl)
+	}
+
+	// switched off while it runs: the same channel, the next viewer as before
+	a.mu.Lock()
+	was := a.running["fixed"]
+	a.mu.Unlock()
+	a.ApplyChannels([]channel.Config{conf("fixed", 0), conf("auto", channel.StartAuto), conf("off", 0), conf("hls", 5)})
+	a.mu.Lock()
+	is := a.running["fixed"]
+	a.mu.Unlock()
+	if is != was || was == nil {
+		t.Fatal("a change of the start buffer restarted the channel")
+	}
+	if d := g.behind("fixed", "", player); d > little {
+		t.Errorf("after switching it off: begins %v behind live", d)
+	}
+}
+
+func TestPlainStart(t *testing.T) {
+	for ua, want := range map[string]bool{
+		"VLC/3.0.20 LibVLC/3.0.20": true, "Lavf/60.16.100": true, "libmpv": true, "mpv 0.37": true,
+		"": false, "Mozilla/5.0 (Linux; Android 13) ExoPlayerLib/2.19": false, "AppleCoreMedia/1.0.0": false, "SomeBox 2.20": false,
+	} {
+		if plainStart(ua) != want {
+			t.Errorf("%q: %v", ua, !want)
+		}
+	}
+}
+
+func TestStartBufferIsNoOtherStream(t *testing.T) {
+	x := channel.Config{ID: "c", Sources: []source.Spec{{URL: "http://127.0.0.1/a"}}, Options: channel.Options{RestartOnEdit: true}}
+	y := x
+	y.StartBuffer = 5
+	if !sameStream(x, y) {
+		t.Error("another start buffer counts as another stream: Restart on Edit would cut the viewers")
+	}
+}
