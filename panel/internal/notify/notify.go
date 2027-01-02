@@ -226,6 +226,9 @@ func (s *Service) deliver(ctx context.Context, ev Event) {
 		if !c.Enabled || !slices.Contains(c.Events, ev.Type) {
 			continue
 		}
+		if len(ev.Only) > 0 && !slices.Contains(ev.Only, c.ID) {
+			continue
+		}
 		if c.Kind == "email" && emailDaily(ev) { // e-mail: once a day (daily.go)
 			continue
 		}
