@@ -144,6 +144,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /stb/api/login", h.stbLogin)
 	mux.HandleFunc("POST "+portalTokenPrefix+"/stb/api/login", h.stbLogin) // the per-line portal's sign-in
 	mux.HandleFunc("GET /stb/api/ping", h.stbPing)
+	mux.HandleFunc("POST /stb/api/command", h.stbCommandDone)
+	mux.HandleFunc("GET /stb/api/settings", h.stbSettings)
+	mux.HandleFunc("POST /stb/api/settings", h.stbSaveSettings)
 	h.registerPortal(mux) // the customer area's routes: package account
 	h.registerStalker(mux)
 	player.HandleFunc("GET /xmltv.php", h.xmltv)

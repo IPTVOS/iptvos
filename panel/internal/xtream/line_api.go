@@ -15,6 +15,7 @@ import (
 //	POST /api/line/reports    target (channel | movie | series | episode), id (XC stream / series id), reason, message
 //	POST /api/line/adult/unlock  pin                         check the adult PIN (web player lock)
 //	POST /api/line/adult/pin     pin (current, if set), new_pin
+//	GET  /api/line/search?q=&limit=                          channels, films and series by name (search.go)
 func (h *Handler) registerLineAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/line/adult/unlock", h.lineAuth(h.lineAdultUnlock))
 	mux.HandleFunc("POST /api/line/adult/pin", h.lineAuth(h.lineAdultPin))
@@ -22,6 +23,7 @@ func (h *Handler) registerLineAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/line/guide", h.lineAuth(h.lineGuide))
 	mux.HandleFunc("GET /api/line/progress", h.lineAuth(h.lineProgress))
 	mux.HandleFunc("POST /api/line/progress", h.lineAuth(h.lineSaveProgress))
+	mux.HandleFunc("GET /api/line/search", h.lineAuth(h.lineSearch)) // search.go
 }
 
 // lineAuth authenticates the line like player_api.php does.
