@@ -1126,9 +1126,14 @@ proxy and the worker rule (HTTPS in a worker). The panel sends such a source onl
   in a static manifest, read as one segment without its index. `BaseURL` at every level (the first of several),
   attributes inherited from Period to AdaptationSet to Representation, `Location` (the next reload goes there),
   redirects, `minimumUpdatePeriod`, `availabilityStartTime`, `timeShiftBufferDepth`,
-  `suggestedPresentationDelay`, `presentationTimeOffset`, several periods. Limits: 8 MB, 32 levels, 200 000
-  elements, 64 segments of a live list and 50 000 of a static one; a document type declaration (and with it every
-  entity of its own) is refused, nothing outside the document is ever fetched for the parser.
+  `suggestedPresentationDelay`, `presentationTimeOffset`, several periods. A document type declaration (and with
+  it every entity of its own) is refused, nothing outside the document is ever fetched for the parser.
+- **Limits**, so that no manifest costs a session or the source check more than some tens of megabytes: 8 MB,
+  32 levels, 200 000 elements, 1024 periods, 4096 representations, ids of 256 bytes, 8 KB for one segment's
+  address (after its template is filled in) and 4 MB for the addresses of one list. A live list is the newest 64
+  segments, built from the last period back; a static one has at most 50 000 segments over all its periods. The
+  manifest's own words in a reason are cut to 80 bytes. A live manifest is read again after its
+  `minimumUpdatePeriod`, but not more often than 0.8 segment durations or one second for every 512 KB of its size.
 - **Representation:** one per track, chosen at the start and kept for the session: the video with the highest
   `bandwidth`, or with `hls_max_bandwidth` (the source's existing field, bits/s) the highest at or below it, the
   lowest when every one is above; the audio with the highest bandwidth of the first AdaptationSet whose `Role` is
@@ -1136,25 +1141,50 @@ proxy and the worker rule (HTTPS in a worker). The panel sends such a source onl
   the same `id` and bandwidth, else one with the same bandwidth and language, else the choice is made anew.
   Trick-mode sets, subtitles, thumbnails and further audio are not read.
 - **Clock:** a `SegmentTemplate` with a duration only lists nothing, so the segments are the ones whose end has
-  passed by the source's clock: `UTCTiming` (`direct`, `http-head`, `http-iso`, `http-xsdate`; asked once a
-  session), else the `Date` of the manifest's answer when it is more than 2 s from ours. A manifest without
-  `minimumUpdatePeriod` that is counted by the clock is not asked again (only when a segment answers 401 or 403).
+  passed by the source's clock: `UTCTiming` (`direct`, `http-head`, `http-iso`, `http-xsdate`), else the `Date` of
+  the manifest's answer when it is more than 2 s from ours. The time servers are asked once a session: the first
+  three entries, all within 3 s, with the user agent and nothing else of the source's; the start waits for them
+  only when the list depends on the clock. A manifest without `minimumUpdatePeriod` that is counted by the clock
+  is asked again only when a segment it counted is not there (the presentation may have ended) or answers 401 or
+  403.
+- **Cookie and headers:** the source's cookie, its `Authorization` and the operator's other headers go to the host
+  of the channel's address, its subdomains and the hosts a redirect from there leads to. Any other host the
+  manifest names (`BaseURL`, `Location`, absolute segment addresses) gets the user agent and the referer only. A
+  provider whose segments need the cookie on another host is not read (HLS sessions are unchanged: they send the
+  headers to every host of the playlist).
+- **Connections:** a session of a playlist (HLS and DASH) keeps its connections to itself and closes them when it
+  ends, so none stays open at the source after a stop (a provider counts them).
 - **Start and delay behind live:** the session starts three segments before the newest one (`hlsLiveSegments`, as
   HLS), or `suggestedPresentationDelay` back when that is more, at most 30 s; a channel with **live edge** set one
   segment back. So the picture is three segment durations behind the source's newest segment (6 s with 2 s
-  segments), plus the second of lead the pacer keeps.
+  segments), plus the second of lead the pacer keeps. A stream that has just begun and has fewer segments than
+  that is waited for until it has them (at most 12 s), so the session does not run at the edge without a reserve.
 - **Times:** each representation's `presentationTimeOffset` and its period's `start` are applied to the times of
-  its samples, so picture and sound meet whatever timeline each one counts on. A new period is a joint; a period
-  with other kinds of tracks than the session started with ends the session (the next one reads what is there).
-- **Errors:** a live segment is read whole before any of it goes on. No byte for half a segment's duration (1 to
-  4 s): the request is replaced, twice at most. 404 or 410 at the live edge: the segment is not written yet and is
+  its samples, so picture and sound meet whatever timeline each one counts on. A period with an `id` keeps the
+  start it was first seen with (a packager that moves the start of its one period along with the window, while
+  its samples' times go on, does not move the times). A new period is a joint, and the program map after it is
+  made anew from both tracks, so a period with other codecs never shares a map with the one before; a period with
+  other kinds of tracks than the session started with ends the session (the next one reads what is there).
+- **End:** a live presentation whose manifest becomes `static` has ended. The session plays what was queued and
+  really written and ends with the kind `ended`, which the channel counts as a failure of the source and answers
+  with the next source at once. For 12 hours, or until the manifest is live again, further sessions of the source
+  end the same way without sending anything (what the manifest names then is a recording). A manifest that is
+  `static` from the first session on is played from its beginning to its end, each time. A session that takes up
+  a source again continues after the segment that played last for as long as sessions keep asking (10 minutes
+  after the last one), so a source that stood still sends nothing twice.
+- **Errors:** a live segment is read whole before any of it goes on. No byte for half a segment's duration (1 to 4
+  s): the request is replaced, twice at most. 404 or 410 at the live edge: the segment is not written yet and is
   asked again for a segment's duration (at least 2 s); then it is left out (a joint), and the third one in a row
   ends the session as a stall with the status. Where the clock counts the segments the wait becomes the clock's
-  distance (at most 30 s), which shrinks again by a hundredth of a segment with every segment that was there at
-  once. 401 or 403 on a segment: the manifest is asked again at the channel's own address, once per segment and at
-  most every 10 s, and the segment is found again by what names it (period and time or index), as HLS finds its
-  by number. A manifest with a timeline or list that names no new segment in two reloads is a stall; a hole in a
-  timeline is a joint; an older copy of the manifest keeps the numbers its segments had; numbers never go back.
+  distance (at most 30 s; it grows by the wait or by half of itself, whichever is more, is kept for the next
+  sessions of the source for 30 minutes, and shrinks again by a hundredth of a segment with every segment that was
+  there at once). 401 or 403 on a segment: the manifest is asked again at the channel's own address, once per
+  segment and at most every 10 s, and the segment is found again by what names it (period and time or index), as HLS
+  finds its by number. A manifest with a timeline or list that names no new segment in two reloads is a stall; a
+  session of any playlist (HLS too) in which nothing was asked of the source and nothing sent on for 25 s, or twice
+  the stall time, ends as a stall; a list that says the source ended always ends the session, whatever it adds; a
+  hole in a timeline is a joint; an older copy of the manifest keeps the numbers its segments had; numbers never go
+  back.
 - **Refused, with the reason in the channel's status and the source check:** any `ContentProtection` (CENC,
   ClearKey, every DRM; no key is ever asked for); WebM and codecs other than H.264, HEVC, AAC, MP3, AC-3, E-AC-3;
   a live stream that names one file per quality (`SegmentBase`); a static presentation of more than 50 000
@@ -1183,10 +1213,19 @@ repeated, no stop, picture and sound within 50 ms throughout, 60 joints in the p
 the picture 4 to 5 s behind the source's clock at the end (2 s segments). First picture on the same machine, best
 of five: 2.0 to 2.4 ms after the session's start for DASH, 2.0 ms for an HLS master playlist with an audio rendition
 over the same segments (`TestDASHFirstPicture` fails above 100 ms more). `FuzzMPD` runs the parser, the segment
-lists and the numbering. Not verified: real providers' and
-packagers' manifests, FFmpeg-made DASH (no FFmpeg on the build machine for this work), HEVC and AC-3 in DASH
-(the remux code is the HLS reader's, verified there), `SegmentList` and single-file presentations beyond unit
-tests, manifests of several megabytes.
+lists and the numbering, `FuzzMPDSession` the list of a session over all periods. `dash_hard_test.go`: the end of a
+live presentation and the sessions after it, a source that stands still, manifests made to cost memory, the time
+servers' and another host's headers, segments 9 and 13 s late, connections left after a stop (HLS and DASH), a
+period whose start moves, the reload floor.
+
+**Not tested:**
+
+- manifests of real providers and of packagers other than the test source's;
+- HEVC, AC-3 and E-AC-3 in DASH by a test in this repository (the remux code is the HLS reader's, tested there);
+- a period with other codecs than the one before, by a test in this repository;
+- `SegmentList` and single-file presentations beyond unit tests;
+- manifests of several megabytes against a real source;
+- a presentation that ends and begins again under the same address within 12 hours with a `static` manifest.
 
 ## Damaged sources (`internal/engine/ts/align.go`, `source/counters.go`, `channel/input.go`)
 
