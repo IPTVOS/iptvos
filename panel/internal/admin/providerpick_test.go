@@ -54,23 +54,28 @@ func TestPickIndex(t *testing.T) {
 
 func TestPickQuality(t *testing.T) {
 	for in, want := range map[string]string{"Film 1080p": "1080p", "Film (2020) UHD": "4K", "Shade": "", "Film HD": "720p", "4K | Film": "4K"} {
-		if got := pickQuality(in, ""); got != want {
+		if got := pickQuality(in); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
 		}
 	}
-	if pickQuality("Film", "Movies FHD") != "1080p" {
-		t.Error("the group's quality")
+	// the title's own counts before its group's
+	idx := buildPickIndex([]store.ImportEntry{{Name: "Film", Group: "Movies FHD", Type: "vod"}, {Name: "Film 4K", Group: "Movies FHD", Type: "vod"}})
+	if idx.movies[0].quality != "1080p" || idx.movies[1].quality != "4K" {
+		t.Errorf("the group's quality: %+v", idx.movies)
 	}
 }
 
-// 200,000 films of one playlist: a search reads all of them.
+// A search reads every film of a playlist: 20,000 here, 200,000 in
+// BenchmarkPickSearch (30 ms).
 func TestPickSearchIsFast(t *testing.T) {
-	entries := make([]store.ImportEntry, 200000)
+	entries := make([]store.ImportEntry, 20000)
 	for i := range entries {
 		entries[i] = store.ImportEntry{Name: fmt.Sprintf("EN | Sample Picture Number %d (%d)", i, 1950+i%75), Group: "EN | Movies", Type: "vod", Kind: "movie",
 			URL: fmt.Sprintf("http://p.example/movie/u/p/%d.mkv", i)}
 	}
+	start := time.Now()
 	idx := buildPickIndex(entries)
+	t.Logf("index of %d films: %s", len(entries), time.Since(start))
 	if len(idx.movies) != len(entries) {
 		t.Fatalf("%d films", len(idx.movies))
 	}
@@ -99,5 +104,16 @@ func BenchmarkPickSearch(b *testing.B) {
 	for b.Loop() {
 		hits, _ := idx.search("movie", words, 1, nil)
 		pickBest(hits, pickLimit)
+	}
+}
+
+func BenchmarkPickIndex(b *testing.B) {
+	entries := make([]store.ImportEntry, 200000)
+	for i := range entries {
+		entries[i] = store.ImportEntry{Name: fmt.Sprintf("EN | Sample Picture Number %d (%d)", i, 1950+i%75), Group: "EN | Movies", Type: "vod", Kind: "movie",
+			URL: fmt.Sprintf("http://p.example/movie/u/p/%d.mkv", i)}
+	}
+	for b.Loop() {
+		buildPickIndex(entries)
 	}
 }

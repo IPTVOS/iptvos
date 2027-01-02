@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"cmp"
 	"context"
 	"hash/maphash"
 	"net/http"
@@ -52,6 +53,9 @@ type pickTitle struct {
 	seasons  int
 }
 
+// pickGroup is what the name of a playlist group says of its titles.
+type pickGroup struct{ language, quality string }
+
 // pickIndex is what can be picked from one playlist.
 type pickIndex struct {
 	movies, series []pickTitle
@@ -59,23 +63,21 @@ type pickIndex struct {
 
 var pickQualityRe = regexp.MustCompile(`(?i)(?:^|[^\pL\pN])(4k|uhd|2160p|1080p|fhd|720p|hd|sd|480p)(?:[^\pL\pN]|$)`)
 
-// pickQuality is the quality a playlist name or group says ("" = nothing).
-func pickQuality(name, group string) string {
-	for _, s := range [2]string{name, group} {
-		if m := pickQualityRe.FindStringSubmatch(s); m != nil {
-			switch q := strings.ToLower(m[1]); q {
-			case "4k", "uhd", "2160p":
-				return "4K"
-			case "1080p", "fhd":
-				return "1080p"
-			case "720p", "hd":
-				return "720p"
-			default:
-				return "SD"
-			}
-		}
+// pickQuality is the quality a playlist name or a group says ("" = nothing).
+func pickQuality(name string) string {
+	m := pickQualityRe.FindStringSubmatch(name)
+	if m == nil {
+		return ""
 	}
-	return ""
+	switch strings.ToLower(m[1]) {
+	case "4k", "uhd", "2160p":
+		return "4K"
+	case "1080p", "fhd":
+		return "1080p"
+	case "720p", "hd":
+		return "720p"
+	}
+	return "SD"
 }
 
 func pickKey(s string) string { return strconv.FormatUint(shortHash(s), 36) }
@@ -83,6 +85,14 @@ func pickKey(s string) string { return strconv.FormatUint(shortHash(s), 36) }
 // buildPickIndex reads a playlist's VOD entries as films and series, the way
 // the import tells them apart (seriesEpisode).
 func buildPickIndex(entries []store.ImportEntry) *pickIndex {
+	groups := map[string]pickGroup{} // a group's name is read once
+	for i := range entries {
+		if e := &entries[i]; e.Type == "vod" {
+			if _, ok := groups[e.Group]; !ok {
+				groups[e.Group] = pickGroup{vodparse.ShortLanguage(vodparse.GroupLanguage(e.Group)), pickQuality(e.Group)}
+			}
+		}
+	}
 	idx := &pickIndex{}
 	seriesAt := map[string]int{}
 	seasons := map[int]map[int]bool{}
@@ -91,6 +101,7 @@ func buildPickIndex(entries []store.ImportEntry) *pickIndex {
 		if e.Type != "vod" {
 			continue
 		}
+		g := groups[e.Group]
 		if ep, ok := seriesEpisode(*e, e.Name); ok {
 			k := e.Group + "\x00" + store.RemoteKey(ep.Show, ep.Year)
 			at, seen := seriesAt[k]
@@ -99,7 +110,7 @@ func buildPickIndex(entries []store.ImportEntry) *pickIndex {
 				seriesAt[k] = at
 				seasons[at] = map[int]bool{}
 				idx.series = append(idx.series, pickTitle{key: pickKey("s" + k), title: ep.Show, year: ep.Year, group: e.Group,
-					language: vodparse.ShortLanguage(vodparse.GroupLanguage(e.Group)), quality: pickQuality(e.Name, e.Group)})
+					language: g.language, quality: cmp.Or(pickQuality(e.Name), g.quality)})
 			}
 			t := &idx.series[at]
 			if t.poster == "" && validLogo(e.Logo) {
@@ -110,8 +121,8 @@ func buildPickIndex(entries []store.ImportEntry) *pickIndex {
 			continue
 		}
 		title, year := vodparse.MovieName(e.Name)
-		t := pickTitle{key: pickKey("m" + e.URL), title: title, year: year, group: e.Group, language: vodparse.ShortLanguage(vodparse.GroupLanguage(e.Group)),
-			quality: pickQuality(e.Name, e.Group), entries: []int32{int32(i)}}
+		t := pickTitle{key: pickKey("m" + e.URL), title: title, year: year, group: e.Group, language: g.language,
+			quality: cmp.Or(pickQuality(e.Name), g.quality), entries: []int32{int32(i)}}
 		if validLogo(e.Logo) {
 			t.poster = e.Logo
 		}
