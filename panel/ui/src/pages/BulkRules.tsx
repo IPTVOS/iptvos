@@ -3,6 +3,7 @@ import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { Alert, Button, Field, Modal, Textarea } from '../components/ui';
 import { CountryPicker, LEAVE, LeaveSelect, OptionGroup, PreviewNote, listOf, usePreview } from './LineRules';
+import { BulkDeliveryGroup, bulkDeliveryRules, bulkDeliveryStart } from './LineDelivery';
 
 // The access rules of many lines at once (the line list and Mass edit ›
 // Restrict access): countries, apps, addresses, the ISP lock and the VPN
@@ -29,6 +30,7 @@ export function BulkRulesDialog({ ids, busy, onClose, onApply }: {
   const [ips, setIps] = useState('');
   const [isp, setIsp] = useState<'' | 'on' | 'off' | 'reset'>(LEAVE);
   const [vpn, setVpn] = useState<'' | 'on' | 'off'>(LEAVE);
+  const [delivery, setDelivery] = useState(bulkDeliveryStart); // the team's
 
   const rules = useMemo(() => {
     const list = (mode: ListMode, v: string[]) => (mode === 'any' ? [] : mode === 'set' && v.length > 0 ? v : undefined);
@@ -40,8 +42,9 @@ export function BulkRulesDialog({ ids, busy, onClose, onApply }: {
     if (isp === 'on' || isp === 'off') out.isp_lock = isp === 'on';
     if (isp === 'reset') out.reset_isp = true;
     if (vpn) out.allow_vpn = vpn === 'on';
+    if (isStaff) Object.assign(out, bulkDeliveryRules(delivery));
     return out;
-  }, [countryMode, countries, uaMode, uas, ipMode, ips, isp, vpn]);
+  }, [countryMode, countries, uaMode, uas, ipMode, ips, isp, vpn, isStaff, delivery]);
   const touched = Object.keys(rules).length > 0;
   const body = useMemo(() => (touched ? { ids: selected, action: 'rules', rules } : null), [touched, selected, rules]);
   const { pre, error } = usePreview<Preview>('/api/admin/lines/bulk/preview', body);
@@ -90,6 +93,7 @@ export function BulkRulesDialog({ ids, busy, onClose, onApply }: {
             </Field>
           )}
         </OptionGroup>
+        {isStaff && <BulkDeliveryGroup value={delivery} onChange={setDelivery} />}
 
         {!touched && <p className="text-[13px] text-muted">{t('admin.rules_untouched')}</p>}
         {touched && !pre && !error && <p className="text-[13px] text-muted" role="status">{t('admin.rules_counting')}</p>}

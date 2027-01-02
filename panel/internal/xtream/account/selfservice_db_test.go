@@ -367,11 +367,11 @@ func TestSelfLanguage(t *testing.T) {
 		t.Fatalf("from the provider: %d %s, the line has %q", w.Code, w.Body, lang())
 	}
 	// on record, with who and what
+	// (the two changes are written on their own, in any order)
 	var details string
-	for i := 0; i < 50 && details == ""; i++ {
+	for i := 0; i < 50 && !strings.Contains(details, `"to": "en-US"`); i++ {
 		time.Sleep(20 * time.Millisecond)
-		_ = p.pool.QueryRow(ctx, `SELECT details::text FROM audit_log WHERE action = 'lines.vod_language' AND target_id = $1 AND role = 'customer' AND actor = $2
-			ORDER BY id LIMIT 1`, strconv.FormatInt(p.u.ID, 10), "line:"+p.u.Username).Scan(&details)
+		_ = p.pool.QueryRow(ctx, `SELECT coalesce(string_agg(details::text, ' '), '') FROM audit_log WHERE action = 'lines.vod_language' AND target_id = $1 AND role = 'customer' AND actor = $2`, strconv.FormatInt(p.u.ID, 10), "line:"+p.u.Username).Scan(&details)
 	}
 	if !strings.Contains(details, `"to": "en-US"`) {
 		t.Errorf("audit entry: %q", details)

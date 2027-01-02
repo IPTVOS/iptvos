@@ -86,7 +86,7 @@ export function ApplyRulesModal({ pkg, onClose }: { pkg: Package; onClose: () =>
   };
   const p = pre.data;
   return (
-    <Modal open onClose={onClose} onSubmit={() => { void apply(); }} title={t('admin.pkg_rules_apply_title', { name: pkg.name })} description={t('admin.pkg_rules_apply_desc')}
+    <Modal open onClose={onClose} onSubmit={() => { void apply(); }} title={t('admin.pkg_rules_apply_title', { name: pkg.name })} description={`${t('admin.pkg_rules_apply_desc')} ${t('admin.ld_apply_also')}`}
       footer={<><Button onClick={onClose}>{t('admin.cancel')}</Button>
         <Button type="submit" variant="primary" loading={busy} disabled={!p || p.change === 0}>{t('admin.bulk_apply', { n: p?.change ?? 0 })}</Button></>}>
       <div className="space-y-4">

@@ -134,6 +134,7 @@ func (e *Engine) vodPlayURL(ctx context.Context, lineID int64, maxConn int, ip s
 	if playscheme.IsProbe(ctx) {
 		e.tokens[len(e.tokens)-1].probe = true
 	} else {
+		e.placed(lineAt{ln, addr}, now)
 		e.replaceSessions(old, now)
 	}
 	return base + "/vod/" + strconv.FormatUint(num, 10) + file + "?t=" + url.QueryEscape(tok), false, true, nil

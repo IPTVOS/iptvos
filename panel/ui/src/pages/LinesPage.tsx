@@ -30,6 +30,8 @@ import { LANGUAGES } from '../lib/languages';
 import { StbDevicesSection, StbDeviceList } from './StbDevices';
 import { BoxActionsModal } from './BoxMessages';
 import { LineConnections } from './StreamViewers';
+import { DeliveryFields, deliveryBody, deliveryOf, deliveryPatch, deliveryRuleNames, sameDelivery } from './LineDelivery';
+import { AccessTextBox } from './AccessText';
 import { LineBouquetOrder } from '../components/LineBouquetOrder';
 import { CountryPicker, sameList } from './LineRules';
 import { ConvertLineModal, canConvert } from './LineConvert';
@@ -361,6 +363,7 @@ function AccessDrawer({ id, line, onClose }: { id: number; line?: User; onClose:
       footer={<Button variant="primary" onClick={onClose}>{t('admin.done')}</Button>}>
       {access.isLoading && <div className="space-y-3"><Skeleton className="h-4 w-32" /><Skeleton className="h-10" /><Skeleton className="h-10" /><Skeleton className="h-10 w-2/3" /></div>}
       {access.isError && <Alert tone="danger">{access.error.message}</Alert>}
+      {a?.text && <AccessTextBox text={a.text} />}
       {a && a.kind === 'mag' && <MagAccess id={id} access={a} />}
       {a && a.kind !== 'mag' && a.password_hidden && <>
         <Alert tone="info" title={t('admin.password_hidden_title')}>{t('admin.password_hidden_desc')}</Alert>
@@ -622,6 +625,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
   const [resetIsp, setResetIsp] = useState(false);
   const [allowVpn, setAllowVpn] = useState(line?.allow_vpn ?? false);
   const [playScheme, setPlayScheme] = useState<PlayScheme>(line?.play_scheme ?? 'auto');
+  const [delivery, setDelivery] = useState(() => deliveryOf(line)); // the team's: how the line is served
   const [showLimits, setShowLimits] = useState(!!(line?.allowed_ips?.length || line?.allowed_countries?.length || line?.allowed_uas?.length));
   const [showOrder, setShowOrder] = useState(false);
   const limitCount = [ips.trim(), countries.length, !mag && uas.trim()].filter(Boolean).length;
@@ -629,7 +633,9 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
   const [error, setError] = useState<string | null>(null);
   // the rules the line has from its package (not set on the line itself), by their names in this card
   const fromPackage = (line?.package_rules ?? []).filter((r) => !(mag && r === 'apps') && (isStaff || r !== 'vpn'))
+    .filter((r) => !deliveryRuleNames[r])
     .map((r) => t(({ countries: 'admin.restrict_countries', apps: 'admin.restrict_uas', isp_lock: 'admin.isp_lock', vpn: 'admin.allow_vpn' } as Record<string, string>)[r] ?? r));
+  const deliveryFromPackage = (line?.package_rules ?? []).filter((r) => deliveryRuleNames[r]).map((r) => t(deliveryRuleNames[r]));
 
   // the line's own time while its date is not changed, else the end of the chosen day
   const expAt = line && exp === dateField(line.exp_date) ? line.exp_date : exp ? endOfDay(exp) : null;
@@ -645,9 +651,11 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
     setUas(pkgUas.join('\n'));
     setIspLock(pkg.isp_lock ?? false);
     setAllowVpn(pkg.allow_vpn ?? false);
+    setDelivery(deliveryOf(pkg));
     if (pkgCountries.length > 0 || pkgUas.length > 0) setShowLimits(true);
   }, [edit, pkg, rulesOf, pkgCountries, pkgUas]);
-  const rulesEntered = !sameList(countries, pkgCountries) || (!mag && !sameList(listOf(uas), pkgUas)) || ispLock !== (pkg?.isp_lock ?? false) || (isStaff && allowVpn !== (pkg?.allow_vpn ?? false));
+  const rulesEntered = !sameList(countries, pkgCountries) || (!mag && !sameList(listOf(uas), pkgUas)) || ispLock !== (pkg?.isp_lock ?? false) || (isStaff && allowVpn !== (pkg?.allow_vpn ?? false))
+    || (isStaff && !sameDelivery(delivery, deliveryOf(pkg)));
   // A reseller chooses among the bouquets of the line's package (new line: the chosen package; edit: the line's own):
   // all ticked on a new line, the line's own on edit (all when it has none of them, i.e. sees everything).
   const bqPkg = isStaff ? undefined : edit ? (packages.data ?? []).find((p) => p.id === line?.package_id) : pkg;
@@ -684,6 +692,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
       allowed_ips: listOf(ips), allowed_countries: countries, allowed_uas: mag ? line.allowed_uas ?? [] : listOf(uas), isp_lock: ispLock, allow_vpn: isStaff ? allowVpn : line.allow_vpn, play_scheme: playScheme, parent_pin: parentPin,
       ...(isStaff ? { admin_notes: adminNotes.trim(), vod_mode: vodMode, max_connections: mag ? line.max_connections : maxConn, exp, is_trial: trial, bouquet_ids: bouquetIds, owner: ownerKey } : {}),
     }));
+    if (isStaff) Object.assign(patch, deliveryPatch(line, delivery));
     if (password && !mag) patch.password = password;
     if (resetIsp) patch.reset_isp = true;
     if (adultPin) patch.adult_pin = adultPin;
@@ -731,6 +740,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
       if (isStaff) {
         if (adminNotes.trim()) body.admin_notes = adminNotes.trim();
         if (vodMode !== 'auto') body.vod_mode = vodMode;
+        if (pkg || !sameDelivery(delivery, deliveryOf())) Object.assign(body, deliveryBody(delivery)); // with a package as the form shows them, like the access rules
         Object.assign(body, { max_connections: mag ? 1 : maxConn, is_trial: trial, bouquet_ids: bouquetIds, exp_date: exp ? endOfDay(exp) : null }, ownerInput(ownerKey));
       }
     }
@@ -1009,6 +1019,12 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
           )}
         </Field>
       </CardBody></Card>
+      {isStaff && (
+        <Card><CardHeader title={t('admin.ld_title')} description={t('admin.ld_sub')} /><CardBody className="space-y-4">
+          {edit && !!line?.package_id && deliveryFromPackage.length > 0 && <p className="text-[13px] text-muted">{t('admin.line_rules_from_package', { rules: deliveryFromPackage.join(', ') })}</p>}
+          <DeliveryFields value={delivery} onChange={setDelivery} mag={mag} />
+        </CardBody></Card>
+      )}
 
       </div>
       </div>

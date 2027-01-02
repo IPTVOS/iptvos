@@ -13,6 +13,7 @@ import {
 } from '../components/ui';
 import { bouquetHint } from '../lib/bouquets';
 import { ApplyRulesModal, PackageRuleFields, packageRules, packageRulesBody } from './LineRules';
+import { DeliveryFields, deliveryBody, deliveryOf } from './LineDelivery';
 
 /** Create or edit a line package on its own page: /packages/new and /packages/:id. */
 export function PackageEditPage() {
@@ -72,9 +73,10 @@ function PackageForm({ pkg, currency, onClose }: { pkg?: Package; currency: stri
   const [firstOnly, setFirstOnly] = useState(pkg?.first_only ?? false);
   const [renewOnly, setRenewOnly] = useState(pkg?.renew_only ?? false);
   const [rules, setRules] = useState(() => packageRules(pkg));
+  const [delivery, setDelivery] = useState(() => deliveryOf(pkg));
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState('');
-  const form = JSON.stringify([rules, kind, enabled, name, days, unit, hours, conn, credits, bouquetIds, inShop, price, prices, minPrices, shopCat, featured, features, extraPrice, extraMax, translations, badge, tagline, compare, firstOnly, renewOnly]);
+  const form = JSON.stringify([rules, delivery, kind, enabled, name, days, unit, hours, conn, credits, bouquetIds, inShop, price, prices, minPrices, shopCat, featured, features, extraPrice, extraMax, translations, badge, tagline, compare, firstOnly, renewOnly]);
   const [initial] = useState(form);
   const dirty = form !== initial;
   const leave = useLeaveGuard(dirty);
@@ -117,7 +119,7 @@ function PackageForm({ pkg, currency, onClose }: { pkg?: Package; currency: stri
           extra_conn_cents: extraMax > 0 ? extraCents : 0, extra_conn_max: extraCents > 0 ? extraMax : 0, translations,
           badge: badge.trim(), tagline: tagline.trim(), compare_cents: compareCents, first_only: inShop && firstOnly, renew_only: inShop && renewOnly,
         };
-      await save.mutateAsync({ id: pkg?.id, body: { ...base, ...shop, ...packageRulesBody(rules) } });
+      await save.mutateAsync({ id: pkg?.id, body: { ...base, ...shop, ...packageRulesBody(rules), ...deliveryBody(delivery) } });
       leave(onClose);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -248,6 +250,7 @@ function PackageForm({ pkg, currency, onClose }: { pkg?: Package; currency: stri
             <CardHeader icon={<ShieldCheck />} title={t('admin.pkg_rules_title')} description={t('admin.pkg_rules_sub')} />
             <CardBody className="space-y-4">
               <PackageRuleFields value={rules} onChange={setRules} />
+              <DeliveryFields value={delivery} onChange={setDelivery} mag={rules.kinds === 'all' ? undefined : rules.kinds === 'mag'} />
               {pkg && (
                 <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
                   <p className="min-w-0 flex-1 text-[13px] text-text-2">{dirty ? t('admin.pkg_rules_save_first') : t('admin.pkg_rules_keep')}</p>

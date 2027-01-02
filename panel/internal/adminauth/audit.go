@@ -32,6 +32,7 @@ var auditSkip = map[string]bool{
 	// the Cloudflare check changes nothing; a change it offers is recorded by
 	// its handler, with the zone and the old and new value
 	"origin.cloudflare": true, "origin.cloudflare_fix": true,
+	"access_text.preview": true, // the text as typed, filled in for an invented line
 }
 
 // auditByMethod are resources below another one's path that are made,
