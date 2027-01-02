@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 //	                                          expires_at, taken_at, taken_by, done_at, old_at, state}]}
 //	POST /api/admin/lines/{id}/box-commands   {kind: reload | restart | channel, stream_id (channel: a channel of the line)}
 //	POST /api/admin/lines/bulk                {ids, action: "box_command", command, stream_id}; lines without a box: no_box
+//	GET  /api/admin/lines/{id}/box-channels   ?q=: the channels the line's box can be sent to, [{id, name}] (up to lineChannelChoices)
 //
 // A command waits store.BoxCommandWait for the box to ask (boxes ask about once
 // a minute), is handed out once and then is over: a box that is switched on
@@ -33,6 +35,8 @@ const (
 	lineCommandsPerHour   = 120 // per sender; a mass action counts as one
 	lineCommandsPerSecond = 10  // of a mass action, so that the boxes do not all come back at once
 )
+
+const lineChannelChoices = 30
 
 const errNoBoxCommand = "error.line_no_box_command"
 
@@ -204,4 +208,32 @@ func (h *Handler) bulkCommand(w http.ResponseWriter, r *http.Request, b *bulkIn)
 	}
 	res.Failed = failed
 	return res, true
+}
+
+// lineBoxChannels lists the channels a box of the line can be told to open:
+// the line's own, without the adult ones, by a part of the name.
+func (h *Handler) lineBoxChannels(w http.ResponseWriter, r *http.Request) {
+	u, _, ok := h.scopedLine(w, r)
+	if !ok {
+		return
+	}
+	streams, err := h.st.StreamsForUser(r.Context(), u.ID, "live")
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	type choice struct {
+		ID   int64  `json:"id"`
+		Name string `json:"name"`
+	}
+	q, out := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q"))), []choice{}
+	for _, s := range streams {
+		if len(out) == lineChannelChoices {
+			break
+		}
+		if !s.IsAdult && strings.Contains(strings.ToLower(s.Name), q) {
+			out = append(out, choice{s.ID, s.Name})
+		}
+	}
+	httpx.JSON(w, http.StatusOK, out)
 }

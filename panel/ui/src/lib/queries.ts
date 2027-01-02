@@ -1165,6 +1165,25 @@ export function useSendBoxMessage() {
   const invalidate = useInvalidate('box-messages', 'audit');
   return useMutation({ mutationFn: ({ id, ...body }: { id: number; text: string; days: number }) => api<BoxMessage>('POST', `/api/admin/lines/${id}/messages`, body), onSuccess: invalidate });
 }
+/** A command sent to the set-top box of a line; too_old: the box cannot do it, or its portal page knows no commands. */
+export interface BoxCommand {
+  id: number; kind: 'reload' | 'restart' | 'channel'; stream_id: number | null; label: string; sent_by: string; created_at: string; not_before: string;
+  expires_at: string; taken_at: string | null; taken_by: string; done_at: string | null; old_at: string | null;
+  state: 'waiting' | 'sent' | 'confirmed' | 'offline' | 'too_old';
+}
+export const useBoxCommands = (id: number) =>
+  useQuery({ queryKey: ['box-commands', id], queryFn: () => api<{ online: boolean; commands: BoxCommand[] }>('GET', `/api/admin/lines/${id}/box-commands`), refetchInterval: 15_000 });
+export function useSendBoxCommand() {
+  const invalidate = useInvalidate('box-commands', 'audit');
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: number; kind: BoxCommand['kind']; stream_id?: number }) => api<{ online: boolean; command: BoxCommand }>('POST', `/api/admin/lines/${id}/box-commands`, body),
+    onSuccess: invalidate,
+  });
+}
+/** A channel the box of a line can be told to open. */
+export interface BoxChannel { id: number; name: string }
+export const searchBoxChannels = (line: number) => (q: string) =>
+  api<BoxChannel[]>('GET', `/api/admin/lines/${line}/box-channels?q=${encodeURIComponent(q)}`);
 export const useLineIPs = (id: number | null) =>
   useQuery({ queryKey: ['line-ips', id], queryFn: () => api<{ ips: LineIP[]; denials: Denial[]; day_ips: number; day_countries: number; max_ips: number; max_countries: number }>('GET', `/api/admin/lines/${id}/ips`), enabled: !!id });
 
@@ -1262,7 +1281,7 @@ export type BulkResult = {
   ok: number; failed: { id: number; status: number; message: string }[]; disconnected?: number; restarting?: number;
   /** lines without an end date an extension left as they are */
   never_expires?: number;
-  /** lines without a set-top box, which a message passed over */
+  /** lines without a set-top box, which a message or a command passed over */
   no_box?: number;
   /** channels that had the advanced options already */
   unchanged?: number;

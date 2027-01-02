@@ -87,6 +87,7 @@ func (h *Handler) registerLines(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/admin/lines/{id}/messages", h.guard.ProtectAny(h.sendLineMessage))
 	mux.HandleFunc("GET /api/admin/lines/{id}/box-commands", h.guard.ProtectAny(h.lineCommands))
 	mux.HandleFunc("POST /api/admin/lines/{id}/box-commands", h.guard.ProtectAny(h.sendLineCommand))
+	mux.HandleFunc("GET /api/admin/lines/{id}/box-channels", h.guard.ProtectAny(h.lineBoxChannels))
 	mux.HandleFunc("GET /api/admin/packages", h.guard.ProtectAny(h.listPackages))
 	mux.HandleFunc("POST /api/admin/packages", h.guard.Protect("admin", h.createPackage))
 	mux.HandleFunc("PATCH /api/admin/packages/{id}", h.guard.Protect("admin", h.updatePackage))
