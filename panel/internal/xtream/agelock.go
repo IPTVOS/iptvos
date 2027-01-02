@@ -17,6 +17,10 @@ import (
 // player, as the adult lock is: the line's login itself still plays the
 // title.
 //
+// In doubt a title is held: an adult one counts as rated above every age, and
+// a film that is a VOD stream and not in the library (holdsStream) has no
+// rating.
+//
 // A player says that it asks with locks=1 in its request (the web player and
 // the portal for set-top boxes do). Boxes and apps on the portal protocol
 // get the title as "censored" and ask for the parental PIN of the box
@@ -69,8 +73,44 @@ func (a ageLock) holds(age *int) bool {
 	return *age >= a.from
 }
 
-// ageLocked: the line's player asks for the PIN before this title.
-func (v libraryView) ageLocked(it *store.VODItem) bool { return v.lc.age.holds(it.Age) }
+// holdsStream: the lock holds this VOD stream: a film that stayed one is not
+// in the library and has no rating.
+func (a ageLock) holdsStream(s *store.Stream) bool {
+	return s.StreamType == "vod" && (a.holds(nil) || a.from > 0 && s.IsAdult)
+}
+
+// listedStreams: the line's streams (typ live, vod, "" both) this player is
+// shown, with the lock that marks the others. The list may be shared: it is
+// not to be changed.
+func (h *Handler) listedStreams(ctx context.Context, u *store.User, typ string) ([]store.Stream, ageLock, error) {
+	lock := lineAgeLock(ctx, u)
+	streams, err := h.st.StreamsForUser(ctx, u.ID, typ)
+	if err != nil || !lock.leaveOut || typ == "live" {
+		return streams, lock, err
+	}
+	held := 0
+	for i := range streams {
+		if lock.holdsStream(&streams[i]) {
+			held++
+		}
+	}
+	if held == 0 {
+		return streams, lock, nil
+	}
+	out := make([]store.Stream, 0, len(streams)-held)
+	for i := range streams {
+		if !lock.holdsStream(&streams[i]) {
+			out = append(out, streams[i])
+		}
+	}
+	return out, lock, nil
+}
+
+// ageLocked: the line's player asks for the PIN before this title. An adult
+// title counts as rated above every age, whatever its rating says.
+func (v libraryView) ageLocked(it *store.VODItem) bool {
+	return v.lc.age.holds(it.Age) || v.lc.age.from > 0 && v.adult(it)
+}
 
 // leftOut: the title is not in this player's lists (it cannot ask for the PIN).
 func (v libraryView) leftOut(it *store.VODItem) bool { return v.lc.age.leaveOut && v.ageLocked(it) }

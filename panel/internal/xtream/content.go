@@ -34,14 +34,14 @@ func (h *Handler) LineCatalog(r *http.Request, u *store.User) (map[string]any, e
 	}
 	ord, _ := h.st.OrderingFor(ctx, u.ID)
 	section := func(typ string) (map[string]any, error) {
-		streams, err := h.st.StreamsForUser(ctx, u.ID, typ)
+		streams, lock, err := h.listedStreams(ctx, u, typ)
 		if err != nil {
 			return nil, err
 		}
 		placed := place(streams, cats, ord)
 		list := make([]map[string]any, 0, len(placed))
 		for _, p := range placed {
-			e := h.streamEntry(base, p.num, *p.s, strconv.Itoa(p.catID))
+			e := h.streamEntry(base, p.num, *p.s, strconv.Itoa(p.catID), lock)
 			if p.s.StreamType == "live" {
 				_, e["archive_days"] = archiveFlags(*p.s)
 				// the placeholder programme of a channel without a guide is
@@ -95,7 +95,8 @@ func (h *Handler) LineVODInfo(w http.ResponseWriter, r *http.Request, u *store.U
 		"info": map[string]any{"name": s.Name, "movie_image": logo(base, s.LogoURL), "cover_big": logo(base, s.LogoURL),
 			"plot": "", "genre": s.CategoryName, "releasedate": "", "duration_secs": 0, "rating": ""},
 		"movie_data": map[string]any{"stream_id": s.ID, "name": s.Name, "added": strconv.FormatInt(s.CreatedAt.Unix(), 10),
-			"category_id": categoryID(*s), "container_extension": streamContainer(s), "custom_sid": "", "direct_source": ""},
+			"category_id": categoryID(*s), "container_extension": streamContainer(s), "custom_sid": "", "direct_source": "",
+			"is_adult": adultFlag(s.IsAdult), "age_lock": adultFlag(lineAgeLock(r.Context(), u).holdsStream(s))},
 	})
 }
 

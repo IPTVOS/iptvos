@@ -965,7 +965,7 @@ func adultCategories(cats []store.Category, views []libraryView) map[string]bool
 // stalkerMovies lists the line's movies and their categories.
 func (h *Handler) stalkerMovies(r *http.Request, u *store.User) ([]stalkerMovie, []category, map[string]bool, error) {
 	ctx := r.Context()
-	streams, err := h.st.StreamsForUser(ctx, u.ID, "vod")
+	streams, lock, err := h.listedStreams(ctx, u, "vod")
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -976,7 +976,7 @@ func (h *Handler) stalkerMovies(r *http.Request, u *store.User) ([]stalkerMovie,
 	for _, p := range placed {
 		s := p.s
 		out = append(out, stalkerMovie{id: s.ID, name: s.Name, oname: s.Name, pic: logo(panelBase(r), s.LogoURL), genres: p.catName,
-			added: s.CreatedAt, adult: s.IsAdult, catID: strconv.Itoa(p.catID), ext: streamContainer(p.s)})
+			added: s.CreatedAt, adult: s.IsAdult, locked: lock.holdsStream(s), catID: strconv.Itoa(p.catID), ext: streamContainer(p.s)})
 	}
 	categories := categoriesOf(placed, cats)
 	views := h.libraries(ctx, u, "movie")

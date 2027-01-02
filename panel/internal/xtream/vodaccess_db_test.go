@@ -231,7 +231,7 @@ func TestContainerExtension(t *testing.T) {
 		"http://h.example/film/index.m3u8": "m3u8", "http://h.example/film/12": "mp4",
 	} {
 		s := store.Stream{ID: 1, StreamType: "vod", SourceURL: url}
-		if got := (&Handler{}).streamEntry("", 1, s, "0")["container_extension"]; got != want {
+		if got := (&Handler{}).streamEntry("", 1, s, "0", ageLock{})["container_extension"]; got != want {
 			t.Errorf("%s: %v, want %s", url, got, want)
 		}
 	}

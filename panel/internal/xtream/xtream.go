@@ -432,7 +432,7 @@ func (h *Handler) getPlaylist(w http.ResponseWriter, r *http.Request) {
 	if !h.playlistBudget(w, r, u) {
 		return
 	}
-	streams, err := h.st.StreamsForUser(r.Context(), u.ID, "")
+	streams, _, err := h.listedStreams(r.Context(), u, "")
 	if err != nil {
 		h.authError(w, r, err)
 		return
@@ -770,7 +770,7 @@ func (h *Handler) playerAPI(w http.ResponseWriter, r *http.Request) {
 			"movie_data": map[string]any{
 				"stream_id": s.ID, "name": s.Name, "added": strconv.FormatInt(s.CreatedAt.Unix(), 10),
 				"category_id": categoryID(*s), "container_extension": streamContainer(s), "custom_sid": "", "direct_source": "",
-				"is_adult": adultFlag(s.IsAdult),
+				"is_adult": adultFlag(s.IsAdult), "age_lock": adultFlag(lineAgeLock(ctx, u).holdsStream(s)),
 			},
 		})
 	case "get_series_categories":
@@ -798,7 +798,7 @@ func (h *Handler) playerAPI(w http.ResponseWriter, r *http.Request) {
 // (vod: those of the VOD streams, then the library's), as the player API
 // lists them.
 func (h *Handler) apiCategories(ctx context.Context, u *store.User, typ string) ([]category, error) {
-	streams, err := h.st.StreamsForUser(ctx, u.ID, typ)
+	streams, _, err := h.listedStreams(ctx, u, typ)
 	if err != nil {
 		return nil, err
 	}
@@ -817,7 +817,7 @@ func (h *Handler) apiCategories(ctx context.Context, u *store.User, typ string) 
 // apiStreams: the line's channels or films (of one category, "" all) as the
 // player API lists them.
 func (h *Handler) apiStreams(ctx context.Context, base string, u *store.User, typ, catFilter string) ([]map[string]any, error) {
-	streams, err := h.st.StreamsForUser(ctx, u.ID, typ)
+	streams, lock, err := h.listedStreams(ctx, u, typ)
 	if err != nil {
 		return nil, err
 	}
@@ -830,7 +830,7 @@ func (h *Handler) apiStreams(ctx context.Context, base string, u *store.User, ty
 		if catFilter != "" && catFilter != catID {
 			continue
 		}
-		out = append(out, h.streamEntry(base, p.num, *p.s, catID))
+		out = append(out, h.streamEntry(base, p.num, *p.s, catID, lock))
 	}
 	if typ == "vod" {
 		out = append(out, h.libraryVODStreams(ctx, base, u, catFilter, len(out))...)
@@ -961,7 +961,9 @@ func categoriesOf(placed []placement, cats []store.Category) []category {
 	return out
 }
 
-func (h *Handler) streamEntry(base string, num int, s store.Stream, catID string) map[string]any {
+// streamEntry is a channel or VOD stream as the player API lists it; lock:
+// the line's age lock.
+func (h *Handler) streamEntry(base string, num int, s store.Stream, catID string, lock ageLock) map[string]any {
 	catIDs := s.CategoryIDs
 	if len(catIDs) == 0 {
 		catIDs = []int{0}
@@ -982,6 +984,7 @@ func (h *Handler) streamEntry(base string, num int, s store.Stream, catID string
 		e["stream_type"] = "movie"
 		e["rating"] = ""
 		e["rating_5based"] = 0
+		e["age"], e["age_lock"] = "", adultFlag(lock.holdsStream(&s))
 		e["container_extension"] = streamContainer(&s)
 	} else {
 		e["stream_type"] = "live"

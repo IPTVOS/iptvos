@@ -227,6 +227,7 @@ func (h *Handler) lineSearch(w http.ResponseWriter, r *http.Request, u *store.Us
 	adult, unlocked := adultMode(u) == "allow", r.Form.Get("unlocked") == "1"
 
 	channels, movies, series := &searchHits{limit: limit}, &searchHits{limit: limit}, &searchHits{limit: limit}
+	lock := lineAgeLock(ctx, u)
 	cats, _ := h.st.CachedCategories(ctx)
 	adultCat := map[int]bool{}
 	for _, c := range cats {
@@ -238,7 +239,7 @@ func (h *Handler) lineSearch(w http.ResponseWriter, r *http.Request, u *store.Us
 		typ  string
 		hits *searchHits
 	}{{"live", channels}, {"vod", movies}} {
-		streams, err := h.st.StreamsForUser(ctx, u.ID, l.typ)
+		streams, err := h.st.StreamsForUser(ctx, u.ID, l.typ) // the shared list: its names are folded once
 		if err != nil {
 			h.authError(w, r, err)
 			return
@@ -251,10 +252,10 @@ func (h *Handler) lineSearch(w http.ResponseWriter, r *http.Request, u *store.Us
 			if len(s.CategoryIDs) > 0 {
 				cat = s.CategoryIDs[0]
 			}
-			if !adult && (s.IsAdult || slicesAny(s.CategoryIDs, adultCat)) {
+			if !adult && (s.IsAdult || slicesAny(s.CategoryIDs, adultCat)) || !unlocked && lock.holdsStream(s) {
 				return true
 			}
-			return l.hits.add(wordStart, h.streamEntry(base, 0, *s, strconv.Itoa(cat)))
+			return l.hits.add(wordStart, h.streamEntry(base, 0, *s, strconv.Itoa(cat), lock))
 		})
 	}
 	for _, l := range []struct {
