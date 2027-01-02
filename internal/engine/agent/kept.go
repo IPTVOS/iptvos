@@ -37,6 +37,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/internal/engine/channel"
 	"github.com/IPTVOS/iptvos/internal/engine/upgrade"
+	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 )
 
 const (
@@ -518,7 +519,9 @@ type keptSays struct {
 	Out   map[uint64]int64  `json:"out,omitempty"`   // bytes sent since the last message
 	Skips map[uint64]int64  `json:"skips,omitempty"` // how often an answer lost a piece so far
 	Parts map[string]uint64 `json:"parts,omitempty"` // a session's parts of its film's file so far
-	End   []uint64          `json:"end,omitempty"`   // new to old: end these
+	// how well each channel viewer keeps up now (viewquality.go)
+	Quality map[uint64]keptQuality `json:"quality,omitempty"`
+	End     []uint64               `json:"end,omitempty"` // new to old: end these
 }
 
 // keptLink is the old process's end.
@@ -551,7 +554,7 @@ func (l *keptLink) run(a *Agent) {
 	enc := json.NewEncoder(l.conn)
 	skips := map[uint64]int64{}
 	for {
-		m := keptSays{Out: map[uint64]int64{}, Skips: map[uint64]int64{}, Parts: map[string]uint64{}}
+		m := keptSays{Out: map[uint64]int64{}, Skips: map[uint64]int64{}, Parts: map[string]uint64{}, Quality: map[uint64]keptQuality{}}
 		s.mu.Lock()
 		m.Gone, s.gone = s.gone, nil
 		for id, n := range s.last {
@@ -572,6 +575,11 @@ func (l *keptLink) run(a *Agent) {
 			if n := k.skips.Load(); n != skips[id] {
 				m.Skips[id], skips[id] = n, n
 			}
+			if k.Kind == keptLive && a.lb != nil {
+				rs := uplink.ReportSession{Session: k.SID}
+				a.lb.qualityReport(&rs)
+				m.Quality[id] = keptQuality{rs.LagMS, rs.StartMS, rs.NeedBytes}
+			}
 			if k.Kind == keptFilm && a.lb != nil {
 				if p, ok := a.lb.parts.Load(k.SID); ok {
 					m.Parts[k.SID] = p.(*atomic.Uint64).Load()
@@ -579,7 +587,7 @@ func (l *keptLink) run(a *Agent) {
 			}
 		}
 		s.mu.Unlock()
-		if len(m.Gone)+len(m.Out)+len(m.Skips)+len(m.Parts) > 0 {
+		if len(m.Gone)+len(m.Out)+len(m.Skips)+len(m.Parts)+len(m.Quality) > 0 {
 			_ = l.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 			if enc.Encode(m) != nil {
 				l.conn.Close()
@@ -700,6 +708,7 @@ func (a *Agent) standIn(v keptView) (ctx context.Context, leave func(), ok bool)
 			ctx, end = a.filmHold(ctx, p.sid, p.num, p.ip, false, func() {})
 		} else {
 			ctx, end = a.lb.hold(ctx, p)
+			undo = append(undo, func() { a.lb.keptq.Delete(p.sid) })
 		}
 		undo = append(undo, end)
 	}
@@ -820,6 +829,11 @@ func (o *standIns) count(m keptSays) {
 		}
 	}
 	if a.lb != nil {
+		for id, q := range m.Quality {
+			if in := o.all[id]; in != nil && in.SID != "" {
+				a.lb.keptq.Store(in.SID, q)
+			}
+		}
 		for sid, bits := range m.Parts {
 			if bits != 0 {
 				v, _ := a.lb.parts.LoadOrStore(sid, new(atomic.Uint64))

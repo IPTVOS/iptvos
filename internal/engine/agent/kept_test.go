@@ -113,7 +113,7 @@ func TestKeptViewer(t *testing.T) {
 			return false
 		}
 		for _, s := range rep.Sessions {
-			if s.Bytes < 500_000 || s.Idle {
+			if s.Bytes < 500_000 || s.Idle || s.NeedBytes < 500_000 || s.LagMS > 3000 {
 				return false
 			}
 			if s.Line == 5 {
