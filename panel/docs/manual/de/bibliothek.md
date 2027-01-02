@@ -804,8 +804,8 @@ Kategorie für Erwachsene legst oder dessen Adresse einen User-Agent oder Refere
 braucht, bleibt ein VOD-Stream, wie nach einem Import: Die Meldung sagt es, und
 **In der Bibliothek** zählt ihn mit. Eine Serie, die du schon hast und aus einer
 anderen Gruppe auswählst, bekommt die Folgen dieser Gruppe und ist zusätzlich in
-der gewählten Kategorie. Dein Konto braucht dafür
-das Recht, Kanäle und Provider zu ändern. Ist für den Provider **Automatisch
+der gewählten Kategorie. Ein Mitarbeiterkonto braucht zum
+Hinzufügen die Rechte **Filme & Serien** und **Kanäle**. Ist für den Provider **Automatisch
 ergänzen** an, werden neue Einträge einer Gruppe, aus der du ausgewählt hast,
 von da an ergänzt, wie nach einem Import.
 

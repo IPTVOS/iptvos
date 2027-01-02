@@ -752,8 +752,8 @@ added again. A movie you put into a category for adults, or whose address needs
 a user agent or referer, stays a VOD stream, as after an import: the message
 says so, and **In the library** counts it too. A series you have already and
 pick from another group gets that group's episodes and is in the category you
-chose as well. Your account needs the right to change channels and providers
-for this. If **Automatic additions** is on for the provider, new entries of a
+chose as well. A staff account needs the rights **Movies & series** and
+**Channels** to add titles this way. If **Automatic additions** is on for the provider, new entries of a
 group you picked from are added from then on, as after an import.
 
 ### 5.2 A title's page

@@ -265,6 +265,31 @@ func TestWorkTool(t *testing.T) {
 	}{{"de-DE", tm[0]}, {"en-US", tm[0]}, {"de-DE", tm[1]}, {"de-DE", tm[1]}, {"", tm[1]}, {"en-US", tm[2]}, {"", 0}} {
 		ids = append(ids, film(t, s, ctx, lib, fmt.Sprint("t:", i), x.lang, x.tmdb))
 	}
+	// titles in several categories, one of them in a single one: grouping and Undo leave them where they are
+	var cats []int
+	for i := range 3 {
+		var c int
+		if err := s.pool.QueryRow(ctx, `INSERT INTO categories (name, category_type) VALUES ($1, 'vod') RETURNING id`, fmt.Sprint(t.Name(), " ", i)).Scan(&c); err != nil {
+			t.Fatal(err)
+		}
+		cats = append(cats, c)
+	}
+	t.Cleanup(func() { _, _ = s.pool.Exec(ctx, `DELETE FROM categories WHERE id = ANY($1)`, cats) })
+	placedIn := map[int64][]int{ids[2]: {cats[1], cats[0], cats[2]}, ids[3]: {cats[2], cats[0]}, ids[4]: {cats[0]}} // the main one first
+	for id, in := range placedIn {
+		if err := s.SetItemCategories(ctx, id, nil, in, in[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	samePlaces := func(when string) {
+		t.Helper()
+		for id, want := range placedIn {
+			got, err := s.ItemCategories(ctx, id)
+			if err != nil || len(got) != len(want) || got[0] != want[0] || slices.ContainsFunc(want, func(c int) bool { return !slices.Contains(got, c) }) {
+				t.Errorf("%s title %d is in %v, want %v (%v)", when, id, got, want, err)
+			}
+		}
+	}
 	before, err := s.WorkPreview(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -308,6 +333,7 @@ func TestWorkTool(t *testing.T) {
 	if placed < 5 {
 		t.Fatal("titles placed:", placed)
 	}
+	samePlaces("after the run")
 	w2, _ := workOf(t, s, ctx, ids[2])
 	for _, id := range ids[3:5] {
 		if w, _ := workOf(t, s, ctx, id); w == 0 || w != w2 {
@@ -353,6 +379,7 @@ func TestWorkTool(t *testing.T) {
 	if err := s.StartWorkUndo(ctx, batch); err != ErrConflict {
 		t.Fatal("a run undone twice:", err)
 	}
+	samePlaces("after Undo")
 	// every title exists as before
 	var n int
 	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM vod_items WHERE id = ANY($1)`, ids).Scan(&n); err != nil || n != len(ids) {
