@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/source"
@@ -34,7 +35,15 @@ const (
 // before another one with other titles plays, and one that is back must have
 // stayed for playoutSettled before it plays again: a control stream that drops
 // for a moment moves nobody. Tests shorten both.
-var playoutGrace, playoutSettled = 30 * time.Second, time.Minute
+var playoutGrace, playoutSettled = duration(30 * time.Second), duration(time.Minute)
+
+// duration is a time the tests change while an engine of an earlier one may
+// still be running.
+func duration(d time.Duration) *atomic.Int64 {
+	x := new(atomic.Int64)
+	x.Store(int64(d))
+	return x
+}
 
 // playoutPrefix is a 24/7 channel's streams.source_url (internal/playout).
 const playoutPrefix = "playout:"
@@ -328,8 +337,8 @@ func (l playoutLists) source(cur, chosen uint32, order []uint32, can func(uint32
 	}
 	if l.titles[cur] > 0 && slices.Contains(order, cur) {
 		st, ok := seen[cur]
-		if can(cur) || ok && !st.up && now.Sub(st.since) < playoutGrace {
-			if wanted && cur != want && now.Sub(seen[want].since) >= playoutSettled && good(l.ready[want], l.titles[cur]) {
+		if can(cur) || ok && !st.up && now.Sub(st.since) < time.Duration(playoutGrace.Load()) {
+			if wanted && cur != want && now.Sub(seen[want].since) >= time.Duration(playoutSettled.Load()) && good(l.ready[want], l.titles[cur]) {
 				return want, false
 			}
 			return cur, !can(cur)
@@ -501,6 +510,7 @@ func applyOptions(ch *uplink.Channel, o store.ChannelOptions) {
 	ch.LLOD, ch.RestartOnEdit = o.LLOD, o.RestartOnEdit
 	if !o.Direct() {
 		ch.Transcode = o.Transcode
+		ch.Qualities, ch.QualitiesReady = o.Qualities, o.QualitiesReady
 	}
 	// a direct channel keeps its backups in the message: an agent of
 	// protocol 10 reads only the first, an older one runs it as before

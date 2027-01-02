@@ -7,6 +7,7 @@ import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
 import { codecName } from '../lib/transcode';
 import type { ChannelTranscode } from '../lib/types';
+import { qualityNote } from './ChannelQualities';
 import type { EngineServer } from './EngineSettings';
 import {
   Alert, Badge, Button, Card, CardBody, CardFooter, CardHeader, Field, KeyValue, KeyValueList, NumberInput, UsageBar, useToast, useToastError,
@@ -21,9 +22,9 @@ interface TranscodeCard {
   kind: 'nvenc' | 'qsv' | 'vaapi'; name?: string; driver?: string; codecs?: string[]; why?: string;
   max_sessions?: number; in_use?: number; sessions?: number; load_pct?: number;
 }
-interface Converted { id: number; name: string; encoder: ChannelTranscode['encoder']; note?: ChannelTranscode['note']; detail?: string; cpu_pct: number }
+interface Converted { id: number; name: string; encoder: ChannelTranscode['encoder']; note?: ChannelTranscode['note']; detail?: string; cpu_pct: number; quality?: number }
 interface ServerTranscoding {
-  reported: boolean; detected: boolean; cards: TranscodeCard[]; running: number; passed_on: number; cpu_pct: number; cores: number;
+  reported: boolean; detected: boolean; cards: TranscodeCard[]; running: number; qualities: number; passed_on: number; cpu_pct: number; cores: number;
   channels: Converted[]; max_channels: number; max_cpu: number; default_cpu: number;
 }
 
@@ -106,7 +107,9 @@ export function TranscodingCard({ s }: { s: EngineServer }) {
                 <UsageBar size="md" label={t('admin.tc_srv_cpu')} value={v.cpu_pct} max={cpuLimit}
                   sub={t('admin.tc_srv_cpu_sub', { pct: v.cpu_pct.toFixed(1), limit: cpuLimit })} />
                 <KeyValueList>
-                  <KeyValue label={t('admin.tc_srv_running')}><span className="tabular-nums">{v.max_channels ? t('admin.tc_srv_n_of', { n: v.running, max: v.max_channels }) : v.running}</span></KeyValue>
+                  <KeyValue label={t('admin.tc_srv_running')}><span className="tabular-nums">{v.max_channels && !v.qualities ? t('admin.tc_srv_n_of', { n: v.running, max: v.max_channels }) : v.running}</span></KeyValue>
+                  {v.qualities > 0 && <KeyValue label={t('admin.q_srv_running')}><span className="tabular-nums">{v.qualities}</span></KeyValue>}
+                  {v.qualities > 0 && v.max_channels > 0 && <KeyValue label={t('admin.q_srv_together')}><span className="tabular-nums">{t('admin.tc_srv_n_of', { n: v.running + v.qualities, max: v.max_channels })}</span></KeyValue>}
                   {v.passed_on > 0 && <KeyValue label={t('admin.tc_srv_passed_on')}><span className="font-semibold tabular-nums text-danger">{v.passed_on}</span></KeyValue>}
                 </KeyValueList>
               </div>
@@ -115,11 +118,12 @@ export function TranscodingCard({ s }: { s: EngineServer }) {
             {v.channels.length > 0 && (
               <ul className="divide-y divide-border rounded-md border border-border text-[13px]">
                 {v.channels.slice(0, 50).map((c) => (
-                  <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+                  <li key={`${c.id}/${c.quality ?? ''}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
                     <Link to={`/channels/${c.id}`} className="min-w-0 basis-full truncate font-medium hover:underline sm:flex-1 sm:basis-0">{c.name || `#${c.id}`}</Link>
+                    {!!c.quality && <span title={t('admin.q_lower')}><Badge tone="info">{`${c.quality}p`}</Badge></span>}
                     <EncoderBadge tc={c} />
                     <span className="ml-auto w-24 text-right tabular-nums text-text-2 sm:ml-0">{c.encoder ? t('admin.tc_cpu_share', { pct: c.cpu_pct.toFixed(1) }) : '–'}</span>
-                    {c.note && <p className="basis-full text-xs text-text-2">{t(`admin.tc_note_${c.note}`)}{c.detail ? ` (${c.detail})` : ''}</p>}
+                    {c.note && <p className="basis-full text-xs text-text-2">{t(c.quality ? qualityNote(c.note) : `admin.tc_note_${c.note}`)}{c.detail ? ` (${c.detail})` : ''}</p>}
                   </li>
                 ))}
               </ul>

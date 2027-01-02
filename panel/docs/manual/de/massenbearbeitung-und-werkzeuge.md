@@ -134,7 +134,7 @@ es bliebe kein Server.“ dazu.
 
 **Mehr › Erweiterte Optionen** setzt die Optionen der Karte **Erweitert** des
 Kanal-Editors für die ganze Auswahl: **Auslieferung**, **Transcoding-Profil**,
-**Startpuffer**, **Alle Codecs streamen**, **Aufnahme erlauben**, **Minute Delay** mit **Wenn die
+**Niedrigere Qualitäten** mit **Niedrigere Qualitäten immer bereit**, **Startpuffer**, **Alle Codecs streamen**, **Aufnahme erlauben**, **Minute Delay** mit **Wenn die
 Aufnahme nicht verfügbar ist**, **Dauerhaft laufen lassen**, **Neustart bei
 FPS-Abfall**, **FPS-Schwellwert**, **Low Latency On-Demand**, **Probe-Größe**,
 **PTS erzeugen**, **Native Frames**, **Automatischer Neustart** und **Neustart beim
@@ -161,7 +161,7 @@ der schon alles so hat, bleibt unberührt und wird gezählt („{n} waren schon
 so.“).
 
 Ein Kanal, der eine gewünschte Option nicht haben kann, wird gar nicht geändert
-und mit dem Grund genannt: ein Transcoding-Profil für einen Kanal mit **Direkte
+und mit dem Grund genannt: ein Transcoding-Profil oder niedrigere Qualitäten für einen Kanal mit **Direkte
 Quelle** oder **Direkter Stream**, **Dauerhaft laufen lassen** für einen
 **Direkten Stream**, Uhrzeiten für einen Kanal, der nicht dauerhaft läuft. Ein
 Kanal, den jemand anderes ändert, während die Massenbearbeitung läuft, wird

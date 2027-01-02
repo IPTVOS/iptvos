@@ -716,7 +716,7 @@ func (w *xuiWriter) channels(ctx context.Context) error {
 		if len(ch.Headers) > 0 {
 			w.res.add(sec, "headers", 1)
 		}
-		if ch.Options != nil && *ch.Options != DefaultChannelOptions() {
+		if ch.Options != nil && !ch.Options.Equal(DefaultChannelOptions()) {
 			w.res.add(sec, "channel_settings", 1)
 		}
 		for _, it := range unmapped[ch.XUIID] {

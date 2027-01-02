@@ -92,6 +92,12 @@ func TestOwnProfilesToServers(t *testing.T) {
 	if p := byID[keys[1]]; p.Hardware != "" || p.Logo != nil || p.MaxKbps != 200 {
 		t.Errorf("automatic is the agent's empty word, no picture no logo: %+v", p)
 	}
+	// a lower quality needs its profile there too
+	lower := mine[3]
+	lower.Qualities = []string{"480p", keys[1]}
+	if tc := transcodingFor([]uplink.Channel{lower}, profiles, transcodeLimits{}); tc == nil || len(tc.Profiles) != 1 || tc.Profiles[0].ID != keys[1] {
+		t.Errorf("the profiles of a channel's lower qualities: %+v", tc)
+	}
 	if transcodingFor(mine[3:], profiles, transcodeLimits{}) != nil {
 		t.Error("a server without own profiles and limits gets nothing")
 	}

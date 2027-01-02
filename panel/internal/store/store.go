@@ -1237,7 +1237,7 @@ func (s *Store) UpdateStream(ctx context.Context, id int64, p StreamPatch) (*Str
 		if err := tx.QueryRow(ctx, `SELECT engine_options FROM streams WHERE id = $1`, id).Scan(&cur); err != nil {
 			return nil, mapErr(err)
 		}
-		if cur != *p.EngineOptionsWas {
+		if !cur.Equal(*p.EngineOptionsWas) {
 			return nil, ErrChangedMeanwhile
 		}
 	}

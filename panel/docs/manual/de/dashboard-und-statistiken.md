@@ -190,7 +190,7 @@ gefilterte Ansicht lässt sich also als Lesezeichen speichern oder verschicken.
 | Spalte | Inhalt |
 |---|---|
 | **Line** | Der Benutzername. „markiert“ steht dabei, wenn die Line gerade einen Fingerprint sieht. |
-| **Schaut** | Der Kanal, oder **Film** / **Episode** mit dem Titel. Für das Team öffnet ein Klick auf den Kanal „Schaut gerade: {name}“. |
+| **Schaut** | Der Kanal, oder **Film** / **Episode** mit dem Titel. Für das Team öffnet ein Klick auf den Kanal „Schaut gerade: {name}“. Steht eine Größe neben dem Kanal, zum Beispiel **480p**, bekommt der Player gerade diese niedrigere Qualität (Kapitel [Live-Streams](./live-streams.md), Abschnitt 5.6, Niedrigere Qualitäten). |
 | **Server** | Der Load Balancer, über den die Verbindung läuft, oder **Haupt** |
 | **IP-Adresse** | Flagge, Adresse und darunter der Internetanbieter |
 | **Client** | Der Player (User-Agent). Den vollen Text zeigt der Tooltip. |

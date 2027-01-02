@@ -45,6 +45,7 @@ type WindowSegment struct {
 	Slate    bool   `json:"slate,omitempty"`
 	Full     bool   `json:"full,omitempty"`
 	Size     int64  `json:"size"`
+	Picture  uint8  `json:"picture,omitempty"`
 }
 
 // KeepFiles makes the output leave its segment files when it ends; Kept
@@ -77,7 +78,7 @@ func (o *Output) Kept() (Window, bool) {
 func (o *Output) windowLocked() *Window {
 	w := &Window{Open: o.open, Dir: o.opt.Dir, NextSeq: o.nextSeq, DiscSeq: o.discSeq, MaxDur: o.maxDur, Discs: o.discs, Slates: o.slateSegs, Shift: o.shift}
 	for _, s := range o.segs {
-		w.Segments = append(w.Segments, WindowSegment{Seq: s.Seq, Duration: s.Duration, Disc: s.Disc, Slate: s.Slate, Full: o.full[s.Seq], Size: s.Size})
+		w.Segments = append(w.Segments, WindowSegment{Seq: s.Seq, Duration: s.Duration, Disc: s.Disc, Slate: s.Slate, Full: o.full[s.Seq], Size: s.Size, Picture: s.Picture})
 	}
 	return w
 }
@@ -107,7 +108,7 @@ func (o *Output) adopt(w Window) {
 			segs = segs[:0] // keep only a contiguous run that ends at the newest
 			continue
 		}
-		segs = append(segs, Segment{Seq: s.Seq, Duration: s.Duration, Disc: s.Disc, Slate: s.Slate, Size: s.Size, path: dst})
+		segs = append(segs, Segment{Seq: s.Seq, Duration: s.Duration, Disc: s.Disc, Slate: s.Slate, Size: s.Size, Picture: s.Picture, path: dst})
 		if s.Full {
 			full[s.Seq] = true
 		}

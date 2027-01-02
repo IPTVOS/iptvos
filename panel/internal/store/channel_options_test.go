@@ -11,7 +11,7 @@ import (
 // (every channel before #102 has '{}'); Clean holds the rules.
 func TestChannelOptions(t *testing.T) {
 	var o ChannelOptions
-	if err := json.Unmarshal([]byte(`{}`), &o); err != nil || o != DefaultChannelOptions() {
+	if err := json.Unmarshal([]byte(`{}`), &o); err != nil || !o.Equal(DefaultChannelOptions()) {
 		t.Fatalf("{}: %+v %v", o, err)
 	}
 	if err := json.Unmarshal([]byte(`{"gen_pts":false,"llod":"v3"}`), &o); err != nil || o.GenPTS || o.LLOD != "v3" || !o.FPSRestart || o.Probesize != DefaultProbesize {
@@ -29,6 +29,9 @@ func TestChannelOptions(t *testing.T) {
 		"direct":    func(o *ChannelOptions) { o.DirectSource, o.DirectStream = true, true },
 		"sid":       func(o *ChannelOptions) { o.CustomSID = strings.Repeat("1", 65) },
 		"transcode": func(o *ChannelOptions) { o.Transcode = "4k" },
+		"quality":   func(o *ChannelOptions) { o.Qualities = []string{"720p", "4k"} },
+		"twice":     func(o *ChannelOptions) { o.Qualities = []string{"720p", "p3", "720p"} },
+		"four":      func(o *ChannelOptions) { o.Qualities = []string{"1080p", "720p", "480p", "p3"} },
 		"start":     func(o *ChannelOptions) { o.StartBuffer = "4" },
 		"control":   func(o *ChannelOptions) { o.CustomSID = "a\nb" },
 		"keep half": func(o *ChannelOptions) { o.KeepRunning, o.KeepFrom = true, "18:00" },
@@ -46,6 +49,20 @@ func TestChannelOptions(t *testing.T) {
 		if o.StartBuffer = v; o.Clean() != nil {
 			t.Errorf("start buffer %q refused", v)
 		}
+	}
+	// lower qualities: none for a direct channel, and nothing ready without one
+	for _, direct := range []bool{false, true} {
+		o = DefaultChannelOptions()
+		o.Qualities, o.QualitiesReady, o.DirectSource = []string{"720p", "p3"}, true, direct
+		if err := o.Clean(); err != nil || (len(o.Qualities) == 0) != direct || o.QualitiesReady == direct {
+			t.Errorf("qualities, direct %v: %+v %v", direct, o, err)
+		}
+	}
+	if b, _ := json.Marshal(o); !strings.Contains(string(b), `"qualities":[]`) {
+		t.Errorf("%s", b)
+	}
+	if err := json.Unmarshal([]byte(`{"qualities":null}`), &o); err != nil || o.Qualities == nil || !o.Equal(DefaultChannelOptions()) {
+		t.Errorf("null: %+v %v", o, err)
 	}
 	o = DefaultChannelOptions()
 	o.FPSRestart, o.FPSThreshold = false, 10

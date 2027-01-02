@@ -290,6 +290,7 @@ func New(cfg Config, t channel.Timing, log *slog.Logger) *Agent {
 	a.ov = newOverlayMgr(a, cfg.Fingerprint)
 	a.pics = newPictures(a)
 	go a.autoRestartLoop()
+	go a.ladderLoop()
 	return a
 }
 
@@ -372,6 +373,7 @@ func (a *Agent) Close() {
 	}
 	a.ingest.Close()
 	a.ov.stopAll()
+	a.hls.stopLadders()
 	a.ff.StopAll() // a stopped channel ends its FFmpeg in the background: wait for them here
 	a.hls.close()
 	a.closeVOD()

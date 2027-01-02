@@ -34,6 +34,7 @@ function Watching({ c, link, onChannel }: { c: Connection; link: boolean; onChan
       <Radio className="size-3.5 shrink-0 text-muted" aria-label={t('admin.conn_kind_live')} />
       {onChannel ? <button type="button" onClick={onChannel} title={`${channelName(c)} (${c.stream}) · ${t('admin.viewers_show')}`} className="max-w-72 truncate rounded text-left text-text-2 underline-offset-2 hover:text-primary hover:underline">{channelName(c)}</button>
         : <span className="max-w-72 truncate text-text-2" title={`${channelName(c)} (${c.stream})`}>{channelName(c)}</span>}
+      {c.picture && <span className="shrink-0" title={t('admin.conn_picture_hint')}><Badge tone="neutral">{c.picture}</Badge></span>}
     </span>
   );
   const name = c.stream || `#${c.item_id ?? ''}`;

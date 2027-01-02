@@ -64,6 +64,7 @@ func defaultHLSDir() string {
 type hlsOutput struct {
 	ch  *channel.Channel
 	out *hls.Output
+	lad ladderOn // the channel's lower qualities (ladder.go)
 }
 
 type hlsSession struct {
@@ -371,10 +372,17 @@ func (a *Agent) serveMaster(w http.ResponseWriter, r *http.Request, id, sid stri
 	}
 	w.Header().Set("Content-Type", playlistType)
 	w.Header().Set("Cache-Control", "no-cache")
+	// a line with a visible fingerprint gets the one picture it is in
+	if !staysWithOne(r) && !a.overlaid(id, sid) {
+		if l := a.ladder(id, o); l != nil && a.writeMaster(w, id, sid, o, l) {
+			return
+		}
+	}
 	fmt.Fprintf(w, "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-STREAM-INF:BANDWIDTH=%d\n%s/index.m3u8?s=%s\n", bw, id, sid)
 }
 
-// serveHLS: GET /live/<id>/index.m3u8 and GET /live/<id>/<seq>.ts.
+// serveHLS: GET /live/<id>/index.m3u8 and GET /live/<id>/<seq>.ts, and the
+// same of a lower quality (ladder.go).
 func (a *Agent) serveHLS(w http.ResponseWriter, r *http.Request) {
 	id, file := r.PathValue("id"), r.PathValue("file")
 	sid := r.URL.Query().Get("s")
@@ -399,6 +407,7 @@ func (a *Agent) serveHLS(w http.ResponseWriter, r *http.Request) {
 			w = lease
 		}
 	}
+	quality, file := splitQuality(file)
 	if a.serveDelayedHLS(w, r, id, file, line) {
 		return
 	}
@@ -421,9 +430,20 @@ func (a *Agent) serveHLS(w http.ResponseWriter, r *http.Request) {
 			}
 			a.hls.touch(id, "addr:"+host, o.ch)
 		}
+		var list []byte
+		if quality != "" {
+			if list = a.qualityPlaylist(r, id, quality, query, o); list == nil {
+				w.Header().Set("Cache-Control", "no-cache")
+				http.Error(w, "this quality is not ready", http.StatusNotFound)
+				return
+			}
+		} else {
+			list = o.out.Playlist(query)
+			o.watched()
+		}
 		w.Header().Set("Content-Type", playlistType)
 		w.Header().Set("Cache-Control", "no-cache")
-		_, _ = w.Write(o.out.Playlist(query))
+		_, _ = w.Write(list)
 		return
 	}
 	num, ok := strings.CutSuffix(file, ".ts")
@@ -441,28 +461,35 @@ func (a *Agent) serveHLS(w http.ResponseWriter, r *http.Request) {
 		a.hls.touch(id, sid, o.ch)
 	}
 	if o == nil {
-		hlsRejoin(w, r, sid)
+		hlsRejoin(w, r, sid, quality)
 		return
 	}
-	a.serveSegment(w, r, id, sid, line, seq, o.out)
+	path, state := o.out.Lookup(seq)
+	if quality != "" {
+		path, state = o.qualitySegment(quality, seq)
+	}
+	a.serveSegment(w, r, id, sid, quality, line, seq, path, state, o.out)
 }
 
 // hlsRejoin sends a segment request whose output is gone to the live
-// playlist.
-func hlsRejoin(w http.ResponseWriter, r *http.Request, sid string) {
+// playlist, that of the quality it asks for.
+func hlsRejoin(w http.ResponseWriter, r *http.Request, sid, quality string) {
 	q := ""
 	if validSID(sid) {
 		q = "?s=" + sid
 	}
 	w.Header().Set("Cache-Control", "no-cache")
-	http.Redirect(w, r, "index.m3u8"+q, http.StatusFound)
+	name := "index"
+	if quality != "" {
+		name = quality
+	}
+	http.Redirect(w, r, name+".m3u8"+q, http.StatusFound)
 }
 
-// serveSegment serves segment seq of out, with line's mark when the
-// channel's fingerprint is on.
-func (a *Agent) serveSegment(w http.ResponseWriter, r *http.Request, id, sid string, line, seq uint64, out *hls.Output) {
-	rejoin := func() { hlsRejoin(w, r, sid) }
-	path, state := out.Lookup(seq)
+// serveSegment serves segment seq of out, whose Lookup gave path and state,
+// with line's mark when the channel's fingerprint is on.
+func (a *Agent) serveSegment(w http.ResponseWriter, r *http.Request, id, sid, quality string, line, seq uint64, path string, state int, out *hls.Output) {
+	rejoin := func() { hlsRejoin(w, r, sid, quality) }
 	switch state {
 	case hls.NotYet:
 		w.Header().Set("Cache-Control", "no-cache")
@@ -499,6 +526,7 @@ func (a *Agent) serveSegment(w http.ResponseWriter, r *http.Request, id, sid str
 	}
 	if a.lb != nil && validSID(sid) {
 		a.lb.addSent(sid, n)
+		a.lb.noteQuality(sid, qualityOfFile(path))
 	}
 }
 

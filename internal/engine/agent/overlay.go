@@ -552,10 +552,11 @@ func (a *Agent) serveOverlayHLS(w http.ResponseWriter, r *http.Request, id, sid 
 		}
 		out := a.ov.hlsOutput(j)
 		if out == nil || j.stopping() { // its encode is gone or going: the playlist again
-			hlsRejoin(w, r, sid)
+			hlsRejoin(w, r, sid, "")
 			return true
 		}
-		a.serveSegment(w, r, id, sid, line, seq, out)
+		path, state := out.Lookup(seq)
+		a.serveSegment(w, r, id, sid, "", line, seq, path, state, out)
 		return true
 	}
 	ch, err := a.channel(id)
@@ -601,6 +602,17 @@ func (a *Agent) serveOverlayHLS(w http.ResponseWriter, r *http.Request, id, sid 
 	w.Header().Set("Cache-Control", "no-cache")
 	_, _ = w.Write(out.Playlist("?s=" + sid))
 	return true
+}
+
+// overlaid tells whether LB session sid's line has a visible fingerprint on
+// channel id.
+func (a *Agent) overlaid(id, sid string) bool {
+	st := a.fingerprint()
+	if st == nil || len(st.overlays) == 0 {
+		return false
+	}
+	_, ok := st.overlays[ovKey{a.sessionLine(sid), a.tab().configs[id].Num}]
+	return ok
 }
 
 // overlayOf returns the visible fingerprint session sid of channel id

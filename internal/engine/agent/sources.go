@@ -262,7 +262,7 @@ func (a *Agent) preparedFile(id, key string) (string, bool) {
 func (a *Agent) CheckFFmpeg() error {
 	for _, c := range a.tab().configs {
 		for _, s := range c.Sources {
-			if ffsrc.Uses(s) || c.Transcode != "" {
+			if ffsrc.Uses(s) || c.Transcode != "" || len(c.Qualities) > 0 {
 				return a.ff.Check()
 			}
 		}
