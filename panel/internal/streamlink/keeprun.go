@@ -155,7 +155,7 @@ func (e *Engine) idleForLive(waits map[string]bool, now time.Time) []idleChannel
 	}
 	seen := map[channelAt]time.Time{}
 	var out []idleChannel
-	for _, c := range e.unwatchedOn(needs, leaving{}, now) {
+	for _, c := range e.unwatchedOn(needs, leaving{idle: true}, now) {
 		if info := e.chanInfo[c.ch]; info.yieldsPlan() || now.Before(e.idleChecks[c.ch]) {
 			continue
 		}

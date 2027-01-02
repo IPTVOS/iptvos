@@ -379,6 +379,7 @@ type viewer struct {
 	lb    *testLB
 	ended chan error
 	bytes atomic.Int64
+	leave func() // closes its connection
 }
 
 // play opens u (an LB's token or line-login URL) from ::1 when v6, follows
@@ -417,7 +418,7 @@ func (r *rig) play(u string, v6 bool) *viewer {
 	if _, err := tstest.Check(buf, norm.OutFirstPID, 0x1B); err != nil {
 		t.Fatal(err)
 	}
-	v := &viewer{lb: lb, ended: make(chan error, 1)}
+	v := &viewer{lb: lb, ended: make(chan error, 1), leave: cancel}
 	go func() {
 		defer resp.Body.Close()
 		b := make([]byte, 32<<10)

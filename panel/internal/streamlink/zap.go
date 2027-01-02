@@ -485,6 +485,7 @@ type channelAt struct {
 type leaving struct {
 	reported map[channelAt]int  // its sessions in the reports
 	asked    map[channelAt]bool // its tokens no report shows a session of
+	idle     bool               // nor do sessions count that play nothing now (idleForLive)
 	direct   bool               // a Direct Stream connection of the new channel's provider frees with a session
 }
 
@@ -560,7 +561,7 @@ func (e *Engine) unwatchedOn(needs map[int64]bool, old leaving, now time.Time) [
 	for lb, chans := range watched {
 		rep, sessions := &e.live[lb].rep, map[string]int{}
 		for _, ss := range rep.Sessions { // of a channel that just starts: the states may not have it yet
-			if !isTitle(ss.Channel) && !ss.Archive {
+			if !isTitle(ss.Channel) && !ss.Archive && !(old.idle && ss.Idle) {
 				if id := chanID(int64(ss.Channel)); has(chans, id) {
 					sessions[id]++
 				}
