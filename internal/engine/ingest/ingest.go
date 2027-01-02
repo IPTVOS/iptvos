@@ -19,8 +19,10 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/netip"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -48,11 +50,17 @@ const (
 var handshakeTime = 10 * time.Second
 
 const (
-	maxPending   = 256 // senders without an accepted key, per protocol
-	maxPerAddr   = 8   // of them from one address
+	maxPending   = 256 // senders without an accepted key, per protocol; when full the oldest goes
+	maxPerAddr   = 8   // of them from one address; when full its oldest goes
 	maxRefused   = 20  // refused attempts of an address in refuseWindow; the rest is refused unseen
 	refuseWindow = time.Minute
-	maxAddrs     = 8192 // addresses remembered for the limits
+	maxAddrs     = 8192 // addresses remembered for the limits; when full one of the least bad goes
+	// An address whose key was accepted in the last goodFor has places of
+	// its own among the pending, which strangers cannot take.
+	goodFor     = time.Hour
+	goodPending = 32
+	// refusals written to the log in a refuseWindow; the rest is counted
+	maxRefusedLogged = 30
 )
 
 // quietTakeover: an encoder that has sent nothing for this long gives way to
@@ -127,6 +135,8 @@ type Server struct {
 	byKey   map[string]*chanState // proto + " " + key
 	byChan  map[string]*chanState
 	refused *Refusal
+	logFrom time.Time // the log's window of refusals, and how many it has
+	logged  int
 	lis     map[string]listener
 	errs    map[string]string
 	closed  bool
@@ -364,11 +374,24 @@ func (s *Server) admit(cl claim) (*publisher, error) {
 		} else {
 			s.refused = r
 		}
+		// the log takes a few of them a minute, whoever sends how many
+		if r.At.Sub(s.logFrom) >= refuseWindow {
+			if more := s.logged - maxRefusedLogged; more > 0 {
+				s.log.Info("ingest: more senders were refused than the log takes", "not_logged", more)
+			}
+			s.logFrom, s.logged = r.At, 0
+		}
+		s.logged++
+		say := s.logged <= maxRefusedLogged
 		s.mu.Unlock()
-		s.lim.refused(cl.addr)
-		if c != nil { // never the key: the log is read by more people than the editor
+		if why != WhyBusy { // it has the channel's key: a second encoder, or the first one coming back too early
+			s.lim.refused(cl.addr)
+		}
+		switch {
+		case !say:
+		case c != nil: // never the key: the log is read by more people than the editor
 			s.log.Info("ingest: a sender was refused", "channel", c.Channel, "protocol", cl.proto, "addr", r.Addr, "why", why)
-		} else {
+		default:
 			s.log.Info("ingest: a sender was refused", "protocol", cl.proto, "addr", r.Addr, "why", why)
 		}
 		return nil, errRefused
@@ -378,6 +401,7 @@ func (s *Server) admit(cl claim) (*publisher, error) {
 	p.heard.Store(time.Now().UnixNano())
 	c.pub = p
 	s.mu.Unlock()
+	s.lim.good(cl.addr)
 	if old != nil {
 		s.log.Info("ingest: a silent encoder gave way to a new one", "channel", p.channel)
 		old.end()
@@ -494,7 +518,7 @@ func (s *Server) Run(ctx context.Context, channel string, stall func() time.Dura
 			return &source.Error{Kind: source.KindTransient, Err: ErrGone}
 		case <-tick.C:
 			if p.reader.Load() != r {
-				return &source.Error{Kind: source.KindTransient, Err: errors.New("the encoder is read by a newer session")}
+				return &source.Error{Kind: source.KindTransient, Err: errors.New("the encoder's streams changed, or a newer session reads it")}
 			}
 			last := time.Unix(0, p.data.Load())
 			if last.Before(start) {
@@ -581,6 +605,17 @@ func (p *publisher) detach(r *reader) {
 	p.reader.CompareAndSwap(r, nil)
 	p.deliver.Lock()
 	p.deliver.Unlock() //nolint:staticcheck // waits for a sink call in flight
+}
+
+// retune: the encoder's streams are others now. They are looked for anew,
+// and the reader's session ends (Run), so that the channel reads the source
+// from its start again.
+func (p *publisher) retune() {
+	p.dropBatch()
+	p.reader.Store(nil)
+	p.mu.Lock()
+	p.probed, p.probe = false, nil
+	p.mu.Unlock()
 }
 
 // wanted tells whether anybody needs the encoder's stream now: a reader, or
@@ -707,6 +742,15 @@ type addrState struct {
 	pending int
 	refused int
 	from    time.Time // the start of the refusals' window
+	goodAt  time.Time // when a key of this address was last accepted
+}
+
+// guard keeps a connection's fault from ending the program: what an encoder
+// sends is never worth more than its own connection.
+func (s *Server) guard(what string) {
+	if r := recover(); r != nil {
+		s.log.Error("ingest: a connection ended on a fault of this program", "in", what, "fault", fmt.Sprint(r), "stack", string(debug.Stack()))
+	}
 }
 
 // key is the address the limits count by: an IPv6 sender's /64.
@@ -725,15 +769,8 @@ func (l *limiter) state(a netip.Addr, now time.Time) *addrState {
 	}
 	st := l.m[a]
 	if st == nil {
-		if len(l.m) >= maxAddrs {
-			for k, v := range l.m {
-				if v.pending == 0 && now.Sub(v.from) >= refuseWindow {
-					delete(l.m, k)
-				}
-			}
-			if len(l.m) >= maxAddrs {
-				return nil
-			}
+		if len(l.m) >= maxAddrs && !l.evict(now) {
+			return nil
 		}
 		st = &addrState{}
 		l.m[a] = st
@@ -742,6 +779,65 @@ func (l *limiter) state(a netip.Addr, now time.Time) *addrState {
 		st.refused, st.from = 0, now
 	}
 	return st
+}
+
+// evict makes room in a full table: of a handful of addresses the least bad
+// one without a pending sender goes (no accepted key lately, the fewest
+// refusals, the oldest window). A table full of other addresses never shuts
+// a new one out.
+func (l *limiter) evict(now time.Time) bool {
+	var pick netip.Addr
+	var best *addrState
+	n := 0
+	for k, v := range l.m { // the map's order is random enough
+		if n++; n > 64 {
+			break
+		}
+		if v.pending > 0 {
+			continue
+		}
+		if now.Sub(v.from) >= refuseWindow && now.Sub(v.goodAt) >= goodFor {
+			pick, best = k, v
+			break
+		}
+		if best == nil || worse(best, v, now) {
+			pick, best = k, v
+		}
+	}
+	if best == nil {
+		return false
+	}
+	delete(l.m, pick)
+	return true
+}
+
+// worse: a is worth keeping more than b (so b goes first).
+func worse(a, b *addrState, now time.Time) bool {
+	ag, bg := now.Sub(a.goodAt) < goodFor, now.Sub(b.goodAt) < goodFor
+	if ag != bg {
+		return ag
+	}
+	if a.refused != b.refused {
+		return a.refused > b.refused
+	}
+	return a.from.After(b.from)
+}
+
+// good notes an accepted key.
+func (l *limiter) good(a netip.Addr) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if st := l.state(limKey(a), time.Now()); st != nil {
+		st.goodAt = time.Now()
+	}
+}
+
+// isGood: a key of the address was accepted lately.
+func (l *limiter) isGood(a netip.Addr) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	st := l.m[limKey(a)]
+	return st != nil && time.Since(st.goodAt) < goodFor
 }
 
 // blocked: the address was refused too often; its attempts are not looked at.
@@ -753,7 +849,8 @@ func (l *limiter) blocked(a netip.Addr) bool {
 }
 
 // open counts a sender that has not shown its key yet; false: the address
-// has too many of them, or was refused too often.
+// has too many of them (the caller ends its oldest and asks again), or was
+// refused too often.
 func (l *limiter) open(a netip.Addr) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()

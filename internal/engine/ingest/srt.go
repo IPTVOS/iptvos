@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
+	"hash/maphash"
 	"net"
 	"net/netip"
 	"strings"
@@ -95,6 +96,50 @@ type srtListener struct {
 	conns  map[uint32]*srtConn
 	peers  map[srtPeer]*srtConn
 	closed bool
+
+	// Handshakes are answered beside the reading of the port, a bounded
+	// number of them waiting and a bounded number a second (in all, and per
+	// address): the packets of the encoders that send are never behind them.
+	// The reading goroutine's own:
+	hs     chan srtHello0
+	hsSeed maphash.Seed
+	hsAll  srtBucket
+	hsAddr [1024]srtBucket
+}
+
+// srtHello0 is a handshake datagram on its way to be answered.
+type srtHello0 struct {
+	b    *[]byte
+	n    int
+	from netip.AddrPort
+}
+
+// The handshakes a second that are looked at: first questions (inductions,
+// which anybody can send with any sender's address) in all, and everything
+// per address (an IPv6 /64). An encoder needs two.
+const (
+	srtHSQueue   = 256
+	srtHSAll     = 5000
+	srtHSPerAddr = 20
+)
+
+// srtBucket lets rate events a second through, and as many at once.
+type srtBucket struct {
+	tokens float64
+	at     int64
+}
+
+func (b *srtBucket) take(now int64, rate float64) bool {
+	if b.at == 0 {
+		b.tokens = rate
+	} else {
+		b.tokens = min(rate, b.tokens+float64(now-b.at)*rate/1e9)
+	}
+	if b.at = now; b.tokens < 1 {
+		return false
+	}
+	b.tokens--
+	return true
 }
 
 var srtBufs = sync.Pool{New: func() any { b := make([]byte, srtMaxPacket); return &b }}
@@ -109,9 +154,11 @@ func listenSRT(s *Server, addr string) (listener, error) {
 		return nil, err
 	}
 	_ = pc.SetReadBuffer(4 << 20)
-	l := &srtListener{s: s, pc: pc, secret: make([]byte, 32), conns: map[uint32]*srtConn{}, peers: map[srtPeer]*srtConn{}}
+	l := &srtListener{s: s, pc: pc, secret: make([]byte, 32), conns: map[uint32]*srtConn{}, peers: map[srtPeer]*srtConn{},
+		hs: make(chan srtHello0, srtHSQueue), hsSeed: maphash.MakeSeed()}
 	_, _ = rand.Read(l.secret)
 	go l.read()
+	go l.shake()
 	return l, nil
 }
 
@@ -134,7 +181,30 @@ func (l *srtListener) close() {
 	l.pc.Close()
 }
 
+// shake answers the handshakes.
+func (l *srtListener) shake() {
+	one := func(h srtHello0) {
+		defer srtBufs.Put(h.b)
+		defer l.s.guard("srt handshake")
+		l.handshake((*h.b)[:h.n], h.from)
+	}
+	for h := range l.hs {
+		one(h)
+	}
+}
+
+// mayShake tells whether a handshake datagram is looked at now.
+func (l *srtListener) mayShake(b []byte, from netip.Addr) bool {
+	now := time.Now().UnixNano()
+	if !l.hsAddr[maphash.Comparable(l.hsSeed, limKey(from))%uint64(len(l.hsAddr))].take(now, srtHSPerAddr) {
+		return false
+	}
+	induction := len(b) >= srtHeader+24 && binary.BigEndian.Uint32(b[srtHeader+20:]) == hsInduction
+	return !induction || l.hsAll.take(now, srtHSAll)
+}
+
 func (l *srtListener) read() {
+	defer close(l.hs)
 	for {
 		bp := srtBufs.Get().(*[]byte)
 		n, from, err := l.pc.ReadFromUDPAddrPort(*bp)
@@ -153,8 +223,12 @@ func (l *srtListener) read() {
 		}
 		dst := binary.BigEndian.Uint32(b[12:])
 		if dst == 0 {
-			if b[0] == 0x80 && b[1] == 0 { // a handshake
-				l.handshake(b, from)
+			if b[0] == 0x80 && b[1] == 0 && l.mayShake(b, from.Addr()) { // a handshake
+				select {
+				case l.hs <- srtHello0{bp, n, from}:
+					continue
+				default: // too many wait already
+				}
 			}
 			srtBufs.Put(bp)
 			continue
@@ -497,6 +571,7 @@ func (c *srtConn) run() {
 		}
 		c.pub.end()
 	}()
+	defer c.l.s.guard("srt")
 	for {
 		select {
 		case <-c.stop:

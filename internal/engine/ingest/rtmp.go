@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,28 +18,39 @@ import (
 // the chunk stream, and of the commands connect, createStream and publish;
 // the stream key is the name that is published. Nothing is ever played back.
 //
-// Before the key is accepted a connection has handshakeTime and may send
-// messages of at most rtmpCommandMax; after it a message (a picture) may have
-// rtmpMessageMax, and all messages being put together rtmpAssembleMax.
+// Before the key is accepted a connection has rtmpFirst for its first byte
+// and handshakeTime in all, rtmpStreamsPre chunk streams, and rtmpCommandMax
+// for all its unfinished messages together. After it a message (a picture)
+// may have rtmpMessageMax and all unfinished messages rtmpAssembleMax, in
+// rtmpStreams chunk streams. Memory is set aside as the bytes come, never
+// for what a header announces, and a large buffer is given back after its
+// message (rtmpKeep).
 
 const (
 	rtmpCommandMax  = 64 << 10
-	rtmpMessageMax  = 8 << 20
-	rtmpAssembleMax = 16 << 20
-	rtmpStreams     = 32 // chunk streams of a connection
+	rtmpMessageMax  = 4 << 20
+	rtmpAssembleMax = 6 << 20
+	rtmpStreamsPre  = 8
+	rtmpStreams     = 16
+	rtmpKeep        = 256 << 10
+	rtmpReadStep    = 64 << 10
 	rtmpWindow      = 2500000
 	rtmpIdle        = 10 * time.Second // a publisher that sends nothing for so long is gone
 )
 
+// rtmpFirst is how long a new connection has for its first byte (a variable
+// for tests): one that says nothing holds its place only so long.
+var rtmpFirst = 2 * time.Second
+
 var errRTMP = errors.New("rtmp: protocol error")
 
 type rtmpListener struct {
-	s       *Server
-	ln      net.Listener
-	pending atomic.Int32
-	mu      sync.Mutex
-	conns   map[net.Conn]bool
-	closed  bool
+	s      *Server
+	ln     net.Listener
+	mu     sync.Mutex
+	conns  map[net.Conn]bool
+	pend   map[*rtmpConn]struct{} // without an accepted key yet
+	closed bool
 }
 
 func listenRTMP(s *Server, addr string) (listener, error) {
@@ -46,7 +58,7 @@ func listenRTMP(s *Server, addr string) (listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := &rtmpListener{s: s, ln: ln, conns: map[net.Conn]bool{}}
+	l := &rtmpListener{s: s, ln: ln, conns: map[net.Conn]bool{}, pend: map[*rtmpConn]struct{}{}}
 	go l.accept()
 	return l, nil
 }
@@ -75,7 +87,48 @@ func (l *rtmpListener) accept() {
 		}
 		ap, _ := netip.ParseAddrPort(c.RemoteAddr().String())
 		ip := ap.Addr().Unmap()
-		if int(l.pending.Load()) >= maxPending || !l.s.lim.open(ip) {
+		if l.s.lim.blocked(ip) {
+			c.Close()
+			continue
+		}
+		// The pending have a number of places, per address and in all. A new
+		// connection takes the place of the oldest one: a place cannot be
+		// held by saying nothing. Addresses whose key was accepted lately
+		// have places of their own.
+		rc := &rtmpConn{s: l.s, c: c, ip: ip, at: time.Now(), good: l.s.lim.isGood(ip), br: bufio.NewReaderSize(c, 16<<10),
+			chunkIn: 128, maxMsg: rtmpCommandMax, streams: map[uint32]*chunkStream{}}
+		rc.settled = sync.OnceFunc(func() {
+			l.mu.Lock()
+			delete(l.pend, rc)
+			l.mu.Unlock()
+			l.s.lim.shut(ip)
+		})
+		var mine, pool int
+		var oldMine, oldPool *rtmpConn
+		l.mu.Lock()
+		for p := range l.pend {
+			if limKey(p.ip) == limKey(ip) {
+				if mine++; oldMine == nil || p.at.Before(oldMine.at) {
+					oldMine = p
+				}
+			}
+			if p.good == rc.good {
+				if pool++; oldPool == nil || p.at.Before(oldPool.at) {
+					oldPool = p
+				}
+			}
+		}
+		l.mu.Unlock()
+		if mine >= maxPerAddr {
+			oldMine.giveWay()
+			if oldMine.good == rc.good {
+				pool--
+			}
+		}
+		if limit := map[bool]int{false: maxPending, true: goodPending}[rc.good]; pool >= limit {
+			oldPool.giveWay()
+		}
+		if !l.s.lim.open(ip) {
 			c.Close()
 			continue
 		}
@@ -86,22 +139,21 @@ func (l *rtmpListener) accept() {
 			c.Close()
 			return
 		}
-		l.conns[c] = true
+		l.conns[c], l.pend[rc] = true, struct{}{}
 		l.mu.Unlock()
-		l.pending.Add(1)
 		go func() {
-			rc := &rtmpConn{s: l.s, c: c, ip: ip, br: bufio.NewReaderSize(c, 16<<10), chunkIn: 128, maxMsg: rtmpCommandMax,
-				streams: map[uint32]*chunkStream{}}
-			rc.settled = sync.OnceFunc(func() { l.pending.Add(-1); l.s.lim.shut(ip) })
+			defer func() {
+				rc.settled()
+				c.Close()
+				if rc.pub != nil {
+					rc.pub.end()
+				}
+				l.mu.Lock()
+				delete(l.conns, c)
+				l.mu.Unlock()
+			}()
+			defer l.s.guard("rtmp")
 			rc.serve()
-			rc.settled()
-			c.Close()
-			if rc.pub != nil {
-				rc.pub.end()
-			}
-			l.mu.Lock()
-			delete(l.conns, c)
-			l.mu.Unlock()
 		}()
 	}
 }
@@ -120,8 +172,12 @@ type rtmpConn struct {
 	s       *Server
 	c       net.Conn
 	ip      netip.Addr
+	at      time.Time // accepted
+	good    bool      // its address had an accepted key lately
 	br      *bufio.Reader
-	settled func() // the key was accepted, or the connection ended: no longer pending
+	settled func()      // the key was accepted, or the connection ended: no longer pending
+	keyed   atomic.Bool // its key is being looked at: it no longer gives way
+	away    atomic.Bool
 
 	chunkIn   int
 	maxMsg    int
@@ -135,6 +191,15 @@ type rtmpConn struct {
 	app string
 }
 
+// giveWay ends a pending connection for a newer one, unless its key is
+// being looked at just now.
+func (c *rtmpConn) giveWay() {
+	if c.away.CompareAndSwap(false, true) && !c.keyed.Load() {
+		c.settled()
+		c.c.Close()
+	}
+}
+
 func (c *rtmpConn) full(b []byte) error {
 	n, err := io.ReadFull(c.br, b)
 	c.read += uint64(n)
@@ -142,7 +207,11 @@ func (c *rtmpConn) full(b []byte) error {
 }
 
 func (c *rtmpConn) serve() {
-	_ = c.c.SetDeadline(time.Now().Add(handshakeTime))
+	_ = c.c.SetDeadline(time.Now().Add(min(rtmpFirst, handshakeTime)))
+	if _, err := c.br.Peek(1); err != nil {
+		return
+	}
+	_ = c.c.SetDeadline(c.at.Add(handshakeTime))
 	if c.handshake() != nil {
 		return
 	}
@@ -205,7 +274,11 @@ func (c *rtmpConn) readChunk() error {
 	}
 	cs := c.streams[id]
 	if cs == nil {
-		if format != 0 || len(c.streams) >= rtmpStreams {
+		most := rtmpStreams
+		if c.pub == nil {
+			most = rtmpStreamsPre
+		}
+		if format != 0 || len(c.streams) >= most {
 			return errRTMP
 		}
 		cs = &chunkStream{}
@@ -258,25 +331,31 @@ func (c *rtmpConn) readChunk() error {
 		if int(cs.length) > c.maxMsg {
 			return errRTMP
 		}
-		if cap(cs.buf) < int(cs.length) {
-			cs.buf = make([]byte, 0, cs.length)
-		}
 	}
 	n := min(int(cs.length)-len(cs.buf), c.chunkIn)
-	if c.assembled += n; c.assembled > rtmpAssembleMax {
+	most := rtmpAssembleMax
+	if c.pub == nil {
+		most = rtmpCommandMax
+	}
+	if c.assembled += n; c.assembled > most {
 		return errRTMP
 	}
-	at := len(cs.buf)
-	cs.buf = cs.buf[:at+n]
-	if err := c.full(cs.buf[at:]); err != nil {
-		return err
+	for n > 0 { // the buffer grows with what has come
+		k, at := min(n, rtmpReadStep), len(cs.buf)
+		cs.buf = slices.Grow(cs.buf, k)[:at+k]
+		if err := c.full(cs.buf[at:]); err != nil {
+			return err
+		}
+		n -= k
 	}
 	if len(cs.buf) < int(cs.length) {
 		return nil
 	}
 	c.assembled -= len(cs.buf)
 	msg := cs.buf
-	cs.buf = cs.buf[:0]
+	if cs.buf = cs.buf[:0]; cap(msg) > rtmpKeep {
+		cs.buf = nil
+	}
 	return c.message(cs.typ, cs.ts, msg)
 }
 
@@ -385,6 +464,9 @@ func (c *rtmpConn) publish(key string) error {
 	key, _, _ = strings.Cut(key, "?")
 	if key == "" { // an address without an application: the key is its only part
 		key = c.app[strings.LastIndexByte(c.app, '/')+1:]
+	}
+	if c.keyed.Store(true); c.away.Load() {
+		return errRTMP
 	}
 	p, err := c.s.admit(claim{proto: RTMP, key: key, addr: c.ip, end: func() { c.c.Close() }})
 	if err != nil {

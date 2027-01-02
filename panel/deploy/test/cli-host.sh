@@ -145,8 +145,7 @@ allowed() { # allowed WHAT PORTS: the ports `iptvos firewall status` calls allow
   [ "$got" = "$2" ] || bad "firewall status, $1: allowed ${got:-none}, wanted ${2:-none}"
   # the same question on a load balancer
   got="$(bash -c 'eval "$(sed -n "/^lb_allows() {/,/^}/p" /l/lbinstall.sh)"; for p in 80 443 8444 8445; do ! lb_allows "$p/tcp" || printf "%s/tcp " "$p"; done')"
-  want="${2%8890/udp 1935/tcp }"; want="${want%8890/udp }" # own encoders' ports are the panel's list only
-  [ "$got" = "$want" ] || bad "firewall on a load balancer, $1: allowed ${got:-none}, wanted ${want:-none}"
+  [ "$got" = "$2" ] || bad "firewall on a load balancer, $1: allowed ${got:-none}, wanted ${2:-none}"
 }
 printf '%s\n' '80/tcp                     ALLOW IN    Anywhere|ufw allow 80/tcp' '443                        LIMIT IN    Anywhere                   # panel|ufw limit 443 comment '"'panel'" > $T/ufw
 allowed "one port each" "80/tcp 443/tcp "
@@ -158,8 +157,7 @@ echo '443/tcp (v6)               ALLOW IN    Anywhere (v6)|ufw allow 443/tcp' > 
 printf '%s\n' '443/tcp                    ALLOW IN    198.51.100.7|ufw allow from 198.51.100.7 to any port 443 proto tcp' '80/udp                     ALLOW IN    Anywhere|ufw allow 80/udp' \
   '8444/tcp                   DENY IN     Anywhere|ufw deny 8444/tcp' '8444/tcp                   ALLOW IN    Anywhere|ufw allow 8444/tcp' '8445/tcp                   ALLOW OUT   Anywhere|ufw allow out 8445/tcp' > $T/ufw
 allowed "one address, another protocol, a refusal before, outgoing" ""
-: > $T/ufw; allowed "no rule" ""; echo '8890/udp                   ALLOW IN    Anywhere|ufw allow 8890/udp' > $T/ufw; allowed "own encoders over SRT, not RTMP" "8890/udp "
-: > $T/ufw; echo allow > $T/ufw-default; allowed "everything is let in" "80/tcp 443/tcp 8444/tcp 8445/tcp 8890/udp 1935/tcp "
+: > $T/ufw; allowed "no rule" ""; echo allow > $T/ufw-default; allowed "everything is let in" "80/tcp 443/tcp 8444/tcp 8445/tcp "
 rm -f /stub/ufw
 
 # domain: what cannot be an e-mail address is refused, and nothing is changed

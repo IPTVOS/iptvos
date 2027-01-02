@@ -199,22 +199,32 @@ func TestRTMPLimitsBeforeTheKey(t *testing.T) {
 		defer c.Close()
 		open = append(open, c)
 	}
-	waitFor(t, "the connections to be counted", func() bool { return s.lis[RTMP].(*rtmpListener).pending.Load() == maxPerAddr })
+	pending := func() int {
+		l := s.lis[RTMP].(*rtmpListener)
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return len(l.pend)
+	}
+	waitFor(t, "the connections to be counted", func() bool { return pending() == maxPerAddr })
 	extra, err := net.Dial("tcp", addr)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer extra.Close()
-	_ = extra.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
-	if _, err := extra.Read(make([]byte, 1)); err == nil || isTimeout(err) {
-		t.Errorf("one connection more than %d of an address stayed open", maxPerAddr)
+	// the address's oldest gives way to it: a place is not held by saying nothing
+	_ = open[0].SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+	if _, err := open[0].Read(make([]byte, 1)); err == nil || isTimeout(err) {
+		t.Errorf("the oldest of %d connections of an address stayed when one more came", maxPerAddr)
+	}
+	if n := pending(); n != maxPerAddr {
+		t.Errorf("%d pending connections of one address", n)
 	}
 	// silent ones are closed when their time is over
-	_ = open[0].SetReadDeadline(time.Now().Add(5 * time.Second))
-	if _, err := open[0].Read(make([]byte, 1)); err == nil || isTimeout(err) {
+	_ = open[1].SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := open[1].Read(make([]byte, 1)); err == nil || isTimeout(err) {
 		t.Error("a connection that sends nothing stayed open")
 	}
-	waitFor(t, "the counts to go back", func() bool { return s.lis[RTMP].(*rtmpListener).pending.Load() == 0 })
+	waitFor(t, "the counts to go back", func() bool { return pending() == 0 })
 	if code := rtmpDial(t, addr).publish("live", testKey); code != "NetStream.Publish.Start" {
 		t.Errorf("after the others went: %q", code)
 	}
