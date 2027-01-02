@@ -58,6 +58,10 @@ type bulkJob struct {
 	done   atomic.Int64 // ids handled (progress)
 	// messageSent: the sender's limit has counted it (bulkMessage)
 	messageSent atomic.Bool
+	// commandSent: likewise for a command (bulkCommand); commandTurn: how many
+	// of its boxes have their turn
+	commandSent atomic.Bool
+	commandTurn atomic.Int64
 
 	mu       sync.Mutex
 	finished time.Time

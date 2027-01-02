@@ -164,14 +164,26 @@ func inertBoxText(s string) string {
 // are those boxes write to their own debug log, and stand in "data" as well as
 // beside it. Every other action (a box reports that the viewer confirmed the
 // message) gets the empty answer: the message was noted when it was handed out.
+// A box with no message to show is handed the command that waits for it.
 func (h *Handler) stalkerEvents(w http.ResponseWriter, r *http.Request, s *stalkerSession, action string) {
 	none := map[string]any{"data": []any{}, "additional_services_on": "1", "msgs": 0}
-	if action != "get_events" || s.u == nil || s.err != nil {
+	if s.u == nil || s.err != nil {
+		stalkerJSON(w, none)
+		return
+	}
+	if action != "get_events" {
+		h.confirmBoxEvent(r, s) // a command it took (boxcommands.go)
 		stalkerJSON(w, none)
 		return
 	}
 	m := h.nextBoxMessage(r, s.u)
 	if m == nil {
+		if c := h.nextBoxCommand(r, s.u, "events", true); c != nil {
+			if ev := h.boxCommandEvent(r, s, c); ev != nil {
+				stalkerJSON(w, ev)
+				return
+			}
+		}
 		stalkerJSON(w, none)
 		return
 	}
