@@ -1407,7 +1407,7 @@ failed (`Report.Overlays`); the panel's fingerprint dialog shows it.
 ## Cards: messages over the picture (`internal/engine/card`, `agent/cards.go`, `hls_cards.go`, `card_clips.go`, `panel/internal/cards`, `streamlink/cards.go`)
 
 A card is a text a viewer sees for 5 to 30 seconds over a live channel: an
-announcement, or the reminder that the line ends (Manage › On-screen messages,
+announcement, or the reminder that the line ends (Customers & sales › On-screen messages,
 everything off). The panel decides who sees which card (`panel/internal/cards`)
 and makes a PNG of the text itself; what an operator writes never reaches an
 FFmpeg argument, only the number of the file the agent wrote. Nothing in a card
@@ -1449,10 +1449,11 @@ is personal, so one picture serves everybody.
 An agent without `Report.Cards` is never sent a show. Measured with FFmpeg's
 test picture (720p25, a keyframe every 2 s, the computer busy with other work;
 `TestCardOverTheChannel`): a pause without a picture of 0.3 to 0.5 s where the
-card begins and below 0.1 s where it ends, no gap in the sound beyond the usual
-distance between its packets, 2.5 s (H.264), 5.8 s (H.264 1080p) and 7.8 s
-(HEVC) of processor time for a card of 5 s, and a channel start during a card
-as fast as without one. With open GOPs one or two pictures are missing where
+card begins (0.7 s with HEVC on a very busy computer) and below 0.1 s where it ends,
+no gap in the sound beyond the usual distance between its packets but for HEVC
+(0.6 to 0.8 s where 0.4 s is usual), 2.5 to 3.5 s (H.264), 6 to 7 s (H.264 1080p)
+and 8 to 10 s (HEVC) of processor time for a card of 5 s, and a channel start
+during a card as fast as without one. With open GOPs one or two pictures are missing where
 the card begins.
 
 ## Live pictures (`internal/engine/picture`, `agent/pictures.go`, `panel/internal/streamlink/pictures.go`)

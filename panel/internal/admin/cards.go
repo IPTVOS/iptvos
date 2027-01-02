@@ -16,7 +16,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
-// Cards over the picture (Manage › On-screen messages): announcements and the renewal
+// Cards over the picture (Customers & sales › On-screen messages): announcements and the renewal
 // reminder that viewers see for a few seconds on top of a live channel.
 //
 //	GET    /api/admin/cards            {cards, settings, off, reminder: {viewers, shows}, servers: {can, cannot}, names}
