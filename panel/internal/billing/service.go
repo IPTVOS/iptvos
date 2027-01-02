@@ -30,6 +30,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/panel/internal/mailtpl"
 
+	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
 	"github.com/IPTVOS/iptvos/panel/internal/cache"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
@@ -72,6 +73,8 @@ type Service struct {
 	mail   *mailer.Mailer
 	notify *notify.Service
 	hooks  *webhooks.Service
+	// rights: the caller's effective rights (Register; nil before).
+	rights func(ctx context.Context, p *adminauth.Principal) (store.Effective, error)
 
 	publicURL string        // https://panel.example.com (webhook, links in mails)
 	loginURL  func() string // see SetLoginURL
@@ -122,6 +125,19 @@ func (s *Service) SetNotifier(n *notify.Service) { s.notify = n }
 
 // SetWebhooks emits order events to the API webhooks.
 func (s *Service) SetWebhooks(h *webhooks.Service) { s.hooks = h }
+
+// orderEvent is OrderData per receiver (webhooks.PublishFor): a receiver
+// that may not read line passwords gets the order without what opens a
+// line's login.
+func orderEvent(o *store.Order) func(full bool) any {
+	return func(full bool) any {
+		if full {
+			return OrderData(o)
+		}
+		short := o.WithoutAccess()
+		return OrderData(&short)
+	}
+}
 
 // OrderData is the payload of order events.
 func OrderData(o *store.Order) map[string]any {
@@ -504,7 +520,7 @@ func (s *Service) open(ctx context.Context, o *store.Order, scope string, pay Pa
 		}
 		return s.st.OrderByID(ctx, o.ID)
 	case "manual":
-		s.hooks.Publish(ctx, "order.pending", o.AccountID, OrderData(o))
+		s.hooks.PublishFor(ctx, "order.pending", o.AccountID, orderEvent(o))
 		s.tell(ctx, o, notify.LevelInfo, "notify.manual_order", map[string]string{"order": o.Ref[:8], "what": o.Description,
 			"amount": FormatAmount(o.AmountCents) + " " + o.Currency, "buyer": o.AccountName})
 		return o, nil
@@ -745,7 +761,9 @@ func (s *Service) tell(ctx context.Context, o *store.Order, level, key string, a
 			Dedupe: key + ":" + o.Ref})
 		return
 	}
-	s.hooks.Publish(ctx, "order.notice", o.SellerID, map[string]any{"notice": key, "order": OrderData(o)})
+	s.hooks.PublishFor(ctx, "order.notice", o.SellerID, func(full bool) any {
+		return map[string]any{"notice": key, "order": orderEvent(o)(full)}
+	})
 	if a, err := s.st.AdminByID(ctx, *o.SellerID); err == nil {
 		go s.notify.MailAccount(context.WithoutCancel(ctx), a, "mail.seller_order_subject", key, args, "/billing/sell?tab=orders")
 	}
@@ -834,7 +852,7 @@ func (s *Service) fulfilPaid(ctx context.Context, o *store.Order, paidCents *int
 	if u != nil {
 		owner = u.OwnerID
 	}
-	s.hooks.Publish(ctx, "order.paid", owner, OrderData(paid))
+	s.hooks.PublishFor(ctx, "order.paid", owner, orderEvent(paid))
 	s.publishLines(ctx, paid, u)
 	s.rewardPaid(ctx, paid)
 	if paid.StorefrontID != nil {
@@ -859,18 +877,25 @@ func (s *Service) publishLines(ctx context.Context, o *store.Order, u *store.Use
 	if strings.Contains(o.DeliveryNote, store.NoteNeverExpires) { // paid, but there was nothing to extend
 		event = ""
 	}
+	// the order of the line: its reference, for a receiver that may not read
+	// line passwords its number
+	with := func(u *store.User) func(full bool) any {
+		return func(full bool) any {
+			data := webhooks.LineData(u)
+			if data["order"] = o.Ref; !full {
+				data["order"] = o.WithoutAccess().Ref
+			}
+			return data
+		}
+	}
 	if u != nil && event != "" {
-		data := webhooks.LineData(u)
-		data["order"] = o.Ref
-		s.hooks.Publish(ctx, event, u.OwnerID, data)
+		s.hooks.PublishFor(ctx, event, u.OwnerID, with(u))
 	}
 	if o.AddonUserID == nil {
 		return
 	}
 	if add, err := s.st.UserByID(ctx, *o.AddonUserID); err == nil { // the restream line bought with it
-		data := webhooks.LineData(add)
-		data["order"] = o.Ref
-		s.hooks.Publish(ctx, "line.created", add.OwnerID, data)
+		s.hooks.PublishFor(ctx, "line.created", add.OwnerID, with(add))
 	}
 }
 

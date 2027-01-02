@@ -4,11 +4,12 @@ import { useI18n } from '../../lib/i18n';
 import { useAuth } from '../../lib/auth';
 import { usePackages } from '../../lib/queries';
 import type { ResellerGroup } from '../../lib/types';
+import { fromLocalInput, toLocalInput } from '../../lib/statuspage';
 import {
   EMPTY_PERMISSIONS, groupPermissions, useDeleteGroup, useResellerGroups, useSaveGroup, type Named, type PermissionKey, type PermissionValues,
 } from '../../lib/resellers';
 import {
-  Alert, Badge, Button, Card, CardHeader, DataTable, EmptyState, Field, Input, Menu, Modal, actionsColumn, useDeleteAction, useToast, type Column,
+  Alert, Badge, Button, Card, CardHeader, DataTable, EmptyState, Field, Input, Menu, Modal, Switch, Textarea, actionsColumn, useDeleteAction, useToast, type Column,
 } from '../../components/ui';
 import { PermissionInput, valueText } from './permissionFields';
 
@@ -68,7 +69,7 @@ export function ResellerGroupsSettings() {
       key: 'rights', header: t('admin.rg_col_rights'), hideBelow: 'lg',
       cell: (g) => {
         const p = groupPermissions(g.permissions);
-        const on = (['brand', 'api', 'delete_lines'] as const).filter((k) => p[k]);
+        const on = (['brand', 'api', 'delete_lines', 'require_2fa'] as const).filter((k) => p[k]);
         return on.length === 0 ? <span className="text-muted">{t('admin.rp_none')}</span>
           : <div className="flex flex-wrap gap-1">{on.map((k) => <Badge key={k} tone="info">{t(`admin.rp_${k}_short`)}</Badge>)}</div>;
       },
@@ -109,6 +110,9 @@ function GroupDialog({ group, nextSort, groups, packages, onClose }: { group: Re
   const save = useSaveGroup();
   const [name, setName] = useState(group?.name ?? '');
   const [p, setP] = useState<PermissionValues>(group ? groupPermissions(group.permissions) : EMPTY_PERMISSIONS);
+  const [notice, setNotice] = useState(group?.notice ?? '');
+  const [until, setUntil] = useState(toLocalInput(group?.notice_until));
+  const [dismissable, setDismissable] = useState(group?.notice_dismissable ?? true);
   const [error, setError] = useState('');
   const set = <K extends PermissionKey>(k: K) => (v: PermissionValues[K]) => setP((x) => ({ ...x, [k]: v }));
   // the groups it may create in: never itself
@@ -117,7 +121,9 @@ function GroupDialog({ group, nextSort, groups, packages, onClose }: { group: Re
   const submit = async () => {
     setError('');
     try {
-      await save.mutateAsync({ id: group?.id, body: { name: name.trim(), sort: group?.sort ?? nextSort, color: group?.color ?? '', permissions: { ...p, sub_groups: p.create_subs ? p.sub_groups : [] } } });
+      await save.mutateAsync({ id: group?.id, body: { name: name.trim(), sort: group?.sort ?? nextSort, color: group?.color ?? '', permissions: { ...p, sub_groups: p.create_subs ? p.sub_groups : [] },
+        notice: notice.trim(), notice_until: notice.trim() ? fromLocalInput(until) : null, notice_dismissable: dismissable,
+      } });
       toast(t('admin.saved'));
       onClose();
     } catch (e) { setError((e as Error).message); }
@@ -143,9 +149,27 @@ function GroupDialog({ group, nextSort, groups, packages, onClose }: { group: Re
         {row('packages')}
         {row('trials_per_day')}
         {row('trials_max_active')}
+        {row('trial_min_credits')}
+        {p.create_subs && row('sub_fee')}
         {row('brand')}
         {row('api')}
         {row('delete_lines')}
+        {row('see_passwords')}
+        {row('edit_restrictions')}
+        {row('require_2fa')}
+      </div>
+      <div className="space-y-4 border-t border-border pt-4">
+        <Field label={t('admin.gn_field')} hint={t('admin.gn_field_hint', { n: 1000 - notice.length })}>
+          {(id) => <Textarea id={id} rows={3} maxLength={1000} value={notice} onChange={(e) => setNotice(e.target.value)} />}
+        </Field>
+        {notice.trim() !== '' && (
+          <>
+            <Field label={t('admin.gn_until')} hint={t('admin.gn_until_hint')}>
+              {(id) => <Input id={id} type="datetime-local" className="max-w-64" value={until} onChange={(e) => setUntil(e.target.value)} />}
+            </Field>
+            <Switch checked={dismissable} onChange={setDismissable} label={t('admin.gn_dismissable')} description={t('admin.gn_dismissable_desc')} />
+          </>
+        )}
       </div>
     </Modal>
   );
