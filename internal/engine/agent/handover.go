@@ -363,6 +363,7 @@ func (a *Agent) serveHanded(conn net.Conn, m viewerMeta) {
 	}
 	bp := readBufs.Get().(*[]byte)
 	defer readBufs.Put(bp)
+	defer a.lb.noteReader(m.SID, rd)()
 	// what it lost before counts on; what it did not get of the handover is not
 	// its connection's fault
 	before, skips := rd.Skips-a.lb.skipsOf(m.SID), -1

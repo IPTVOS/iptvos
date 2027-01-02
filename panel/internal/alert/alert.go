@@ -52,6 +52,11 @@ type Event struct {
 	// anyone waiting to hear it. It keeps its incident and the channel report
 	// up to date and is not sent.
 	Repeat bool
+
+	// Only: the ids of the notification channels it goes to, of those that
+	// take its Type (an alert threshold with channels of its own). Empty:
+	// every channel that takes the Type.
+	Only []int
 }
 
 // Notifier delivers events (notify.Service).

@@ -469,6 +469,7 @@ func (a *Agent) serveSegment(w http.ResponseWriter, r *http.Request, id, sid str
 		http.NotFound(w, r)
 		return
 	case hls.Gone:
+		a.lb.noteSegmentGone(sid)
 		rejoin()
 		return
 	}
@@ -484,6 +485,7 @@ func (a *Agent) serveSegment(w http.ResponseWriter, r *http.Request, id, sid str
 		return
 	}
 	st := out.Status()
+	a.lb.noteSegment(sid, seq, st)
 	w.Header().Set("Content-Type", "video/mp2t")
 	w.Header().Set("Cache-Control", fmt.Sprintf("max-age=%d, immutable", 2*st.Segments*st.TargetDuration))
 	n, marked := a.serveMarkedSegment(w, r, id, line, seq, f, fi)

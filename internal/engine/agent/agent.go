@@ -27,6 +27,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/ffsrc"
 	"github.com/IPTVOS/iptvos/internal/engine/hls"
 	"github.com/IPTVOS/iptvos/internal/engine/ingest"
+	"github.com/IPTVOS/iptvos/internal/engine/logring"
 	"github.com/IPTVOS/iptvos/internal/engine/source"
 	"github.com/IPTVOS/iptvos/internal/engine/ts"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
@@ -243,6 +244,9 @@ type Agent struct {
 	// recViewers: those of them who play from the recording (catch-up, Minute Delay)
 	recViewers atomic.Int64
 	started    time.Time
+
+	// logRing: the last log lines, for the panel's Logs page (viewquality.go)
+	logRing atomic.Pointer[logring.Ring]
 }
 
 // New returns an agent for cfg.
@@ -638,6 +642,8 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 	}
 	bp := readBufs.Get().(*[]byte)
 	defer readBufs.Put(bp)
+	// the report asks the reader how far behind the viewer is (viewquality.go)
+	defer a.lb.noteReader(sid, rd)()
 	skips := -1 // none reported yet: a new connection counts from 0
 	for {
 		n, err := rd.Read(ctx, *bp, a.GapClose)

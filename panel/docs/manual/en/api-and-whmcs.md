@@ -816,6 +816,7 @@ Endpoints:
 | `lines` | `lines:read` / `lines:write` | Find lines (by `external_ref` or `username`), create a line. |
 | `lines/{id}` | `lines:read` / `lines:write` | Read, delete. |
 | `lines/{id}/suspend`, `/unsuspend`, `/renew`, `/change-package`, `/password` | `lines:write` | As in section 6. `renew` answers with the line and `charged`, the credits taken; a line that never expires is refused with `line_never_expires`. |
+| `addons`, `lines/{id}/addons`, `lines/{id}/addons/{addon}` | `packages:read`, `lines:read` / `lines:write` | The add-ons the key's account may sell; what a line has and can get, with the price for the days it still runs; add (`addon_ids`) and remove. A line's add-ons are renewed with it: `renew` names their price apart as `addons_charged`, on top of `charged`. To renew without them send `addon_ids: []`, or the ids to renew. Chapter [Packages](./packages.md), section 7. |
 | `lines/{id}/extend` | `lines:write` | Adds `days` (1–3660) without a package and without a charge: for the team and for resellers on an unlimited plan. Everybody else renews with a package. |
 | `lines/{id}/access` | `lines:read` | The access details. |
 | `lines/{id}/external-ref` | `lines:write` | Links a line to another service, without charging. |

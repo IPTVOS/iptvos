@@ -115,6 +115,10 @@ import "time"
 // own encoder (Main sends one only to an agent whose report has Ingest).
 // Channel.RecordMinutes, Channel.RecordYields and VODRecord.Partial: planned
 // recordings. Main asks only agents of 28 for these.
+// MsgLogs and Report.Logs: the panel shows
+// the last lines of an agent's log (an agent that does not say Logs is not
+// asked). ReportSession.LagMS, StartMS, NeedBytes, Late and Missed: how well
+// a viewer's connection keeps up (an older agent sends none).
 const ProtocolVersion = 28
 
 // SetLastContact carries the last contact with Main over an agent upgrade,
