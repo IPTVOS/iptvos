@@ -133,6 +133,8 @@ type Stream struct {
 	// GuideFill: its category fills the guide of channels without one with a
 	// placeholder programme (hours a block; 0 = no).
 	GuideFill int `json:"-"`
+	// Radio: a live channel that is a radio station (sound, no picture).
+	Radio bool `json:"radio"`
 }
 
 // StreamDelivery: a channel's own output formats ("" = the default of
@@ -664,7 +666,7 @@ const streamSelect = `SELECT s.id, s.name, s.stream_slug, s.source_url, s.stream
 	s.epg_offset,
 	s.delivery, s.name_sync, s.restart_schedule, s.restart_last_at,
 	s.source_user_agent, s.source_referer, s.stopped_at, s.source_headers, s.source_hls_max_bandwidth, s.engine_options,
-	s.epg_language, COALESCE(c.epg_fill, 0)
+	s.epg_language, COALESCE(c.epg_fill, 0), s.radio
 	FROM streams s LEFT JOIN categories c ON c.id = s.category_id`
 
 // visibleTo restricts streams to the ones user $1 may watch (bouquet rules;
@@ -701,7 +703,7 @@ func scanStream(row pgx.Row) (*Stream, error) {
 		&st.CategoryID, &st.CategoryName, &st.LogoURL, &st.EPGChannelID, &st.SortOrder, &st.Enabled, &st.CreatedAt, &cats, &st.IsAdult, &st.ProviderID, &st.Notes, &st.ArchiveDays,
 		&st.EPGOffset, &st.Delivery, &st.NameSync, &st.RestartSchedule, &st.RestartLastAt,
 		&st.SourceUserAgent, &st.SourceReferer, &st.StoppedAt, &st.SourceHeaders, &st.SourceHLSMaxBandwidth, &st.EngineOptions,
-		&st.EPGLanguage, &st.GuideFill)
+		&st.EPGLanguage, &st.GuideFill, &st.Radio)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -832,6 +834,7 @@ type NewStream struct {
 	// The request headers its main source needs ("" = the provider's user
 	// agent / none).
 	SourceUserAgent, SourceReferer string
+	Radio                          bool // a radio station (live channels)
 }
 
 func (s *Store) CreateStream(ctx context.Context, in NewStream) (*Stream, error) {
@@ -863,6 +866,11 @@ func (s *Store) CreateStream(ctx context.Context, in NewStream) (*Stream, error)
 	}
 	if in.EPGByHand {
 		if _, err := tx.Exec(ctx, `UPDATE streams SET epg_by_hand = true WHERE id = $1`, id); err != nil {
+			return nil, err
+		}
+	}
+	if in.Radio && in.StreamType == "live" {
+		if _, err := tx.Exec(ctx, `UPDATE streams SET radio = true WHERE id = $1`, id); err != nil {
 			return nil, err
 		}
 	}
@@ -1120,6 +1128,7 @@ type StreamPatch struct {
 	EngineOptionsWas *ChannelOptions
 
 	EPGLanguage *string // the guide language ("" = the category's)
+	Radio       *bool   // a radio station (live channels)
 }
 
 func (s *Store) UpdateStream(ctx context.Context, id int64, p StreamPatch) (*Stream, error) {
@@ -1200,6 +1209,11 @@ func (s *Store) UpdateStream(ctx context.Context, id int64, p StreamPatch) (*Str
 	}
 	if p.EPGLanguage != nil {
 		if _, err := tx.Exec(ctx, `UPDATE streams SET epg_language = $2 WHERE id = $1`, id, *p.EPGLanguage); err != nil {
+			return nil, mapErr(err)
+		}
+	}
+	if p.Radio != nil {
+		if _, err := tx.Exec(ctx, `UPDATE streams SET radio = $2 AND stream_type = 'live' WHERE id = $1`, id, *p.Radio); err != nil {
 			return nil, mapErr(err)
 		}
 	}

@@ -30,6 +30,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/fmp4"
 	"github.com/IPTVOS/iptvos/internal/engine/ts"
 )
 
@@ -297,3 +298,50 @@ func audioBody(body io.Reader, metaint int) *bufio.Reader {
 func touchAt(began time.Time, last *atomic.Int64) func() {
 	return func() { last.Store(int64(time.Since(began))) }
 }
+
+// ICYDial is icyDial for others who open a station's address (the panel's
+// check of a source).
+func ICYDial(dial func(ctx context.Context, network, address string) (net.Conn, error)) func(ctx context.Context, network, address string) (net.Conn, error) {
+	return icyDial(dial)
+}
+
+// MayBeStationList tells by an answer's type and address whether its body
+// may be a station's .m3u or .pls list; StationAddress then reads it.
+func MayBeStationList(contentType string, u *url.URL) bool {
+	return isStationList(contentType, u) || isPlaylistType(contentType)
+}
+
+// StationAddress is the address a station's list names (false: it is none,
+// or an HLS playlist).
+func StationAddress(body []byte, base *url.URL) (string, bool) { return stationAddress(body, base) }
+
+// Station tells what an answer with this type and these first bytes is:
+// "mp3" or "aac" (a radio station this reader passes on as it is), "other"
+// (sound that MPEG-TS cannot carry as it is) or "" (no station).
+func Station(contentType string, head []byte) string {
+	kind, sniffed := audioType(contentType), sniffAudio(head)
+	switch {
+	case sniffed == audioOther, kind == audioOther && sniffed != audioFrames:
+		return "other"
+	case sniffed != audioFrames && kind != audioFrames:
+		return ""
+	}
+	if bytes.HasPrefix(head, []byte("ID3")) && len(head) >= 10 {
+		head = head[min(len(head), 10+int(syncsafe(head[6:10]))):]
+	}
+	for o := 0; o+audioHeader <= len(head); o++ {
+		if f, ok := parseAudioFrame(head[o:]); ok && f.samples > 0 {
+			if f.codec == fmp4.AAC {
+				return "aac"
+			}
+			return "mp3"
+		}
+	}
+	if strings.Contains(strings.ToLower(contentType), "aac") {
+		return "aac"
+	}
+	return "mp3"
+}
+
+// ErrNoTS is the sentence for sound that cannot be passed on.
+var ErrNoTS = errNoTS

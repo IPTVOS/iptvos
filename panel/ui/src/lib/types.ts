@@ -84,6 +84,7 @@ export interface Stream {
   archive_days: number;
   epg_offset: number; // minutes
   epg_language: string; // the language its guide is shown in ('' = its category's)
+  radio?: boolean; // a live channel that is a radio station
   delivery: StreamDelivery; // own output formats ({} = settings)
   name_sync: boolean; // the name follows the provider (title sync)
   restart_schedule: RestartSchedule; // automatic restarts ({mode: 'off'} = none)

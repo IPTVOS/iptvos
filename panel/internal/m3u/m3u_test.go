@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -444,5 +445,32 @@ func TestParseOtherLists(t *testing.T) {
 	}
 	if !slices.Equal(res.EPGURLs, []string{"http://guide.example.com/a.xml"}) {
 		t.Errorf("guides %q", res.EPGURLs)
+	}
+}
+
+// A playlist marks radio stations with radio="true" or tvg-type="radio";
+// such an entry is a channel even when its address ends like a file.
+func TestParseRadio(t *testing.T) {
+	in := strings.Join([]string{
+		"#EXTM3U",
+		`#EXTINF:-1 radio="true" group-title="Radio",Station One`,
+		"https://example.com/one.mp3",
+		`#EXTINF:-1 tvg-type="radio" group-title="Radio",Station Two`,
+		"https://example.com/two",
+		`#EXTINF:-1 radio="false" group-title="News",News HD`,
+		"https://example.com/u/p/12",
+		`#EXTINF:-1 group-title="Clips",A clip`,
+		"https://example.com/clip.mp3",
+	}, "\n")
+	res, err := Parse(strings.NewReader(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range res.Entries {
+		got = append(got, e.Type+"/"+strconv.FormatBool(e.Radio))
+	}
+	if want := []string{"live/true", "live/true", "live/false", "vod/false"}; !slices.Equal(got, want) {
+		t.Errorf("entries %v, want %v", got, want)
 	}
 }

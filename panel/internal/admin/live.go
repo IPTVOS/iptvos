@@ -43,6 +43,7 @@ func (h *Handler) updateStream(w http.ResponseWriter, r *http.Request) {
 		ArchiveDays  *int    `json:"archive_days"` // catch-up days, 0 = off
 		EPGOffset    *int    `json:"epg_offset"`   // minutes
 		EPGLanguage  *string `json:"epg_language"` // the guide language ("" = the category's)
+		Radio        *bool   `json:"radio"`        // a radio station (live channels)
 		// Output formats of this channel (empty = settings).
 		Delivery *store.StreamDelivery `json:"delivery"`
 		// NameSync: the name follows the provider (title sync).
@@ -175,7 +176,7 @@ func (h *Handler) updateStream(w http.ResponseWriter, r *http.Request) {
 		EPGOffset: in.EPGOffset, Delivery: in.Delivery, NameSync: in.NameSync, RestartSchedule: in.RestartSchedule,
 		SourceUserAgent: in.SourceUserAgent, SourceReferer: in.SourceReferer, SourceHeaders: in.SourceHeaders,
 		SourceHLSMaxBandwidth: in.SourceHLSMaxBandwidth, EngineOptions: in.EngineOptions, Backups: in.Backups,
-		EngineOptionsWas: in.EngineOptionsWas, EPGLanguage: in.EPGLanguage,
+		EngineOptionsWas: in.EngineOptionsWas, EPGLanguage: in.EPGLanguage, Radio: in.Radio,
 	})
 	if errors.Is(err, store.ErrChangedMeanwhile) {
 		httpx.Error(w, r, h.b, http.StatusConflict, "error.changed_meanwhile")

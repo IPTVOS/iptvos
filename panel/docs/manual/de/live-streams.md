@@ -139,6 +139,8 @@ In der Werkzeugleiste:
 - **Alle / Online / Wartet / Ausgefallen / Probleme / Gestoppt / Deaktiviert**,
 - **Alle Kategorien** oder eine Kategorie,
 - **Alle Provider**, **Eigene Quellen (kein Provider)** oder ein Provider,
+- **Fernsehen und Radio**, **Nur Fernsehen** oder **Nur Radio**, sobald die
+  Liste einen Radiosender hat,
 - der Problemfilter: **Irgendein Problem**, **Standbild**, **Kein Ton**,
   **Schleife**, **Beschädigte Eingangsdaten**, **Niedrige Bitrate**, **Quelle
   fällt aus**, **Kein EPG** oder **Kein Server**. **Irgendein Problem** findet
@@ -393,6 +395,7 @@ hochladen**.
 | **Kanalname** | Was Zuschauer in der App sehen. |
 | **Kategorien**, **Bouquets** | Direkt neben dem Namen (Abschnitt 5.3). Das (i) daneben erklärt sie. |
 | **Aktiviert** | Aus = für alle Nutzer ausgeblendet. Erscheint erst nach dem Anlegen. |
+| **Radiosender** | Der Kanal ist Ton ohne Bild (Abschnitt 5.9). |
 | **Mehr** | Klappt „Slug, Sortierreihenfolge, Notizen“ auf. Bei einem neuen Kanal von selbst offen. |
 | **Slug (URL-ID)** | Unter **Mehr**. Buchstaben, Ziffern, `-` und `_`. Wird aus dem Namen vorgeschlagen und ist nach dem Anlegen nicht mehr änderbar. |
 | **Typ** | Unter **Mehr**. **Live** oder **Film (VOD)**. Nur beim Anlegen wählbar. |
@@ -759,6 +762,37 @@ der Karte **Wiedergabe-Zertifikat** eine **Wiedergabe-Domain** ein (Kapitel
 [Einstellungen](./einstellungen.md), Abschnitt 6.3). Die Stream-Server bekommen dann ein
 Zertifikat und spielen über HTTPS ab. Player und Apps sind davon nicht
 betroffen.
+
+### 5.9 Radiosender
+
+Ein Live-Kanal kann ein Internet-Radiosender sein. Trage die Adresse des Senders
+wie jede andere als Quelle ein:
+
+- MP3- und AAC-Streams über HTTP oder HTTPS, wie Icecast- und Shoutcast-Server
+  sie senden, auch von älteren Servern, die auf ihre eigene Art antworten, und
+  über Weiterleitungen.
+- Die Adresse einer `.m3u`- oder `.pls`-Datei, die den Stream nennt.
+- HLS nur mit Ton.
+
+Der Stream-Server gibt den Ton unverändert weiter, als MPEG-TS und HLS ohne
+Bild. Titel, die ein Sender zwischen den Ton setzt, werden herausgenommen. Die
+Regeln, die ein Bild beurteilen (**Standbild**, Warten auf ein erstes Bild),
+gelten für einen Kanal ohne Bild nicht.
+
+Ogg (Vorbis, Opus), FLAC und WAV lassen sich nicht unverändert weitergeben.
+**Prüfen** sagt das bei einer solchen Adresse, und der Kanal spielt nicht.
+
+Schalte in den Details des Kanals **Radiosender** ein, damit Player wissen, was
+er ist:
+
+- Apps mit Xtream-Codes-Login bekommen den Kanal in der Live-Liste mit dem Typ
+  `radio_streams`.
+- M3U-Playlists kennzeichnen ihn mit `radio="true"`.
+- Der Web-Player zeigt das Logo des Senders dort, wo sonst das Bild wäre.
+
+Beim Import einer Playlist werden Einträge mit `radio="true"` oder
+`tvg-type="radio"` von selbst zu Radiosendern. Der Titel, den ein Sender gerade
+spielt, wird nicht angezeigt.
 
 ---
 

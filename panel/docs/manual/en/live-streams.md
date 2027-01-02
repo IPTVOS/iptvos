@@ -132,6 +132,8 @@ In the toolbar:
 - **All / Online / Waiting / Down / Problems / Stopped / Disabled**,
 - **All categories** or one category,
 - **All providers**, **Own sources (no provider)** or one provider,
+- **Television and radio**, **Television only** or **Radio only**, once the list
+  has a radio station,
 - the issue filter: **Any issue**, **Frozen picture**, **No audio**,
   **Looping**, **Damaged input**, **Low bitrate**, **Source failing**, **No EPG**
   or **No server**. **Any issue** finds failing sources, frozen pictures, missing
@@ -377,6 +379,7 @@ The block at the top. A click on the logo opens **Choose or upload a logo**.
 | **Channel name** | What viewers see in the app. |
 | **Categories**, **Bouquets** | Right next to the name (section 5.3). The (i) beside each explains it. |
 | **Enabled** | Off = hidden from every user. Shows after the channel is created. |
+| **Radio station** | The channel is sound without a picture (section 5.9). |
 | **More** | Unfolds "Slug, sort order, notes". Open by itself on a new channel. |
 | **Slug (URL id)** | Under **More**. Letters, digits, `-` and `_`. Suggested from the name; cannot be changed after creation. |
 | **Type** | Under **More**. **Live** or **Movie (VOD)**. Only when you create the channel. |
@@ -724,6 +727,36 @@ HTTPS page, so the preview does not try. Click **Set a play domain**: under
 **Settings › Streaming**, enter a **Play domain** in the **Play certificate**
 card (chapter [Settings](./settings.md), section 6.3). The stream servers then get a
 certificate and play over HTTPS. Players and apps are not affected.
+
+### 5.9 Radio stations
+
+A live channel can be an internet radio station. Enter the station's address as
+the source, like any other:
+
+- MP3 and AAC streams over HTTP or HTTPS, as Icecast and Shoutcast servers send
+  them, also from older servers that answer in their own way, and through
+  redirects.
+- The address of a `.m3u` or `.pls` file that names the stream.
+- HLS with sound only.
+
+The stream server passes the sound on as it is, as MPEG-TS and HLS without a
+picture. Titles that a station puts between the sound are taken out. The rules
+that judge a picture (**Frozen picture**, waiting for a first picture) do not
+apply to a channel without one.
+
+Ogg (Vorbis, Opus), FLAC and WAV cannot be passed on as they are. **Check** says
+so for such an address, and the channel does not play.
+
+Turn on **Radio station** in the channel's details so that players know what it
+is:
+
+- Apps with an Xtream Codes login get the channel in the live list with the type
+  `radio_streams`.
+- M3U playlists mark it with `radio="true"`.
+- The web player shows the station's logo where the picture would be.
+
+When you import a playlist, entries with `radio="true"` or `tvg-type="radio"`
+become radio stations by themselves. The title a station is playing is not shown.
 
 ---
 

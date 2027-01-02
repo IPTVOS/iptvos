@@ -113,6 +113,7 @@ export type StreamInput = Partial<{
   archive_days: number;
   epg_offset: number;
   epg_language: string;
+  radio: boolean;
   delivery: import('./types').StreamDelivery;
   name_sync: boolean;
   restart_schedule: import('./types').RestartSchedule;

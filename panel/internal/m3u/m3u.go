@@ -212,7 +212,9 @@ func Parse(r io.Reader) (Result, error) {
 					e.Group = m[1]
 				case "tvg-type":
 					switch strings.ToLower(strings.TrimSpace(m[1])) {
-					case "live", "stream", "channel", "radio":
+					case "radio":
+						live, e.Radio = true, true
+					case "live", "stream", "channel":
 						live = true
 					case "movie", "movies", "vod":
 						e.Kind = "movie"
@@ -222,6 +224,10 @@ func Parse(r io.Reader) (Result, error) {
 				case "catchup-days", "tvg-rec", "timeshift":
 					if d := atoi(m[1]); d > e.CatchupDays {
 						e.CatchupDays = min(d, maxCatchupDays)
+					}
+				case "radio":
+					if v := strings.ToLower(strings.TrimSpace(m[1])); v == "true" || v == "1" || v == "yes" {
+						e.Radio = true
 					}
 				case "tvg-shift":
 					e.EPGShift = shiftMinutes(m[1])
@@ -234,6 +240,7 @@ func Parse(r io.Reader) (Result, error) {
 			if name != "" {
 				e.Name = name // the display name after the comma wins
 			}
+			live = live || e.Radio // a station whose address ends like a file is still a channel
 			cur = &e
 		case hdr.directive(line):
 		case strings.HasPrefix(line, "#EXTGRP:"):
