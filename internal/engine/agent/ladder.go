@@ -141,7 +141,7 @@ func (a *Agent) ladderLoop() {
 
 func (a *Agent) tendLadders(now time.Time) {
 	for _, id := range a.tab().ready {
-		if a.runningChannel(id) == nil || len(a.qualitiesOf(id)) == 0 {
+		if a.runningChannel(id) == nil || len(a.qualitiesOf(id)) == 0 || a.recr().delayed(id) != nil { // a delayed channel's viewers get the recording
 			continue
 		}
 		o, err := a.hls.output(id)

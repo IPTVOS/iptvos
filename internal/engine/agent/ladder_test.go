@@ -296,3 +296,45 @@ func TestQualitiesHandover(t *testing.T) {
 		t.Errorf("%d connections to the source", n)
 	}
 }
+
+// The fingerprint with lower qualities: the invisible mark is in a quality's
+// segments, and a line with the visible text gets the one picture it is in.
+func TestQualitiesAndFingerprint(t *testing.T) {
+	m := newTestMain(t)
+	r := newLBRig(t, m, 7, uplink.Policy{}, shortOverlays(t), func(a *Agent) {
+		cfg := a.tab().configs["demo"]
+		cfg.Qualities = []string{"480p"}
+		a.ApplyChannels([]channel.Config{cfg})
+	})
+	waitUntil(t, "connected", 5*time.Second, connected(r))
+	r.setFingerprint(t, true)
+	base := r.srv.URL + "/live/101.m3u8"
+	master := func() []string {
+		_, b := get(t, noRedirect, base+"?t="+m.token(7, 6, testNum, "127.0.0.1"))
+		list, _, _ := uris(b)
+		return list
+	}
+	list := master()
+	if len(list) != 2 {
+		t.Fatalf("master %v", list)
+	}
+	media := resolve(t, base, list[1])
+	_, b := get(t, noRedirect, media)
+	segs, _, _ := uris(b)
+	if len(segs) == 0 || !strings.HasPrefix(segs[0], "480p-") {
+		t.Fatalf("the quality's list\n%s", b)
+	}
+	_, seg := get(t, noRedirect, resolve(t, media, segs[len(segs)-1]))
+	onlyLine(t, "a quality's segment", scanMarks(seg), 7, 6)
+
+	r.setFingerprint(t, true, uplink.Overlay{Line: 6, Channel: testNum, Text: "line six"})
+	if list = master(); len(list) != 1 { // its session ended: the player comes anew
+		t.Fatalf("the line's master names %v", list)
+	}
+	media = resolve(t, base, strings.Replace(list[0], "index.m3u8", "480p.m3u8", 1))
+	waitUntil(t, "the line's own picture, at a quality's address too", 15*time.Second, func() bool {
+		_, b := get(t, noRedirect, media)
+		segs, _, _ := uris(b)
+		return len(segs) > 0 && !strings.HasPrefix(segs[0], "480p-") && overlayState(r, 6) == uplink.OverlayRunning
+	})
+}

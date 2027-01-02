@@ -1167,7 +1167,7 @@ would lose qualities that played without it.
 |---|---|
 | MPEG-TS viewers | The channel as it comes. No address for one fixed quality: it would need the whole conversion for one viewer who cannot change back, and a channel converted by a profile does the same with everything the channel list offers |
 | Relay, upgrade | Each server makes its own from its output. After an upgrade the channel's list goes on as before; a quality's addresses stay and stand-ins fill them until it runs again |
-| Minute Delay, catch-up, recording, pushes, 24/7, own encoders | They read the channel, never a quality. A delayed channel's own list has one quality |
+| Minute Delay, catch-up, recording, pushes, 24/7, own encoders | They read the channel, never a quality. A delayed channel's own list has one quality, and nothing is kept ready for it |
 | Converted channel | The qualities are made from the converted picture: one more conversion each |
 | Fingerprint | The invisible mark goes into every quality's segment as it is served. A line with the visible one gets the one picture it is in: its list has no qualities |
 | Radio, Direct Source, Direct Stream | No qualities |
