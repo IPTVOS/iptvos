@@ -87,3 +87,22 @@ func TestHandlerNames(t *testing.T) {
 		t.Errorf("%q", lines[1].Text)
 	}
 }
+
+// Every value that names somebody is marked, in the message and after it, also
+// where one name is a part of another; a version is no name.
+func TestHandlerMarksEveryName(t *testing.T) {
+	ring := New(10)
+	log := slog.New(Handler(slog.NewTextHandler(io.Discard, nil), ring))
+	log.Info("Line anna moved from annabel to al", "msg_key", "log.line_moved", "user", "anna", "from", "annabel", "to", "al")
+	log.Info("Update from 2.0.4 to 2.1.0", "msg_key", "log.update_started", "from", "2.0.4", "to", "2.1.0")
+	log.With("admin", "jane").Info("signed in", "who", "jane the 2nd", "parent", "boss", "n", 3)
+	want := []string{"Line [name] moved from [name] to [name]", "Update from 2.0.4 to 2.1.0", "signed in admin=[name] who=[name] parent=[name] n=3"}
+	for i, l := range ring.Read(Filter{}) {
+		if got := logsafe.NoNames(l.Text); got != want[i] {
+			t.Errorf("hidden: %q, want %q", got, want[i])
+		}
+	}
+	if got := logsafe.Names(ring.Read(Filter{})[2].Text, nil); got != "signed in admin=jane who=jane the 2nd parent=boss n=3" {
+		t.Errorf("shown: %q", got)
+	}
+}

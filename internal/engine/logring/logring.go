@@ -8,6 +8,7 @@ package logring
 import (
 	"context"
 	"log/slog"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -94,10 +95,20 @@ func (r *Ring) Read(f Filter) []Line {
 func Handler(next slog.Handler, ring *Ring) slog.Handler { return &handler{next: next, ring: ring} }
 
 // nameKeys are the values of a record that name somebody: a line, an
-// account, a customer. Where the message repeats one, it is marked
-// (logsafe.Mark), so that a reader who may not see names gets none.
+// account, a customer. They are marked (logsafe.Mark) where they stand, in the
+// message and after it, so that a reader who may not see names gets none.
 var nameKeys = map[string]bool{"user": true, "username": true, "line": true, "login": true, "customer": true, "as": true, "by": true,
-	"email": true, "reseller": true, "owner": true}
+	"email": true, "reseller": true, "owner": true, "from": true, "to": true, "parent": true, "admin": true, "who": true, "serial": true}
+
+var versionRe = regexp.MustCompile(`^v?\d+(\.\d+)+`)
+
+// nameOf is the name a value says ("": none; an update goes from a version to another).
+func nameOf(a slog.Attr) string {
+	if !nameKeys[a.Key] || a.Value.Kind() != slog.KindString || versionRe.MatchString(a.Value.String()) {
+		return ""
+	}
+	return a.Value.String()
+}
 
 type handler struct {
 	next  slog.Handler
@@ -115,8 +126,8 @@ func (h *handler) Handle(ctx context.Context, rec slog.Record) error {
 	rec.Attrs(func(a slog.Attr) bool {
 		if a.Key == "msg_key" {
 			said = true
-		} else if nameKeys[a.Key] && a.Value.Kind() == slog.KindString {
-			names = append(names, a.Value.String())
+		} else if n := nameOf(a); n != "" {
+			names = append(names, n)
 		}
 		return true
 	})
@@ -166,6 +177,9 @@ func writeAttr(sb *strings.Builder, group string, a slog.Attr) {
 	s := v.String()
 	if strings.ContainsAny(s, " \t\n\"") {
 		s = `"` + strings.NewReplacer(`"`, `'`, "\n", " ").Replace(s) + `"`
+	}
+	if nameOf(a) != "" {
+		s = logsafe.Mark + strings.Trim(s, `"`) + logsafe.Mark
 	}
 	sb.WriteString(" " + group + a.Key + "=" + s)
 }

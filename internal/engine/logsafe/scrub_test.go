@@ -79,7 +79,7 @@ func TestNames(t *testing.T) {
 	if got := Names(text, nil); got != "Line anna refused from 192.0.2.1: anna is expired (by al)" {
 		t.Errorf("shown: %q", got)
 	}
-	if got := NoNames(text); got != "Line [name] refused from 192.0.2.1: [name] is expired (by al)" {
+	if got := NoNames(text); got != "Line [name] refused from 192.0.2.1: [name] is expired (by [name])" {
 		t.Errorf("hidden: %q", got)
 	}
 	if got := Scrub(text); Names(got, nil) != "Line anna refused from 192.0.2.1: anna is expired (by al)" {
