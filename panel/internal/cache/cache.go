@@ -273,6 +273,7 @@ func (c *Cache) ConnectionsElsewhere(ctx context.Context, userID int64, ip strin
 
 // HeldConnection is a live session of a user that the panel counts itself.
 type HeldConnection struct {
+	ID    string // names it for EndConnection
 	IP    string
 	Since time.Time // when it began (a title's session), else when it was last seen
 }
@@ -297,7 +298,7 @@ func (c *Cache) HeldConnections(ctx context.Context, userID int64) ([]HeldConnec
 			at[tag] = len(out)
 			tags = append(tags, tag)
 		}
-		out = append(out, HeldConnection{IP: m[i+1:], Since: time.UnixMilli(int64(z.Score))})
+		out = append(out, HeldConnection{ID: m, IP: m[i+1:], Since: time.UnixMilli(int64(z.Score))})
 	}
 	if known, err := c.KnownVODSessions(ctx, tags); err == nil {
 		for tag, s := range known {
@@ -309,27 +310,15 @@ func (c *Cache) HeldConnections(ctx context.Context, userID int64) ([]HeldConnec
 	return out, nil
 }
 
-// EndConnectionsAt ends the user's sessions from ip: they stop counting, and
-// a title the panel passes on there stops (EndVODSession).
-func (c *Cache) EndConnectionsAt(ctx context.Context, userID int64, ip string) error {
-	members, err := c.rdb.ZRange(ctx, connKey(userID), 0, -1).Result()
-	if err != nil {
-		return err
-	}
-	for _, m := range members {
-		if !strings.HasSuffix(m, "|"+ip) {
-			continue
-		}
-		if tag := VODTagOf(m); tag != "" {
-			if err := c.EndVODSession(ctx, tag); err != nil {
-				return err
-			}
-		}
-		if err := c.rdb.ZRem(ctx, connKey(userID), m).Err(); err != nil {
+// EndConnection ends one of the user's sessions (HeldConnection.ID): it stops
+// counting, and a title the panel passes on for it stops (EndVODSession).
+func (c *Cache) EndConnection(ctx context.Context, userID int64, id string) error {
+	if tag := VODTagOf(id); tag != "" {
+		if err := c.EndVODSession(ctx, tag); err != nil {
 			return err
 		}
 	}
-	return nil
+	return c.rdb.ZRem(ctx, connKey(userID), id).Err()
 }
 
 func (c *Cache) ActiveConnections(ctx context.Context, userID int64) (int, error) {

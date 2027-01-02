@@ -123,9 +123,11 @@ func (e *Engine) roomFor(ln uint64, addr netip.Addr, ch int64, maxConn int, agen
 	if rule != "" { // what other viewers play (linerule.go)
 		others := e.otherScreens(all, ln, addr, now)
 		for _, u := range others {
-			n += u.panel // what the panel holds itself
+			if u.panel != "" { // the panel holds it itself
+				n++
+			}
 		}
-		freed, old, why := e.ruleRoom(rule, others, ln, addr, n-maxConn+1, e.playsHere(all, ln, addr, now), now)
+		freed, old, why := e.ruleRoom(rule, others, ln, addr, uint64(ch), n-maxConn+1, e.playsHere(all, ln, addr, now), now)
 		if why != "" {
 			e.refuse(lineAt{ln, addr}, why, now)
 			return room{limited: true}
@@ -262,6 +264,9 @@ func (e *Engine) takePlace(line int64, maxConn int, addr netip.Addr, ch int64, a
 		}
 	}
 	r := e.roomFor(w.line, addr, ch, maxConn, agent, now)
+	if !r.limited {
+		e.placed(w, now)
+	}
 	e.replaceSessions(r.old, now)
 	w = e.zapAt(w, now)
 	if !r.over { // everything counted, the line is within its limit

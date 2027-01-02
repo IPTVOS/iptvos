@@ -337,7 +337,7 @@ type Engine struct {
 	groupCursors map[groupKey]*seed.Cursor // the cursors where the servers' rules apply (prefer.go); mu
 
 	// the lines' rules (linerule.go)
-	lost      map[homeAt]time.Time                              // homes that lost a connection to a rule: their last try to take one back
+	lost      map[homeAt]lostNote                               // homes that lost a connection to a rule, and take none back
 	limitWhy  map[lineAt]limitNote                              // why a rule refused an address
 	watching  map[lineAt]watchSpan                              // the rule "longest": since when an address watches
 	pairs     map[uint64][]homePair                             // which IPv4 address and IPv6 network of a line are one home
@@ -346,7 +346,7 @@ type Engine struct {
 	due       map[lineAt]dueNote                                // what ends when the panel's own connection for a viewer is there
 	ruled     atomic.Int32                                      // how many lines have a rule
 	panelHeld func(ctx context.Context, line int64) []PanelHeld // SetPanelSessions
-	panelEnd  func(ctx context.Context, line int64, ip string)
+	panelEnd  func(ctx context.Context, line int64, id string)
 }
 
 type lbLive struct {
@@ -399,6 +399,7 @@ type lineInfo struct {
 	// how the line is served (linerule.go)
 	prefer uint32 // the stream server its viewers go to first (0: none)
 	rule   string // store.ConnRules
+	box    bool   // a MAG line
 }
 
 // New loads (or makes once) the link keys and prepares the hub; Start
@@ -1118,7 +1119,7 @@ func (e *Engine) Build(ctx context.Context) error {
 	byLine := make(map[int64]line, len(lines))
 	lineOwner := make(map[int64]int64, len(lines))
 	for _, l := range lines {
-		snap[l.ID] = lineInfo{passHash: l.PassHash, maxConn: l.MaxConn, prefer: l.Prefer, rule: l.Rule}
+		snap[l.ID] = lineInfo{passHash: l.PassHash, maxConn: l.MaxConn, prefer: l.Prefer, rule: l.Rule, box: l.Kind == "mag"}
 		if l.Rule != "" && l.Rule != store.ConnRefuse && l.MaxConn > 0 {
 			ruled++
 		}
@@ -1832,7 +1833,7 @@ type screenUse struct {
 	seen   time.Time // its last request, where the server tells (live HLS)
 	quiet  bool      // and that was long ago when the server reported
 	away   bool      // … long enough ago for a line's rule (linerule.go)
-	panel  int       // not a screen: so many connections the panel holds itself at the address (linerule.go)
+	panel  string    // not a screen: a connection the panel holds itself (PanelHeld.ID, linerule.go)
 	active int       // sessions that are read
 	refs   []sessionRef
 	agent  string // the player of its newest session
@@ -1850,9 +1851,6 @@ func (u *screenUse) add(lb uint32, s uplink.ReportSession) {
 
 // connections is how many connections of the line the screen takes.
 func (u *screenUse) connections() int {
-	if u.panel > 0 {
-		return u.panel
-	}
 	return max(1, (u.active+titleSessions-1)/titleSessions)
 }
 
@@ -1868,10 +1866,11 @@ type sessionRef struct {
 	lb    uint32
 	sid   string
 	nonce uint64
-	// out: a rule of the line ends it for another viewer; this is the address
-	// that loses it. held: not a session, but all that the panel holds itself
-	// for the line at an address (linerule.go)
-	out, held lineAt
+	// out: a rule of the line ends it for another viewer; this is who loses
+	// it, and what. held: not a session, but a connection the panel holds
+	// itself for the line (PanelHeld.ID, linerule.go)
+	out  loss
+	held heldRef
 }
 
 // screens is what line ln plays by the servers' fresh reports (e.mu held).
@@ -1892,7 +1891,7 @@ func (e *Engine) screens(ln uint64, now time.Time) map[screen]*screenUse {
 			out[k].add(id, s)
 			if s.QuietMS > 0 {
 				out[k].seen, out[k].quiet = l.repAt.Add(-time.Duration(s.QuietMS)*time.Millisecond), leftChannel(s)
-				out[k].away = !isTitle(s.Channel) && !s.Archive && s.QuietMS > goneQuiet.Milliseconds()
+				out[k].away = s.Away
 			}
 		}
 	}
@@ -2114,9 +2113,9 @@ func (e *Engine) replaceSessions(old []sessionRef, now time.Time) {
 		if r.out.line != 0 {
 			e.oust(r.out, now)
 		}
-		if r.held.line != 0 { // the panel ends its own, not under the lock
+		if r.held.id != "" { // the panel ends its own, not under the lock
 			if e.panelEnd != nil {
-				go e.panelEnd(context.Background(), int64(r.held.line), r.held.ip.String())
+				go e.panelEnd(context.Background(), int64(r.held.line), r.held.id)
 			}
 			continue
 		}

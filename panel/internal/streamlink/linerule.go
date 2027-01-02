@@ -39,7 +39,10 @@ package streamlink
 // it has not tried for retakeAfter (a person who comes back to the device;
 // a player that retries never gets there). It is told why (LimitReason). It
 // still gets a connection that is free and one that nobody reads any more:
-// when the other device stops, it plays at once.
+// when the other device stops, it plays at once, and is a viewer like any
+// other again. One who asks for another channel than he lost, from the other
+// kind of address than the one that plays, may be one device whose pair is
+// not known yet, changing channels: he is not kept out.
 //
 // Nothing ends before the new connection has its place: a request that only
 // looks (HEAD) or fails ends nobody.
@@ -68,10 +71,6 @@ const (
 	// whyFresh is how long the reason of a refusal is kept for the answer to
 	// the request it refused.
 	whyFresh = 15 * time.Second
-	// goneQuiet: a live HLS player that asked for nothing for this long has
-	// left, as far as a rule is concerned (a viewer who went from Wi-Fi to
-	// mobile data is not kept out by his own last session).
-	goneQuiet = 12 * time.Second
 	// pairWindow, pairKeep, pairMax: the memory of which addresses are one
 	// home. A pair is kept for pairKeep after it was last seen, pairMax of
 	// them per line.
@@ -116,15 +115,36 @@ type addrAt struct {
 }
 
 // PanelHeld is a connection of a line that the panel holds itself (a title it
-// passes on).
+// passes on). ID names it for the end function of SetPanelSessions.
 type PanelHeld struct {
-	IP    string
-	Since time.Time
+	ID, IP string
+	Since  time.Time
 }
 
+// heldNote: here are the viewer's own, others those from other addresses.
 type heldNote struct {
-	conns []PanelHeld
-	at    time.Time
+	here   bool
+	others []PanelHeld
+	at     time.Time
+}
+
+// heldRef is a connection of a line that the panel holds.
+type heldRef struct {
+	line uint64
+	id   string
+}
+
+// loss is a channel (or title) a line's rule took from an address.
+type loss struct {
+	lineAt
+	ch uint64
+}
+
+// lostNote is what a home lost last to a rule, and when it last tried to
+// take a connection back.
+type lostNote struct {
+	tried time.Time
+	ch    uint64
 }
 
 type dueNote struct {
@@ -289,7 +309,7 @@ func (e *Engine) across(u *screenUse, ln uint64, addr netip.Addr, now time.Time)
 }
 
 // gone: nobody watches the screen any more.
-func (u *screenUse) gone() bool { return u.panel == 0 && (u.active == 0 || u.quiet || u.away) }
+func (u *screenUse) gone() bool { return u.active == 0 || u.quiet || u.away }
 
 // ---- who lost a connection to a rule -------------------------------------------
 
@@ -313,7 +333,7 @@ func (e *Engine) lostAt(w lineAt, now time.Time) (homeAt, bool) {
 		}
 	}
 	for _, k := range keys {
-		if tried, ok := e.lost[k]; ok && now.Sub(tried) < retakeAfter {
+		if n, ok := e.lost[k]; ok && now.Sub(n.tried) < retakeAfter {
 			return k, true
 		}
 	}
@@ -328,16 +348,24 @@ func (e *Engine) refuse(w lineAt, why string, now time.Time) {
 	}
 	e.limitWhy[w] = limitNote{why, now}
 	if k, ok := e.lostAt(w, now); ok && why == LimitTaken {
-		e.lost[k] = now
+		e.lost[k] = lostNote{now, e.lost[k].ch}
 	}
 }
 
-// oust: the address lost a connection of the line to its rule (e.mu held).
-func (e *Engine) oust(w lineAt, now time.Time) {
+// oust: an address lost a connection of the line to its rule (e.mu held).
+func (e *Engine) oust(l loss, now time.Time) {
 	if e.lost == nil {
-		e.lost = map[homeAt]time.Time{}
+		e.lost = map[homeAt]lostNote{}
 	}
-	e.lost[homeAt{w.line, household(w.ip)}] = now
+	e.lost[homeAt{l.line, household(l.ip)}] = lostNote{now, l.ch}
+}
+
+// placed: the viewer has a connection of the line (again): what his home
+// lost before is over (e.mu held).
+func (e *Engine) placed(w lineAt, now time.Time) {
+	for k, ok := e.lostAt(w, now); ok; k, ok = e.lostAt(w, now) {
+		delete(e.lost, k)
+	}
 }
 
 // LimitReason tells why the line's last request from ip was refused, when a
@@ -385,6 +413,9 @@ func (e *Engine) otherScreens(all map[screen]*screenUse, ln uint64, addr netip.A
 			at[k] = u
 			out = append(out, u)
 		}
+		if t.at.After(u.seen) { // asked for again since the report: he watches
+			u.active, u.quiet, u.away = max(u.active, 1), false, false
+		}
 		u.refs = append(u.refs, sessionRef{lb: t.lb, nonce: t.nonce})
 	}
 	// what another viewer left when he changed channels, and no report says
@@ -395,54 +426,58 @@ func (e *Engine) otherScreens(all map[screen]*screenUse, ln uint64, addr netip.A
 		}
 		var his []*screenUse
 		for _, u := range out {
-			if a, err := netip.ParseAddr(u.ip); err == nil && !isTitle(u.ch) && e.zapAt(lineAt{ln, a.Unmap()}, now) == w {
+			if a, err := netip.ParseAddr(u.ip); err == nil && e.zapAt(lineAt{ln, a.Unmap()}, now) == w {
 				his = append(his, u)
 			}
 		}
-		sort.Slice(his, func(i, j int) bool { return his[i].since.Before(his[j].since) })
+		sort.Slice(his, func(i, j int) bool {
+			if a, b := his[i].gone(), his[j].gone(); a != b {
+				return a
+			}
+			return his[i].since.Before(his[j].since)
+		})
 		for _, u := range his[:max(0, min(z.extra, len(his)-1))] {
 			out = slices.DeleteFunc(out, func(o *screenUse) bool { return o == u })
 		}
 	}
-	return append(out, e.heldElsewhere(ln, addr, own, now)...)
+	held, _ := e.heldElsewhere(ln, addr, own, now)
+	return append(out, held...)
 }
 
-// heldElsewhere is what the panel itself holds for the line for other
-// viewers, as panelConnections read it a moment ago: one entry per address
-// (e.mu held).
-func (e *Engine) heldElsewhere(ln uint64, addr netip.Addr, own func(ip string) bool, now time.Time) []*screenUse {
-	h, ok := e.held[lineAt{ln, addr}]
-	if !ok || now.Sub(h.at) > heldFresh {
-		return nil
+// heldElsewhere is what the panel itself holds for the line at other
+// addresses than addr, as panelConnections read it a moment ago: for other
+// viewers, and for the viewer himself at his home's other kind of address
+// (mine; the one that began first comes first) (e.mu held).
+func (e *Engine) heldElsewhere(ln uint64, addr netip.Addr, own func(ip string) bool, now time.Time) (others []*screenUse, mine []PanelHeld) {
+	h := e.held[lineAt{ln, addr}]
+	if now.Sub(h.at) > heldFresh {
+		return nil, nil
 	}
-	var out []*screenUse
-	at := map[string]*screenUse{}
-	for _, c := range h.conns {
+	for _, c := range h.others {
 		if own(c.IP) {
+			mine = append(mine, c)
 			continue
 		}
-		u := at[c.IP]
-		if u == nil {
-			u = &screenUse{screen: screen{line: ln, ip: c.IP}, since: c.Since}
-			at[c.IP] = u
-			out = append(out, u)
-		}
-		u.panel++
-		if c.Since.Before(u.since) {
-			u.since = c.Since
-		}
+		others = append(others, &screenUse{screen: screen{line: ln, ip: c.IP}, panel: c.ID, since: c.Since, active: 1,
+			away: e.snapshot[int64(ln)].box}) // one box has one screen: portal apps look at a title from their servers first
 	}
-	return out
+	slices.SortFunc(mine, func(a, b PanelHeld) int { return a.Since.Compare(b.Since) })
+	return others, mine
 }
 
 // playsHere: the viewer at addr plays something of the line already, or
 // asked for it before this request (e.mu held).
 func (e *Engine) playsHere(all map[screen]*screenUse, ln uint64, addr netip.Addr, now time.Time) bool {
 	self, mine := addr.String(), e.alsoMine(ln, addr, now)
+	own := func(ip string) bool { return ip == self || mine != nil && mine(ip) }
 	for k, u := range all {
-		if (k.ip == self || mine != nil && mine(k.ip)) && !u.gone() {
+		if own(k.ip) && !u.gone() {
 			return true
 		}
+	}
+	if h := e.held[lineAt{ln, addr}]; now.Sub(h.at) <= heldFresh &&
+		(h.here || slices.ContainsFunc(h.others, func(c PanelHeld) bool { return own(c.IP) })) {
+		return true
 	}
 	for _, t := range e.tokens {
 		if t.line == ln && t.ip == addr && t.at.Before(now) && e.pending(t) {
@@ -452,26 +487,27 @@ func (e *Engine) playsHere(all map[screen]*screenUse, ln uint64, addr netip.Addr
 	return false
 }
 
-// ruleRoom applies the line's rule for a viewer at addr who needs need
-// connections that other viewers (others) hold: freed of them end with old.
+// ruleRoom applies the line's rule for a viewer at addr who asks for ch (0: a
+// title the panel passes on) and needs need connections that other viewers
+// (others) hold: freed of them end with old.
 // why is set when the rule refuses the viewer instead. here: he plays
 // something already, so "one home" has nothing to say to his next channel
 // (e.mu held; nothing ends here: replaceSessions does that with old, once
 // the viewer has his place).
-func (e *Engine) ruleRoom(rule string, others []*screenUse, ln uint64, addr netip.Addr, need int, here bool, now time.Time) (freed int, old []sessionRef, why string) {
+func (e *Engine) ruleRoom(rule string, others []*screenUse, ln uint64, addr netip.Addr, ch uint64, need int, here bool, now time.Time) (freed int, old []sessionRef, why string) {
 	home := rule == store.ConnHome || rule == store.ConnHomeMove
 	if rule == "" || need <= 0 && !home {
 		return 0, nil, ""
 	}
-	_, kept := e.lostAt(lineAt{ln, addr}, now)
+	lost, kept := e.lostAt(lineAt{ln, addr}, now)
 	take := func(u *screenUse) {
 		a, err := netip.ParseAddr(u.ip)
-		out := lineAt{} // a home that loses what somebody watches takes it back only later
+		out := loss{} // a home that loses what somebody watches takes it back only later
 		if err == nil && !u.gone() {
-			out = lineAt{ln, a.Unmap()}
+			out = loss{lineAt{ln, a.Unmap()}, u.ch}
 		}
-		if u.panel > 0 && err == nil {
-			old = append(old, sessionRef{held: lineAt{ln, a.Unmap()}, out: out})
+		if u.panel != "" {
+			old = append(old, sessionRef{held: heldRef{ln, u.panel}, out: out})
 		}
 		for _, r := range u.refs {
 			r.out = out
@@ -530,7 +566,7 @@ func (e *Engine) ruleRoom(rule string, others []*screenUse, ln uint64, addr neti
 		if need <= 0 {
 			break
 		}
-		if kept && !u.gone() {
+		if kept && !u.gone() && (ch == e.lost[lost].ch || !e.across(u, ln, addr, now)) {
 			return 0, nil, LimitTaken
 		}
 		take(u)
@@ -578,8 +614,8 @@ func (e *Engine) noteReport(lb uint32, now time.Time) {
 // pruneRules forgets what the rules keep and is of no use any more (e.mu
 // held).
 func (e *Engine) pruneRules(now time.Time) {
-	for k, tried := range e.lost {
-		if now.Sub(tried) >= retakeAfter {
+	for k, n := range e.lost {
+		if now.Sub(n.tried) >= retakeAfter {
 			delete(e.lost, k)
 		}
 	}
@@ -621,10 +657,10 @@ func (e *Engine) pruneRules(now time.Time) {
 // ---- the connections the panel holds itself ---------------------------------
 
 // SetPanelSessions plugs in the connections the panel itself holds open for a
-// line (titles it passes on), and how all of a line at an address end. A
+// line (titles it passes on), and how one of them ends (PanelHeld.ID). A
 // line's rule needs them; without a rule SetPanelConnections' count is
 // enough.
-func (e *Engine) SetPanelSessions(held func(ctx context.Context, line int64) []PanelHeld, end func(ctx context.Context, line int64, ip string)) {
+func (e *Engine) SetPanelSessions(held func(ctx context.Context, line int64) []PanelHeld, end func(ctx context.Context, line int64, id string)) {
 	e.panelHeld, e.panelEnd = held, end
 }
 
@@ -645,23 +681,31 @@ func (e *Engine) holdForRule(ctx context.Context, line int64, ip string) bool {
 	if rule == "" {
 		return false
 	}
-	var others []PanelHeld
+	var note heldNote
 	for _, c := range e.panelHeld(ctx, line) {
-		if b, err := netip.ParseAddr(c.IP); err == nil && b.Unmap() != a.Unmap() {
-			others = append(others, PanelHeld{IP: b.Unmap().String(), Since: c.Since})
+		b, err := netip.ParseAddr(c.IP)
+		switch {
+		case err != nil:
+		case b.Unmap() == a.Unmap():
+			note.here = true
+		default:
+			c.IP = b.Unmap().String()
+			note.others = append(note.others, c)
 		}
 	}
+	note.at = time.Now()
 	e.mu.Lock()
 	if e.held == nil {
 		e.held = map[lineAt]heldNote{}
 	}
-	e.held[lineAt{uint64(line), a.Unmap()}] = heldNote{others, time.Now()}
+	e.held[lineAt{uint64(line), a.Unmap()}] = note
 	e.mu.Unlock()
 	return true
 }
 
 // PanelPlace makes room for a connection of the line that the panel is about
-// to hold itself for the viewer at ip (a title it passes on). free is the
+// to hold itself for the viewer at ip (a title it passes on), or holds
+// already or held until he paused: he comes back to it by the same rule. free is the
 // limit for what the panel holds: the line's connections on the stream
 // servers for other viewers are taken off. 0: no connection is left
 // (LimitReason tells when a rule refused). What the line's rule ends for it
@@ -671,8 +715,8 @@ func (e *Engine) PanelPlace(ctx context.Context, line int64, maxConn int, ip str
 	if err != nil || line == PreviewLine || maxConn <= 0 {
 		return maxConn
 	}
-	if others := e.panelConnections(ctx, line, maxConn, ip); others >= maxConn {
-		return 0
+	if !e.holdForRule(ctx, line, ip) { // no rule: the panel counts its own as always
+		return max(0, maxConn-e.LineConnectionsElsewhere(line, ip))
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -684,25 +728,17 @@ func (e *Engine) panelPlace(ctx context.Context, line int64, maxConn int, addr n
 	w := lineAt{ln, addr}
 	e.pruneTokens(now)
 	delete(e.due, w)
-	rule := e.ruleOf(line)
-	if rule == "" {
-		n := 0
-		for k, u := range e.screens(ln, now) {
-			if k.ip != addr.String() {
-				n += u.connections()
-			}
-		}
-		return max(0, maxConn-n)
-	}
 	e.pairByAPI(ln, addr, now)
 	n, held := 0, 0
 	all := e.screens(ln, now)
 	others := e.otherScreens(all, ln, addr, now)
 	for _, u := range others {
 		n += u.connections()
-		held += u.panel
+		if u.panel != "" {
+			held++
+		}
 	}
-	freed, old, why := e.ruleRoom(rule, others, ln, addr, n-maxConn+1, e.playsHere(all, ln, addr, now), now)
+	freed, old, why := e.ruleRoom(e.ruleOf(line), others, ln, addr, 0, n-maxConn+1, e.playsHere(all, ln, addr, now), now)
 	if why != "" {
 		e.refuse(w, why, now)
 		return 0
@@ -710,14 +746,23 @@ func (e *Engine) panelPlace(ctx context.Context, line int64, maxConn int, addr n
 	if n-freed >= maxConn {
 		return 0
 	}
-	if len(old) > 0 && !playscheme.IsProbe(ctx) {
+	// the panel counts what it holds itself (held), also what is about to end
+	free = maxConn - (n - freed - held)
+	// the viewer's own titles at his home's other kind of address make way for
+	// this one, as those at the same address do (cache.AddConnection)
+	also := e.alsoMine(ln, addr, now)
+	_, mine := e.heldElsewhere(ln, addr, func(ip string) bool { return also != nil && also(ip) }, now)
+	for _, c := range mine[:min(len(mine), max(0, n-freed+len(mine)+1-maxConn))] {
+		old = append(old, sessionRef{held: heldRef{ln, c.ID}})
+		free++
+	}
+	if !playscheme.IsProbe(ctx) {
 		if e.due == nil {
 			e.due = map[lineAt]dueNote{}
 		}
 		e.due[w] = dueNote{old, now}
 	}
-	// the panel counts what it holds itself (held), also what is about to end
-	return maxConn - (n - freed - held)
+	return free
 }
 
 // PanelPlaced: the connection PanelPlace made room for is there; what the
@@ -737,6 +782,7 @@ func (e *Engine) panelPlaced(line int64, addr netip.Addr, now time.Time) {
 	d, ok := e.due[w]
 	delete(e.due, w)
 	if ok && now.Sub(d.at) <= heldFresh {
+		e.placed(w, now)
 		e.replaceSessions(d.old, now)
 	}
 }

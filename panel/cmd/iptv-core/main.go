@@ -613,11 +613,11 @@ func run() error {
 			held, _ := c.HeldConnections(ctx, line)
 			out := make([]streamlink.PanelHeld, len(held))
 			for i, h := range held {
-				out[i] = streamlink.PanelHeld{IP: h.IP, Since: h.Since}
+				out[i] = streamlink.PanelHeld{ID: h.ID, IP: h.IP, Since: h.Since}
 			}
 			return out
-		}, func(ctx context.Context, line int64, ip string) {
-			_ = c.EndConnectionsAt(context.WithoutCancel(ctx), line, ip)
+		}, func(ctx context.Context, line int64, id string) {
+			_ = c.EndConnection(ctx, line, id)
 		})
 		engine2.SetRemoteTitles(func(ctx context.Context, itemID, episodeID int64) (streamlink.RemoteTitle, error) {
 			f, err := st.BestFile(ctx, itemID, episodeID)

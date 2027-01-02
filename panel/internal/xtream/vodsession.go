@@ -80,8 +80,8 @@ func (h *Handler) lineSession(ctx context.Context, u *store.User, want cache.VOD
 		return "", err
 	}
 	if limit > 0 && u.Kind != "restream" { // the line's other devices on the stream servers
-		if re, ok := h.engine2.(RuleEngine); ok && !again {
-			limit = re.PanelPlace(ctx, u.ID, limit, ip) // with the line's rule
+		if re, ok := h.engine2.(RuleEngine); ok { // with the line's rule, also for one who comes back from a pause
+			limit = re.PanelPlace(ctx, u.ID, limit, ip)
 		} else if le, ok := h.engine2.(LineEngine); ok {
 			limit -= le.LineConnectionsElsewhere(u.ID, ip)
 		}
@@ -104,7 +104,7 @@ func (h *Handler) lineSession(ctx context.Context, u *store.User, want cache.VOD
 	if err := h.c.StartVODSession(ctx, s); err != nil {
 		return "", nil
 	}
-	if re, ok := h.engine2.(RuleEngine); ok && !again {
+	if re, ok := h.engine2.(RuleEngine); ok {
 		re.PanelPlaced(u.ID, ip)
 	}
 	if leave {

@@ -77,7 +77,10 @@ func (h *house) report() {
 			if h.now.Sub(since) > 30*time.Second { // the server drops an HLS session nobody asks for
 				continue
 			}
-			s.QuietMS = max(1, h.now.Sub(since).Milliseconds())
+			if s.Idle = isTitle(s.Channel); !s.Idle {
+				s.QuietMS = max(1, h.now.Sub(since).Milliseconds())
+				s.Away = s.QuietMS > uplink.AwayAfter(6).Milliseconds()
+			}
 		}
 		keep = append(keep, s)
 	}
@@ -143,7 +146,15 @@ func (h *house) why(ip netip.Addr) string {
 // hold: the panel itself holds these connections of the line, as read for
 // the next request of the viewer at ip.
 func (h *house) hold(ip netip.Addr, conns ...PanelHeld) {
-	h.e.held = map[lineAt]heldNote{{1, ip}: {conns, h.now}}
+	note := heldNote{at: h.now}
+	for _, c := range conns {
+		if c.IP == ip.String() {
+			note.here = true
+		} else {
+			note.others = append(note.others, c)
+		}
+	}
+	h.e.held = map[lineAt]heldNote{{1, ip}: note}
 }
 
 // Without a rule, and with "refuse", another address is refused as it always
@@ -345,7 +356,7 @@ func TestRuleHomeLeftBehind(t *testing.T) {
 		h.ask(homeA, 1)
 		h.report()
 		h.quiet[h.sid()] = h.now // the player asks no more
-		h.pass(goneQuiet + time.Second)
+		h.pass(uplink.AwayAfter(6) + time.Second)
 		h.report()
 		if !h.ask(homeB, 1) {
 			t.Fatal(rule, ": the viewer's own new network is refused:", h.why(homeB))
@@ -608,14 +619,14 @@ func TestLinePrefersServer(t *testing.T) {
 func TestRulePanelConnections(t *testing.T) {
 	type ended struct {
 		line int64
-		ip   string
+		id   string
 	}
 	rig := func(rule string, limit int) (*house, chan ended) {
 		h := newHouse(t, limit, rule)
 		gone := make(chan ended, 8)
 		h.e.panelConns = func(context.Context, int64, string) int { return 0 }
 		h.e.panelHeld = func(context.Context, int64) []PanelHeld { return nil }
-		h.e.panelEnd = func(_ context.Context, line int64, ip string) { gone <- ended{line, ip} }
+		h.e.panelEnd = func(_ context.Context, line int64, id string) { gone <- ended{line, id} }
 		return h, gone
 	}
 	none := func(what string, gone chan ended) {
@@ -642,7 +653,7 @@ func TestRulePanelConnections(t *testing.T) {
 	// newest, a channel for another address: the film the panel passes on counts,
 	// and ends when the channel has its place, not when it is only asked for
 	h, gone := rig(store.ConnNewest, 1)
-	h.hold(homeB, PanelHeld{homeA.String(), h.now.Add(-time.Hour)})
+	h.hold(homeB, PanelHeld{"f1", homeA.String(), h.now.Add(-time.Hour)})
 	if limited, _ := h.e.overLimit(1, homeB, 2, 1, h.now); limited {
 		t.Fatal("newest: refused")
 	}
@@ -650,7 +661,7 @@ func TestRulePanelConnections(t *testing.T) {
 	if !h.ask(homeB, 2) {
 		t.Fatal("newest: refused")
 	}
-	one("newest", gone, ended{1, homeA.String()})
+	one("newest", gone, ended{1, "f1"})
 	// … and the address that lost it does not take the channel's place back
 	h.report()
 	if n := h.e.panelPlace(ctx, 1, 1, homeA, h.now); n != 0 || h.why(homeA) != LimitTaken {
@@ -697,12 +708,12 @@ func TestRulePanelConnections(t *testing.T) {
 		channel := h.sid()
 		h.pass(10 * time.Minute)
 		h.report()
-		h.hold(homeC, PanelHeld{homeB.String(), film})
+		h.hold(homeC, PanelHeld{"f2", homeB.String(), film})
 		if !h.ask(homeC, 3) {
 			t.Fatal("mixed: refused")
 		}
 		if panelFirst {
-			one("mixed", gone, ended{1, homeB.String()})
+			one("mixed", gone, ended{1, "f2"})
 			if !h.plays(channel) {
 				t.Fatal("mixed: the newer connection ended too")
 			}
@@ -716,11 +727,11 @@ func TestRulePanelConnections(t *testing.T) {
 
 	// home: a film in another home refuses, one in the same home counts
 	h, gone = rig(store.ConnHome, 3)
-	h.hold(away6, PanelHeld{home6.String(), h.now})
+	h.hold(away6, PanelHeld{"f3", home6.String(), h.now})
 	if h.ask(away6, 3) || h.why(away6) != LimitHome {
 		t.Fatal("home", h.why(away6))
 	}
-	h.hold(home6b, PanelHeld{home6.String(), h.now})
+	h.hold(home6b, PanelHeld{"f3", home6.String(), h.now})
 	if !h.ask(home6b, 3) {
 		t.Fatal("the same home")
 	}
@@ -728,18 +739,148 @@ func TestRulePanelConnections(t *testing.T) {
 
 	// home_move: all of the first home ends
 	h, gone = rig(store.ConnHomeMove, 3)
-	h.hold(homeC, PanelHeld{homeA.String(), h.now}, PanelHeld{homeA.String(), h.now})
+	h.hold(homeC, PanelHeld{"f4", homeA.String(), h.now.Add(-time.Hour)}, PanelHeld{"f5", homeA.String(), h.now})
 	if !h.ask(homeC, 3) {
 		t.Fatal("home_move")
 	}
-	one("home_move", gone, ended{1, homeA.String()})
-	none("home_move: once per address", gone)
+	if a, b := <-gone, <-gone; a.id+b.id != "f4f5" && a.id+b.id != "f5f4" {
+		t.Fatal("home_move", a, b)
+	}
 
-	// without a rule the count is as before
-	h = newHouse(t, 2, "")
+	// two films in one home, and one connection is wanted: one of them ends
+	h, gone = rig(store.ConnNewest, 2)
+	h.hold(homeC, PanelHeld{"f4", homeA.String(), h.now.Add(-time.Hour)}, PanelHeld{"f5", homeA.String(), h.now})
+	if !h.ask(homeC, 3) {
+		t.Fatal("two films")
+	}
+	one("the film that began first", gone, ended{1, "f4"})
+	none("the other film", gone)
+
+	// without a rule the count is as before: what the panel holds itself it
+	// counts itself (a box takes over the title its portal app looked at)
+	h, _ = rig("", 2)
+	h.e.panelConns = func(context.Context, int64, string) int { return 2 }
 	h.ask(homeA, 1)
 	h.report()
 	if n := h.e.PanelPlace(ctx, 1, 2, homeB.String()); n != 1 {
 		t.Fatal("without a rule", n)
+	}
+	// … and with a rule, too
+	for _, rule := range store.ConnRules[1:] {
+		h, gone = rig(rule, 1)
+		h.e.snapshot[1] = lineInfo{maxConn: 1, rule: rule, box: true}
+		h.hold(homeA, PanelHeld{"look", homeB.String(), h.now})
+		if n := h.e.panelPlace(ctx, 1, 1, homeA, h.now); n != 2 {
+			t.Fatal(rule, ": the box's own title after its portal app looked at it:", n, h.why(homeA))
+		}
+		h.e.panelPlaced(1, homeA, h.now)
+		one("the look", gone, ended{1, "look"})
+	}
+
+	// a device with both kinds of address goes from film to film, and from a
+	// film to a channel, also when a stranger is on the line
+	for _, rule := range store.ConnRules[1:] {
+		h, gone = rig(rule, 1)
+		h.e.pair(1, homeA, home6, h.now)
+		h.hold(home6, PanelHeld{"f6", homeA.String(), h.now.Add(-time.Minute)})
+		if n := h.e.panelPlace(ctx, 1, 1, home6, h.now); n != 2 { // the last film still counts, and ends
+			t.Fatal(rule, ": the viewer's next film from his other address:", n, h.why(home6))
+		}
+		h.e.panelPlaced(1, home6, h.now)
+		one("the last film", gone, ended{1, "f6"})
+		if _, kept := h.e.lostAt(lineAt{1, homeA}, h.now); kept {
+			t.Fatal(rule, ": the viewer lost his connection to himself")
+		}
+		h, _ = rig(rule, 2)
+		h.hold(homeA, PanelHeld{"f7", homeA.String(), h.now.Add(-time.Minute)})
+		h.e.live[5].rep.Sessions = []uplink.ReportSession{{Session: "x", Line: 1, Channel: 9, IP: homeB.String(), Started: h.now}}
+		if !h.ask(homeA, 2) || !h.plays("x") {
+			t.Fatal(rule, ": from a film to a channel beside a stranger:", h.why(homeA))
+		}
+	}
+}
+
+// A device whose two kinds of address nothing has brought together yet
+// changes channels from either, and two players with one kind each do not
+// end each other in turns.
+func TestRuleTwoFamiliesUnknown(t *testing.T) {
+	for _, rule := range []string{store.ConnNewest, store.ConnLongest} {
+		h := newHouse(t, 1, rule)
+		for i, ip := range []netip.Addr{homeA, home6, homeA, homeA, home6b, homeA, home6} {
+			if !h.ask(ip, int64(1+i)) {
+				t.Fatalf("%s: change %d from %s is refused: %q", rule, i, ip, h.why(ip))
+			}
+			h.pass(350 * time.Millisecond)
+			if i%3 == 2 {
+				h.report()
+			}
+		}
+		h = newHouse(t, 1, rule)
+		h.ask(homeA, 1)
+		h.report()
+		h.ask(home6, 2)
+		for range 200 {
+			h.report()
+			h.pass(31 * time.Second)
+			if h.ask(homeA, 1) {
+				t.Fatal(rule, ": the player that lost its channel took it back")
+			}
+		}
+	}
+}
+
+// A viewer who got a connection again is a viewer like any other: after a
+// short pause in which others filled the line his own channel plays.
+func TestRuleComesBack(t *testing.T) {
+	for _, rule := range takeoverRules {
+		h := newHouse(t, 1, rule)
+		h.ask(homeA, 1)
+		h.report()
+		h.ask(homeB, 2) // A lost the line …
+		h.report()
+		h.stop(homeB)
+		if !h.ask(homeA, 1) { // … and has it again
+			t.Fatal(rule, ": a free line")
+		}
+		h.report()
+		h.stop(homeA) // a pause
+		h.pass(time.Minute)
+		h.ask(homeC, 3)
+		h.report()
+		if !h.ask(homeA, 1) {
+			t.Fatal(rule, ": back after a minute:", h.why(homeA))
+		}
+	}
+}
+
+// What a viewer left behind while he changes channels, a film too, is taken
+// off the line's count once: it is not one more place for somebody else.
+func TestRuleLeftBehindCountsOnce(t *testing.T) {
+	h := newHouse(t, 2, store.ConnNewest)
+	h.e.live[5].rep.Sessions = []uplink.ReportSession{
+		{Session: "b", Line: 1, Channel: 50, IP: homeB.String(), Started: h.now.Add(-time.Hour)},
+		{Session: "film", Line: 1, Channel: uplink.VODChannel(7), IP: homeA.String(), Started: h.now.Add(-time.Minute), Idle: true},
+		{Session: "a1", Line: 1, Channel: 1, IP: homeA.String(), Started: h.now.Add(-time.Second), QuietMS: 500},
+		{Session: "a2", Line: 1, Channel: 2, IP: homeA.String(), Started: h.now},
+	}
+	h.e.zaps = map[lineAt]*zapState{{1, homeA}: {until: h.now.Add(zapGrace), extra: 2}}
+	h.e.oust(loss{lineAt{1, homeC}, 90}, h.now)
+	if h.ask(homeC, 90) || h.why(homeC) != LimitTaken {
+		t.Fatal("a third viewer on a line with two", h.why(homeC))
+	}
+}
+
+// Whoever asks again after a quiet moment watches: no rule takes his channel
+// for one that was left.
+func TestRuleAskedAgain(t *testing.T) {
+	h := newHouse(t, 1, store.ConnHome)
+	h.ask(homeA, 1)
+	h.report()
+	h.quiet[h.sid()] = h.now
+	h.pass(uplink.AwayAfter(6) + time.Second)
+	h.report()
+	h.ask(homeA, 1) // the same player goes on, and no report says so yet
+	if h.ask(homeB, 2) || h.why(homeB) != LimitHome {
+		t.Fatal("another home took a line that is watched")
 	}
 }

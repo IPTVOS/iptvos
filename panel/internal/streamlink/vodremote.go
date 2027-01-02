@@ -141,6 +141,7 @@ func (e *Engine) remotePlayURL(ctx context.Context, lineID int64, maxConn, other
 	if playscheme.IsProbe(ctx) {
 		e.tokens[len(e.tokens)-1].probe = true
 	} else {
+		e.placed(lineAt{ln, addr}, now)
 		e.replaceSessions(old, now)
 	}
 	e.nameRemote(num, t.ItemID)
