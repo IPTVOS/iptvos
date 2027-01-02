@@ -31,6 +31,9 @@ func (noLines) Extend(http.ResponseWriter, *http.Request)      {}
 func (noLines) Delete(http.ResponseWriter, *http.Request)      {}
 func (noLines) Access(http.ResponseWriter, *http.Request)      {}
 func (noLines) Package(http.ResponseWriter, *http.Request)     {}
+func (noLines) Addons(http.ResponseWriter, *http.Request)      {}
+func (noLines) AddAddons(http.ResponseWriter, *http.Request)   {}
+func (noLines) RemoveAddon(http.ResponseWriter, *http.Request) {}
 func (noLines) Connections(http.ResponseWriter, *http.Request) {}
 func (noLines) Kick(http.ResponseWriter, *http.Request)        {}
 func (noLines) FreeUsername(context.Context) (string, error)   { return "", nil }

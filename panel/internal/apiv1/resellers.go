@@ -346,6 +346,8 @@ type priceView struct {
 	ParentPrice  credit.Amount `json:"parent_credits"` // what the account above pays for it (top level: list_credits)
 	// Credits: the price set for this account (null = it pays list_credits).
 	Credits *credit.Amount `json:"credits"`
+	// Addon: the row is an add-on (GET /addons); its prices are for a month.
+	Addon bool `json:"addon"`
 }
 
 func (a *API) resellerPrices(w http.ResponseWriter, r *http.Request) {
@@ -367,6 +369,7 @@ func (a *API) replyPrices(w http.ResponseWriter, r *http.Request, id int64) {
 			ListCredits  credit.Amount  `json:"list_credits"`
 			ParentPrice  credit.Amount  `json:"parent_credits"`
 			Credits      *credit.Amount `json:"credits"`
+			Addon        bool           `json:"addon"`
 		} `json:"packages"`
 	}
 	if err := json.Unmarshal(answer, &got); err != nil {
@@ -375,7 +378,7 @@ func (a *API) replyPrices(w http.ResponseWriter, r *http.Request, id int64) {
 	}
 	out := make([]priceView, 0, len(got.Packages))
 	for _, p := range got.Packages {
-		out = append(out, priceView{PackageID: p.ID, Name: p.Name, DurationDays: p.DurationDays, ListCredits: p.ListCredits, ParentPrice: p.ParentPrice, Credits: p.Credits})
+		out = append(out, priceView{PackageID: p.ID, Name: p.Name, DurationDays: p.DurationDays, ListCredits: p.ListCredits, ParentPrice: p.ParentPrice, Credits: p.Credits, Addon: p.Addon})
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"reseller_id": id, "prices": out})
 }

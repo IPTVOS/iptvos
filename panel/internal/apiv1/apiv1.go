@@ -15,6 +15,7 @@
 //
 //	GET    /api/v1/ping                         account, role, credits, key scopes, panel and API version, whmcs_module
 //	GET    /api/v1/packages                     the packages lines can be made with
+//	GET    /api/v1/addons                       the add-ons lines can get on top (addons.go), with /lines/{id}/addons
 //	GET    /api/v1/credits                      balance and credits.low threshold
 //	GET    /api/v1/lines?external_ref=&username=&status=&updated_since=&after=&limit=  list and find lines, a page at a time
 //	POST   /api/v1/lines                        create
@@ -89,6 +90,7 @@ func (a *API) Register(mux Router) {
 	mux.HandleFunc("GET /api/v1/ping", a.read(a.ping))
 	mux.HandleFunc("GET /api/v1/openapi.json", a.openAPI)
 	mux.HandleFunc("GET /api/v1/packages", a.read(a.packages))
+	mux.HandleFunc("GET /api/v1/addons", a.read(a.addons))
 	mux.HandleFunc("GET /api/v1/credits", a.read(a.credits))
 	if a.lines != nil {
 		a.registerLines(mux)
