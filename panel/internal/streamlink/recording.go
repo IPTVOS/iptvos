@@ -512,7 +512,9 @@ func (e *Engine) recordTick(now time.Time) {
 			ev.Type, ev.Incident, ev.ResolveAfter = alert.TypeHealth, key, -1
 			a.st[key].raised = ev
 			evs = append(evs, ev)
+			e.eventAlarm(key, state, alarmDetail(ev.Args), now)
 		case prev != "":
+			e.eventAlarm(key, "", "", now)
 			ev := raised
 			ev.Level, ev.Key, ev.Dedupe, ev.Window = alert.LevelResolved, resolvedKey(key), "", 0
 			if strings.HasPrefix(key, "push/") && !seen[key] { // switched off or deleted: not sent again

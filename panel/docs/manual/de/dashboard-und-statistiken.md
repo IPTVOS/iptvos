@@ -195,6 +195,7 @@ gefilterte Ansicht lässt sich also als Lesezeichen speichern oder verschicken.
 | **IP-Adresse** | Flagge, Adresse und darunter der Internetanbieter |
 | **Client** | Der Player (User-Agent). Den vollen Text zeigt der Tooltip. |
 | **Seit** | Wie lange die Verbindung schon besteht |
+| **Qualität** | **Gut**, **Mäßig** oder **Schlecht** mit dem Grund darunter, bei Live-Kanälen: wie gut die Verbindung mithält (Kapitel [Ereignisse, Alarmschwellen, Logs](./ereignisse-und-logs.md), Abschnitt 6) |
 | **Gesendete Daten** | Was der Server bisher an diese Verbindung geschickt hat. Darunter **Sprünge**: wie oft die Verbindung des Zuschauers zu langsam war und das Bild deshalb nach vorn sprang (nur MPEG-TS) |
 
 Neueste Verbindungen stehen oben, pro Seite siehst du 50; zur Wahl stehen 25,

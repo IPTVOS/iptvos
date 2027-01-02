@@ -56,6 +56,9 @@ type Hub struct {
 	// OnReachCheck takes an agent's answer to MsgReachCheck (at most
 	// reachcheck.MaxTargets results). Nil: 404.
 	OnReachCheck func(lb uint32, ans ReachCheckAnswer)
+	// OnLogs takes an agent's answer to MsgLogs (at most MaxLogLines lines
+	// of MaxLogText bytes). Nil: 404.
+	OnLogs func(lb uint32, ans LogsAnswer)
 
 	mu    sync.Mutex
 	conns map[uint32]*stream
@@ -108,6 +111,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("POST /lb/v1/pong", h.pong)
 	mux.HandleFunc("POST /lb/v1/picture", h.picture)
 	mux.HandleFunc("POST /lb/v1/reach-check", h.reachCheck)
+	mux.HandleFunc("POST /lb/v1/logs", h.logs)
 	return mux
 }
 
@@ -215,6 +219,33 @@ func (h *Hub) reachCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.OnReachCheck(id, ans)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Hub) logs(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.lb(r)
+	if !ok {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if h.OnLogs == nil {
+		http.NotFound(w, r)
+		return
+	}
+	var ans LogsAnswer
+	if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&ans); err != nil || ans.Ref == "" || len(ans.Ref) > 64 {
+		http.Error(w, "bad answer", http.StatusBadRequest)
+		return
+	}
+	if len(ans.Lines) > MaxLogLines {
+		ans.Lines = ans.Lines[len(ans.Lines)-MaxLogLines:]
+	}
+	for i := range ans.Lines {
+		if l := &ans.Lines[i]; len(l.Text) > MaxLogText {
+			l.Text = l.Text[:MaxLogText]
+		}
+	}
+	h.OnLogs(id, ans)
 	w.WriteHeader(http.StatusNoContent)
 }
 

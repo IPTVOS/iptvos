@@ -37,6 +37,10 @@ var areaOfPrefix = map[string][]string{
 	"plans":        {"billing"}, "account-plans": {"billing"},
 	"status-page": {"settings"},
 	"audit":       {"audit"},
+	// the events of all channels and servers: who may read either; the alert
+	// thresholds belong to the notifications; the logs to the servers; the
+	// support bundle is the owner's (its route says so)
+	"events": {"channels", "servers"}, "alert-rules": {"settings"}, "server-logs": {"servers"}, "support-bundle": {"settings"},
 }
 
 // areaOfPart: a part of a prefix (<prefix>/<next>) that belongs to other areas.

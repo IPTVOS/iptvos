@@ -163,6 +163,7 @@ type Values struct {
 	RetainIPHistoryDays int `json:"retain_ip_history_days"`
 	RetainStatsDays     int `json:"retain_stats_days"`
 	RetainRefusalsDays  int `json:"retain_refusals_days"`
+	RetainEventsDays    int `json:"retain_events_days"` // Streams › Events
 
 	// WatchHistory keeps what each line watched (store.AddLineHistory), for
 	// so many days; off unless the operator wants it.
@@ -258,7 +259,7 @@ func defaults() Values {
 		RequestsEnabled: true, RequestsPerDay: 10,
 		AutoUpdateAgents: true, AutoUpdateMain: true, EPGAutoMap: true, DefaultAdultMode: "allow", VODListing: "each",
 		PortalColor: "#3b82f6", StbLockSerial: true, StbBoxesOnly: false, StbPortalPerLine: true, TrialsPerDay: 5, TrialsMaxActive: 20, IdleTimeoutMin: 20, CustomerIdleTimeoutMin: 20, AltchaEnabled: true, StatusPage: true, StatusCheckMinutes: 5, StatusOutageMinutes: 10, TicketsAutoCloseDays: 3, TicketsReopenDays: 14, TicketsPerDay: 5, TicketsFileMB: 5,
-		RetainAuditDays: 90, RetainRequestsDays: 180, RetainReportsDays: 90, RetainIPHistoryDays: 30, RetainStatsDays: 400, RetainWatchHistoryDays: 7, RetainRefusalsDays: 30, CountryMode: "off",
+		RetainAuditDays: 90, RetainRequestsDays: 180, RetainReportsDays: 90, RetainIPHistoryDays: 30, RetainStatsDays: 400, RetainWatchHistoryDays: 7, RetainRefusalsDays: 30, RetainEventsDays: 14, CountryMode: "off",
 		ShareMaxIPs: 10, ShareMaxCountries: 2, ShareAction: "notify", RestreamMaxIPs: 100,
 		ExpiryNoticeDays: 7, ResellerExpiryMail: true, ResellerAPI: true, VPNDetection: "builtin", HealthWindowHours: 6, HealthUnstableFails: 10, StreamCheckSeconds: 15, TitleSyncHours: 1, CreditRefundMinutes: 30, PlanGraceDays: 3, TMDBRate: 10,
 		StreamTSOutput: "ts", StreamHLSMode: "hls",
@@ -518,6 +519,7 @@ var fields = map[string]struct {
 	"retain_ip_history_days":    {kInt, 0, 3650},
 	"retain_stats_days":         {kInt, 0, 3650},
 	"retain_refusals_days":      {kInt, 1, 365},
+	"retain_events_days":        {kInt, 1, 90},
 	"ua_refuse_empty":           {k: kBool},
 	"country_mode":              {k: kText},
 	"country_list":              {k: kText},
@@ -777,6 +779,7 @@ func (v *Values) apply(m map[string]string, lenient bool) {
 	i("retain_watch_history_days", &v.RetainWatchHistoryDays)
 	i("retain_stats_days", &v.RetainStatsDays)
 	i("retain_refusals_days", &v.RetainRefusalsDays)
+	i("retain_events_days", &v.RetainEventsDays)
 	b("ua_refuse_empty", &v.UARefuseEmpty)
 	t("country_mode", &v.CountryMode)
 	t("country_list", &v.CountryList)
@@ -1072,6 +1075,8 @@ func (v Values) RetainDays(key string) int {
 		return v.RetainStatsDays
 	case "refusals":
 		return v.RetainRefusalsDays
+	case "events":
+		return v.RetainEventsDays
 	}
 	return 0
 }

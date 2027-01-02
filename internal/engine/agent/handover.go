@@ -332,6 +332,7 @@ func (a *Agent) serveHanded(conn net.Conn, m viewerMeta) {
 	}
 	bp := readBufs.Get().(*[]byte)
 	defer readBufs.Put(bp)
+	defer a.lb.noteReader(m.SID, rd)()
 	skips := -1
 	for {
 		n, err := rd.Read(vctx, *bp, a.GapClose)
