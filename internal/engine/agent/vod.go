@@ -155,10 +155,17 @@ func (a *Agent) EnableVOD(cfg vod.Config) error {
 			if err != nil {
 				return nil // not known here: the write says it
 			}
-			if need := int64(float64(u.Total)*place.Headroom) + 2*size; int64(u.Free) < need {
+			if need := int64(float64(u.Total)*place.Headroom) + size; int64(u.Free) < need {
 				return fmt.Errorf("%s: %d bytes free, %d needed", uplink.VODErrNoSpace, u.Free, need)
 			}
 			return nil
+		}
+		c.Limit = func() int64 {
+			u, err := diskUsage(cfg.Library)
+			if err != nil {
+				return 0
+			}
+			return int64(float64(u.Total) * place.CopiesShare)
 		}
 	}
 	a.vod = &vodState{node: n, clients: map[uint32]vodClientEntry{}}

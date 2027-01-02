@@ -116,6 +116,26 @@ func (r *Runner) FFmpegProgress(ctx context.Context, at func(time.Duration), arg
 		&progressWriter{at: at}, &errb)
 }
 
+// Filters tells whether FFmpeg has all of these filters.
+func (r *Runner) Filters(ctx context.Context, names ...string) bool {
+	out, err := r.run(ctx, r.FFmpeg, []string{"-hide_banner", "-loglevel", "error", "-filters"})
+	if err != nil {
+		return false
+	}
+	has := map[string]bool{}
+	for _, l := range strings.Split(string(out), "\n") {
+		if f := strings.Fields(l); len(f) >= 3 {
+			has[f[1]] = true
+		}
+	}
+	for _, n := range names {
+		if !has[n] {
+			return false
+		}
+	}
+	return true
+}
+
 // progressWriter reads FFmpeg's -progress lines.
 type progressWriter struct {
 	at   func(time.Duration)

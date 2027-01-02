@@ -28,9 +28,16 @@ type Stream struct {
 	FrameRate  float64 `json:"frame_rate,omitempty"`
 	// Varies: its channels or sample rate change inside the file (aac.go)
 	Varies bool `json:"varies,omitempty"`
+	// Transfer is a picture's transfer function (FFmpeg's name: bt709,
+	// smpte2084 …), FieldOrder "progressive" or how its fields come; "": not stated
+	Transfer   string `json:"transfer,omitempty"`
+	FieldOrder string `json:"field_order,omitempty"`
 	// Duration in seconds, 0: the file does not state it per stream
 	Duration float64 `json:"duration,omitempty"`
 }
+
+// HDR tells that the picture is made for a high dynamic range (PQ or HLG).
+func (s Stream) HDR() bool { return s.Transfer == "smpte2084" || s.Transfer == "arib-std-b67" }
 
 // Probe is what FFprobe found in a file.
 type Probe struct {
@@ -94,6 +101,8 @@ type rawProbe struct {
 		SampleRate  string            `json:"sample_rate"`
 		BitRate     string            `json:"bit_rate"`
 		AvgFrame    string            `json:"avg_frame_rate"`
+		Transfer    string            `json:"color_transfer"`
+		FieldOrder  string            `json:"field_order"`
 		Duration    string            `json:"duration"`
 		Tags        map[string]string `json:"tags"`
 		Disposition map[string]int    `json:"disposition"`
@@ -121,6 +130,12 @@ func ParseProbe(b []byte) (Probe, error) {
 		st.SampleRate, _ = strconv.Atoi(s.SampleRate)
 		st.BitRate, _ = strconv.ParseInt(s.BitRate, 10, 64)
 		st.FrameRate = rate(s.AvgFrame)
+		if s.Transfer != "unknown" {
+			st.Transfer = s.Transfer
+		}
+		if s.FieldOrder != "unknown" {
+			st.FieldOrder = s.FieldOrder
+		}
 		if st.Duration, _ = strconv.ParseFloat(s.Duration, 64); st.Duration <= 0 {
 			for k, v := range s.Tags { // Matroska: DURATION, or DURATION-eng
 				if strings.HasPrefix(strings.ToUpper(k), "DURATION") {

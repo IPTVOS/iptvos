@@ -828,6 +828,7 @@ func (a *Agent) vodStatus() *uplink.VODStatus {
 	}
 	if c := n.Copies(); c != nil {
 		out.Copies = &uplink.VODCopyReport{}
+		out.Copies.Used, out.Copies.Limit = c.Usage()
 		for _, s := range c.States(maxCopyStates) {
 			out.Copies.States = append(out.Copies.States, uplink.VODCopyState{File: s.File, Key: s.Key, State: s.State, Percent: s.Percent,
 				Size: s.Size, DurationMS: s.DurationMS, Error: s.Error})

@@ -795,13 +795,17 @@ type VODCopyReport struct {
 	// States: the copies that are not ready, those Main takes for ready
 	// first, at most 200; and the ready ones Main does not have yet.
 	States []VODCopyState `json:"states,omitempty"`
+	// Used is what the copies take on the disk, Limit what they may; both 0
+	// until the server has looked.
+	Used  int64 `json:"used,omitempty"`
+	Limit int64 `json:"limit,omitempty"`
 }
 
 // VODCopyState is one of them.
 type VODCopyState struct {
 	File  string `json:"file"`
 	Key   string `json:"key"`
-	State string `json:"state"` // queued | building | ready | failed
+	State string `json:"state"` // queued | building | ready | failed | no_room (Limit is reached)
 	// Percent of a copy being made; Size and DurationMS of a ready one;
 	// Error of a failed one (it is tried again later).
 	Percent    int    `json:"percent,omitempty"`
