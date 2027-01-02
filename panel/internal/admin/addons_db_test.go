@@ -322,6 +322,15 @@ func TestAddonLines(t *testing.T) {
 			t.Fatal("the reseller lists an add-on it may not sell")
 		}
 	}
+	// what a reseller lists says nothing about the lines of others
+	if code := e.call(e.h.listAddons, poor, "GET", 0, "", &list); code != 200 {
+		t.Fatalf("list: %d", code)
+	}
+	for _, a := range list {
+		if a.LineCount != 0 {
+			t.Fatalf("the reseller reads how many lines of the panel have %s: %d", a.Name, a.LineCount)
+		}
+	}
 	// a reseller makes no add-ons (the route is the team's; the handler is not reached) – the price of its own is used
 	if err := e.st.SetResellerPrices(e.ctx, poor.ID, map[int]credit.Amount{sports: credit.Whole(15)}); err != nil {
 		t.Fatal(err)

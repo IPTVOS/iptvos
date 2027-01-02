@@ -162,6 +162,7 @@ func (s *Store) AddonsFor(ctx context.Context, a *Admin, d TrialDefaults) ([]Pac
 		if c, ok := prices[p.ID]; ok {
 			p.Credits = c
 		}
+		p.LineCount = 0 // the lines of the whole panel are not the account's to know
 		out = append(out, p)
 	}
 	return out, nil
