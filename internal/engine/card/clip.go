@@ -1,6 +1,7 @@
 package card
 
 import (
+	"bytes"
 	"errors"
 	"slices"
 	"strconv"
@@ -81,7 +82,9 @@ func ClipArgs(v *probe.Video, a *probe.Audio, png string, pw, ph int) ([]string,
 	}
 	args = append(args, "-t", n(ClipSeconds), "-g", "50", "-bf", "0", "-threads", "2", "-c:v")
 	args = append(args, clipVideo[v.Codec]...)
-	return append(args, "-maxrate", "3000k", "-bufsize", "3000k", "-muxdelay", "0", "-muxpreload", "0", "-f", "mpegts", "pipe:1"), nil
+	return append(args, "-maxrate", "3000k", "-bufsize", "3000k", "-muxdelay", "0", "-muxpreload", "0",
+		"-pes_payload_size", "0", // every frame of the sound by itself: Before ends it at the frame
+		"-f", "mpegts", "pipe:1"), nil
 }
 
 // tables reads the streams of an MPEG-TS and the PID of its clock.
@@ -165,7 +168,46 @@ func NewClip(raw, head []byte) (*Clip, error) {
 	span := ts.Diff(last, c.first)
 	c.end = ts.Add(last, span/int64(pictures-1))
 	c.lead = ts.Diff(c.first, pcr)
+	c.pkts = append(c.pkts, sequenceEnd(c.vpid, c.codec)...)
 	return c, nil
+}
+
+// sequenceEnd is a packet that ends the clip's last picture with the codec's
+// "end of sequence": pictures of the channel that come after its keyframe and
+// refer to one before it (an open GOP) are then left out by the decoder, as at
+// any start, and not made from the clip's.
+func sequenceEnd(pid uint16, codec string) []byte {
+	nal := map[string][]byte{"h264": {0, 0, 1, 0x0A}, "hevc": {0, 0, 1, 0x48, 0x01}, "mpeg2video": {0, 0, 1, 0xB7}}[codec]
+	if nal == nil {
+		return nil
+	}
+	p := bytes.Repeat([]byte{0xFF}, ts.PacketSize)
+	p[0], p[1], p[2], p[3] = ts.SyncByte, byte(pid>>8), byte(pid), 0x30
+	p[4], p[5] = byte(ts.PacketSize-5-len(nal)), 0
+	copy(p[ts.PacketSize-len(nal):], nal)
+	return p
+}
+
+// soundBefore reads the end of what the channel sent before its start point:
+// the counter of the next packet of the sound (-1: none seen) and the PTS its
+// next frames begin with (-1: not known).
+func soundBefore(past []byte, pid uint16) (cc int, pts int64) {
+	cc, pts = -1, -1
+	last := int64(-1)
+	for b := past; len(b) >= ts.PacketSize; b = b[ts.PacketSize:] {
+		p := b[:ts.PacketSize]
+		if ts.PID(p) != pid || !ts.HasPayload(p) {
+			continue
+		}
+		cc = int(ts.CC(p)+1) & 15
+		if t, _, ok := ts.PESTimes(p); ok && ts.PUSI(p) {
+			if pts = -1; last >= 0 {
+				pts = ts.Add(t, ts.Diff(t, last))
+			}
+			last = t
+		}
+	}
+	return cc, pts
 }
 
 func clone(list []ts.Stream) []ts.Stream {
@@ -180,9 +222,11 @@ func clone(list []ts.Stream) []ts.Stream {
 func (c *Clip) Size() int { return len(c.pkts) }
 
 // Before returns the clip as the stream that leads to head, a channel's
-// output from a start point on; nil when the channel's format is no longer
-// the one the clip was made for, or head does not tell.
-func (c *Clip) Before(head []byte) []byte {
+// output from a start point on; past is what the channel sent just before it
+// (the sound often begins later in head than the picture). nil when the
+// channel's format is no longer the one the clip was made for, or the two do
+// not tell.
+func (c *Clip) Before(past, head []byte) []byte {
 	streams, pcrPID, ok := tables(head)
 	if !ok || !slices.EqualFunc(streams, c.streams, func(a, b ts.Stream) bool { return a.PID == b.PID && a.Type == b.Type }) {
 		return nil
@@ -196,6 +240,7 @@ func (c *Clip) Before(head []byte) []byte {
 		key       = int64(-1) // the DTS of the channel's keyframe
 		pcr       = int64(-1)
 		next      = map[uint16]int{} // the first counter of a PID in the channel
+		heard     = int64(-1)        // the PTS of the first sound in head
 		firstKept = false
 	)
 	for b := head; len(b) >= ts.PacketSize; b = b[ts.PacketSize:] {
@@ -211,6 +256,11 @@ func (c *Clip) Before(head []byte) []byte {
 		if t, ok := ts.PCR(p); ok && pcr < 0 {
 			pcr = t
 		}
+		if pid == apid && heard < 0 && ts.PUSI(p) {
+			if t, _, ok := ts.PESTimes(p); ok {
+				heard = t
+			}
+		}
 		if pid == vpid {
 			firstKept = true
 			if key < 0 && ts.PUSI(p) {
@@ -223,14 +273,28 @@ func (c *Clip) Before(head []byte) []byte {
 	if key < 0 || !firstKept {
 		return nil
 	}
+	sound := int64(-1) // the PTS the channel's sound begins with
+	if apid != 0 {
+		cc, pts := soundBefore(past, apid)
+		if _, seen := next[apid]; !seen {
+			if cc < 0 {
+				return nil
+			}
+			next[apid] = cc
+		}
+		if sound = pts; heard >= 0 {
+			sound = heard
+		}
+	}
 	lead := int64(ts.ClockHz / 2)
 	if l := ts.Diff(key, pcr); pcr >= 0 && l > 0 && l < 5*ts.ClockHz {
 		lead = l
 	}
 	shift := ts.Diff(key, c.end)
 	clock := shift + c.lead - lead // the clip's clock is as far before its pictures as the channel's
+	pkts := c.until(sound, shift)
 	count := map[uint16]int{}
-	for b := c.pkts; len(b) > 0; b = b[ts.PacketSize:] {
+	for b := pkts; len(b) > 0; b = b[ts.PacketSize:] {
 		if ts.HasPayload(b[:ts.PacketSize]) {
 			count[ts.PID(b)]++
 		}
@@ -241,7 +305,7 @@ func (c *Clip) Before(head []byte) []byte {
 			cc[to] = uint8(next[to] - count[from] - 1) //nolint:gosec // only the lowest four bits count
 		}
 	}
-	for b := c.pkts; len(b) > 0; b = b[ts.PacketSize:] {
+	for b := pkts; len(b) > 0; b = b[ts.PacketSize:] {
 		var q [ts.PacketSize]byte
 		copy(q[:], b)
 		to := vpid
@@ -266,6 +330,34 @@ func (c *Clip) Before(head []byte) []byte {
 		}
 		ts.SetCC(q[:], cc[to])
 		out = append(out, q[:]...)
+	}
+	return out
+}
+
+// until returns the clip's packets without the frames of its sound that would
+// last beyond the channel's (at sound, once the clip is moved by shift; -1:
+// not known, all of them stay).
+func (c *Clip) until(sound, shift int64) []byte {
+	if sound < 0 || c.apid == 0 {
+		return c.pkts
+	}
+	out := make([]byte, 0, len(c.pkts))
+	last, frame, over := int64(-1), int64(0), false
+	for b := c.pkts; len(b) > 0; b = b[ts.PacketSize:] {
+		p := b[:ts.PacketSize]
+		if ts.PID(p) == c.apid {
+			if t, _, ok := ts.PESTimes(p); ok && ts.PUSI(p) {
+				if last >= 0 {
+					frame = ts.Diff(t, last)
+				}
+				last = t
+				over = over || ts.Diff(ts.Add(t, frame+shift), sound) > 90 // a millisecond of rounding
+			}
+			if over {
+				continue
+			}
+		}
+		out = append(out, p...)
 	}
 	return out
 }

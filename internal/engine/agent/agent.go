@@ -619,11 +619,7 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 	bp := readBufs.Get().(*[]byte)
 	defer readBufs.Put(bp)
 	if clip := a.cards.clipFor(id, r.URL.Query().Get(cardParam)); clip != nil { // a card before the channel (card_clips.go)
-		n, _, err := rd.ReadMarked(ctx, *bp, a.GapClose)
-		if err != nil {
-			return
-		}
-		if film := clip.Before((*bp)[:n]); film != nil && write(film) != nil || write((*bp)[:n]) != nil {
+		if film := clip.Before(ch.Around(rd.Seq(), clipAround)); film != nil && write(film) != nil {
 			return
 		}
 	}

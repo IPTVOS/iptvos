@@ -40,7 +40,7 @@ func (r *Runner) StartVariant(channel, codec string, height int, fps float64, ar
 	if !r.admitVariant(j, Profile{Codec: codec, Height: height, FPS: int(fps + 0.5)}) {
 		return nil, ErrVariantLimit
 	}
-	p, err := r.startIO(args, true, transcodeNice, r.RlimitAS)
+	p, err := r.startIO(args, true, transcodeNice, r.transcodeAS())
 	if err != nil {
 		r.leave(j)
 		return nil, err
@@ -93,12 +93,22 @@ func (f *Filter) Pid() int { return f.p.cmd.Process.Pid }
 // same rules as a Filter, in less memory (convertMem), and is stopped when ctx
 // ends. Should the server run out of memory, it goes before anything else.
 func (r *Runner) Convert(ctx context.Context, args []string, in []byte, max int) ([]byte, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
 	as := r.RlimitAS
 	if as > convertMem {
 		as = convertMem
+	}
+	return r.once(ctx, args, in, max, as)
+}
+
+// Film is Convert for args that encode a short film: an encoder's threads need
+// the memory of a transcode (with less, x265 waits for ever).
+func (r *Runner) Film(ctx context.Context, args []string, max int) ([]byte, error) {
+	return r.once(ctx, args, nil, max, r.transcodeAS())
+}
+
+func (r *Runner) once(ctx context.Context, args []string, in []byte, max int, as uint64) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	p, err := r.startIO(args, true, lowPriority, as)
 	if err != nil {

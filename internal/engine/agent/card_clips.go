@@ -27,6 +27,7 @@ const (
 	clipMaxBytes = 8 << 20
 	clipLook     = 8 * time.Second
 	clipHead     = 4 << 20 // of the channel's output is looked at for its format
+	clipAround   = 1 << 20 // on each side of the viewer's start is looked at for the channel's sound
 )
 
 type clipKey struct {
@@ -116,7 +117,7 @@ func (m *cardMgr) makeClip(num uint64, pic []byte, w, h int) (*card.Clip, error)
 	if err != nil {
 		return nil, err
 	}
-	raw, err := a.ff.Convert(ctx, args, nil, clipMaxBytes) // once, and everything else on the server goes first
+	raw, err := a.ff.Film(ctx, args, clipMaxBytes) // once, and everything else on the server goes first
 	if err != nil {
 		return nil, err
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/buffer"
 	pic "github.com/IPTVOS/iptvos/internal/engine/picture"
 	"github.com/IPTVOS/iptvos/internal/engine/ts"
 )
@@ -18,9 +19,32 @@ func (c *Channel) Peek(max int) []byte {
 	if !ok {
 		return nil
 	}
-	out := make([]byte, max/ts.PacketSize*ts.PacketSize)
+	return upTo(r, int64(max/ts.PacketSize))
+}
+
+// Around copies what the buffer holds of the output before and after start
+// point seq, up to max bytes of each. Like Peek it waits for nothing.
+func (c *Channel) Around(seq int64, max int) (before, after []byte) {
+	r, ok := c.buf.NewReaderAt(seq)
+	if !ok {
+		return nil, nil
+	}
+	n := int64(max / ts.PacketSize)
+	after = upTo(r, n)
+	for ; n > 0 && !r.MoveTo(seq-n); n /= 2 { // it holds less
+	}
+	if n > 0 {
+		if before = upTo(r, n); r.Seq() != seq { // dropped while it was read
+			before = nil
+		}
+	}
+	return before, after
+}
+
+func upTo(r *buffer.Reader, packets int64) []byte {
+	out := make([]byte, packets*ts.PacketSize)
 	n := 0
-	for n+ts.PacketSize <= len(out) {
+	for n < len(out) {
 		k, err := r.Read(context.Background(), out[n:], time.Millisecond)
 		if err != nil || k == 0 {
 			break
