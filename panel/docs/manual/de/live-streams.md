@@ -87,6 +87,7 @@ der Mauszeiger darüber fährt:
 | „Sein Provider ist deaktiviert“ | Jede Quelle des Kanals gehört zu einem Provider, den du deaktiviert hast. |
 | „Er hat Catch-up und läuft nicht“ | Ein Kanal mit Catch-up läuft ständig, gerade führt ihn aber kein Server aus. |
 | „Kein Server kann ihn abspielen“ | Kein Server des Kanals kann Zuschauer annehmen (nicht verbunden, wird geleert oder Agent zu alt). |
+| „Der Agent seines Servers ist für diese Quelle zu alt (Server → Agent aktualisieren)“ | Ein Server des Kanals ist verbunden, aber sein Agent kann diese Art von Quelle noch nicht lesen (zum Beispiel MPEG-DASH). Aktualisiere ihn unter **Server → Agent aktualisieren**. |
 
 **Zuschauer** zählt dann die Zuschauer aller Stream-Server. Die Spalte
 **Quellserver** zeigt, welcher Server die Quelle des Kanals gerade holt. Sie
@@ -292,6 +293,7 @@ jeder Scan belegt für ein paar Sekunden eine Provider-Verbindung.
 |---|---|---|
 | MPEG-TS über HTTP(S) | `http://quelle.example.com/live/123.ts` | Der Normalfall. |
 | HLS | `https://quelle.example.com/live/123.m3u8` | Bei einer Master-Playlist nimmt der Server die Variante mit der höchsten Bandbreite, oder die höchste bis **Max. HLS-Bandbreite** (unten). Eine eigene Tonspur der Playlist wird mitgelesen, AES-128 wird entschlüsselt. Die Segmente dürfen MPEG-TS, fMP4/CMAF (H.264 oder HEVC mit AAC, AC-3, E-AC-3 oder MP3) oder reine Audio-Segmente (z. B. `.aac`) sein. Nicht gelesen werden mit SAMPLE-AES oder DRM verschlüsselte Segmente und andere Codecs in fMP4: Die Quelle gilt dann als ausgefallen, mit dem Grund. |
+| MPEG-DASH | `https://quelle.example.com/live/123/manifest.mpd` | Nur ohne Verschlüsselung. Der Server nimmt die Bildqualität mit der höchsten Bandbreite, oder die höchste bis **Max. DASH-Bandbreite** (unten), und die Haupttonspur und bleibt bei beiden, solange der Kanal läuft. Die Segmente sind fMP4/CMAF (H.264 oder HEVC mit AAC, AC-3, E-AC-3 oder MP3). Nicht gelesen werden verschlüsselte Streams (DRM, ClearKey), WebM und andere Codecs, Untertitel und Live-Streams, die pro Qualität eine einzige Datei nennen: Die Quelle gilt dann als ausgefallen, mit dem Grund. Das Bild liegt drei Segmente hinter der Quelle, oder so weit, wie das Manifest es verlangt (höchstens 30 Sekunden). Aktualisiere dafür deine Stream-Server (**Server → Agent aktualisieren**). |
 | UDP, RTP | `udp://239.1.1.1:5000`, `rtp://239.1.1.1:5000` | Multicast oder Unicast, bei beiden Adressen pur oder in RTP. Die Adresse muss eine IP sein; `?iface=eth1` wählt die Netzwerkkarte für Multicast. |
 | RTSP, RTSPS | `rtsp://kamera.example.com/stream` | Erste Video- (H.264 oder H.265) und erste Tonspur. |
 | RTMP(S), SRT, Dateien über HTTP(S) | `srt://quelle.example.com:9000` | Über FFmpeg, nur umverpackt, nie neu codiert. Dateien enden auf `.mp4`, `.m4v`, `.mov` oder `.flv` und laufen in Echtzeit. |
@@ -300,6 +302,15 @@ Bei einer HLS-Zeile (Adresse auf `.m3u8`) steht unter der URL das Feld **Max.
 HLS-Bandbreite** in kbit/s: „Die Stream-Server nehmen die höchste Variante bis
 zu dieser Bandbreite (die niedrigste, wenn alle darüber liegen). Leer: die
 höchste Variante.“ Das Feld zieht mit, wenn du die Zeile verschiebst.
+
+Bei einer DASH-Zeile (Adresse auf `.mpd`) steht an derselben Stelle das Feld
+**Max. DASH-Bandbreite**: „Für ein DASH-Manifest: Die Stream-Server nehmen die
+höchste Bildqualität bis zu dieser Bandbreite (die niedrigste, wenn alle
+darüber liegen). Leer: die höchste Qualität.“ Ein Scan einer solchen Zeile
+zeigt, was das Manifest nennt (Video, Ton, Auflösung und Bandbreite der
+höchsten Qualität), und lädt ein Segment. Bei einem verschlüsselten Stream
+schlägt der Scan fehl mit „Der DASH-Stream ist verschlüsselt (DRM).
+Verschlüsselte Quellen werden nicht unterstützt.“
 
 Pro Zeile gibt es: **Scannen**, **Aus Providern wählen**, **Als primär
 festlegen** (die Zeile wird Hauptquelle, die alte Hauptquelle erstes Backup),

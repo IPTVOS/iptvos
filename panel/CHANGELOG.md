@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **MPEG-DASH sources:** a channel's source can be a DASH address (`.mpd`) without encryption, as main source or backup. The stream servers take the highest video quality, or the highest up to **Max. DASH bandwidth**, and the main audio track. **Scan** shows codec and resolution; an encrypted stream (DRM) is refused with the reason. Playlist imports keep such addresses. A channel whose server cannot read its source yet says "Its server's agent is too old for this source". **Update your stream servers** for this.
 - **Your own channel logos:** **Choose or upload a logo** in the channel editor and for custom channels takes a PNG or JPEG. The panel makes large pictures smaller and serves them from your server.
 - **Prometheus:** `GET /api/admin/engine/metrics` gives the state and load of all stream servers and the running channels, read with an API key. The stream servers open no port for it.
 - **Renewal reminders in several steps:** besides the first e-mail, **And again** sends further ones 7, 3 or 1 day before the expiry. Reminders sent before the update count, so nobody gets one twice.

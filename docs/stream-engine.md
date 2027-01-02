@@ -1060,6 +1060,85 @@ as fMP4 decodes without an error; 4.4 leaves out the audio's edit list, and the 
 sound are in the file. Two fuzz tests (`FuzzParse` in `fmp4`, `FuzzRemux` in `source`). Not verified: real providers'
 CMAF, other packagers, Dolby Vision entries (`dvh1`, refused), long runs.
 
+## DASH sources (`internal/engine/source/dash.go`, `dash_mpd.go`)
+
+An `http(s)://` source whose path ends in `.mpd` (or one that answers with `application/dash+xml`) is read as
+MPEG-DASH without encryption (agent protocol 28), written from ISO/IEC 23009-1 and the DASH-IF interoperability
+guidelines. The manifest is turned into what the HLS reader works with: per track (the picture, and the sound when
+it has segments of its own) a list of numbered segments with an initialization section. Everything behind that is
+the HLS reader's own code, not a copy: the queue, the reloads and the stall rule, fMP4 to MPEG-TS (`hls_remux.go`),
+the merge of picture and sound by DTS (`hls_mux.go`), pacing, joints, the retry key, cookies, headers, user agent,
+proxy and the worker rule (HTTPS in a worker). The panel sends such a source only to agents of protocol 28
+(`sourceProtocol`); a channel whose connected server is older says so (`update_agent`).
+
+- **Manifest:** `type="dynamic"` and `static`. Addressing by `SegmentTemplate` with `$Number$` or `$Time$` (also
+  `$RepresentationID$`, `$Bandwidth$`, `%0Nd` widths, `$$`), with a `SegmentTimeline` (`r` and `r="-1"`) or a
+  `duration`; `SegmentList` (with `mediaRange`); a representation that is one file (`BaseURL`, `SegmentBase`) only
+  in a static manifest, read as one segment without its index. `BaseURL` at every level (the first of several),
+  attributes inherited from Period to AdaptationSet to Representation, `Location` (the next reload goes there),
+  redirects, `minimumUpdatePeriod`, `availabilityStartTime`, `timeShiftBufferDepth`,
+  `suggestedPresentationDelay`, `presentationTimeOffset`, several periods. Limits: 8 MB, 32 levels, 200 000
+  elements, 64 segments of a live list and 50 000 of a static one; a document type declaration (and with it every
+  entity of its own) is refused, nothing outside the document is ever fetched for the parser.
+- **Representation:** one per track, chosen at the start and kept for the session: the video with the highest
+  `bandwidth`, or with `hls_max_bandwidth` (the source's existing field, bits/s) the highest at or below it, the
+  lowest when every one is above; the audio with the highest bandwidth of the first AdaptationSet whose `Role` is
+  `main`, else of the first one without a role, else of the first. A later period gives the representation with
+  the same `id` and bandwidth, else one with the same bandwidth and language, else the choice is made anew.
+  Trick-mode sets, subtitles, thumbnails and further audio are not read.
+- **Clock:** a `SegmentTemplate` with a duration only lists nothing, so the segments are the ones whose end has
+  passed by the source's clock: `UTCTiming` (`direct`, `http-head`, `http-iso`, `http-xsdate`; asked once a
+  session), else the `Date` of the manifest's answer when it is more than 2 s from ours. A manifest without
+  `minimumUpdatePeriod` that is counted by the clock is not asked again (only when a segment answers 401 or 403).
+- **Start and delay behind live:** the session starts three segments before the newest one (`hlsLiveSegments`, as
+  HLS), or `suggestedPresentationDelay` back when that is more, at most 30 s; a channel with **live edge** set one
+  segment back. So the picture is three segment durations behind the source's newest segment (6 s with 2 s
+  segments), plus the second of lead the pacer keeps.
+- **Times:** each representation's `presentationTimeOffset` and its period's `start` are applied to the times of
+  its samples, so picture and sound meet whatever timeline each one counts on. A new period is a joint; a period
+  with other kinds of tracks than the session started with ends the session (the next one reads what is there).
+- **Errors:** a live segment is read whole before any of it goes on. No byte for half a segment's duration (1 to
+  4 s): the request is replaced, twice at most. 404 or 410 at the live edge: the segment is not written yet and is
+  asked again for a segment's duration (at least 2 s); then it is left out (a joint), and the third one in a row
+  ends the session as a stall with the status. Where the clock counts the segments the wait becomes the clock's
+  distance (at most 30 s), which shrinks again by a hundredth of a segment with every segment that was there at
+  once. 401 or 403 on a segment: the manifest is asked again at the channel's own address, once per segment and at
+  most every 10 s, and the segment is found again by what names it (period and time or index), as HLS finds its
+  by number. A manifest with a timeline or list that names no new segment in two reloads is a stall; a hole in a
+  timeline is a joint; an older copy of the manifest keeps the numbers its segments had; numbers never go back.
+- **Refused, with the reason in the channel's status and the source check:** any `ContentProtection` (CENC,
+  ClearKey, every DRM; no key is ever asked for); WebM and codecs other than H.264, HEVC, AAC, MP3, AC-3, E-AC-3;
+  a live stream that names one file per quality (`SegmentBase`); a static presentation of more than 50 000
+  segments. Not built: the `sidx` index of a single file (a static one is read from its start as one segment),
+  failover to a second `BaseURL`, remote periods (`xlink`), low-latency chunks (`availabilityTimeOffset` is not
+  used), switching the representation while playing, a choice of audio language, NTP `UTCTiming`.
+- **Source check:** `panel/internal/probe` reads the manifest with the same code (`source.DescribeDASH`), shows
+  the codecs, the resolution and the bandwidth the manifest names and asks for one segment.
+
+**Test source:** `tstest.DASH` (`internal/engine/tstest/dash.go`) makes a live stream from the test picture: two
+video qualities and two audio sets, each representation with a timeline of its own. `iptv-testsrc` serves it
+under `/dash/<mode>/<n>/manifest.mpd`: `number` (counted by the clock), `time` (a timeline), `periods` (a new
+period every five segments), `edge` (segments 1.5 s later than the manifest says), `token` (a redirect to
+addresses that run out), `drm` (names an encryption) and `static`.
+
+**Verified** (`dash_test.go`, `dash_mpd_test.go`, with a player model that checks every picture's and audio
+frame's time against the time the test source wrote into it): the three live modes without a missing or repeated
+frame and picture and sound within 50 ms; the choice of representation and `hls_max_bandwidth`; 404 at the edge
+waited for without a joint; addresses that run out every 4 s (the manifest asked again, no frame lost); a source
+clock an hour off with and without `UTCTiming`; a stuck download replaced; a missing segment left out as one
+joint and three as a stall; a manifest that stops; refusals; a static presentation to its end; the first picture
+against HLS playlists over the same segments; a DASH source over HTTPS in a worker and behind a channel with a
+backup. Ten minutes of each live mode (`IPTVOS_DASH_RUN=10m IPTVOS_DASH_MODE=number|time|periods go test -run
+TestDASHLong ./internal/engine/source`): 15 026 to 15 050 pictures and 28 172 to 28 234 audio frames, none missing or
+repeated, no stop, picture and sound within 50 ms throughout, 60 joints in the periods mode and none in the others,
+the picture 4 to 5 s behind the source's clock at the end (2 s segments). First picture on the same machine, best
+of five: 2.0 to 2.4 ms after the session's start for DASH, 2.0 ms for an HLS master playlist with an audio rendition
+over the same segments (`TestDASHFirstPicture` fails above 100 ms more). `FuzzMPD` runs the parser, the segment
+lists and the numbering. Not verified: real providers' and
+packagers' manifests, FFmpeg-made DASH (no FFmpeg on the build machine for this work), HEVC and AC-3 in DASH
+(the remux code is the HLS reader's, verified there), `SegmentList` and single-file presentations beyond unit
+tests, manifests of several megabytes.
+
 ## Damaged sources (`internal/engine/ts/align.go`, `source/counters.go`, `channel/input.go`)
 
 What a source gets wrong in its MPEG-TS is found before it is passed on, counted, told to the panel and, when it
