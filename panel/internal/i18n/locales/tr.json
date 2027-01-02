@@ -1104,6 +1104,7 @@
   "error.token_ip_mismatch": "Bu yayın bağlantısı başka bir IP adresine ait. Playlisti yenileyin.",
   "log.client_blocked": "{ip} adresinden {agent} istemcisi engellendi",
   "log.ip_banned": "IP {ip}, {count} hatalı girişten sonra engellendi (son kullanıcı {user})",
+  "log.edge_held": "Cloudflare adresi {ip} üzerinden gelen ve ziyaretçi belirtmeyen istekler, hatalı girişlerden sonra {minutes} dakika bekletiliyor; bu adres için engel yazılmıyor",
   "log.ip_unbanned": "IP {ip} engeli {by} tarafından kaldırıldı",
   "log.provider_limit": "{stream} yayın alımı reddedildi: {reason}",
   "log.provider_linked": "{count} kanal {provider} sağlayıcısına bağlandı",

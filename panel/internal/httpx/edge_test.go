@@ -13,6 +13,8 @@ func TestEdgeClientIP(t *testing.T) {
 	defer SetTrustedProxies("")
 	SetEdgeNetworks([]netip.Prefix{netip.MustParsePrefix("173.245.48.0/20")})
 	defer SetEdgeNetworks(nil)
+	SetEdgeMode(true) // the operator says Main runs behind Cloudflare
+	defer SetEdgeMode(false)
 
 	// Cloudflare -> Caddy (127.0.0.1) -> core: the visitor from CF-Connecting-IP.
 	r := httptest.NewRequest("GET", "/", nil)

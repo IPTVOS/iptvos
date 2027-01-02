@@ -8,7 +8,9 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/clientip"
 )
@@ -29,10 +31,16 @@ type fakeCloudflare struct {
 	email      bool                   // Email Address Obfuscation
 	acme       string                 // "" | "challenge": what happens to /.well-known/acme-challenge/
 	noVisitor  bool                   // the managed transform "Remove visitor IP headers"
+	delay      time.Duration          // how long every answer takes
+	mu         *sync.Mutex            // set where requests come side by side
 	stored     map[string]*httptest.ResponseRecorder
 }
 
+func (f *fakeCloudflare) lock()   { f.mu.Lock() }
+func (f *fakeCloudflare) unlock() { f.mu.Unlock() }
+
 func (f *fakeCloudflare) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	time.Sleep(f.delay)
 	w.Header().Set("Server", "cloudflare")
 	w.Header().Set("Cf-Ray", "0000000000000000-TST")
 	acme := strings.HasPrefix(r.URL.Path, "/.well-known/acme-challenge/")
@@ -55,7 +63,10 @@ func (f *fakeCloudflare) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if f.cache == "no-query" {
 		key = r.URL.Path
 	}
-	if hit := f.stored[key]; hit != nil {
+	f.lock()
+	hit := f.stored[key]
+	f.unlock()
+	if hit != nil {
 		for k, v := range hit.Header() {
 			w.Header()[k] = v
 		}
@@ -81,10 +92,12 @@ func (f *fakeCloudflare) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.origin.ServeHTTP(rec, in)
 	cc := rec.Header().Get("Cache-Control")
 	if f.cache == "override" || f.cache == "no-query" || f.cache == "respect" && !strings.Contains(cc, "no-store") && !strings.Contains(cc, "private") {
+		f.lock()
 		if f.stored == nil {
 			f.stored = map[string]*httptest.ResponseRecorder{}
 		}
 		f.stored[key] = rec
+		f.unlock()
 	}
 	body := rec.Body.String()
 	if f.rocket {
@@ -151,6 +164,7 @@ func TestCheckCloudflare(t *testing.T) {
 		if cf.hop == "" {
 			cf.hop = cdn
 		}
+		cf.mu = &sync.Mutex{}
 		cf.origin = s.Middleware(http.NotFoundHandler())
 		secure, plain := httptest.NewTLSServer(&cf), httptest.NewServer(&cf)
 		s.client.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: !c.noTLS}, DisableKeepAlives: true,
@@ -197,6 +211,71 @@ func TestCheckCloudflare(t *testing.T) {
 		}
 		secure.Close()
 		plain.Close()
+	}
+}
+
+// TestCheckCloudflareAll: many names are checked side by side; with a
+// Cloudflare that takes its time for every answer the whole check stays far
+// below the time a proxy in front of the panel allows a request, and the
+// findings keep the order of the names.
+func TestCheckCloudflareAll(t *testing.T) {
+	const cdn = "104.16.0.9"
+	if err := clientip.SetTrustedProxies("127.0.0.1"); err != nil {
+		t.Fatal(err)
+	}
+	defer clientip.SetTrustedProxies("")
+	clientip.SetEdgeNetworks([]netip.Prefix{netip.MustParsePrefix("104.16.0.0/13")})
+	defer clientip.SetEdgeNetworks(nil)
+	s := New(nil, "https://panel.example.com")
+	res := names{}
+	var hosts []string
+	for i := range 24 {
+		h := "tv" + string(rune('a'+i)) + ".example.com"
+		hosts = append(hosts, h)
+		res[h] = []string{cdn}
+	}
+	hosts = append(hosts, "direct.example.com")
+	res["direct.example.com"] = []string{"203.0.113.5"}
+	s.resolver = res
+	s.SetNetwork(func(ip string) bool { return ip == cdn }, func(context.Context) []string { return nil })
+	cf := &fakeCloudflare{hop: cdn, delay: 300 * time.Millisecond, mu: &sync.Mutex{}, origin: s.Middleware(http.NotFoundHandler())}
+	secure, plain := httptest.NewTLSServer(cf), httptest.NewServer(cf)
+	defer secure.Close()
+	defer plain.Close()
+	s.client.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, DisableKeepAlives: true,
+		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
+			to := plain.Listener.Addr().String()
+			if strings.HasSuffix(addr, ":443") {
+				to = secure.Listener.Addr().String()
+			}
+			return (&net.Dialer{}).DialContext(ctx, "tcp", to)
+		}}
+	start := time.Now()
+	got := s.CheckCloudflareAll(context.Background(), hosts)
+	// one after the other these 24 names took 24 × 18 answers × 0.3 s, over two minutes
+	if took := time.Since(start); took > 20*time.Second {
+		t.Fatalf("the check of %d names took %s", len(hosts), took)
+	}
+	if len(got) != len(hosts) {
+		t.Fatalf("%d results for %d names", len(got), len(hosts))
+	}
+	for i, fs := range got[:24] {
+		if len(fs) < 5 || fs[0].Key != "ssl_ok" {
+			t.Fatalf("%s: %+v", hosts[i], fs)
+		}
+		for _, f := range fs {
+			if f.Level != LevelOK {
+				t.Errorf("%s: %s (%s)", hosts[i], f.Key, f.Level)
+			}
+		}
+	}
+	if fs := got[24]; len(fs) != 1 || fs[0].Key != "not_proxied" {
+		t.Fatalf("the name that is not proxied: %+v", fs)
+	}
+	// a Cloudflare that does not answer in time: the names whose turn did
+	// not come say so, and the check ends
+	if allTime >= 60*time.Second || hostTime >= allTime {
+		t.Fatalf("the check of all names may take %s, one name %s", allTime, hostTime)
 	}
 }
 

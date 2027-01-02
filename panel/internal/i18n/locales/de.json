@@ -1104,6 +1104,7 @@
   "error.token_ip_mismatch": "Dieser Stream-Link gehört zu einer anderen IP-Adresse. Bitte die Playlist neu laden.",
   "log.client_blocked": "Client {agent} von {ip} blockiert",
   "log.ip_banned": "IP {ip} nach {count} fehlgeschlagenen Logins gesperrt (letzter Benutzer {user})",
+  "log.edge_held": "Anfragen von der Cloudflare-Adresse {ip}, die keinen Besucher nennen, werden nach fehlgeschlagenen Logins {minutes} Minuten zurückgehalten; eine Sperre wird dafür nicht geschrieben",
   "log.ip_unbanned": "IP {ip} entsperrt von {by}",
   "log.provider_limit": "Ingest von {stream} abgelehnt: {reason}",
   "log.provider_linked": "{count} Kanäle mit Provider {provider} verknüpft",

@@ -1104,6 +1104,7 @@
   "error.token_ip_mismatch": "Ce lien de flux appartient à une autre adresse IP. Rechargez la playlist.",
   "log.client_blocked": "Client {agent} bloqué depuis {ip}",
   "log.ip_banned": "IP {ip} bloquée après {count} connexions échouées (dernier utilisateur {user})",
+  "log.edge_held": "Les requêtes venant de l'adresse Cloudflare {ip} qui ne nomment aucun visiteur sont retenues {minutes} minutes après des connexions échouées ; aucun bannissement n'est écrit pour elle",
   "log.ip_unbanned": "IP {ip} débloquée par {by}",
   "log.provider_limit": "Ingest de {stream} refusé : {reason}",
   "log.provider_linked": "{count} chaînes liées au fournisseur {provider}",

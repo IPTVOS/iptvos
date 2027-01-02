@@ -21,24 +21,33 @@ const (
 	NoticeModeUnused = "mode_unused" // the mode is on, and nothing comes through Cloudflare
 )
 
-// A request or two through Cloudflare's networks may be anyone's; a few say
-// that a domain runs through it. The other way round the panel waits for
-// more: its own servers and a visitor who knows the address come straight.
+// Only requests through Cloudflare to a name the panel itself found proxied
+// are counted, over this hour and the one before: a scanner that sends a few
+// requests through Cloudflare's networks, or many with another Host, says
+// nothing. The other way round the panel waits for more: its own servers and
+// a visitor who knows the address come straight.
 const (
-	seenEnough   = 5
-	directEnough = 50
+	seenEnough   = 100
+	directEnough = 300
 )
 
-// Notice tells whether the Cloudflare mode fits the requests seen since it
-// last changed ("" = it does, or too few were seen).
-func (s *Service) Notice() string { return notice(s.set.Get().CFMode) }
+// Notice tells whether the Cloudflare mode fits the requests of the last
+// hour or two ("" = it does, or too few were seen).
+func (s *Service) Notice() string {
+	proxied, at := s.ProxiedNames()
+	return notice(s.set.Get().CFMode, len(proxied), !at.IsZero())
+}
 
-func notice(on bool) string {
+// notice: proxied is how many of Main's names the last look found proxied,
+// looked whether there was a look at all. A proxied name with the mode off
+// is known before any request came; "nobody comes through Cloudflare" is
+// said only while no name is proxied.
+func notice(on bool, proxied int, looked bool) string {
 	edge, direct := clientip.Seen()
 	switch {
-	case !on && edge >= seenEnough:
+	case !on && (proxied > 0 || edge >= seenEnough):
 		return NoticeModeOff
-	case on && edge == 0 && direct >= directEnough:
+	case on && looked && proxied == 0 && edge == 0 && direct >= directEnough:
 		return NoticeModeUnused
 	}
 	return ""
@@ -50,6 +59,10 @@ type PlayHost struct {
 	Main   bool
 	Host   string
 }
+
+// SetResolver replaces the name lookup (tests of the packages that use
+// this one).
+func (s *Service) SetResolver(f func(ctx context.Context, host string) []string) { s.resolve = f }
 
 // SetPlayHosts plugs in the stream servers' play names.
 func (s *Service) SetPlayHosts(f func() []PlayHost) { s.playHosts = f }
@@ -233,14 +246,18 @@ func nameServers(ctx context.Context, name string) []string {
 // State tells how the mode fits and how far the setup behind Cloudflare is.
 func (s *Service) State(ctx context.Context) State {
 	v := s.set.Get()
-	st := State{Mode: v.CFMode, Notice: s.Notice(), Proxied: []string{}, ServersProxied: []string{}}
+	st := State{Mode: v.CFMode, Proxied: []string{}, ServersProxied: []string{}}
 	st.SeenCloudflare, st.SeenDirect = clientip.Seen()
+	// the page goes by a look of its own time: a record just switched at
+	// Cloudflare shows at once (requests go by the look in the background)
+	if _, at := s.ProxiedNames(); time.Since(at) > 30*time.Second {
+		s.Look(ctx)
+	}
 	names := s.MainNames(ctx)
 	zone := false
-	for _, h := range names {
-		if s.Proxied(ctx, h) {
-			st.Proxied = append(st.Proxied, h)
-		}
+	st.Proxied, _ = s.ProxiedNames()
+	if st.Proxied == nil {
+		st.Proxied = []string{}
 	}
 	if len(st.Proxied) > 0 {
 		zone = true
@@ -266,9 +283,7 @@ func (s *Service) State(ctx context.Context) State {
 			st.ServersProxied = append(st.ServersProxied, p.Host)
 		}
 	}
-	if len(st.Proxied) > 0 && !v.CFMode {
-		st.Notice = NoticeModeOff // known from the names, before enough requests came
-	}
+	st.Notice = s.Notice()
 	cf, leaks := s.last(ctx, cfCheckKey), s.last(ctx, leakCheckKey)
 	if cf != nil {
 		st.CheckedAt = &cf.At

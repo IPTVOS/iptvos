@@ -1104,6 +1104,7 @@
   "error.token_ip_mismatch": "Este enlace de stream pertenece a otra dirección IP. Recargue la lista.",
   "log.client_blocked": "Cliente {agent} bloqueado desde {ip}",
   "log.ip_banned": "IP {ip} bloqueada tras {count} inicios de sesión fallidos (último usuario {user})",
+  "log.edge_held": "Las solicitudes desde la dirección de Cloudflare {ip} que no nombran a ningún visitante se retienen {minutes} minutos tras inicios de sesión fallidos; no se escribe ningún bloqueo para ella",
   "log.ip_unbanned": "IP {ip} desbloqueada por {by}",
   "log.provider_limit": "Ingesta de {stream} rechazada: {reason}",
   "log.provider_linked": "{count} canales vinculados al proveedor {provider}",

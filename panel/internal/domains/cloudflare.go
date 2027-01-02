@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/clientip"
@@ -99,7 +100,11 @@ func (s *Service) probe(w http.ResponseWriter, r *http.Request) bool {
 	}
 	h := w.Header()
 	h.Set(answerHeader, s.answer(p[1]))
-	h.Set(seenHeader, "proto="+clientip.Scheme(r)+"; edge="+edge+"; ip="+clientip.ClientIP(r))
+	named := "0"
+	if clientip.EdgeNames(r) {
+		named = "1"
+	}
+	h.Set(seenHeader, "proto="+clientip.Scheme(r)+"; edge="+edge+"; named="+named)
 	h.Set("Cache-Control", "no-store")
 	if p[0] == probePage {
 		h.Set("Content-Type", "text/html; charset=utf-8")
@@ -167,17 +172,52 @@ func (s *Service) ask(ctx context.Context, url, kind string, signed bool) probed
 		ours: signed && hmac.Equal([]byte(resp.Header.Get(answerHeader)), []byte(s.answer(nonce)))}
 }
 
+// hostTime is the longest the check of one name takes; allTime the longest
+// the check of all names takes, with allAtOnce of them asked at a time. The
+// page waits for the answer: it has to come well within the time a proxy in
+// front of the panel allows a request.
+const (
+	hostTime  = 35 * time.Second
+	allTime   = 50 * time.Second
+	allAtOnce = 8
+)
+
+// CheckCloudflareAll checks hosts side by side and gives their findings in
+// the same order. A name whose turn did not come within allTime has one
+// finding, not_checked.
+func (s *Service) CheckCloudflareAll(ctx context.Context, hosts []string) [][]Finding {
+	ctx, cancel := context.WithTimeout(ctx, allTime)
+	defer cancel()
+	out := make([][]Finding, len(hosts))
+	slots := make(chan struct{}, allAtOnce)
+	var wg sync.WaitGroup
+	for i, h := range hosts {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			select {
+			case slots <- struct{}{}:
+				defer func() { <-slots }()
+				out[i] = s.CheckCloudflare(ctx, h)
+			case <-ctx.Done():
+				out[i] = []Finding{{Key: "not_checked", Level: LevelInfo}}
+			}
+		}()
+	}
+	wg.Wait()
+	return out
+}
+
 // CheckCloudflare asks host through Cloudflare and tells what it found. A
 // name that does not run through Cloudflare has one finding, not_proxied.
 func (s *Service) CheckCloudflare(ctx context.Context, host string) []Finding {
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, hostTime)
 	defer cancel()
 	ips, err := s.resolver.LookupHost(ctx, host)
 	if err != nil || len(ips) == 0 || s.proxied == nil || slices.ContainsFunc(ips, func(ip string) bool { return !s.proxied(ip) }) {
 		return []Finding{{Key: "not_proxied", Level: LevelInfo}}
 	}
-	var out []Finding
-	add := func(level, key string, args ...string) {
+	finding := func(level, key string, args ...string) Finding {
 		f := Finding{Key: key, Level: level}
 		for i := 0; i+1 < len(args); i += 2 {
 			if f.Args == nil {
@@ -185,13 +225,18 @@ func (s *Service) CheckCloudflare(ctx context.Context, host string) []Finding {
 			}
 			f.Args[args[i]] = args[i+1]
 		}
-		out = append(out, f)
+		return f
 	}
+	var out []Finding
+	add := func(level, key string, args ...string) { out = append(out, finding(level, key, args...)) }
 
 	// 1 · HTTPS: the encryption mode between Cloudflare and this server
 	p := s.ask(ctx, "https://"+host+"/healthz", probePlain, true)
 	var cert *tls.CertificateVerificationError
 	switch {
+	case p.err != nil && ctx.Err() != nil:
+		add(LevelInfo, "not_checked")
+		return out
 	case p.err != nil && (errors.As(p.err, &cert) || strings.Contains(p.err.Error(), "certificate") || strings.Contains(p.err.Error(), "tls")):
 		add(LevelBad, "edge_cert")
 		return out
@@ -218,90 +263,134 @@ func (s *Service) CheckCloudflare(ctx context.Context, host string) []Finding {
 	switch {
 	case p.seen("edge") == "0": // through Cloudflare, from a network the panel's list does not have
 		add(LevelWarn, "networks_old")
-	case s.proxied(p.seen("ip")): // Cloudflare did not say who asked (its header is taken out at the zone)
+	case p.seen("named") == "0": // Cloudflare did not say who asked (its header is taken out at the zone)
 		add(LevelBad, "no_visitor_ip")
 	}
 
-	// 2 · plain HTTP stays HTTP: old boxes and many apps cannot follow to HTTPS
-	forced := false
-	switch p := s.ask(ctx, "http://"+host+"/healthz", probePlain, true); {
-	case p.err != nil:
-		add(LevelWarn, "http_closed")
-	case !p.ours && p.status >= 300 && p.status < 400 && strings.HasPrefix(p.location, "https://"):
-		forced = true
-		add(LevelWarn, "https_forced")
-	case !p.ours && p.stopped():
-		add(LevelBad, "challenge", "paths", "/ (HTTP)")
-	case p.ours:
-		add(LevelOK, "http_ok")
+	// the rest side by side, each part's findings in its place
+	parts := make([][]Finding, 4)
+	var wg sync.WaitGroup
+	part := func(i int, f func(add func(level, key string, args ...string))) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			f(func(level, key string, args ...string) { parts[i] = append(parts[i], finding(level, key, args...)) })
+		}()
 	}
 
-	// 3 · the path a certificate authority asks when this server's certificate
-	// is issued or renewed. The proxy in front of the panel answers it, so only
-	// what Cloudflare does with it is looked at.
-	switch p := s.ask(ctx, "http://"+host+"/.well-known/acme-challenge/iptvos-check", probePlain, false); {
-	case p.err != nil:
-	case p.status >= 300 && p.status < 400 && !forced:
-		add(LevelWarn, "acme_blocked", "how", "redirect")
-	case p.stopped():
-		add(LevelWarn, "acme_blocked", "how", "challenge")
-	}
+	part(0, func(add func(level, key string, args ...string)) {
+		// 2 · plain HTTP stays HTTP: old boxes and many apps cannot follow to HTTPS
+		forced := false
+		switch p := s.ask(ctx, "http://"+host+"/healthz", probePlain, true); {
+		case p.err != nil:
+			add(LevelWarn, "http_closed")
+		case !p.ours && p.status >= 300 && p.status < 400 && strings.HasPrefix(p.location, "https://"):
+			forced = true
+			add(LevelWarn, "https_forced")
+		case !p.ours && p.stopped():
+			add(LevelBad, "challenge", "paths", "/ (HTTP)")
+		case p.ours:
+			add(LevelOK, "http_ok")
+		}
+		// 3 · the path a certificate authority asks when this server's certificate
+		// is issued or renewed. The proxy in front of the panel answers it, so only
+		// what Cloudflare does with it is looked at.
+		switch p := s.ask(ctx, "http://"+host+"/.well-known/acme-challenge/iptvos-check", probePlain, false); {
+		case p.err != nil:
+		case p.status >= 300 && p.status < 400 && !forced:
+			add(LevelWarn, "acme_blocked", "how", "redirect")
+		case p.stopped():
+			add(LevelWarn, "acme_blocked", "how", "challenge")
+		}
+	})
 
 	// 4 · apps and boxes: no visitor check in front of what they ask
-	var stopped []string
-	for _, path := range appPaths {
-		if s.ask(ctx, "https://"+host+path, probePlain, true).stopped() {
-			stopped = append(stopped, path)
+	part(1, func(add func(level, key string, args ...string)) {
+		stops := make([]bool, len(appPaths))
+		var wg sync.WaitGroup
+		for i, path := range appPaths {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				stops[i] = s.ask(ctx, "https://"+host+path, probePlain, true).stopped()
+			}()
 		}
-	}
-	if len(stopped) > 0 {
-		add(LevelBad, "challenge", "paths", strings.Join(stopped, ", "))
-	} else {
-		add(LevelOK, "apps_ok")
-	}
+		wg.Wait()
+		var stopped []string
+		for i, path := range appPaths {
+			if stops[i] {
+				stopped = append(stopped, path)
+			}
+		}
+		if len(stopped) > 0 {
+			add(LevelBad, "challenge", "paths", strings.Join(stopped, ", "))
+		} else {
+			add(LevelOK, "apps_ok")
+		}
+	})
 
 	// 5 · nothing with a line's data comes from Cloudflare's cache: asked
 	// twice, the second answer must be this panel's to the second question –
 	// also when only the password in the address differs
-	var cached []string
-	status, age := "", ""
-	for _, path := range cachePaths {
-		u := "https://" + host + path + "?username=iptvos-check&password="
-		first := s.ask(ctx, u+"a", probePlain, true)
-		if !first.ours {
-			continue // stopped or broken: said above
+	part(2, func(add func(level, key string, args ...string)) {
+		type hit struct{ status, age string }
+		hits := make([]*hit, len(cachePaths))
+		var wg sync.WaitGroup
+		for i, path := range cachePaths {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				u := "https://" + host + path + "?username=iptvos-check&password="
+				if first := s.ask(ctx, u+"a", probePlain, true); !first.ours {
+					return // stopped or broken: said above
+				}
+				for _, again := range []string{"a", "b"} {
+					p := s.ask(ctx, u+again, probePlain, true)
+					if p.err != nil || p.ours && !strings.EqualFold(p.header.Get("Cf-Cache-Status"), "HIT") {
+						continue
+					}
+					if p.header.Get(answerHeader) == "" {
+						continue // not an answer of this panel at all
+					}
+					hits[i] = &hit{p.header.Get("Cf-Cache-Status"), p.header.Get("Age")}
+					return
+				}
+			}()
 		}
-		for _, again := range []string{"a", "b"} {
-			p := s.ask(ctx, u+again, probePlain, true)
-			if p.err != nil || p.ours && !strings.EqualFold(p.header.Get("Cf-Cache-Status"), "HIT") {
-				continue
+		wg.Wait()
+		var cached []string
+		status, age := "", ""
+		for i, path := range cachePaths {
+			if hits[i] != nil {
+				cached = append(cached, path)
+				status, age = hits[i].status, hits[i].age
 			}
-			if p.header.Get(answerHeader) == "" {
-				continue // not an answer of this panel at all
-			}
-			cached = append(cached, path)
-			status, age = p.header.Get("Cf-Cache-Status"), p.header.Get("Age")
-			break
 		}
-	}
-	if len(cached) > 0 {
-		add(LevelBad, "cached", "paths", strings.Join(cached, ", "), "status", orDash(status), "age", orDash(age))
-	} else {
-		add(LevelOK, "cache_ok")
-	}
+		if len(cached) > 0 {
+			add(LevelBad, "cached", "paths", strings.Join(cached, ", "), "status", orDash(status), "age", orDash(age))
+		} else {
+			add(LevelOK, "cache_ok")
+		}
+	})
 
 	// 6 · the pages arrive as the panel sent them
-	if p := s.ask(ctx, "https://"+host+"/account", probePage, true); p.ours && p.body != probePageBody {
-		what := "other"
-		switch {
-		case strings.Contains(p.body, "rocket-loader"):
-			what = "rocket_loader"
-		case strings.Contains(p.body, "email-protection") || strings.Contains(p.body, "__cf_email__"):
-			what = "email_obfuscation"
+	part(3, func(add func(level, key string, args ...string)) {
+		if p := s.ask(ctx, "https://"+host+"/account", probePage, true); p.ours && p.body != probePageBody {
+			what := "other"
+			switch {
+			case strings.Contains(p.body, "rocket-loader"):
+				what = "rocket_loader"
+			case strings.Contains(p.body, "email-protection") || strings.Contains(p.body, "__cf_email__"):
+				what = "email_obfuscation"
+			}
+			add(LevelWarn, "html_changed", "what", what)
+		} else if p.ours {
+			add(LevelOK, "pages_ok")
 		}
-		add(LevelWarn, "html_changed", "what", what)
-	} else if p.ours {
-		add(LevelOK, "pages_ok")
+	})
+	wg.Wait()
+	for _, f := range parts {
+		out = append(out, f...)
 	}
 	return out
 }
