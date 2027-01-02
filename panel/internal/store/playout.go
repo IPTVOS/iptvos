@@ -404,12 +404,15 @@ func (s *Store) SavePlayoutAs(ctx context.Context, streamID int64, in PlayoutSav
 	defer tx.Rollback(ctx)
 	// a loop that is started over has no title on air to keep, but the channel
 	// goes on in the format it has until the copies for another one are there
-	tag, err := tx.Exec(ctx, `INSERT INTO playout_channels (stream_id) VALUES ($1)
+	// The start is the panel's time, not the database's: what is on air is
+	// worked out with the panel's, and with a database clock that is ahead a
+	// channel would not be on air yet.
+	tag, err := tx.Exec(ctx, `INSERT INTO playout_channels (stream_id, epoch) VALUES ($1, $4)
 		ON CONFLICT (stream_id) DO UPDATE SET updated_at = now(), edits = playout_channels.edits + 1,
-			epoch = CASE WHEN $2 THEN now() ELSE playout_channels.epoch END,
+			epoch = CASE WHEN $2 THEN $4 ELSE playout_channels.epoch END,
 			playing = CASE WHEN $2 THEN playout_channels.playing - '{zone,from,lead,since,past}'::text[] || '{"list": []}' ELSE playout_channels.playing END,
 			playing_sig = CASE WHEN $2 THEN NULL ELSE playout_channels.playing_sig END
-		WHERE $3::int IS NULL OR playout_channels.edits = $3`, streamID, in.Restart, in.Was)
+		WHERE $3::int IS NULL OR playout_channels.edits = $3`, streamID, in.Restart, in.Was, time.Now().Truncate(time.Microsecond))
 	if err != nil {
 		return mapErr(err)
 	}

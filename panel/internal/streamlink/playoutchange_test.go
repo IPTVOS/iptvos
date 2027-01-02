@@ -103,6 +103,30 @@ func TestPlayoutStaysOnAirOverAChange(t *testing.T) {
 	check("without the copies", "a b")
 }
 
+// TestPlayoutStartsByThePanelsClock: the loop starts at the panel's time, also
+// when it is started over. By the database's, which may be ahead, nothing
+// would be on air right after a save, and a change then would cut the title.
+func TestPlayoutStartsByThePanelsClock(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Tick = time.Hour })
+	pc := newPlayoutRig(r, "mc", 1)
+	pc.file("a", pc.servers[0], "")
+	pc.tracks("a", "h264", "aac:eng")
+	for _, restart := range []bool{false, true} {
+		before := time.Now().Truncate(time.Microsecond)
+		if err := r.st.SavePlayout(r.ctx, pc.ch, pc.items("a"), restart, "UTC"); err != nil {
+			t.Fatal(err)
+		}
+		after := time.Now()
+		var epoch time.Time
+		if err := r.st.Pool().QueryRow(r.ctx, `SELECT epoch FROM playout_channels WHERE stream_id = $1`, pc.ch).Scan(&epoch); err != nil {
+			t.Fatal(err)
+		}
+		if epoch.Before(before) || epoch.After(after) {
+			t.Fatalf("started over %v: the loop starts at %v, saved between %v and %v", restart, epoch, before, after)
+		}
+	}
+}
+
 // TestPlayoutSourceWaitsForItsCopies: another server that should play the
 // channel takes over once it can play as many titles; until then it makes its
 // copies and the one that plays goes on.
