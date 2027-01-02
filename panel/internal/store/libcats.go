@@ -24,19 +24,23 @@ import (
 // reads all of them, so the database neither joins nor sorts, and a title
 // with one category costs no list of its own.
 func (s *Store) ItemCategoryAssignments(ctx context.Context) (map[int64][]int, error) {
-	rows, err := s.pool.Query(ctx, `SELECT item_id, category_id, main FROM vod_item_categories`)
+	// one number says both, the category and whether it is the main one: fewer bytes to read
+	rows, err := s.pool.Query(ctx, `SELECT item_id, CASE WHEN main THEN category_id ELSE -category_id END FROM vod_item_categories`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out, alone := map[int64][]int{}, map[int][]int{}
+	out, alone := make(map[int64][]int, s.placedTitles.Load()), map[int][]int{} // as large as last time: it need not grow
 	var several []int64
 	for rows.Next() {
 		var id int64
 		var cat int
-		var main bool
-		if err := rows.Scan(&id, &cat, &main); err != nil {
+		if err := rows.Scan(&id, &cat); err != nil {
 			return nil, err
+		}
+		main := cat > 0
+		if !main {
+			cat = -cat
 		}
 		have := out[id]
 		if len(have) == 1 {
@@ -56,8 +60,12 @@ func (s *Store) ItemCategoryAssignments(ctx context.Context) (map[int64][]int, e
 			out[id] = append(slices.Clip(have), cat)
 		}
 	}
-	if err := rows.Err(); err != nil || len(several) == 0 {
-		return out, err
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	s.placedTitles.Store(int64(len(out)))
+	if len(several) == 0 {
+		return out, nil
 	}
 	var order []int
 	if order, err = s.categoryOrder(ctx); err != nil {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/credit"
@@ -183,11 +184,12 @@ func (st *Stream) EPGKey() string {
 }
 
 type Store struct {
-	pool  *pgxpool.Pool
-	lists *listCache
-	cats  *categoryCache
-	order *orderCache
-	views *guideViews
+	placedTitles atomic.Int64 // titles with a manual category at the last read (ItemCategoryAssignments)
+	pool         *pgxpool.Pool
+	lists        *listCache
+	cats         *categoryCache
+	order        *orderCache
+	views        *guideViews
 }
 
 // Pool: the connection pool (for services that keep their own tables).
