@@ -38,7 +38,8 @@ const answer = (url, body) => {
   if (url.includes('/stb/api/ping')) {
     if (q.get('password') !== session) return [401, { error: { code: 'error.stb_session', message: 'signed out' } }];
     if (q.get('messages') === '1' && (sc.messages || []).length) return [200, { message: { id: 1, text: sc.messages.shift() } }];
-    return [200, q.get('commands') === '1' && (sc.commands || []).length ? { command: sc.commands.shift() } : {}];
+    if (q.get('commands') === 'wait' && (sc.commands || []).length && clock >= (sc.commandsAt || 0)) log.sent.push('waits');
+    return [200, q.get('commands') === '1' && (sc.commands || []).length && clock >= (sc.commandsAt || 0) ? { command: sc.commands.shift() } : {}];
   }
   const form = new URLSearchParams(body || '');
   if (url.includes('/stb/api/command')) { log.sent.push('command ' + form.get('id') + ' ' + form.get('result')); return [204, null]; }
@@ -56,7 +57,7 @@ const answer = (url, body) => {
   }
   if (!url.includes('player_api.php')) return [200, {}];
   switch (q.get('action')) {
-    case null: return [200, { user_info: { auth: 1, max_connections: '1', active_cons: '0', adult_mode: sc.pin ? 'pin' : 'allow', lang: sc.lang || 'en' } }];
+    case null: return [200, { user_info: { auth: 1, max_connections: '1', active_cons: '0', adult_mode: sc.pin ? 'pin' : 'allow', adult_pin_set: !!sc.pin && !sc.nopin, lang: sc.lang || 'en' } }];
     case 'get_live_categories': case 'get_vod_categories': return [200, [{ category_id: '1', category_name: 'One' }]];
     case 'get_live_streams': if (clock >= sc.changedAt) return [200, [{ stream_id: 9, num: 1, name: 'Nine', category_id: '1' }]]; return [200, [{ stream_id: 7, num: 1, name: 'Seven', category_id: '1', tv_archive: 1 }, { stream_id: 8, num: 2, name: 'Eight', category_id: '1', is_adult: '1' }]];
     case 'get_vod_streams': return [200, [{ stream_id: 70, name: 'Plain film', category_id: '1' }, { stream_id: 80, name: 'Late film', category_id: '1', is_adult: '1' }]];
@@ -74,7 +75,7 @@ XHR.prototype.setRequestHeader = function () {};
 XHR.prototype.send = function (b) { const [st, d] = answer(this.url, b); this.readyState = 4; this.status = st; this.responseText = d === null ? '' : JSON.stringify(d); this.onreadystatechange(); };
 const kept = {};
 const win = { PORTAL: {}, innerWidth: 1280, innerHeight: 720, addEventListener() {}, localStorage: { getItem: (k) => (k in kept ? kept[k] : null), setItem(k, v) { kept[k] = v; } }, atob: (s) => Buffer.from(s, 'base64').toString('binary') };
-if (sc.box) win.gSTB = { Play(u) { log.played.push(u); }, Stop() {}, Pause() {}, Continue() {}, InitPlayer() {}, SetPosTime() {}, GetPosTime: () => 0, GetMediaLen: () => 0, SetPIG() {}, SetViewport() {}, GetDeviceMacAddress: () => '00:1A:79:00:00:01',
+if (sc.box) win.gSTB = { Play(u) { log.played.push(u); }, Stop() {}, Pause() {}, Continue() {}, InitPlayer() {}, SetPosTime(p) { if (sc.pos) log.sent.push('seek ' + p); }, GetPosTime: () => sc.pos || 0, GetMediaLen: () => (sc.pos ? 6000 : 0), SetPIG() {}, SetViewport() {}, GetDeviceMacAddress: () => '00:1A:79:00:00:01',
   // as the box API's documentation writes them: the tracks as a list that is no JSON
   GetAudioPIDs: () => '[{pid:114, lang:["rus", "ru"]}, {pid:115, lang:["eng", ""]}]', GetAudioPID: () => 114, SetAudioPID(p) { log.sent.push('audio ' + p); },
   GetSubtitlePIDs: () => '[{pid:201, lang:["deu", "de"]}]', GetSubtitlePID: () => 201, SetSubtitlePID(p) { log.sent.push('subs ' + p); }, SetSubtitles(on) { log.sent.push('subtitles ' + on); },

@@ -37,6 +37,23 @@ body.playing #stage { background: transparent; }
 .tiles { position: absolute; left: 40px; right: 40px; top: 210px; height: 260px; white-space: nowrap; }
 .tile { display: inline-block; position: relative; width: 184px; height: 250px; margin-right: 19px; border-radius: 16px; background: var(--panel); vertical-align: top; border: 3px solid transparent; }
 .tile .ico { position: absolute; left: 0; right: 0; top: 50px; text-align: center; font-size: 60px; }
+/* pictures drawn with borders, in the colour and size of the text: old boxes have no font with pictures */
+.ic { display: inline-block; position: relative; width: 1em; height: 1em; vertical-align: middle; }
+.ic i { display: none; position: absolute; width: 0; height: 0; }
+.ic-tv .a { display: block; left: .04em; top: .12em; width: .78em; height: .5em; border: .07em solid; border-radius: .1em; }
+.ic-tv .b { display: block; left: .28em; top: .8em; width: .44em; border-top: .07em solid; }
+.ic-film .a, .ic-series .a { display: block; left: .04em; top: .16em; width: .78em; height: .54em; border: .07em solid; border-radius: .06em; }
+.ic-film .b, .ic-series .b { display: block; left: .4em; top: .32em; border-left: .26em solid; border-top: .15em solid transparent; border-bottom: .15em solid transparent; }
+.ic-series .a { top: .04em; height: .46em; } .ic-series .b { top: .17em; border-left-width: .22em; border-top-width: .13em; border-bottom-width: .13em; }
+.ic-series .c { display: block; left: .04em; top: .72em; width: .92em; border-top: .07em solid; }
+.ic-series .d { display: block; left: .04em; top: .88em; width: .6em; border-top: .07em solid; }
+.ic-find .a { display: block; left: .06em; top: .06em; width: .46em; height: .46em; border: .08em solid; border-radius: .5em; }
+.ic-find .b { display: block; left: .58em; top: .56em; width: .36em; border-top: .1em solid; -webkit-transform: rotate(45deg); transform: rotate(45deg); -webkit-transform-origin: 0 50%; transform-origin: 0 50%; }
+.ic-set .a, .ic-set .b, .ic-set .c { display: block; left: .06em; width: .88em; border-top: .06em solid; }
+.ic-set .a { top: .2em; } .ic-set .b { top: .5em; } .ic-set .c { top: .8em; }
+.ic-set .d, .ic-set .e, .ic-set .f { display: block; border: .1em solid; border-radius: .1em; }
+.ic-set .d { left: .58em; top: .13em; } .ic-set .e { left: .2em; top: .43em; } .ic-set .f { left: .46em; top: .73em; }
+.row .ic { font-size: 24px; margin-top: -4px; }
 .tile .lbl { position: absolute; left: 4px; right: 4px; bottom: 46px; text-align: center; font-size: 22px; font-weight: 600; white-space: nowrap; overflow: hidden; }
 .tile .sub { position: absolute; left: 0; right: 0; bottom: 20px; text-align: center; font-size: 15px; color: var(--muted); }
 .tile.focus { border-color: var(--accent); background: var(--panel-2); -webkit-transform: scale(1.04); transform: scale(1.04); }

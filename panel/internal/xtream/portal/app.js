@@ -81,7 +81,7 @@
       zap: 'Channel', next: 'Next', live_badge: 'LIVE', paused: 'Paused', expiry: 'Your subscription expires on', message: 'Message',
       portal_invalid: 'This portal address is not valid for your box. Enter the portal URL you got from your provider.',
       search: 'Search', settings: 'Settings', settings_sub: 'This box', results: 'Results', search_hint: 'Type two letters or more', nothing: 'Nothing found', space: 'Space',
-      clear: 'Clear', change: 'Change', def: 'Default', off: 'Off', options: 'Audio, subtitles, picture', audio: 'Audio', subs: 'Subtitles', s_lang: 'Language', s_audio: 'Preferred audio language',
+      clear: 'Clear all', del: 'Delete', pin_ask: 'No PIN is set for this line yet. Ask your provider for one.', change: 'Change', def: 'Default', off: 'Off', options: 'Audio, subtitles, picture', audio: 'Audio', subs: 'Subtitles', s_lang: 'Language', s_audio: 'Preferred audio language',
       s_subs: 'Preferred subtitles', s_view: 'Channel list', s_clock: 'Clock', s_zone: 'Time zone', s_aspect: 'Picture', s_pin: 'PIN for adult content', view_normal: 'Normal',
       view_large: 'Large', h24: '24 hours', h12: '12 hours', zone_box: 'Of the box', zone_panel: 'Of the provider', a_fit: 'Fit', a_zoom: 'Zoom', a_optimal: 'Optimal', a_stretch: 'Stretch',
       pin_old: 'Enter the current PIN, then OK.', pin_new: 'Enter the new PIN (4 to 8 digits), then OK.', pin_again: 'Enter the new PIN again, then OK.', pin_differ: 'The two PINs differ',
@@ -98,7 +98,7 @@
       zap: 'Kanal', next: 'Danach', live_badge: 'LIVE', paused: 'Pause', expiry: 'Ihr Abo läuft ab am', message: 'Nachricht',
       portal_invalid: 'Diese Portal-Adresse gilt nicht für Ihre Box. Tragen Sie die Portal-URL Ihres Anbieters ein.',
       search: 'Suche', settings: 'Einstellungen', settings_sub: 'Diese Box', results: 'Ergebnisse', search_hint: 'Mindestens zwei Buchstaben eingeben', nothing: 'Nichts gefunden',
-      space: 'Leer', clear: 'Löschen', change: 'Ändern', def: 'Standard', off: 'Aus', options: 'Ton, Untertitel, Bild', audio: 'Ton', subs: 'Untertitel', s_lang: 'Sprache', s_audio: 'Bevorzugte Tonsprache',
+      space: 'Leer', clear: 'Alles löschen', del: 'Löschen', pin_ask: 'Für diesen Zugang ist noch keine PIN gesetzt. Bitte wenden Sie sich an Ihren Anbieter.', change: 'Ändern', def: 'Standard', off: 'Aus', options: 'Ton, Untertitel, Bild', audio: 'Ton', subs: 'Untertitel', s_lang: 'Sprache', s_audio: 'Bevorzugte Tonsprache',
       s_subs: 'Bevorzugte Untertitel', s_view: 'Kanalliste', s_clock: 'Uhr', s_zone: 'Zeitzone', s_aspect: 'Bild', s_pin: 'PIN für Inhalte ab 18', view_normal: 'Normal', view_large: 'Groß',
       h24: '24 Stunden', h12: '12 Stunden', zone_box: 'Der Box', zone_panel: 'Des Anbieters', a_fit: 'Einpassen', a_zoom: 'Zoom', a_optimal: 'Optimal', a_stretch: 'Strecken',
       pin_old: 'Aktuelle PIN eingeben, dann OK.', pin_new: 'Neue PIN eingeben (4 bis 8 Ziffern), dann OK.', pin_again: 'Neue PIN noch einmal eingeben, dann OK.', pin_differ: 'Die beiden PINs sind verschieden',
@@ -115,7 +115,7 @@
       zap: 'Kanal', next: 'Sonra', live_badge: 'CANLI', paused: 'Duraklatıldı', expiry: 'Aboneliğiniz şu tarihte bitiyor', message: 'Mesaj',
       portal_invalid: 'Bu portal adresi kutunuz için geçerli değil. Sağlayıcınızdan aldığınız portal adresini girin.',
       search: 'Arama', settings: 'Ayarlar', settings_sub: 'Bu kutu', results: 'Sonuçlar', search_hint: 'En az iki harf yazın', nothing: 'Sonuç bulunamadı', space: 'Boşluk',
-      clear: 'Temizle', change: 'Değiştir', def: 'Varsayılan', off: 'Kapalı', options: 'Ses, altyazı, görüntü', audio: 'Ses', subs: 'Altyazı', s_lang: 'Dil', s_audio: 'Tercih edilen ses dili',
+      clear: 'Tümünü sil', del: 'Sil', pin_ask: 'Bu hat için henüz PIN belirlenmemiş. Lütfen sağlayıcınıza başvurun.', change: 'Değiştir', def: 'Varsayılan', off: 'Kapalı', options: 'Ses, altyazı, görüntü', audio: 'Ses', subs: 'Altyazı', s_lang: 'Dil', s_audio: 'Tercih edilen ses dili',
       s_subs: 'Tercih edilen altyazı', s_view: 'Kanal listesi', s_clock: 'Saat', s_zone: 'Saat dilimi', s_aspect: 'Görüntü', s_pin: 'Yetişkin içeriği PIN’i', view_normal: 'Normal',
       view_large: 'Büyük', h24: '24 saat', h12: '12 saat', zone_box: 'Kutunun', zone_panel: 'Sağlayıcının', a_fit: 'Sığdır', a_zoom: 'Yakınlaştır', a_optimal: 'En uygun', a_stretch: 'Ger',
       pin_old: 'Geçerli PIN’i girin, sonra Tamam.', pin_new: 'Yeni PIN’i girin (4–8 rakam), sonra Tamam.', pin_again: 'Yeni PIN’i tekrar girin, sonra Tamam.', pin_differ: 'İki PIN birbirinden farklı',
@@ -132,7 +132,7 @@
       zap: 'Chaîne', next: 'Ensuite', live_badge: 'DIRECT', paused: 'En pause', expiry: 'Votre abonnement expire le', message: 'Message',
       portal_invalid: 'Cette adresse de portail n’est pas valable pour votre appareil. Saisissez l’URL du portail reçue de votre fournisseur.',
       search: 'Recherche', settings: 'Réglages', settings_sub: 'Cet appareil', results: 'Résultats', search_hint: 'Saisissez au moins deux lettres', nothing: 'Aucun résultat',
-      space: 'Espace', clear: 'Effacer', change: 'Modifier', def: 'Par défaut', off: 'Désactivé', options: 'Audio, sous-titres, image', audio: 'Audio', subs: 'Sous-titres',
+      space: 'Espace', clear: 'Tout effacer', del: 'Effacer', pin_ask: 'Aucun code PIN n’est encore défini pour cette ligne. Adressez-vous à votre fournisseur.', change: 'Modifier', def: 'Par défaut', off: 'Désactivé', options: 'Audio, sous-titres, image', audio: 'Audio', subs: 'Sous-titres',
       s_lang: 'Langue', s_audio: 'Langue audio préférée', s_subs: 'Sous-titres préférés', s_view: 'Liste des chaînes', s_clock: 'Horloge', s_zone: 'Fuseau horaire', s_aspect: 'Image',
       s_pin: 'Code PIN du contenu pour adultes', view_normal: 'Normale', view_large: 'Grande', h24: '24 heures', h12: '12 heures', zone_box: 'De l’appareil', zone_panel: 'Du fournisseur',
       a_fit: 'Ajuster', a_zoom: 'Zoom', a_optimal: 'Optimal', a_stretch: 'Étirer', pin_old: 'Saisissez le code PIN actuel, puis OK.', pin_new: 'Saisissez le nouveau code PIN (4 à 8 chiffres), puis OK.',
@@ -149,7 +149,7 @@
       zap: 'Canal', next: 'Después', live_badge: 'EN DIRECTO', paused: 'En pausa', expiry: 'Su suscripción caduca el', message: 'Mensaje',
       portal_invalid: 'Esta dirección del portal no es válida para su dispositivo. Introduzca la URL del portal que le dio su proveedor.',
       search: 'Buscar', settings: 'Ajustes', settings_sub: 'Este dispositivo', results: 'Resultados', search_hint: 'Escriba al menos dos letras', nothing: 'Sin resultados',
-      space: 'Espacio', clear: 'Borrar', change: 'Cambiar', def: 'Predeterminado', off: 'Desactivado', options: 'Audio, subtítulos, imagen', audio: 'Audio', subs: 'Subtítulos',
+      space: 'Espacio', clear: 'Borrar todo', del: 'Borrar', pin_ask: 'Esta línea aún no tiene PIN. Póngase en contacto con su proveedor.', change: 'Cambiar', def: 'Predeterminado', off: 'Desactivado', options: 'Audio, subtítulos, imagen', audio: 'Audio', subs: 'Subtítulos',
       s_lang: 'Idioma', s_audio: 'Idioma de audio preferido', s_subs: 'Subtítulos preferidos', s_view: 'Lista de canales', s_clock: 'Reloj', s_zone: 'Zona horaria', s_aspect: 'Imagen',
       s_pin: 'PIN del contenido para adultos', view_normal: 'Normal', view_large: 'Grande', h24: '24 horas', h12: '12 horas', zone_box: 'Del dispositivo', zone_panel: 'Del proveedor',
       a_fit: 'Ajustar', a_zoom: 'Zoom', a_optimal: 'Óptimo', a_stretch: 'Estirar', pin_old: 'Introduzca el PIN actual y pulse OK.', pin_new: 'Introduzca el nuevo PIN (4 a 8 cifras) y pulse OK.',
@@ -190,13 +190,19 @@
 
     // prefer sets the languages the player picks by itself ('' = as the stream
     // has it; subs 'off' = none).
+    // Only what changed is told to the box, so a track the viewer picked by
+    // hand stays; back to the default, the box forgets the language again.
     function prefer(audio, subs) {
+      var was = want, a = L3[audio] || ['', ''], t = L3[subs] || ['', ''];
       want = { audio: audio || '', subs: subs || '' };
       if (!mag) return;
       try {
-        if (L3[want.audio]) g.SetAudioLangs(L3[want.audio][0], L3[want.audio][1]);
-        if (L3[want.subs]) { g.SetSubtitleLangs(L3[want.subs][0], L3[want.subs][1]); g.SetSubtitles(true); subsOn = true; }
-        else if (want.subs === 'off') { g.SetSubtitles(false); subsOn = false; }
+        if (want.audio !== was.audio) g.SetAudioLangs(a[0], a[1]);
+        if (want.subs !== was.subs) {
+          g.SetSubtitleLangs(t[0], t[1]);
+          if (L3[subs]) { g.SetSubtitles(true); subsOn = true; }
+          else if (subs === 'off' || L3[was.subs]) { g.SetSubtitles(false); subsOn = false; }
+        }
       } catch (e) { /* older firmware */ }
     }
     function speaks(t, lang) {
@@ -419,7 +425,7 @@
   }
   function ping(cb) {
     var c = A.creds;
-    xhr('GET', c.server + '/stb/api/ping?' + qs({ username: c.username, password: c.password, messages: 1, commands: 1 }), null, function (err, r) {
+    xhr('GET', c.server + '/stb/api/ping?' + qs({ username: c.username, password: c.password, messages: 1, commands: busy() ? 'wait' : 1 }), null, function (err, r) {
       if (!err && r && r.message) { messages.push(r.message); if (messages.length === 1) drawMessage(); }
       if (!err && r && r.command) runCommand(r.command);
       cb(err, r);
@@ -428,34 +434,44 @@
 
   // Commands of the provider: load the portal anew, restart the box, open a
   // channel. The panel hands each one out once; the box also remembers the
-  // last one it ran and never runs it again, so nothing can make it restart
-  // in a circle. The panel is told what was done before it is done (after a
-  // restart nobody is left to tell).
+  // last one it ran (its number and when it was sent: a panel set up anew
+  // counts from 1 again) and never runs it twice, but answers again what it
+  // did. The panel is told before it is done (after a restart nobody is left
+  // to tell). None is asked for while a message or a PIN entry is open.
+  function busy() { return messages.length > 0 || !!(current() && current().pin); }
   function runCommand(c) {
-    if (store.get('cmd', 0) === c.id) return;
-    store.set('cmd', c.id);
-    function said(result, then) { A.box('POST', 'command', { id: c.id, result: result }, function () { if (then) then(); }); }
+    var last = store.get('cmd', null);
+    function said(result, then) {
+      store.set('cmd', { id: c.id, at: c.created, r: result });
+      A.box('POST', 'command', { id: c.id, result: result }, function () { if (then) then(); });
+    }
+    if (last && last.id === c.id && last.at === c.created) { said(last.r); return; }
     if (c.kind === 'reload') said('done', function () { location.reload(true); });
     else if (c.kind === 'restart' && STB.canRestart()) said('done', STB.restart);
     else if (c.kind === 'channel') {
       loadLive(function (err) {
-        var list = err ? [] : visibleStreams();
-        for (var i = 0; i < list.length; i++) if (list[i].stream_id === c.stream_id) { said('done'); open(new Player({ live: true, list: list, index: i })); return; }
-        said('unsupported'); // not in the list of this box, or locked by the PIN
+        var list = err ? [] : visibleStreams(), o = null;
+        for (var i = 0; i < list.length; i++) if (list[i].stream_id === c.stream_id) o = { live: true, list: list, index: i, commanded: true };
+        if (!o) { said('gone'); return; } // not in the list of this box, or locked by the PIN
+        said('done');
+        // instead of a channel the provider opened before; over anything else, so that Back leads there again
+        if (current().commanded) replace(new Player(o)); else open(new Player(o));
       });
     } else said('unsupported');
   }
 
   // settings – what the viewer chose on this box, kept on the panel per box
-  function applySettings() {
-    setLang(SET.lang || (A.info && A.info.user_info.lang) || CFG.lang);
-    STB.prefer(SET.audio, SET.subs);
-    STB.aspect(SET.aspect);
+  // k: the one that changed (none: all of them, at the start). Each touches
+  // only its own: a new picture leaves the tracks alone.
+  function applySettings(k) {
+    if (!k || k === 'lang') setLang(SET.lang || (A.info && A.info.user_info.lang) || CFG.lang);
+    if (!k || k === 'audio' || k === 'subs') STB.prefer(SET.audio, SET.subs);
+    if (!k || k === 'aspect') STB.aspect(SET.aspect);
   }
-  function saveSettings() {
+  function saveSettings(k) {
     var p = {}, keys = ['lang', 'audio', 'subs', 'view', 'clock', 'zone', 'aspect'];
     for (var i = 0; i < keys.length; i++) p[keys[i]] = SET[keys[i]] || '';
-    applySettings();
+    applySettings(k);
     A.box('POST', 'settings', p, function (err) { if (err) toast(err.message); });
   }
 
@@ -518,6 +534,9 @@
   }
   function clock() { return hm(Date.now()); }
   setInterval(function () { var c = document.getElementById('clock'); if (c) c.innerHTML = clock(); }, 15000);
+  // ico: a picture drawn with borders (style.css, .ic), in the colour and
+  // size of the text around it: old boxes have no font with pictures.
+  function ico(name) { return '<span class="ic ic-' + name + '"><i class="a"></i><i class="b"></i><i class="c"></i><i class="d"></i><i class="e"></i><i class="f"></i></span>'; }
   function hints(list) {
     var h = '<div class="hints">';
     for (var i = 0; i < list.length; i++) h += '<span><span class="key ' + (list[i][2] || '') + '">' + esc(list[i][0]) + '</span>' + esc(list[i][1]) + '</span>';
@@ -567,6 +586,7 @@
   function PinDialog(onDone) {
     var pin = '', timer = null;
     var self = this;
+    this.pin = true;
     this.render = function () {
       var dots = ''; for (var i = 0; i < Math.max(4, pin.length); i++) dots += i < pin.length ? '•' : '_';
       app.innerHTML = '<div class="dialog"><h2>' + esc(T('pin_title')) + '</h2><p>' + esc(T('pin_text')) + '</p><div class="pin">' + dots + '</div></div>';
@@ -596,9 +616,9 @@
   // --------------------------------------------------------------- home
   function Home() {
     var tiles = [
-      { id: 'live', ico: '📺', lbl: T('live') }, { id: 'movies', ico: '🎬', lbl: T('movies') },
-      { id: 'series', ico: '🎞', lbl: T('series') }, { id: 'fav', ico: '★', lbl: T('favorites') },
-      { id: 'search', ico: '🔍', lbl: T('search') }, { id: 'settings', ico: '🔧', lbl: T('settings') }
+      { id: 'live', ico: ico('tv'), lbl: T('live') }, { id: 'movies', ico: ico('film'), lbl: T('movies') },
+      { id: 'series', ico: ico('series'), lbl: T('series') }, { id: 'fav', ico: '★', lbl: T('favorites') },
+      { id: 'search', ico: ico('find'), lbl: T('search') }, { id: 'settings', ico: ico('set'), lbl: T('settings') }
     ];
     var i = store.get('home', 0) || 0;
     this.render = function () {
@@ -816,6 +836,7 @@
   function Player(opts) {
     var self = this, osdTimer = null, osd = true, tick = null, numBuf = '', numTimer = null;
     var list = opts.list || null, index = opts.index || 0, menu = null;
+    this.commanded = !!opts.commanded;
     // What the viewer can choose while it plays: the audio track, the
     // subtitles, the picture. A row "Language" for the versions of a film
     // (the "versions" of get_vod_info and get_series_info) belongs here as the
@@ -834,7 +855,7 @@
       for (var i = 0; i < menu.rows.length; i++) {
         var r = menu.rows[i], name = '–';
         for (var j = 0; j < r.list.length; j++) if (r.list[j].id === r.cur) name = r.list[j].name || String(j + 1);
-        h += '<div class="row' + (i === menu.i ? ' focus' : '') + '">' + esc(r.label) + '<span class="val">' + (r.list.length > 1 ? '‹ ' + esc(name) + ' ›' : esc(name)) + '</span></div>';
+        h += '<div class="row' + (i === menu.i ? ' focus' : '') + '">' + esc(r.label) + '<span class="val">' + (r.list.length > 1 ? '◀ ' + esc(name) + ' ▶' : esc(name)) + '</span></div>';
       }
       app.innerHTML = h + '</div>' + hints([['▲ ▼', ''], ['◀ ▶', T('change')], [T('back'), '']]);
     }
@@ -846,7 +867,7 @@
         var at = 0;
         for (var j = 0; j < r.list.length; j++) if (r.list[j].id === r.cur) at = j;
         r.cur = r.list[(at + (k === KEY.LEFT ? r.list.length - 1 : 1)) % r.list.length].id;
-        if (r.k === 'aspect') { SET.aspect = r.cur; saveSettings(); } else STB.track(r.k, r.cur);
+        if (r.k === 'aspect') { SET.aspect = r.cur; saveSettings('aspect'); } else STB.track(r.k, r.cur);
       } else if (k === KEY.BACK || k === KEY.EXIT || k === KEY.BLUE || k === KEY.MENU) { menu = null; show(); return; }
       drawMenu();
     }
@@ -862,9 +883,9 @@
     this.render = function () {
       if (menu) { drawMenu(); return; }
       if (!osd) { app.innerHTML = numBuf ? '<div class="numinput">' + esc(numBuf) + '</div>' : ''; return; }
-      var more = '<div class="meta"><span class="key k-blue">●</span>' + esc(T('options')) + '</div>';
+      var more = '<div class="meta"><span class="key k-blue">&nbsp;</span>' + esc(T('options')) + '</div>';
       if (opts.live) {
-        var s = cur(), h = '<div class="osd"><div class="ch"><span class="num">' + esc(s.num) + '</span>' + esc(cleanName(s.name)) + ' <span class="key" style="background:#c0392b">' + esc(T('live_badge')) + '</span></div><div class="prog" id="osdepg">…</div>' + more + '</div>';
+        var s = cur(), h = '<div class="osd"><div class="ch">' + (s.num ? '<span class="num">' + esc(s.num) + '</span>' : '') + esc(cleanName(s.name)) + ' <span class="key" style="background:#c0392b">' + esc(T('live_badge')) + '</span></div><div class="prog" id="osdepg">…</div>' + more + '</div>';
         app.innerHTML = h + (numBuf ? '<div class="numinput">' + esc(numBuf) + '</div>' : '');
         A.api('get_short_epg', { stream_id: s.stream_id, limit: 2 }, function (err, r) {
           var el = document.getElementById('osdepg'); if (!el || cur() !== s) return;
@@ -882,8 +903,14 @@
       app.innerHTML = '<div class="osd"><div class="ch">' + esc(opts.title || '') + '</div><div class="meta">' + esc(opts.sub || '') + (STB.paused() ? ' · ' + esc(T('paused')) : '') + '</div>' +
         (opts.noseek ? '' : '<div class="bar"><div style="width:' + pct.toFixed(1) + '%"></div></div><div class="meta">' + dur(p) + ' / ' + dur(len) + '</div>') + more + '</div>';
     };
-    this.leave = function () { clearInterval(tick); };
-    this.enter = function () { start(); };
+    // another screen over it (a channel the provider opens): a film goes on later where it was
+    this.leave = function () {
+      clearInterval(tick);
+      if (opts.live) return;
+      var p = STB.pos();
+      if (p > 0) { opts.startAt = p; if (opts.key) saveProgress(opts.key, p, STB.len()); }
+    };
+    this.enter = function () { start(); watch(); };
     this.close = function () {
       clearInterval(tick); clearTimeout(osdTimer); clearTimeout(numTimer);
       if (!opts.live && opts.key) saveProgress(opts.key, STB.pos(), STB.len());
@@ -915,8 +942,11 @@
       for (var i = 0; i < list.length; i++) if (String(list[i].num) === n) { index = i; start(); return; }
       self.render();
     }
+    function watch() {
+      if (!opts.live) tick = setInterval(function () { if (opts.key) saveProgress(opts.key, STB.pos(), STB.len()); if (osd) self.render(); }, 1000);
+    }
     start();
-    if (!opts.live) tick = setInterval(function () { if (opts.key) saveProgress(opts.key, STB.pos(), STB.len()); if (osd) self.render(); }, 1000);
+    watch();
   }
 
   // ------------------------------------------------------- movies / series
@@ -1105,7 +1135,7 @@
   var KEYS = ['ABCDEF', 'GHIJKL', 'MNOPQR', 'STUVWX', 'YZ0123', '456789'];
   function Search() {
     var self = this, q = '', kx = 0, ky = 0, focus = 0, found = new List('found', 11), timer = null, seq = 0, state = '';
-    var ICON = { live: '📺', movie: '🎬', series: '🎞' };
+    var ICON = { live: ico('tv'), movie: ico('film'), series: ico('series') };
     found.fmt = function (e) { return '<span class="num">' + ICON[e.kind] + '</span>' + esc(e.kind === 'live' ? cleanName(e.name) : e.name); };
     function ask() {
       clearTimeout(timer);
@@ -1130,10 +1160,10 @@
     function type(c) { if (q.length < 40) { q += c; ask(); } }
     function draw() {
       var el = document.getElementById('query'); if (!el) return;
-      el.innerHTML = q ? esc(q) + '▏' : '<span class="ph">' + esc(T('search_hint')) + '</span>';
+      el.innerHTML = q ? esc(q) + '_' : '<span class="ph">' + esc(T('search_hint')) + '</span>';
       var h = '', x, y;
       for (y = 0; y < KEYS.length; y++) for (x = 0; x < 6; x++) h += '<span class="kb' + (focus === 0 && kx === x && ky === y ? ' focus' : '') + '">' + KEYS[y].charAt(x) + '</span>';
-      var wide = [T('space'), '⌫', T('clear')];
+      var wide = [T('space'), T('del'), T('clear')];
       for (x = 0; x < 3; x++) h += '<span class="kb wide' + (focus === 0 && ky === 6 && Math.floor(kx / 2) === x ? ' focus' : '') + '">' + esc(wide[x]) + '</span>';
       document.getElementById('keys').innerHTML = h;
       found.active = focus === 1;
@@ -1143,7 +1173,7 @@
     this.render = function () {
       app.innerHTML = header(T('search')) + '<div class="query" id="query"></div><div class="keys" id="keys"></div>' +
         '<div class="col" style="left:590px;right:40px"><div class="title">' + esc(T('results')) + '</div><div class="list" id="found"></div></div>' +
-        hints([[T('ok'), ''], ['⌫', '', 'k-red'], [T('back'), '']]);
+        hints([[T('ok'), ''], ['\u00a0', T('del'), 'k-red'], [T('back'), '']]);
       draw();
     };
     this.close = function () { clearTimeout(timer); seq++; };
@@ -1181,7 +1211,8 @@
   }
 
   // ------------------------------------------------------------- settings
-  var LANGS = { en: 'English', de: 'Deutsch', tr: 'Türkçe', fr: 'Français', es: 'Español', it: 'Italiano', nl: 'Nederlands', pl: 'Polski', pt: 'Português', ru: 'Русский', ar: 'العربية' };
+  // in Latin letters all of them: old boxes have no font for other scripts
+  var LANGS = { en: 'English', de: 'Deutsch', tr: 'Türkçe', fr: 'Français', es: 'Español', it: 'Italiano', nl: 'Nederlands', pl: 'Polski', pt: 'Português', ru: 'Russian', ar: 'Arabic' };
   var TRACK_LANGS = ['en', 'de', 'tr', 'fr', 'es', 'it', 'nl', 'pl', 'pt', 'ru', 'ar'];
   function aspects() {
     return [{ id: '', name: T('def') }, { id: 'fit', name: T('a_fit') }, { id: 'zoom', name: T('a_zoom') }, { id: 'optimal', name: T('a_optimal') }, { id: 'stretch', name: T('a_stretch') }];
@@ -1204,7 +1235,7 @@
       return r;
     }
     list.fmt = function (r) {
-      return esc(T('s_' + r.k)) + '<span class="val">' + (r.v ? '‹ ' + esc(r.name(SET[r.k] || '')) + ' ›' : esc(T('ok')) + ': ' + esc(T('change'))) + '</span>';
+      return esc(T('s_' + r.k)) + '<span class="val">' + (r.v ? '◀ ' + esc(r.name(SET[r.k] || '')) + ' ▶' : esc(T('ok')) + ': ' + esc(T('change'))) + '</span>';
     };
     this.render = function () {
       app.innerHTML = header(T('settings')) + '<div class="col" style="left:40px;right:40px"><div class="title">' + esc(T('settings_sub')) + '</div><div class="list" id="set"></div></div>' +
@@ -1215,26 +1246,30 @@
       var r = list.cur();
       if (k === KEY.UP) list.move(-1); else if (k === KEY.DOWN) list.move(1);
       else if (k === KEY.BACK || k === KEY.EXIT) back();
-      else if (!r.v) { if (k === KEY.OK) open(new PinChange()); }
+      else if (!r.v) {
+        // a first PIN is the provider's to set: at the box anybody could
+        if (k === KEY.OK) open(A.info.user_info.adult_pin_set ? new PinChange() : new Dialog(T('s_pin'), T('pin_ask')));
+      }
       else if (k === KEY.LEFT || k === KEY.RIGHT || k === KEY.OK) {
         var at = Math.max(0, r.v.indexOf(SET[r.k] || ''));
         SET[r.k] = r.v[(at + (k === KEY.LEFT ? r.v.length - 1 : 1)) % r.v.length];
-        saveSettings();
+        saveSettings(r.k);
         self.render(); // the language of the page may be another now
       }
     };
   }
 
-  // The PIN of the adult content: the current one (when there is one), the
-  // new one, the new one again. Each is 4 to 8 digits and ends with OK.
+  // The PIN of the adult content: the current one, the new one, the new one
+  // again. Each is 4 to 8 digits and ends with OK.
   function PinChange() {
-    var self = this, has = !!(A.info.user_info || {}).adult_pin_set, step = has ? 0 : 1, pins = ['', '', ''];
+    var self = this, step = 0, pins = ['', '', ''];
+    this.pin = true;
     this.render = function () {
       var pin = pins[step], dots = '';
       for (var i = 0; i < Math.max(4, pin.length); i++) dots += i < pin.length ? '•' : '_';
       app.innerHTML = '<div class="dialog"><h2>' + esc(T('s_pin')) + '</h2><p>' + esc(T(['pin_old', 'pin_new', 'pin_again'][step])) + '</p><div class="pin">' + dots + '</div></div>';
     };
-    function again(msg) { toast(msg); step = has ? 0 : 1; pins = ['', '', '']; self.render(); }
+    function again(msg) { toast(msg); step = 0; pins = ['', '', '']; self.render(); }
     this.key = function (k) {
       if (k >= 48 && k <= 57 && pins[step].length < 8) { pins[step] += String(k - 48); self.render(); return; }
       if (k === KEY.BACK || k === KEY.EXIT) { back(); return; }
