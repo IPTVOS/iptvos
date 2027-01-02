@@ -1,12 +1,16 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // ChannelOptions are a live channel's settings of the 2.0 plan §8 (#102),
@@ -30,6 +34,13 @@ type ChannelOptions struct {
 	LLOD            string `json:"llod"`              // low latency on demand: "" off, "v2" FFmpeg sources, "v3" the Go readers
 	RestartOnEdit   bool   `json:"restart_on_edit"`   // a running channel restarts at once when its settings change
 	Transcode       string `json:"transcode"`         // H.264 and AAC of at most this height: "" off, "1080p", "720p", "480p"
+	// KeepRunning: the channel runs without a viewer, so the first one gets a
+	// picture at once; it holds one connection of its provider meanwhile.
+	// KeepFrom and KeepTo ("HH:MM", the panel's time zone; both or none):
+	// only between them, over midnight when KeepTo is the earlier one.
+	KeepRunning bool   `json:"keep_running"`
+	KeepFrom    string `json:"keep_from"`
+	KeepTo      string `json:"keep_to"`
 }
 
 // Defaults of the plan's table (§8).
@@ -67,6 +78,28 @@ func (o ChannelOptions) Direct() bool { return o.DirectSource || o.DirectStream 
 // Delay): Allow Recording on, and not a direct source or stream.
 func (o ChannelOptions) Recorded() bool { return o.AllowRecording && !o.Direct() }
 
+// KeepsAt tells whether the channel is to run without a viewer at t, which
+// is in the panel's time zone. The times are those of the clock: on the day
+// the clocks go forward an hour that does not exist is left out, on the day
+// they go back the hour that comes twice counts twice.
+func (o ChannelOptions) KeepsAt(t time.Time) bool {
+	if !o.KeepRunning || o.DirectStream {
+		return false
+	}
+	if o.KeepFrom == "" || o.KeepTo == "" {
+		return true
+	}
+	minute := func(s string) int { return (int(s[0]-'0')*10+int(s[1]-'0'))*60 + int(s[3]-'0')*10 + int(s[4]-'0') }
+	if !clockRe.MatchString(o.KeepFrom) || !clockRe.MatchString(o.KeepTo) {
+		return false
+	}
+	now, from, to := t.Hour()*60+t.Minute(), minute(o.KeepFrom), minute(o.KeepTo)
+	if from < to {
+		return now >= from && now < to
+	}
+	return now >= from || now < to // over midnight
+}
+
 // Clean checks the options and tidies the custom SID.
 func (o *ChannelOptions) Clean() error {
 	o.CustomSID = strings.TrimSpace(o.CustomSID)
@@ -76,7 +109,15 @@ func (o *ChannelOptions) Clean() error {
 	if o.Direct() { // the source's bytes pass as they are
 		o.Transcode = ""
 	}
+	if o.DirectStream { // every viewer reads the source: there is no channel to keep running
+		o.KeepRunning = false
+	}
+	if !o.KeepRunning { // hidden while off: never a reason to refuse
+		o.KeepFrom, o.KeepTo = "", ""
+	}
 	switch {
+	case (o.KeepFrom == "") != (o.KeepTo == "") || o.KeepFrom != "" && (!clockRe.MatchString(o.KeepFrom) || !clockRe.MatchString(o.KeepTo) || o.KeepFrom == o.KeepTo):
+		return errors.New("engine_options.keep_from, keep_to: both HH:MM and not the same, or both empty (all day)")
 	case !slices.Contains([]string{"", "1080p", "720p", "480p"}, o.Transcode):
 		return errors.New("engine_options.transcode: \"\", \"1080p\", \"720p\" or \"480p\"")
 	case o.LLOD != "" && o.LLOD != "v2" && o.LLOD != "v3":
@@ -93,4 +134,28 @@ func (o *ChannelOptions) Clean() error {
 		return errors.New("engine_options.custom_sid: at most 64 characters, no control characters")
 	}
 	return nil
+}
+
+// ChannelSettings is what the mass edit of the advanced options reads of a
+// channel.
+type ChannelSettings struct {
+	ID          int64
+	Name        string
+	StreamType  string
+	SourceURL   string
+	Options     ChannelOptions
+	ArchiveDays int
+	MinuteDelay int    // 0: none
+	Fallback    string // "live" or "stop"
+}
+
+// ChannelSettingsOf reads them for ids, in the order of the channel list.
+func (s *Store) ChannelSettingsOf(ctx context.Context, ids []int64) ([]ChannelSettings, error) {
+	rows, err := s.pool.Query(ctx, `SELECT s.id, s.name, s.stream_type, s.source_url, s.engine_options, s.archive_days,
+			COALESCE(d.minute_delay, 0), COALESCE(d.delay_fallback, 'live')
+		FROM streams s LEFT JOIN engine_channel_delay d ON d.stream_id = s.id WHERE s.id = ANY($1) ORDER BY s.sort_order, s.id`, ids)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[ChannelSettings])
 }

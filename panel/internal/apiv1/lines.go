@@ -80,6 +80,13 @@ type lineView struct {
 	Notes          string     `json:"notes"`
 	CreatedAt      time.Time  `json:"created_at"`
 	UpdatedAt      time.Time  `json:"updated_at"` // the last change of the fields above
+	// The line's access rules: the countries and apps (user agents) it may
+	// be used from (empty = any), the ISP lock and the exemption from the VPN
+	// block. A new line starts with its package's.
+	AllowedCountries []string `json:"allowed_countries"`
+	AllowedUAs       []string `json:"allowed_uas"`
+	ISPLock          bool     `json:"isp_lock"`
+	AllowVPN         bool     `json:"allow_vpn"`
 	// NewPassword: only in the answer of the call that set the password,
 	// and only for an account that may not read line passwords (access
 	// gives it none): the one time it sees it.
@@ -101,7 +108,8 @@ func (a *API) viewNamed(ctx context.Context, u *store.User, names map[int]string
 	v := lineView{ID: u.ID, Username: u.Username, Kind: u.Kind, Status: v1Status(u.Status), ExpDate: u.ExpDate,
 		Expired: u.ExpDate != nil && u.ExpDate.Before(time.Now()), StartHours: u.StartHours, PackageID: u.PackageID, MaxConnections: u.MaxConnections,
 		IsTrial: u.IsTrial, MACs: []string{}, ExternalRef: u.ExternalRef, Own: ownLine(adminauth.PrincipalFrom(ctx), u),
-		Notes: u.Notes, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt}
+		Notes: u.Notes, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt,
+		AllowedCountries: nonNil(u.AllowedCountries), AllowedUAs: nonNil(u.AllowedUAs), ISPLock: u.ISPLock, AllowVPN: u.AllowVPN}
 	if id := u.PackageID; id != nil {
 		name, ok := names[*id]
 		if !ok {

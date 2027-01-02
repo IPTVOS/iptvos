@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"math"
+	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -565,9 +567,17 @@ type chanServer struct {
 
 // channelConfs returns every channel's settings.
 func (d db) channelConfs(ctx context.Context) (map[int64]chanConf, error) {
+	return channelConfsOf(ctx, d.pool, nil)
+}
+
+// channelConfsOf reads the settings of the channels ids (nil: of every one)
+// through q, a pool or a transaction.
+func channelConfsOf(ctx context.Context, q interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, ids []int64) (map[int64]chanConf, error) {
 	out := map[int64]chanConf{}
-	rows, err := d.pool.Query(ctx, `SELECT stream_id, source_mode, distribution, COALESCE(timeshift_server, 0), COALESCE(thumbnail_server, 0)
-		FROM engine_channels`)
+	rows, err := q.Query(ctx, `SELECT stream_id, source_mode, distribution, COALESCE(timeshift_server, 0), COALESCE(thumbnail_server, 0)
+		FROM engine_channels WHERE $1::bigint[] IS NULL OR stream_id = ANY($1)`, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -587,8 +597,8 @@ func (d db) channelConfs(ctx context.Context) (map[int64]chanConf, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	rows, err = d.pool.Query(ctx, `SELECT stream_id, server_id, is_source, COALESCE(parent_id, 0) FROM engine_channel_servers
-		ORDER BY stream_id, position, server_id`)
+	rows, err = q.Query(ctx, `SELECT stream_id, server_id, is_source, COALESCE(parent_id, 0) FROM engine_channel_servers
+		WHERE $1::bigint[] IS NULL OR stream_id = ANY($1) ORDER BY stream_id, position, server_id`, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -633,6 +643,14 @@ func (d db) setChannelConf(ctx context.Context, id int64, c chanConf) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if err := writeChannelConf(ctx, tx, id, c); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// writeChannelConf replaces a channel's settings within tx, unchecked.
+func writeChannelConf(ctx context.Context, tx pgx.Tx, id int64, c chanConf) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM engine_channels WHERE stream_id = $1`, id); err != nil {
 		return err
 	}
@@ -654,7 +672,65 @@ func (d db) setChannelConf(ctx context.Context, id int64, c chanConf) error {
 			}
 		}
 	}
+	return nil
+}
+
+// errConfChanged: a channel's settings are not what the caller read any more.
+var errConfChanged = errors.New("streamlink: channel settings changed meanwhile")
+
+// moveChannelConfs replaces the settings of many channels in one step: all of
+// them or none. was holds the settings next was worked out from: if one of
+// the channels has others by now (somebody edited its servers in between),
+// nothing is written (errConfChanged).
+func (d db) moveChannelConfs(ctx context.Context, next, was map[int64]chanConf) error {
+	ids := make([]int64, 0, len(next))
+	for id := range next {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	tx, err := d.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	// the rows every writer of a channel's settings replaces first
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM engine_channels WHERE stream_id = ANY($1) ORDER BY stream_id FOR UPDATE`, ids); err != nil {
+		return err
+	}
+	now, err := channelConfsOf(ctx, tx, ids)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if !reflect.DeepEqual(now[id], was[id]) {
+			return errConfChanged
+		}
+	}
+	for _, id := range ids {
+		if err := writeChannelConf(ctx, tx, id, next[id]); err != nil {
+			return err
+		}
+	}
 	return tx.Commit(ctx)
+}
+
+// timedChannels are those of the channels ids that are made of files with
+// fixed times.
+func (d db) timedChannels(ctx context.Context, ids []int64) (map[int64]bool, error) {
+	rows, err := d.pool.Query(ctx, `SELECT DISTINCT stream_id FROM playout_items WHERE stream_id = ANY($1) AND at_time <> ''`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
 }
 
 // oldServers names servers whose agents cannot play fixed times.

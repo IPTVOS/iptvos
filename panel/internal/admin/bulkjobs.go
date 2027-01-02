@@ -86,6 +86,7 @@ type bulkJobView struct {
 	NoBox        int             `json:"no_box,omitempty"`
 	Disconnected int             `json:"disconnected,omitempty"`
 	Restarting   int             `json:"restarting,omitempty"`
+	Unchanged    int             `json:"unchanged,omitempty"`
 	Starting     *passRef        `json:"starting,omitempty"`
 	Status       int             `json:"status,omitempty"` // the HTTP status of the error
 	Error        json.RawMessage `json:"error,omitempty"`  // {code, message} of the answer that stopped the job
@@ -98,7 +99,7 @@ func (j *bulkJob) view() bulkJobView {
 	defer j.mu.Unlock()
 	v := bulkJobView{ID: j.ID, Kind: j.Kind, Action: j.Action, Key: j.Key, State: "running", Total: j.Total, Done: int(j.done.Load()),
 		OK: j.res.OK, FailedCount: j.fails, Failed: j.res.Failed, Disconnected: j.res.Disconnected, Restarting: j.res.Restarting,
-		NeverExpires: j.res.NeverExpires, NoBox: j.res.NoBox, Starting: j.res.Starting, Started: j.start}
+		NeverExpires: j.res.NeverExpires, NoBox: j.res.NoBox, Unchanged: j.res.Unchanged, Starting: j.res.Starting, Started: j.start}
 	if v.Failed == nil {
 		v.Failed = []bulkFail{}
 	}
@@ -127,6 +128,7 @@ func (j *bulkJob) add(r bulkResult) {
 	j.res.NoBox += r.NoBox
 	j.res.Disconnected += r.Disconnected
 	j.res.Restarting += r.Restarting
+	j.res.Unchanged += r.Unchanged
 	if r.Starting != nil {
 		j.res.Starting = r.Starting
 	}

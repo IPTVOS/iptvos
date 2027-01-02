@@ -2409,6 +2409,37 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "allowed_countries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The countries (ISO codes) a line made with the package may be used from; empty = any. A new line starts with the package's access rules (allowed_countries, allowed_uas, isp_lock, allow_vpn); later changes of the package do not reach its lines by themselves."
+          },
+          "allowed_uas": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The apps (parts of the user agent) a line made with the package may be used with; empty = any."
+          },
+          "isp_lock": {
+            "type": "boolean",
+            "description": "A line made with the package is locked to the internet provider of its first use."
+          },
+          "allow_vpn": {
+            "type": "boolean",
+            "description": "A line made with the package is exempt from the panel's VPN block."
+          },
+          "line_kinds": {
+            "type": "string",
+            "enum": [
+              "all",
+              "line",
+              "mag"
+            ],
+            "description": "The kinds of line the package is for: all, line (lines with a user name and password only) or mag (MAG lines only). Creating a line of the other kind answers 409."
           }
         }
       },
@@ -2551,9 +2582,31 @@
             "format": "date-time",
             "description": "The last change of status, expiry, package, connections, password, username, notes, external_ref or MAG boxes (not of connection counts)."
           },
+          "allowed_countries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The countries (ISO codes) the line may be used from; empty = any (then the panel's own country rule applies)."
+          },
+          "allowed_uas": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The apps (parts of the user agent) the line may be used with; empty = any."
+          },
+          "isp_lock": {
+            "type": "boolean",
+            "description": "The line is locked to the internet provider of its first use."
+          },
+          "allow_vpn": {
+            "type": "boolean",
+            "description": "The line is exempt from the panel's VPN block."
+          },
           "new_password": {
             "type": "string",
-            "description": "Only in the answer of the call that set the password (create, change the password), and only for an account whose permissions hide line passwords: the one time it reads it. With an `Idempotency-Key` the kept answer carries it for 48 hours."
+            "description": "Only in the answer of the call that set the password (create, change the password), and only for an account whose permissions hide line passwords: the one time it reads it. A repeated call with the same `Idempotency-Key` and the same API key reads it again."
           }
         }
       },

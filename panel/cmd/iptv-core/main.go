@@ -557,6 +557,8 @@ func run() error {
 		Lease: streamlink.NewRedisLease(c.Redis()), // the channels' source nodes (#52)
 		// a load balancer gets this panel's release, from Main only (#65; the files the host keeps)
 		ReleaseDir: cfg.ReleaseDistDir, Version: version,
+		// "Keep running" between two times of day: the panel's clock
+		Location: func() *time.Location { return set.Get().Location() },
 		// ...and follows it by itself after an update (#181; Maintenance › Updates)
 		AutoUpdateAgents: func() bool { return set.Get().AutoUpdateAgents },
 		Country:          geo.Country, // the servers' countries on the Servers page (#145)
