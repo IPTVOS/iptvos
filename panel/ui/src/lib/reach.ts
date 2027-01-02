@@ -31,7 +31,7 @@ export function reachParse(f: Record<ReachField, string>, on: boolean): ReachVal
 export type ReachState = 'gone' | 'worse' | 'fine' | '';
 export interface ReachPlace { server: number; name: string }
 export interface ReachChecks {
-  at: string; verdict: string; address?: string; fine: number; places: ReachPlace[]; silent?: string[]; differ?: string[]; unknown?: string[];
+  at: string; verdict: string; address?: string; fine: number; places: ReachPlace[]; silent?: string[]; differ?: string[]; unknown?: string[]; unused?: string[];
 }
 export interface ReachFinding {
   id: number; server_id: number; server: string; asn: number; country: string; network: string; state: ReachState; since: string; ended_at: string | null; ended_why?: string;

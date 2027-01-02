@@ -59,6 +59,7 @@ function Checks({ c, finding }: { c: ReachChecks; finding?: ReachFinding }) {
       <p className="font-medium text-text">{text}</p>
       {c.differ && c.differ.length > 0 && <p className="break-words text-text-2">{t('admin.re_differ', { names: c.differ.join(', ') })}</p>}
       {c.unknown && c.unknown.length > 0 && <p className="break-words text-text-2">{t('admin.re_unknown_addr', { list: c.unknown.join(', ') })}</p>}
+      {c.unused && c.unused.length > 0 && <p className="break-words text-text-2">{t('admin.re_unused', { list: c.unused.join(', ') })}</p>}
       <p className="text-xs text-muted">
         {places && t('admin.re_checked', { when: fmtRelative(c.at, lang), places })}
         {c.silent && c.silent.length > 0 && ` ${t('admin.re_silent', { list: c.silent.join(', ') })}`}

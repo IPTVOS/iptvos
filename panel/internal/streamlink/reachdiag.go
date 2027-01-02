@@ -5,7 +5,9 @@ package streamlink
 // port take a connection, is the certificate valid and for this name, does a
 // stream server answer (internal/engine/reachcheck) – and the results are put
 // into one word. It is done for a server with an open finding (again every
-// reachDiagEvery) and when the operator asks. It only looks.
+// reachDiagEvery), one server after another, and when the operator asks. It
+// only looks. Looked at are the addresses viewers are sent to now: that a
+// spare one is dead says nothing about the server.
 
 import (
 	"context"
@@ -34,7 +36,8 @@ const (
 	VerdictPart          = "part"           // from some places, not from others
 	VerdictNoName        = "no_name"        // the name does not resolve
 	VerdictElsewhere     = "elsewhere"      // it resolves to addresses that are not the server's
-	VerdictDown          = "down"           // nothing takes a connection
+	VerdictDown          = "down"           // none of its addresses takes a connection
+	VerdictAddressDown   = "address_down"   // this one does not, another does
 	VerdictCertExpired   = "cert_expired"   // the certificate ran out
 	VerdictCertName      = "cert_name"      // it is for another name
 	VerdictCertUntrusted = "cert_untrusted" // it is not trusted
@@ -62,6 +65,9 @@ type ReachChecks struct {
 	// Unknown: addresses a name resolves to that the panel does not know as
 	// this server's.
 	Unknown []string `json:"unknown,omitempty"`
+	// Unused: addresses that were not looked at, because no viewer is sent
+	// there now (the panel's own check of the play addresses failed).
+	Unused []string `json:"unused,omitempty"`
 }
 
 // WithoutAddresses is the result for who may not see the servers' addresses.
@@ -78,6 +84,7 @@ type reachAsks struct {
 	mu   sync.Mutex
 	asks map[string]*reachAsk
 	busy map[uint32]*reachRun
+	turn sync.Mutex // reachDiagnose asks about one server after another
 }
 
 type reachAsk struct {
@@ -105,30 +112,51 @@ func (e *Engine) onReachCheck(lb uint32, ans uplink.ReachCheckAnswer) {
 	}
 }
 
-// reachTargets are the addresses viewers of server lb are sent to: its own,
-// and those of its proxies (e.mu held). known: the IP addresses the panel
-// knows of these servers.
-func (e *Engine) reachTargets(lb uint32) (list []reachcheck.Target, known map[netip.Addr]bool) {
-	known = map[netip.Addr]bool{}
+// reachScope is what a look at a server's play addresses needs to know.
+type reachScope struct {
+	targets []reachcheck.Target
+	unused  []string            // addresses nobody is sent to now
+	known   map[netip.Addr]bool // the IP addresses the panel knows of these servers
+	own     map[netip.Addr]bool // the internal ones of them a connection is allowed to
+}
+
+// reachTargets are the addresses viewers of server lb are sent to now: its
+// own, and those of its proxies (e.mu held).
+func (e *Engine) reachTargets(lb uint32) reachScope {
+	sc := reachScope{known: map[netip.Addr]bool{}, own: map[netip.Addr]bool{}}
 	add := func(id uint32) {
 		for a := range e.serverAddrSet(e.servers[id], e.live[id]) {
-			known[a] = true
+			sc.known[a] = true
+		}
+		// An internal address counts as the server's own when its agent comes
+		// from there or the operator wrote it. A reseller's play address does
+		// not make it one, and this machine's loopback is another machine's too.
+		for _, a := range e.serverOwnInternal(id) {
+			sc.own[a] = true
 		}
 		put := func(host, port string, tls bool) {
 			n, err := strconv.Atoi(port)
 			t := reachcheck.Target{Host: host, Port: n, TLS: tls}
-			if err == nil && t.Valid() && len(list) < reachcheck.MaxTargets && !slices.Contains(list, t) {
-				list = append(list, t)
+			if err == nil && t.Valid() && len(sc.targets) < reachcheck.MaxTargets && !slices.Contains(sc.targets, t) {
+				sc.targets = append(sc.targets, t)
 			}
 		}
-		urls := []string{}
+		// as addressFor chooses: the usable ones, and play_url for whom no
+		// general one is usable
+		var urls []string
+		general := false
 		for _, a := range e.addrs[id] {
-			if a.Enabled {
-				urls = append(urls, a.URL)
+			if a.usable() {
+				urls, general = append(urls, a.URL), general || a.general()
 			}
 		}
-		if len(urls) == 0 && e.servers[id].PlayURL != "" {
-			urls = append(urls, e.servers[id].PlayURL)
+		if u := e.servers[id].PlayURL; !general && u != "" {
+			urls = append([]string{u}, urls...)
+		}
+		for _, a := range e.addrs[id] {
+			if name := net.JoinHostPort(a.host(), portOf(a.URL)); a.Enabled && !slices.Contains(urls, a.URL) && !slices.Contains(sc.unused, name) {
+				sc.unused = append(sc.unused, name)
+			}
 		}
 		for _, u := range urls {
 			host, port := (PlayAddress{URL: u}).host(), portOf(u)
@@ -146,7 +174,34 @@ func (e *Engine) reachTargets(lb uint32) (list []reachcheck.Target, known map[ne
 	for _, p := range e.proxies[lb] {
 		add(p.Proxy)
 	}
-	return list, known
+	return sc
+}
+
+// serverOwnInternal are the internal addresses of server id a check may
+// connect to (e.mu held).
+func (e *Engine) serverOwnInternal(id uint32) (out []netip.Addr) {
+	s := e.servers[id]
+	relay, _, _ := net.SplitHostPort(s.RelayAddr)
+	at := []string{e.hub.Addr(id), s.SSHHost, relay}
+	if s.Role == RoleMain {
+		at = append(at, hostOf(e.o.LinkHost), publicHost(e.o.PublicURL))
+	}
+	for _, v := range at {
+		if a, err := netip.ParseAddr(v); err == nil && reachcheck.IsInternal(a) && !a.Unmap().IsLoopback() && !a.Unmap().IsLinkLocalUnicast() && !a.IsUnspecified() {
+			out = append(out, a.Unmap())
+		}
+	}
+	for _, a := range e.addrs[id] {
+		if ip, err := netip.ParseAddr(a.host()); err == nil && a.ResellerID == nil && reachcheck.IsInternal(ip) {
+			out = append(out, ip.Unmap())
+		}
+	}
+	if len(e.addrs[id]) == 0 {
+		if ip, err := netip.ParseAddr((PlayAddress{URL: s.PlayURL}).host()); err == nil && reachcheck.IsInternal(ip) {
+			out = append(out, ip.Unmap())
+		}
+	}
+	return out
 }
 
 // ReachCheck looks at server lb's play addresses from the panel and from the
@@ -166,14 +221,14 @@ func (e *Engine) ReachCheck(ctx context.Context, lb uint32) (*ReachChecks, error
 	}
 	e.mu.Lock()
 	s, ok := e.servers[lb]
-	targets, known := []reachcheck.Target(nil), map[netip.Addr]bool(nil)
+	var sc reachScope
 	type place struct {
 		id   uint32
 		name string
 	}
 	var ask []place
 	if ok {
-		targets, known = e.reachTargets(lb)
+		sc = e.reachTargets(lb)
 		for id, l := range e.live {
 			if id != lb && l.connected && l.rep.ReachCheck && e.servers[id].Status == StatusActive {
 				ask = append(ask, place{id, e.servers[id].Name})
@@ -181,6 +236,7 @@ func (e *Engine) ReachCheck(ctx context.Context, lb uint32) (*ReachChecks, error
 		}
 	}
 	e.mu.Unlock()
+	targets := sc.targets
 	if !ok {
 		a.mu.Unlock()
 		return nil, errNotFound
@@ -206,27 +262,32 @@ func (e *Engine) ReachCheck(ctx context.Context, lb uint32) (*ReachChecks, error
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), reachAskWait)
 		defer cancel()
-		res := &ReachChecks{At: time.Now(), Places: []ReachPlace{}}
+		res := &ReachChecks{At: time.Now(), Places: []ReachPlace{}, Unused: sc.unused}
 		if len(targets) > 0 {
+			own := make([]string, 0, len(sc.own))
+			for a := range sc.own {
+				own = append(own, a.String())
+			}
+			slices.Sort(own)
 			for _, p := range ask {
-				if !e.hub.Send(p.id, uplink.Message{Type: uplink.MsgReachCheck, ReachCheck: &uplink.ReachCheckRequest{Ref: ref, Targets: targets}}) {
+				if !e.hub.Send(p.id, uplink.Message{Type: uplink.MsgReachCheck, ReachCheck: &uplink.ReachCheckRequest{Ref: ref, Targets: targets, Own: own}}) {
 					q.got[p.id] <- nil
 				}
 			}
-			own := ReachPlace{Results: make([]reachcheck.Result, len(targets))}
+			here, check := ReachPlace{Results: make([]reachcheck.Result, len(targets))}, e.o.reachChecker(sc.own)
 			var wg sync.WaitGroup
 			for i, t := range targets {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
-					own.Results[i] = e.o.reachChecker().Check(ctx, t)
+					here.Results[i] = check.Check(ctx, t)
 				}()
 			}
 			wg.Wait()
 			// the panel cannot always reach its own server's public address
 			// from inside (NAT without hairpin): that it does not says nothing
-			if s.Role != RoleMain || !slices.ContainsFunc(own.Results, func(r reachcheck.Result) bool { return !r.Fine() }) {
-				res.Places = append(res.Places, own)
+			if s.Role != RoleMain || !slices.ContainsFunc(here.Results, func(r reachcheck.Result) bool { return !r.Fine() }) {
+				res.Places = append(res.Places, here)
 			}
 			for _, p := range ask {
 				var list []reachcheck.Result
@@ -241,7 +302,7 @@ func (e *Engine) ReachCheck(ctx context.Context, lb uint32) (*ReachChecks, error
 				res.Places = append(res.Places, ReachPlace{Server: p.id, Name: p.name, Results: cleanResults(targets, list)})
 			}
 		}
-		res.judge(targets, known)
+		res.judge(targets, sc.known)
 		a.mu.Lock()
 		delete(a.asks, ref)
 		a.mu.Unlock()
@@ -263,7 +324,9 @@ func (e *Engine) ReachCheck(ctx context.Context, lb uint32) (*ReachChecks, error
 	}
 }
 
-func (o Options) reachChecker() reachcheck.Checker { return reachcheck.Checker{Roots: o.AddrRoots} }
+func (o Options) reachChecker(own map[netip.Addr]bool) reachcheck.Checker {
+	return reachcheck.Checker{Roots: o.AddrRoots, Own: own}
+}
 
 // cleanResults bounds what a server sent: it answers for the targets it was
 // asked about, and its addresses are addresses.
@@ -278,7 +341,7 @@ func cleanResults(targets []reachcheck.Target, list []reachcheck.Result) []reach
 	}
 	word := func(s string) string {
 		switch s {
-		case "", reachcheck.OK, reachcheck.NoName, reachcheck.DNSError, reachcheck.Refused, reachcheck.Timeout, reachcheck.Expired,
+		case "", reachcheck.OK, reachcheck.NoName, reachcheck.DNSError, reachcheck.Refused, reachcheck.Timeout, reachcheck.Internal, reachcheck.Expired,
 			reachcheck.WrongName, reachcheck.Untrusted, reachcheck.NoAnswer, reachcheck.BadCode:
 			return s
 		}
@@ -293,7 +356,8 @@ func cleanResults(targets []reachcheck.Target, list []reachcheck.Result) []reach
 }
 
 // judge puts what the places saw into one word: of the address that is worst
-// off, the one fewest places find fine.
+// off, the one fewest places find fine. That the server is down is said only
+// when no place got a connection to any of them.
 func (c *ReachChecks) judge(targets []reachcheck.Target, known map[netip.Addr]bool) {
 	if len(targets) == 0 || len(c.Places) == 0 {
 		c.Verdict = VerdictUnknown
@@ -342,6 +406,11 @@ func (c *ReachChecks) judge(targets []reachcheck.Target, known map[netip.Addr]bo
 			c.Verdict = VerdictElsewhere
 		}
 	}
+	if c.Verdict == VerdictDown && slices.ContainsFunc(c.Places, func(p ReachPlace) bool {
+		return slices.ContainsFunc(p.Results, func(r reachcheck.Result) bool { return r.Port == reachcheck.OK })
+	}) {
+		c.Verdict = VerdictAddressDown
+	}
 	slices.Sort(c.Unknown)
 }
 
@@ -363,6 +432,8 @@ func failedStep(r reachcheck.Result) string {
 	switch {
 	case r.DNS != reachcheck.OK:
 		return VerdictNoName
+	case r.Port == reachcheck.Internal:
+		return VerdictElsewhere
 	case r.Port != reachcheck.OK:
 		return VerdictDown
 	case r.TLS && r.Cert == reachcheck.Expired:
@@ -376,7 +447,8 @@ func failedStep(r reachcheck.Result) string {
 }
 
 // reachDiagnose has the addresses of the servers with an open finding looked
-// at: once when it opened, then every reachDiagEvery.
+// at: once when it opened, then every reachDiagEvery. One server after
+// another: every other server is asked about each of them.
 func (e *Engine) reachDiagnose(ctx context.Context, now time.Time) {
 	r := &e.reach
 	todo := map[uint32][]*reachOpen{}
@@ -390,7 +462,9 @@ func (e *Engine) reachDiagnose(ctx context.Context, now time.Time) {
 	r.mu.Unlock()
 	for lb, list := range todo {
 		go func() {
+			e.reachAsks.turn.Lock()
 			res, err := e.ReachCheck(ctx, lb)
+			e.reachAsks.turn.Unlock()
 			r.mu.Lock()
 			for _, f := range list {
 				f.checking = false
