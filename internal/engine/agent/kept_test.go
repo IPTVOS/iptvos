@@ -489,3 +489,52 @@ func TestKeptLateAnswer(t *testing.T) {
 	k.drop()
 	waitUntil(t, "its end", 5*time.Second, func() bool { return viewers() == 1 && n.lb.fwd.active.Load() == 0 })
 }
+
+// TestKeptFilmPulled: a film the server still fetches from its home server
+// while it sends it goes on whole over an update.
+func TestKeptFilmPulled(t *testing.T) {
+	data := bytes.Repeat(movie(), 3)
+	home := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cache.Serve(slowly{w}, r, bytes.NewReader(data), cache.Meta{ETag: `"e"`, ContentType: "video/mp4", ModTime: time.Unix(1_700_000_000, 0)})
+	}))
+	defer home.Close()
+	m := newTestMain(t)
+	r, _ := newVODRig(t, m, 21)
+	r.a.VOD().SetCatalog([]vod.File{{ID: "f1", Num: 5, Size: int64(len(data)), ETag: `"e"`,
+		Origins: []cache.Origin{{Name: "home", URL: home.URL + "/o/"}}}}, nil, true)
+	resp, err := http.Get(r.srv.URL + "/vod/5.mp4?t=" + m.token(21, 3, uplink.VODChannel(5), "127.0.0.1"))
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatal(resp, err)
+	}
+	defer resp.Body.Close()
+	head := make([]byte, 64<<10)
+	if _, err := io.ReadFull(resp.Body, head); err != nil {
+		t.Fatal(err)
+	}
+	res, err := r.a.Freeze(everything)
+	if err != nil || res.Kept != 1 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	n, _ := newVODRig(t, m, 22)
+	if err := n.a.ResumeFrom(res.State, res.Conns); err != nil {
+		t.Fatal(err)
+	}
+	r.a.HandedOver()
+	if b, err := io.ReadAll(resp.Body); err != nil || !bytes.Equal(append(head, b...), data) {
+		t.Errorf("got %d of %d bytes: %v", len(head)+len(b), len(data), err)
+	}
+}
+
+// slowly sends 64 KB every 4 ms.
+type slowly struct{ http.ResponseWriter }
+
+func (s slowly) Write(b []byte) (n int, err error) {
+	for len(b) > 0 && err == nil {
+		var k int
+		k, err = s.ResponseWriter.Write(b[:min(len(b), 64<<10)])
+		_ = http.NewResponseController(s.ResponseWriter).Flush()
+		n, b = n+k, b[k:]
+		time.Sleep(4 * time.Millisecond)
+	}
+	return n, err
+}
