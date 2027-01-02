@@ -86,15 +86,14 @@ func TestChaosSwitch(t *testing.T) {
 			r := newLBRig(t, m, nil, src.srv.URL+"/ch.ts", hurl)
 			all := map[string]*player{"plain": r.watchTS(t, false, 1, 101), "TLS": r.watchTS(t, true, 2, 101),
 				"HLS source, plain": r.watchTS(t, false, 3, 102), "HLS source, TLS": r.watchTS(t, true, 4, 102)}
-			time.Sleep(5 * time.Second)
+			was := m.sessions(t) // takes some seconds: they play
 			for _, p := range all {
 				p.resetGap()
 			}
 			old := r.cmd.Process.Pid
-			was := m.sessions(t)
 			before := rssMB(old)
 			pid, took := r.upgrade(t)
-			time.Sleep(5 * time.Second)
+			now := m.sessions(t)
 			t.Logf("upgrade call %s; memory %.0f MB before, old %.0f MB + new %.0f MB after", took.Round(time.Millisecond), before, rssMB(old), rssMB(pid))
 			for name, p := range all {
 				_, conns, gap, gone := p.state()
@@ -113,7 +112,7 @@ func TestChaosSwitch(t *testing.T) {
 			if p, n := r.previous(t); p != old || n != 2 {
 				t.Errorf("status: the old process %d serves %d viewers", p, n)
 			}
-			for line, s := range m.sessions(t) {
+			for line, s := range now {
 				if len(s) != 1 || s[0].Idle || len(was[line]) != 1 || s[0].Session != was[line][0].Session || s[0].Bytes <= was[line][0].Bytes {
 					t.Errorf("line %d: Main sees %+v, before the update %+v", line, s, was[line])
 				}
