@@ -3,6 +3,8 @@ package events
 import (
 	"testing"
 	"time"
+
+	"github.com/IPTVOS/iptvos/panel/internal/alert"
 )
 
 // A network that does not arrive at a server: one message per finding, and
@@ -63,4 +65,43 @@ func TestReachRule(t *testing.T) {
 	w.Step(r, f, nil)
 	f.Reach, f.ReachRead = nil, false
 	expect(t, "not read yet", walk(w, r, &f, 30*time.Minute), "")
+}
+
+// The nights the clock changes: quiet hours begin today or yesterday, never a
+// day too early, and a finding's time is the one on the wall.
+func TestRulesClockChange(t *testing.T) {
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Skip(err)
+	}
+	at := func(s string) time.Time {
+		x, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return x.In(berlin)
+	}
+	for _, c := range []struct{ from, to, now, since string }{
+		{"22:00", "07:00", "2027-03-28T06:30:00+02:00", "2027-03-27T22:00:00+01:00"},
+		{"22:00", "07:00", "2027-10-31T06:30:00+01:00", "2027-10-30T22:00:00+02:00"},
+		{"02:30", "07:00", "2027-03-28T03:10:00+02:00", "2027-03-28T03:10:00+02:00"}, // 02:30 does not exist
+		{"02:30", "07:00", "2027-10-31T02:45:00+01:00", "2027-10-31T02:30:00+02:00"}, // 02:30 comes twice
+		{"02:30", "07:00", "2027-10-31T02:45:00+02:00", "2027-10-31T02:30:00+02:00"},
+		{"02:30", "07:00", "2027-03-28T07:10:00+02:00", ""},
+	} {
+		r := Rules{QuietFrom: c.from, QuietTo: c.to}
+		got := r.quietSince(at(c.now), alert.LevelWarning)
+		if c.since == "" && !got.IsZero() || c.since != "" && !got.Equal(at(c.since)) {
+			t.Errorf("%s: quiet since %v, want %s", c.now, got, c.since)
+		}
+	}
+	for _, c := range [][3]string{
+		{"2027-03-28T00:30:00Z", "2027-03-28T01:30:00Z", "01:30"},
+		{"2027-10-31T00:30:00Z", "2027-10-31T01:30:00Z", "02:30"},
+		{"2027-10-30T21:55:00Z", "2027-10-31T01:30:00Z", "2027-10-30 23:55"},
+	} {
+		if got := clockTime(at(c[0]), at(c[1])); got != c[2] {
+			t.Errorf("%s at %s: %s, want %s", c[0], c[1], got, c[2])
+		}
+	}
 }

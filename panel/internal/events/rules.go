@@ -206,9 +206,16 @@ func (r Rules) quietSince(now time.Time, level string) time.Time {
 		return time.Time{}
 	}
 	from, _ := clock(r.QuietFrom)
-	at := time.Date(now.Year(), now.Month(), now.Day(), from/60, from%60, 0, 0, now.Location())
-	if at.After(now) {
-		at = at.AddDate(0, 0, -1)
+	day := now.Day()
+	if now.Hour()*60+now.Minute() < from { // over midnight: yesterday evening
+		day--
+	}
+	at := time.Date(now.Year(), now.Month(), day, from/60, from%60, 0, 0, now.Location())
+	if e := at.Add(-time.Hour); e.Hour() == at.Hour() { // the clock shows that hour twice: the first
+		at = e
+	}
+	if at.After(now) { // the clock skipped the time they begin at
+		return now
 	}
 	return at
 }
