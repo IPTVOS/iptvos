@@ -1,4 +1,5 @@
 // What the player works out about films, series and channels: no React, no network.
+import { newest } from './versions.ts';
 
 /** The speeds to choose from, for films, episodes and catch-up. */
 export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -42,11 +43,14 @@ export function similarTitles<T extends Title>(of: T, list: T[], max = 12): T[] 
   return near.map((n) => ({ x: n.x, s: score(n) })).sort((a, b) => b.s - a.s || a.x.title.localeCompare(b.x.title)).slice(0, max).map((n) => n.x);
 }
 
-/** The titles begun and not finished, the last watched first, each once. */
-export function begunTitles<T extends { id: number }>(kind: string, list: T[], resume: Record<string, { at: number }>, max = 20): T[] {
+/** The keys a title's watch position may be kept under: its own id and those of its other versions (ids). */
+export const titleKeys = (kind: string, x: { id: number; ids?: number[] }): string[] => (x.ids ?? [x.id]).map((id) => `${kind}:${id}`);
+
+/** The titles begun and not finished, the last watched first, each once: a title watched in another of its versions too. */
+export function begunTitles<T extends { id: number; ids?: number[] }>(kind: string, list: T[], resume: Record<string, { at: number }>, max = 20): T[] {
   const byId = new Map(list.map((x) => [x.id, x]));
-  return [...byId.values()].filter((x) => resume[`${kind}:${x.id}`])
-    .sort((a, b) => resume[`${kind}:${b.id}`].at - resume[`${kind}:${a.id}`].at).slice(0, max);
+  const at = (x: T) => newest(resume, titleKeys(kind, x))?.at ?? 0;
+  return [...byId.values()].filter((x) => at(x) > 0).sort((a, b) => at(b) - at(a)).slice(0, max);
 }
 
 /** The address of a trailer: the panel keeps YouTube's id, an import may bring a whole link. Anything else is no trailer. */
