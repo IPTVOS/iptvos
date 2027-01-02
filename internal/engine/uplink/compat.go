@@ -99,6 +99,7 @@ import "time"
 // the file as it is and reports none, and Main names no set to its mirrors).
 // ChannelState.Input: damaged packets of
 // the playing source (an agent that does not count them sends none).
+// Channel.StartBuffer (an older agent starts viewers at the newest keyframe).
 // Message.VODPace, VODFile.DurationMS and VODSource.DurationMS: films go out
 // at about watching speed (an older agent sends them as fast as they are
 // read). ReportSession.Size and Parts: the size of a playlist's title and the

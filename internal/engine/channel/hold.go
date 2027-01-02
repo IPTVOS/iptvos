@@ -46,9 +46,10 @@ func (c *Channel) Tap(ctx context.Context, wait time.Duration) (*buffer.Reader, 
 }
 
 // TapEarly is Tap for a new HLS output: on a running channel it begins one
-// GOP earlier (AttachPlayer), so its first segment is complete sooner.
+// GOP earlier (AttachPlayer), or the channel's start buffer earlier
+// (AttachPlayerBehind), so its first segments are complete at once.
 func (c *Channel) TapEarly(ctx context.Context, wait time.Duration) (*buffer.Reader, error) {
-	return c.tap(ctx, wait, c.buf.NewEarlyReader)
+	return c.tap(ctx, wait, c.early(c.StartBehind()))
 }
 
 func (c *Channel) tap(ctx context.Context, wait time.Duration, newReader func() (*buffer.Reader, bool)) (*buffer.Reader, error) {

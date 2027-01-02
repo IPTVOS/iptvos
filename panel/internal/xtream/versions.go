@@ -1,6 +1,7 @@
 package xtream
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"slices"
@@ -48,12 +49,18 @@ func deviceLang(ctx context.Context) string {
 }
 
 // perWork: the line's players list one entry per work.
-func (h *Handler) perWork(u *store.User) bool {
+func (h *Handler) perWork(u *store.User) bool { return h.listing(u) == "work" }
+
+// listing: "work" or "each", the line's own way or the panel's.
+func (h *Handler) listing(u *store.User) string {
 	mode := u.VODListing
 	if mode == "" && h.set != nil {
 		mode = h.set.Get().VODListing
 	}
-	return mode == "work"
+	if mode != "work" {
+		return "each"
+	}
+	return mode
 }
 
 // versionPref is what decides which version of a work a line gets.
@@ -65,10 +72,12 @@ func (h *Handler) perWork(u *store.User) bool {
 // is of: a work would stand in two categories under two ids.)
 //
 // The default among "versions" (what a player that knows them opens first)
-// also follows the viewer: the version watched last comes first, then the
+// also follows the viewer: the version watched last comes first (of a series:
+// the one its mark is kept under, then those of its episodes), then the
 // languages above, the player's or device's, and that of the category the
 // title was opened from.
 type versionPref struct {
+	line   *store.User       // nil: nobody in particular (the panel's preview of bouquets)
 	chosen map[int64][]int64 // work → the versions the viewer watched, the last one first
 	langs  []string          // the line's, then its bouquets': two letters, in the order they count
 	device string            // the player's or device's language
@@ -91,7 +100,7 @@ func (h *Handler) versionPref(ctx context.Context, u *store.User) *versionPref {
 // none), watched: also what the viewer watched (for the default among
 // "versions").
 func (h *Handler) versionPrefOf(ctx context.Context, u *store.User, catLang string, works *store.WorkIndex, watched bool) *versionPref {
-	p := &versionPref{chosen: map[int64][]int64{}, works: works}
+	p := &versionPref{line: u, chosen: map[int64][]int64{}, works: works}
 	if p.works == nil {
 		p.works = &store.WorkIndex{}
 	}
@@ -100,9 +109,14 @@ func (h *Handler) versionPrefOf(ctx context.Context, u *store.User, catLang stri
 	}
 	if watched {
 		if rows, err := h.st.LineWorkProgress(ctx, u.ID); err == nil {
-			for _, r := range rows { // newest first
-				if r.Work != 0 && !slices.Contains(p.chosen[r.Work], r.Item) {
-					p.chosen[r.Work] = append(p.chosen[r.Work], r.Item)
+			// A series' own mark (series:<id>) says in which version it is
+			// watched; it goes before its episodes, of which one the series
+			// lacks in that language was watched in another.
+			for _, marks := range []bool{true, false} {
+				for _, r := range rows { // newest first
+					if r.Work != 0 && (r.Kind == "series") == marks && !slices.Contains(p.chosen[r.Work], r.Item) {
+						p.chosen[r.Work] = append(p.chosen[r.Work], r.Item)
+					}
 				}
 			}
 		}
@@ -126,6 +140,35 @@ func (h *Handler) versionPrefOf(ctx context.Context, u *store.User, catLang stri
 type version struct {
 	it    *store.VODItem
 	langs []string // two letters; none: not known
+	pin   bool     // needsPIN
+}
+
+// needsPIN: the line has to give its PIN before this title plays. This is
+// the one place that says so, for lists, versions and watch positions alike:
+// a title behind the PIN and one in front of it are never put into one entry,
+// offered as each other's default or continued from each other's position.
+// The web player asks the same of every "versions" entry (adult.ts).
+func needsPIN(u *store.User, v libraryView, it *store.VODItem) bool {
+	return u != nil && u.AdultMode == "pin" && v.adult(it)
+}
+
+// apart: the versions of a work as the line's lists fold them, those behind
+// its PIN apart from the others. A player that does not know versions shows
+// a list entry as it is: it must not lead to a film behind the PIN, nor
+// hide one that needs none behind an entry that does.
+func apart(vs []version) [][]version {
+	var open, locked []version
+	for _, v := range vs {
+		if v.pin {
+			locked = append(locked, v)
+		} else {
+			open = append(open, v)
+		}
+	}
+	if len(locked) == 0 || len(open) == 0 {
+		return [][]version{vs}
+	}
+	return [][]version{open, locked}
 }
 
 // versionLangs is what a version is in: the audio languages of its file when
@@ -219,49 +262,87 @@ func (p *versionPref) byLanguage(vs []version, primary int64, langs []string, be
 	return best
 }
 
-// onePerWork leaves one version of every work in the views of a line: its
-// default one. The views keep every other title as it is.
-func onePerWork(views []libraryView, p *versionPref) {
-	if len(p.works.Primary) == 0 {
-		return
-	}
-	visible := make([][]store.VODItem, len(views))
-	by := map[int64][]version{}
+// visibleVersions: the titles each view shows, and for every work among
+// them its versions (a work with one visible title has one).
+func visibleVersions(views []libraryView, works *store.WorkIndex, u *store.User) (visible [][]store.VODItem, by map[int64][]version) {
+	visible, by = make([][]store.VODItem, len(views)), map[int64][]version{}
 	for i, v := range views {
 		visible[i] = v.items()
 		for j := range visible[i] {
 			it := &visible[i][j]
-			if t, ok := p.works.Title[it.ID]; ok { // the catalog of a library does not say (store.WorkIndex)
-				by[t.Work] = append(by[t.Work], version{it, v.versionLangs(it.ID, t.Language, t.Audio)})
+			if t, ok := works.Title[it.ID]; ok { // the catalog of a library does not say (store.WorkIndex)
+				by[t.Work] = append(by[t.Work], version{it, v.versionLangs(it.ID, t.Language, t.Audio), needsPIN(u, v, it)})
 			}
 		}
 	}
-	skip, others := map[int64]bool{}, map[int64][]int64{}
-	for work, vs := range by {
-		if len(vs) < 2 {
-			continue
-		}
-		keep := p.listed(work, vs)
-		for _, v := range vs {
-			if v.it != keep {
-				skip[v.it.ID] = true
-				others[keep.ID] = append(others[keep.ID], v.it.ID)
+	return visible, by
+}
+
+// onePerWork leaves one version of every work in the views of a line: its
+// default one (two where some of its versions are behind the line's PIN and
+// others are not, see apart). The views keep every other title as it is.
+func onePerWork(views []libraryView, p *versionPref) {
+	if len(p.works.Primary) == 0 {
+		return
+	}
+	visible, by := visibleVersions(views, p.works, p.line)
+	skip, others, titles := map[int64]bool{}, map[int64][]int64{}, map[int64][]string{}
+	for work, all := range by {
+		for _, vs := range apart(all) {
+			if len(vs) < 2 {
+				continue
+			}
+			keep := p.listed(work, vs)
+			slices.SortFunc(vs, func(a, b version) int { return cmp.Compare(a.it.ID, b.it.ID) })
+			for _, v := range vs {
+				if v.it != keep {
+					skip[v.it.ID] = true
+					others[keep.ID] = append(others[keep.ID], v.it.ID)
+					if v.it.Title != keep.Title && !slices.Contains(titles[keep.ID], v.it.Title) {
+						titles[keep.ID] = append(titles[keep.ID], v.it.Title)
+					}
+				}
 			}
 		}
-		slices.Sort(others[keep.ID])
 	}
 	for i := range views {
 		list := visible[i]
 		if len(skip) > 0 {
 			list = slices.DeleteFunc(list, func(it store.VODItem) bool { return skip[it.ID] })
 		}
-		views[i].shown, views[i].others = &list, others
+		views[i].shown, views[i].others, views[i].otherTitles = &list, others, titles
+	}
+}
+
+// otherVersions is "other_versions" of an entry in get_vod_streams and
+// get_series, for a line whose lists name every work once: the stream ids
+// (series ids) of the work's versions the line may see that the list leaves
+// out. A player that kept a favourite or a watch position under one of them
+// finds the entry it belongs to. On a line with a PIN an entry never names a
+// version behind the PIN unless it is behind it itself (apart): a player
+// cannot tell from an id what it leads to. "other_titles" are what those versions are
+// called where it is not the entry's own title, so that a search finds the
+// film under its name in another language. Additive, and absent where there
+// is none.
+func (v libraryView) otherVersions(e map[string]any, id, offset int64) {
+	ids := v.others[id]
+	if len(ids) == 0 {
+		return
+	}
+	out := make([]int64, len(ids))
+	for i, o := range ids {
+		out[i] = offset + o
+	}
+	e["other_versions"] = out
+	if t := v.otherTitles[id]; len(t) > 0 {
+		e["other_titles"] = t
 	}
 }
 
 // lineVersions lists the versions of a title's work the line may see, the
 // title itself included (it is visible: the caller checked), the line's
-// default first, then the oldest; def is the default one.
+// default first, then the oldest; def is the default one. A version behind
+// the line's PIN is never the default of a title that is not.
 func (h *Handler) lineVersions(ctx context.Context, u *store.User, it *store.VODItem, v libraryView, catLang string) (out []lineVersion, def int64) {
 	self := lineVersion{it: it, v: v, langs: v.versionLangs(it.ID, it.Language, it.AudioLangs)}
 	if it.WorkID == 0 {
@@ -286,7 +367,10 @@ func (h *Handler) lineVersions(ctx context.Context, u *store.User, it *store.VOD
 			x = lineVersion{it: o, v: ov, langs: ov.versionLangs(o.ID, o.Language, o.AudioLangs)}
 		}
 		out = append(out, x)
-		vs = append(vs, version{x.it, x.langs})
+		vs = append(vs, version{x.it, x.langs, needsPIN(u, x.v, x.it)})
+	}
+	if !needsPIN(u, v, it) {
+		vs = slices.DeleteFunc(vs, func(x version) bool { return x.pin })
 	}
 	def = h.versionPrefOf(ctx, u, catLang, one, true).preferred(it.WorkID, vs).ID
 	sort.SliceStable(out, func(i, j int) bool { return out[i].it.ID == def && out[j].it.ID != def })
@@ -344,6 +428,7 @@ func workKey(it *store.VODItem) string {
 //	    "quality": {"resolution": 1080, "hdr": false},   // resolution 0 = not known
 //	    "container_extension": "mkv",
 //	    "default": true,                     // the line's default version (one entry has it): what the viewer watched last, else by language
+//	    "is_adult": "0",                     // "1": an adult title, as in the lists; a line with adult_mode "pin" gives its PIN first
 //	    "current": false                     // the title that was asked for (one entry has it)
 //	}]
 //
@@ -378,7 +463,7 @@ func versionEntry(x lineVersion, def, current int64) map[string]any {
 	e := map[string]any{
 		"name": displayName(it), "languages": langs, "subtitles": versionSubtitles(it),
 		"quality": map[string]any{"resolution": it.MaxResolution, "hdr": it.HDR},
-		"default": it.ID == def, "current": it.ID == current,
+		"default": it.ID == def, "current": it.ID == current, "is_adult": adultFlag(x.v.adult(it)),
 	}
 	if it.Kind == "series" {
 		e["series_id"] = it.ID

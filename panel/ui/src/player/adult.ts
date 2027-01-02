@@ -27,6 +27,13 @@ export function useAdultLock(xc: XC, info: UserInfo): AdultLock {
 
 export const isAdult = (x: { is_adult?: string | number }) => String(x.is_adult ?? '') === '1';
 
+/**
+ * Whether x is kept behind the PIN now: a title of a list, or one of the versions of a title (its languages).
+ * The one place that decides it for movies and series: what it holds back is in no list, is no language to
+ * choose, plays no episode for another version and continues no position.
+ */
+export const behindPin = (adult: Pick<AdultLock, 'locked'>, x: { is_adult?: string | number }) => adult.locked && isAdult(x);
+
 /** The categories with nothing but adult entries: they show a lock and open with the PIN. */
 export function adultCategories<T extends { is_adult?: string | number }>(items: T[], categories: (x: T) => string[]): Set<string> {
   const only = new Map<string, boolean>();

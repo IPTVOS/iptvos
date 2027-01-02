@@ -1368,13 +1368,18 @@ export interface ChannelOptions {
   keep_running: boolean; // runs without viewers
   keep_from: string; // HH:MM, the panel's time zone; both empty: all day
   keep_to: string;
+  start_buffer: '' | StartBuffer; // what a new viewer gets at once; '': as in Settings › Streaming
 }
+
+/** The start buffers to choose from (store.StartBuffers): automatic, off or seconds. */
+export const START_BUFFERS = ['auto', 'off', '2', '3', '5', '8'] as const;
+export type StartBuffer = typeof START_BUFFERS[number];
 
 /** The plan's defaults (store.DefaultChannelOptions). */
 export const DEFAULT_CHANNEL_OPTIONS: ChannelOptions = {
   gen_pts: true, native_frames: false, all_streams: false, allow_recording: true, direct_source: false, direct_stream: false,
   fps_restart: true, fps_threshold: 85, custom_sid: '', probesize: 512000, auto_restart: false, auto_restart_time: '06:00', llod: '', restart_on_edit: false, transcode: '',
-  keep_running: false, keep_from: '', keep_to: '',
+  keep_running: false, keep_from: '', keep_to: '', start_buffer: '',
 };
 
 /** A line's playback address (#192). */
