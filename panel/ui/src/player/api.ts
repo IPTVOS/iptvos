@@ -6,6 +6,8 @@ export interface Account { server: string; username: string; password: string; l
 export interface UserInfo {
   auth: number; status: string; exp_date: string | null; max_connections: string; active_cons: string | number; message?: string; is_trial?: string;
   adult_mode?: 'allow' | 'pin' | 'hide'; adult_pin_set?: boolean;
+  /** The age lock: the PIN is asked before titles rated this age or above (0 = off); their entries carry age_lock "1". */
+  age_pin?: number;
   broadcast?: string; expiry_warning?: boolean;
   /** From server_info: the playlist link form of the panel (xui /playlist/… or legacy get.php). */
   playlist_url_style?: 'xui' | 'legacy';
@@ -13,16 +15,16 @@ export interface UserInfo {
 export interface Category { category_id: string; category_name: string }
 export interface LiveStream { stream_id: number; num: number; name: string; stream_icon: string; category_id: string; epg_channel_id: string | null; is_adult?: string; tv_archive?: number; tv_archive_duration?: number }
 export interface VodStream {
-  stream_id: number; name: string; title?: string; year?: string; stream_icon: string; category_id: string; category_ids?: number[]; container_extension: string; rating: string; added: string; is_adult?: string;
+  stream_id: number; name: string; title?: string; year?: string; stream_icon: string; category_id: string; category_ids?: number[]; container_extension: string; rating: string; added: string; is_adult?: string; age?: string; age_lock?: string;
 }
-export interface Series { series_id: number; name: string; cover: string; plot: string; genre: string; rating: string; releaseDate?: string; category_id: string; category_ids?: number[]; backdrop_path?: string[]; last_modified?: string; is_adult?: string }
+export interface Series { series_id: number; name: string; cover: string; plot: string; genre: string; rating: string; releaseDate?: string; category_id: string; category_ids?: number[]; backdrop_path?: string[]; last_modified?: string; is_adult?: string; age?: string; age_lock?: string }
 export interface VodInfo {
-  info: { name?: string; description?: string; plot?: string; genre?: string; releasedate?: string; duration?: string; rating?: string; cast?: string; director?: string; backdrop_path?: string[]; cover_big?: string; youtube_trailer?: string };
+  info: { name?: string; description?: string; plot?: string; genre?: string; releasedate?: string; duration?: string; rating?: string; cast?: string; director?: string; backdrop_path?: string[]; cover_big?: string; youtube_trailer?: string; age?: string };
   movie_data: { stream_id: number; name: string; container_extension: string };
 }
 export interface Episode { id: string; episode_num: number; title: string; container_extension: string; season: number; info?: { plot?: string; duration?: string; movie_image?: string; rating?: string } }
 export interface SeriesInfo {
-  info: { name: string; plot?: string; cover?: string; genre?: string; releaseDate?: string; rating?: string; cast?: string; backdrop_path?: string[]; youtube_trailer?: string };
+  info: { name: string; plot?: string; cover?: string; genre?: string; releaseDate?: string; rating?: string; cast?: string; backdrop_path?: string[]; youtube_trailer?: string; age?: string };
   seasons: { season_number: number; name: string; episode_count?: number }[];
   episodes: Record<string, Episode[]>;
 }
@@ -51,7 +53,8 @@ export class XC {
   }
 
   async call<T>(action = '', extra = ''): Promise<T> {
-    const r = await fetch(`${this.acc.server}/player_api.php?${this.q()}${action ? `&action=${action}` : ''}${extra}`);
+    // locks=1: this player asks for the PIN of the line's age lock itself, so it is given the locked titles
+    const r = await fetch(`${this.acc.server}/player_api.php?${this.q()}&locks=1${action ? `&action=${action}` : ''}${extra}`);
     if (!r.ok) throw new PanelError(r.status, r.headers.get('Content-Type')?.startsWith('text/plain') ? (await r.text()).trim() : '');
     return r.json();
   }

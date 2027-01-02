@@ -141,6 +141,24 @@ In the **Subscription** card:
 
   With **Lock with PIN** you can set a **PIN** of 4–8 digits.
   Empty = the customer picks one in the web player.
+- **Ask for the PIN from age**: the age lock for movies and series with an age
+  rating. **Off**, or **From 6**, **From 12**, **From 16**, **From 18**. It uses
+  the same **PIN** as **Lock with PIN** and needs one: the form does not save
+  the lock without it. Where the PIN is asked depends on the player:
+
+  | Player | What happens |
+  |---|---|
+  | Web player, the panel's portal for set-top boxes | Titles at or above the age show a lock; the line's **PIN** opens them until the player is closed or locked again. |
+  | Boxes and apps on the portal protocol | They ask for the parental PIN of the box (**Parental PIN of the box**, section 5) before such a title. |
+  | Playlists and apps that sign in with the line's login | They cannot ask. They list and play these titles without a PIN, unless **Leave these titles out where no PIN can be asked** is on. |
+
+  **Also titles without an age rating** treats titles whose rating is not known
+  like rated ones. **Leave these titles out where no PIN can be asked** takes
+  the titles out of the playlist and the lists of those apps; a link to such a
+  title that an app saved before still plays. The lock is for movies and
+  series; channels and adult categories follow **Adult channels** as before.
+  The customer can change the age lock in the customer area (**Age lock** on
+  the line's page); once the line has a PIN, every change there needs it.
 
 ### Step 5 – Create
 
@@ -323,7 +341,7 @@ customer has a new box.
 
 Some boxes and portal apps ask for a parental PIN by themselves. It is **0000**
 until you set 4 digits under **Parental PIN of the box** (section **Adult
-content** of the form). On a box that offers it, the customer can change the PIN
+content and age lock** of the form). On a box that offers it, the customer can change the PIN
 there too. The box gets a PIN changed in the panel when it starts again. This PIN
 is separate from the **PIN** for **Lock with PIN**.
 

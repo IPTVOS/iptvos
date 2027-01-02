@@ -32,7 +32,7 @@ export function ReportDialog({ xc, target, onClose }: { xc: XC; target: ReportTa
 /** Closes the adult categories again: there while they are open, in Live, the guide, movies and series. */
 export function RelockButton({ adult, onLock, className }: { adult: AdultLock; onLock: () => void; className?: string }) {
   const { t } = useI18n();
-  if (!adult.on || adult.locked) return null;
+  if (!(adult.on && !adult.locked) && !(adult.age && !adult.ageLocked)) return null;
   return <Button variant="ghost" className={className} icon={<LockOpen />} onClick={onLock}>{t('ui.adult_relock')}</Button>;
 }
 

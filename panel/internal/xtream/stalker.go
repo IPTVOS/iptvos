@@ -237,7 +237,7 @@ func (h *Handler) stalkerResolve(w http.ResponseWriter, r *http.Request, tok str
 	switch {
 	case err == nil:
 		s.u, s.devID = u, devID
-		r = withSTB(withDevice(r.WithContext(i18n.WithLang(ctx, h.b.ForRequest(r, u.LangPreference)))), app)
+		r = withAsks(withSTB(withDevice(r.WithContext(i18n.WithLang(ctx, h.b.ForRequest(r, u.LangPreference)))), app), true) // the box asks for its parental PIN (censored)
 		// A portal app reaches the panel through its vendor's servers (Smart
 		// STB) while the TV fetches the stream itself: the line's network
 		// rules (countries, VPN, IPs) are applied where the stream is played,
@@ -914,6 +914,8 @@ type stalkerMovie struct {
 	runtime                                          int
 	added                                            time.Time
 	adult                                            bool
+	age, mpaa                                        string   // "16+", "PG-13"; "": not rated
+	locked                                           bool     // held by the line's age lock (agelock.go)
 	catID                                            string   // the main one
 	catIDs                                           []string // a library title: every category it is listed in
 	ext                                              string
@@ -985,7 +987,7 @@ func (h *Handler) stalkerMovies(r *http.Request, u *store.User) ([]stalkerMovie,
 			it := &items[i]
 			out = append(out, stalkerMovie{id: movieOffset + it.ID, name: displayName(it), oname: it.OriginalTitle, desc: it.Overview, pic: logo(panelBase(r), it.Poster),
 				genres: strings.Join(it.Genres, ", "), director: it.Director, actors: it.Actors, year: yearStr(it), rating: ratingStr(it.Rating), score: it.Rating,
-				runtime: it.Runtime, added: it.AddedAt, adult: v.adult(it), catID: strconv.Itoa(v.itemCat(it)), catIDs: catStrings(v.itemCats(it)), ext: containerExt(it.Container)})
+				runtime: it.Runtime, added: it.AddedAt, adult: v.adult(it), age: ageLabel(it), mpaa: mpaaStr(it), locked: v.ageLocked(it), catID: strconv.Itoa(v.itemCat(it)), catIDs: catStrings(v.itemCats(it)), ext: containerExt(it.Container)})
 		}
 	}
 	categories = append(categories, libraryCategories(views, categories)...)
@@ -994,13 +996,13 @@ func (h *Handler) stalkerMovies(r *http.Request, u *store.User) ([]stalkerMovie,
 
 func (h *Handler) stalkerMovieEntry(r *http.Request, s *stalkerSession, m stalkerMovie, adultCat map[string]bool) map[string]any {
 	censored := 0
-	if m.adult || adultCat[m.catID] {
+	if m.adult || adultCat[m.catID] || m.locked { // the box asks for its parental PIN
 		censored = 1
 	}
 	e := map[string]any{
 		"id": strconv.FormatInt(m.id, 10), "name": m.name, "o_name": m.oname, "description": m.desc,
 		"pic": m.pic, "screenshot_uri": m.pic, "cover_big": m.pic, "time": strconv.Itoa(m.runtime), "year": m.year,
-		"director": m.director, "actors": m.actors, "genres_str": m.genres, "rating_imdb": m.rating, "rating_kinopoisk": "", "age": "",
+		"director": m.director, "actors": m.actors, "genres_str": m.genres, "rating_imdb": m.rating, "rating_kinopoisk": "", "age": m.age, "rating_mpaa": m.mpaa,
 		"added":     m.added.In(h.loc()).Format("2006-01-02 15:04:05"),
 		"is_series": 0, "is_movie": 1, "is_season": 0, "is_episode": 0, "censored": censored, "hd": 1, "fav": 0, "category_id": m.catID, "lock": 0, "status": 1,
 		"has_files": 1, "series": []any{}, "path": "", "accessed": 1, "count": 0, "use_http_tmp_link": 0,
@@ -1076,7 +1078,7 @@ func (h *Handler) stalkerSeries(r *http.Request, u *store.User) (list []stalkerM
 			it := &items[i]
 			out = append(out, stalkerMovie{id: stalkerSeriesOffset + it.ID, name: displayName(it), oname: it.OriginalTitle, desc: it.Overview, pic: logo(panelBase(r), it.Poster),
 				genres: strings.Join(it.Genres, ", "), director: it.Director, actors: it.Actors, year: yearStr(it), rating: ratingStr(it.Rating), score: it.Rating,
-				runtime: it.Runtime, added: it.ContentAt, adult: v.adult(it), catID: strconv.Itoa(v.itemCat(it)), catIDs: catStrings(v.itemCats(it)), series: it,
+				runtime: it.Runtime, added: it.ContentAt, adult: v.adult(it), age: ageLabel(it), mpaa: mpaaStr(it), locked: v.ageLocked(it), catID: strconv.Itoa(v.itemCat(it)), catIDs: catStrings(v.itemCats(it)), series: it,
 				others: v.others[it.ID]})
 		}
 	}

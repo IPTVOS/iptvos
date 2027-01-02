@@ -8,6 +8,10 @@ export interface AdultLock {
   /** adult content is hidden until the PIN is entered */
   locked: boolean;
   pinSet: boolean;
+  /** the line has an age lock: titles marked age_lock ask for the same PIN */
+  age: boolean;
+  /** those titles are still closed */
+  ageLocked: boolean;
   unlock(): void;
   relock(): void;
 }
@@ -18,12 +22,16 @@ export function useAdultLock(xc: XC, info: UserInfo): AdultLock {
   const [open, setOpen] = useState(() => { try { return sessionStorage.getItem(key) === '1'; } catch { return false; } });
   const [pinSet, setPinSet] = useState(!!info.adult_pin_set);
   const on = info.adult_mode === 'pin';
+  const age = (info.age_pin ?? 0) > 0;
   return {
-    on, locked: on && !open, pinSet,
+    on, locked: on && !open, pinSet, age, ageLocked: age && !open,
     unlock: () => { try { sessionStorage.setItem(key, '1'); } catch { /* private mode */ } setPinSet(true); setOpen(true); },
     relock: () => { try { sessionStorage.removeItem(key); } catch { /* private mode */ } setOpen(false); },
   };
 }
+
+/** The title is held by the line's age lock. */
+export const isAgeLocked = (x: { age_lock?: string | number }) => String(x.age_lock ?? '') === '1';
 
 export const isAdult = (x: { is_adult?: string | number }) => String(x.is_adult ?? '') === '1';
 

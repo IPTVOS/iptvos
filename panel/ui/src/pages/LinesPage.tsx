@@ -612,6 +612,9 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
   const [customer, setCustomer] = useState<OwnerCustomer | null>(line?.customer_id ? { id: line.customer_id, email: line.customer_email, name: '' } : null);
   const [adultMode, setAdultMode] = useState<string>(line?.adult_mode ?? '');
   const [adultPin, setAdultPin] = useState('');
+  const [agePin, setAgePin] = useState(line?.age_pin ?? 0);
+  const [ageUnrated, setAgeUnrated] = useState(line?.age_unrated ?? false);
+  const [ageLeaveOut, setAgeLeaveOut] = useState(line?.age_leave_out ?? false);
   const [pinRemoved, setPinRemoved] = useState(false);
   const [parentPin, setParentPin] = useState(line?.parent_pin ?? '');
   const [ips, setIps] = useState((line?.allowed_ips ?? []).join('\n'));
@@ -681,6 +684,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
     Object.assign(patch, linePatch(line, {
       ...lineFields(line), username: mag ? line.username : typedName, notes, status, lang_preference: userLang, adult_mode: adultMode, vod_language: vodLang, vod_listing: vodListing,
       allowed_ips: listOf(ips), allowed_countries: countries, allowed_uas: mag ? line.allowed_uas ?? [] : listOf(uas), isp_lock: ispLock, allow_vpn: isStaff ? allowVpn : line.allow_vpn, play_scheme: playScheme, parent_pin: parentPin,
+      age_pin: agePin, age_unrated: agePin > 0 && ageUnrated, age_leave_out: agePin > 0 && ageLeaveOut,
       ...(isStaff ? { admin_notes: adminNotes.trim(), vod_mode: vodMode, max_connections: mag ? line.max_connections : maxConn, exp, is_trial: trial, bouquet_ids: bouquetIds, owner: ownerKey } : {}),
     }));
     if (password && !mag) patch.password = password;
@@ -704,6 +708,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
     if (!mag && nameError) { setError(nameError); return; }
     if (adultPin && !/^[0-9]{4,8}$/.test(adultPin)) { setError(t('error.adult_pin_format')); return; }
     if (parentPin && !/^[0-9]{4}$/.test(parentPin)) { setError(t('admin.parent_pin_format')); return; }
+    if (agePin > 0 && !adultPin && !(line?.adult_pin_set && !pinRemoved)) { setError(t('error.age_lock_needs_pin')); return; }
     if (!isStaff && pkgBq.length > 0 && resellerBq.length === 0) { setError(t('error.line_bouquet_required')); return; }
     if (isStaff && ownerKey === 'c:') { setError(t('admin.owner_customer_need')); return; }
     const body: UserInput = edit ? patch : { notes, lang_preference: userLang };
@@ -723,6 +728,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
       if (vodLang) body.vod_language = vodLang;
       if (vodListing) body.vod_listing = vodListing;
       if (adultPin) body.adult_pin = adultPin;
+      if (agePin > 0) Object.assign(body, { age_pin: agePin, age_unrated: ageUnrated, age_leave_out: ageLeaveOut });
       if (mag && parentPin) body.parent_pin = parentPin;
       // Unlimited plan: any expiry (without a change the package's duration).
       if (unlimited && expTouched && exp) body.exp_date = endOfDay(exp);
@@ -912,8 +918,20 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
             </Select>
           )}
         </Field>
-        {adultMode !== 'hide' && adultMode !== 'allow' && (
-          <Field label={t('admin.adult_pin')} hint={line?.adult_pin_set && !pinRemoved ? t('admin.adult_pin_keep') : t('admin.adult_pin_hint')}>
+        <Field label={t('admin.age_lock')} hint={t('admin.age_lock_hint')}>
+          {(id) => (
+            <Select id={id} value={agePin} onChange={(e) => setAgePin(Number(e.target.value))}>
+              <option value={0}>{t('admin.age_lock_off')}</option>
+              {[...new Set([6, 12, 16, 18, agePin])].filter((n) => n > 0).sort((a, b) => a - b).map((n) => <option key={n} value={n}>{t('admin.age_lock_from', { n })}</option>)}
+            </Select>
+          )}
+        </Field>
+        {agePin > 0 && <>
+          <Switch checked={ageUnrated} onChange={setAgeUnrated} label={t('admin.age_unrated')} description={t('admin.age_unrated_desc')} />
+          <Switch checked={ageLeaveOut} onChange={setAgeLeaveOut} label={t('admin.age_leave_out')} description={t('admin.age_leave_out_desc')} />
+        </>}
+        {((adultMode !== 'hide' && adultMode !== 'allow') || agePin > 0) && (
+          <Field label={t('admin.adult_pin')} hint={line?.adult_pin_set && !pinRemoved ? t('admin.adult_pin_keep') : t(agePin > 0 ? 'admin.age_lock_pin_hint' : 'admin.adult_pin_hint')}>
             {(id) => (
               <div className="flex gap-2">
                 <div className="flex-1">

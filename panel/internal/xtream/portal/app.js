@@ -76,7 +76,7 @@
       ok: 'OK', back: 'Back', play: 'Play', resume: 'Resume at', fromstart: 'From start', fav: 'Favourite', archive: 'Archive',
       unlock: 'Unlock 18+', expires: 'Valid until', never: 'unlimited', conns: 'Connections', season: 'Season', episodes: 'Episodes',
       unknown_title: 'Device not activated', unknown_text: 'Ask your provider to activate this box. Device MAC:',
-      error: 'Error', retry: 'OK: try again', pin_title: 'Enter PIN', pin_text: 'Adult content is locked.', wrongpin: 'Wrong PIN',
+      error: 'Error', retry: 'OK: try again', pin_title: 'Enter PIN', pin_text: 'Adult content is locked.', pin_age: 'This title is locked by the age lock.', wrongpin: 'Wrong PIN',
       added: 'Added to favourites', removed: 'Removed from favourites', archive_title: 'Watch again', noarchive: 'No archive for this channel',
       zap: 'Channel', next: 'Next', live_badge: 'LIVE', paused: 'Paused', expiry: 'Your subscription expires on', message: 'Message',
       portal_invalid: 'This portal address is not valid for your box. Enter the portal URL you got from your provider.',
@@ -93,7 +93,7 @@
       ok: 'OK', back: 'Zurück', play: 'Abspielen', resume: 'Weiter bei', fromstart: 'Von vorn', fav: 'Favorit', archive: 'Archiv',
       unlock: '18+ entsperren', expires: 'Gültig bis', never: 'unbegrenzt', conns: 'Verbindungen', season: 'Staffel', episodes: 'Folgen',
       unknown_title: 'Gerät nicht freigeschaltet', unknown_text: 'Bitte lassen Sie diese Box bei Ihrem Anbieter freischalten. Geräte-MAC:',
-      error: 'Fehler', retry: 'OK: erneut versuchen', pin_title: 'PIN eingeben', pin_text: 'Inhalte ab 18 sind gesperrt.', wrongpin: 'Falsche PIN',
+      error: 'Fehler', retry: 'OK: erneut versuchen', pin_title: 'PIN eingeben', pin_text: 'Inhalte ab 18 sind gesperrt.', pin_age: 'Dieser Titel ist durch die Alterssperre gesperrt.', wrongpin: 'Falsche PIN',
       added: 'Zu Favoriten hinzugefügt', removed: 'Aus Favoriten entfernt', archive_title: 'Sendung nachschauen', noarchive: 'Kein Archiv für diesen Kanal',
       zap: 'Kanal', next: 'Danach', live_badge: 'LIVE', paused: 'Pause', expiry: 'Ihr Abo läuft ab am', message: 'Nachricht',
       portal_invalid: 'Diese Portal-Adresse gilt nicht für Ihre Box. Tragen Sie die Portal-URL Ihres Anbieters ein.',
@@ -110,7 +110,7 @@
       ok: 'Tamam', back: 'Geri', play: 'Oynat', resume: 'Devam et', fromstart: 'Baştan', fav: 'Favori', archive: 'Arşiv',
       unlock: '18+ kilidi aç', expires: 'Geçerlilik', never: 'sınırsız', conns: 'Bağlantılar', season: 'Sezon', episodes: 'Bölümler',
       unknown_title: 'Cihaz etkin değil', unknown_text: 'Lütfen bu cihazı sağlayıcınıza etkinleştirtin. Cihaz MAC:',
-      error: 'Hata', retry: 'Tamam: tekrar dene', pin_title: 'PIN girin', pin_text: 'Yetişkin içeriği kilitli.', wrongpin: 'Yanlış PIN',
+      error: 'Hata', retry: 'Tamam: tekrar dene', pin_title: 'PIN girin', pin_text: 'Yetişkin içeriği kilitli.', pin_age: 'Bu başlık yaş kilidiyle kilitli.', wrongpin: 'Yanlış PIN',
       added: 'Favorilere eklendi', removed: 'Favorilerden çıkarıldı', archive_title: 'Tekrar izle', noarchive: 'Bu kanal için arşiv yok',
       zap: 'Kanal', next: 'Sonra', live_badge: 'CANLI', paused: 'Duraklatıldı', expiry: 'Aboneliğiniz şu tarihte bitiyor', message: 'Mesaj',
       portal_invalid: 'Bu portal adresi kutunuz için geçerli değil. Sağlayıcınızdan aldığınız portal adresini girin.',
@@ -127,7 +127,7 @@
       ok: 'OK', back: 'Retour', play: 'Lire', resume: 'Reprendre à', fromstart: 'Depuis le début', fav: 'Favori', archive: 'Archives',
       unlock: 'Déverrouiller 18+', expires: 'Valable jusqu’au', never: 'illimité', conns: 'Connexions', season: 'Saison', episodes: 'Épisodes',
       unknown_title: 'Appareil non activé', unknown_text: 'Demandez à votre fournisseur d’activer cet appareil. MAC de l’appareil :',
-      error: 'Erreur', retry: 'OK : réessayer', pin_title: 'Saisir le code PIN', pin_text: 'Le contenu pour adultes est verrouillé.', wrongpin: 'Code PIN incorrect',
+      error: 'Erreur', retry: 'OK : réessayer', pin_title: 'Saisir le code PIN', pin_text: 'Le contenu pour adultes est verrouillé.', pin_age: 'Ce titre est verrouillé par la limite d’âge.', wrongpin: 'Code PIN incorrect',
       added: 'Ajouté aux favoris', removed: 'Retiré des favoris', archive_title: 'Revoir', noarchive: 'Pas d’archives pour cette chaîne',
       zap: 'Chaîne', next: 'Ensuite', live_badge: 'DIRECT', paused: 'En pause', expiry: 'Votre abonnement expire le', message: 'Message',
       portal_invalid: 'Cette adresse de portail n’est pas valable pour votre appareil. Saisissez l’URL du portail reçue de votre fournisseur.',
@@ -144,7 +144,7 @@
       ok: 'OK', back: 'Atrás', play: 'Reproducir', resume: 'Continuar en', fromstart: 'Desde el principio', fav: 'Favorito', archive: 'Archivo',
       unlock: 'Desbloquear 18+', expires: 'Válido hasta', never: 'ilimitado', conns: 'Conexiones', season: 'Temporada', episodes: 'Episodios',
       unknown_title: 'Dispositivo no activado', unknown_text: 'Pida a su proveedor que active este dispositivo. MAC del dispositivo:',
-      error: 'Error', retry: 'OK: reintentar', pin_title: 'Introduzca el PIN', pin_text: 'El contenido para adultos está bloqueado.', wrongpin: 'PIN incorrecto',
+      error: 'Error', retry: 'OK: reintentar', pin_title: 'Introduzca el PIN', pin_text: 'El contenido para adultos está bloqueado.', pin_age: 'Este título está bloqueado por el límite de edad.', wrongpin: 'PIN incorrecto',
       added: 'Añadido a favoritos', removed: 'Quitado de favoritos', archive_title: 'Volver a ver', noarchive: 'Este canal no tiene archivo',
       zap: 'Canal', next: 'Después', live_badge: 'EN DIRECTO', paused: 'En pausa', expiry: 'Su suscripción caduca el', message: 'Mensaje',
       portal_invalid: 'Esta dirección del portal no es válida para su dispositivo. Introduzca la URL del portal que le dio su proveedor.',
@@ -369,7 +369,8 @@
     base: function () { return A.creds.server; },
     api: function (action, params, cb) {
       authed(function (done) {
-        var p = { username: A.creds.username, password: A.creds.password };
+        // locks: this portal asks for the PIN of the line's age lock itself, so it is given the locked titles
+        var p = { username: A.creds.username, password: A.creds.password, locks: 1 };
         if (action) p.action = action;
         for (var k in params) if (params.hasOwnProperty(k)) p[k] = params[k];
         xhr('GET', A.base() + '/player_api.php?' + qs(p), null, done);
@@ -377,7 +378,7 @@
     },
     line: function (method, path, params, cb) {
       authed(function (done) {
-        var p = { username: A.creds.username, password: A.creds.password };
+        var p = { username: A.creds.username, password: A.creds.password, locks: 1 };
         for (var k in params) if (params.hasOwnProperty(k)) p[k] = params[k];
         if (method === 'GET') xhr('GET', A.base() + '/api/line/' + path + '?' + qs(p), null, done);
         else xhr('POST', A.base() + '/api/line/' + path, p, done);
@@ -583,13 +584,13 @@
 
   // A PIN has 4 to 8 digits: it is sent with OK, after a short pause, or
   // with its eighth digit.
-  function PinDialog(onDone) {
+  function PinDialog(onDone, text) {
     var pin = '', timer = null;
     var self = this;
     this.pin = true;
     this.render = function () {
       var dots = ''; for (var i = 0; i < Math.max(4, pin.length); i++) dots += i < pin.length ? '•' : '_';
-      app.innerHTML = '<div class="dialog"><h2>' + esc(T('pin_title')) + '</h2><p>' + esc(T('pin_text')) + '</p><div class="pin">' + dots + '</div></div>';
+      app.innerHTML = '<div class="dialog"><h2>' + esc(T('pin_title')) + '</h2><p>' + esc(T(text || 'pin_text')) + '</p><div class="pin">' + dots + '</div></div>';
     };
     this.key = function (k) {
       if (k >= 48 && k <= 57 && pin.length < 8) {
@@ -667,6 +668,12 @@
     });
   }
   function adultLocked() { var u = A.info.user_info || {}; return u.adult_mode === 'pin' && !adultUnlocked; }
+  // The age lock of the line: a title marked age_lock opens after the PIN (the same one, one unlock for both).
+  function ageLocked() { var u = A.info.user_info || {}; return u.age_pin > 0 && !adultUnlocked; }
+  function openTitle(e, make) {
+    if (e.lock && ageLocked()) { open(new PinDialog(function () { adultUnlocked = true; open(make()); }, 'pin_age')); return; }
+    open(make());
+  }
   // unlocked leaves the adult entries out while they are locked.
   function unlocked(list) {
     var out = [], lock = adultLocked();
@@ -978,8 +985,8 @@
     }
     function itemOf(x) {
       return kind === 'movie'
-        ? { id: x.stream_id, name: x.title || x.name, poster: x.stream_icon, ext: x.container_extension, key: 'movie:' + x.stream_id }
-        : { id: x.series_id, name: x.name, poster: x.cover, key: 'series:' + x.series_id };
+        ? { id: x.stream_id, name: x.title || x.name, poster: x.stream_icon, ext: x.container_extension, key: 'movie:' + x.stream_id, lock: x.age_lock === '1' }
+        : { id: x.series_id, name: x.name, poster: x.cover, key: 'series:' + x.series_id, lock: x.age_lock === '1' };
     }
     function loadItems() {
       var c = cats.cur(); if (!c) return;
@@ -1006,8 +1013,8 @@
         A.api(kind === 'movie' ? 'get_vod_info' : 'get_series_info', kind === 'movie' ? { vod_id: id } : { series_id: id }, function (err, r) {
           if (r && r.info && !(adultLocked() && (r.movie_data || r.info).is_adult === '1')) {
             out[n] = kind === 'movie'
-              ? { id: Number(id), name: (r.movie_data && r.movie_data.name) || r.info.name, poster: r.info.cover_big || r.info.movie_image, ext: r.movie_data && r.movie_data.container_extension, key: key }
-              : { id: Number(id), name: r.info.name, poster: r.info.cover, key: key };
+              ? { id: Number(id), name: (r.movie_data && r.movie_data.name) || r.info.name, poster: r.info.cover_big || r.info.movie_image, ext: r.movie_data && r.movie_data.container_extension, key: key, lock: !!r.movie_data && r.movie_data.age_lock === '1' }
+              : { id: Number(id), name: r.info.name, poster: r.info.cover, key: key, lock: r.info.age_lock === '1' };
           }
           if (--left === 0) { cache.cont = out.filter(function (x) { return !!x; }); if (cats.cur().id === 'cont') { items = cache.cont; drawGrid(); } }
         });
@@ -1055,7 +1062,7 @@
       else if (k === KEY.DOWN) { idx = Math.min(items.length - 1, idx + COLS); drawGrid(); }
       else if (k === KEY.PGDN) { idx = Math.min(items.length - 1, idx + COLS * ROWS); drawGrid(); }
       else if (k === KEY.PGUP) { idx = Math.max(0, idx - COLS * ROWS); drawGrid(); }
-      else if (k === KEY.OK && items[idx]) open(kind === 'movie' ? new Movie(items[idx]) : new Show(items[idx]));
+      else if (k === KEY.OK && items[idx]) openTitle(items[idx], function () { return kind === 'movie' ? new Movie(items[idx]) : new Show(items[idx]); });
       else if (k === KEY.BACK || k === KEY.EXIT) { focus = 0; cats.active = true; cats.draw(); drawGrid(); }
     };
   }
@@ -1106,7 +1113,7 @@
       var b = buttons(), h = '';
       if (info.backdrop_path && info.backdrop_path[0]) h += '<div class="backdrop" style="background-image:url(\'' + cssUrl(info.backdrop_path[0]) + '\')"></div>';
       h += header() + '<div class="details"><div class="poster" style="background-image:url(\'' + cssUrl(info.cover_big || it.poster || '') + '\')"></div><div class="info">' +
-        '<h1>' + esc(info.name || it.name) + '</h1><div class="meta">' + esc([info.releasedate && String(info.releasedate).slice(0, 4), info.genre, info.duration, info.rating && ('★ ' + info.rating)].filter(function (x) { return !!x; }).join(' · ')) + '</div>' +
+        '<h1>' + esc(info.name || it.name) + '</h1><div class="meta">' + esc([info.releasedate && String(info.releasedate).slice(0, 4), info.genre, info.duration, info.rating && ('★ ' + info.rating), info.age && (info.age + '+')].filter(function (x) { return !!x; }).join(' · ')) + '</div>' +
         '<div class="plot">' + esc(info.plot || info.description || '') + '</div>';
       if (vers.length) h += '<div class="pick' + (row === 0 ? ' focus' : '') + '">' + esc(T('s_lang')) + '<span class="val">◀ ' + esc(vers[at()].name) + ' ▶</span></div>';
       h += '<div class="btns">';
@@ -1153,7 +1160,7 @@
       var inf = data.info || {}, h = '';
       if (inf.backdrop_path && inf.backdrop_path[0]) h += '<div class="backdrop" style="background-image:url(\'' + cssUrl(inf.backdrop_path[0]) + '\')"></div>';
       h += header() + '<div class="details"><div class="poster" style="background-image:url(\'' + cssUrl(inf.cover || it.poster || '') + '\')"></div><div class="info" style="bottom:auto;height:220px">' +
-        '<h1>' + esc(inf.name || it.name) + '</h1><div class="meta">' + esc([inf.releaseDate && String(inf.releaseDate).slice(0, 4), inf.genre, inf.rating && ('★ ' + inf.rating)].filter(function (x) { return !!x; }).join(' · ')) + '</div>' +
+        '<h1>' + esc(inf.name || it.name) + '</h1><div class="meta">' + esc([inf.releaseDate && String(inf.releaseDate).slice(0, 4), inf.genre, inf.rating && ('★ ' + inf.rating), inf.age && (inf.age + '+')].filter(function (x) { return !!x; }).join(' · ')) + '</div>' +
         '<div class="plot" style="max-height:100px">' + esc(inf.plot || '') + '</div></div>' +
         '<div class="col seasons" style="top:230px"><div class="list" id="seasons" style="top:0"></div></div>' +
         '<div class="col episodes" style="top:230px"><div class="list" id="eps" style="top:0"></div></div></div>' +
@@ -1203,8 +1210,8 @@
           var out = [], i;
           r = r || {};
           for (i = 0; i < (r.channels || []).length; i++) { r.channels[i].kind = 'live'; out.push(r.channels[i]); }
-          for (i = 0; i < (r.movies || []).length; i++) out.push({ kind: 'movie', id: r.movies[i].stream_id, name: r.movies[i].title || r.movies[i].name, poster: r.movies[i].stream_icon, ext: r.movies[i].container_extension, key: 'movie:' + r.movies[i].stream_id });
-          for (i = 0; i < (r.series || []).length; i++) out.push({ kind: 'series', id: r.series[i].series_id, name: r.series[i].name, poster: r.series[i].cover, key: 'series:' + r.series[i].series_id });
+          for (i = 0; i < (r.movies || []).length; i++) out.push({ kind: 'movie', id: r.movies[i].stream_id, name: r.movies[i].title || r.movies[i].name, poster: r.movies[i].stream_icon, ext: r.movies[i].container_extension, key: 'movie:' + r.movies[i].stream_id, lock: r.movies[i].age_lock === '1' });
+          for (i = 0; i < (r.series || []).length; i++) out.push({ kind: 'series', id: r.series[i].series_id, name: r.series[i].name, poster: r.series[i].cover, key: 'series:' + r.series[i].series_id, lock: r.series[i].age_lock === '1' });
           state = err ? err.message : 'done';
           found.index = 0; found.set(out);
           if (!out.length) focus = 0;
@@ -1233,8 +1240,8 @@
     };
     this.close = function () { clearTimeout(timer); seq++; };
     function pick(e) {
-      if (e.kind === 'movie') { open(new Movie(e)); return; }
-      if (e.kind === 'series') { open(new Show(e)); return; }
+      if (e.kind === 'movie') { openTitle(e, function () { return new Movie(e); }); return; }
+      if (e.kind === 'series') { openTitle(e, function () { return new Show(e); }); return; }
       var chans = [], at = 0;
       for (var i = 0; i < found.items.length; i++) if (found.items[i].kind === 'live') { if (found.items[i] === e) at = chans.length; chans.push(found.items[i]); }
       open(new Player({ live: true, list: chans, index: at }));

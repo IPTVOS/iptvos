@@ -40,6 +40,7 @@ type libCats struct {
 	ordered   []store.Category       // panel order
 	granted   map[int]bool           // in the line's bouquets: titles visible even without their library
 	hideAdult bool                   // adult_mode hide: titles of adult categories are left out
+	age       ageLock                // the line's age lock (agelock.go); the zero value: none
 	now       time.Time
 }
 
@@ -48,7 +49,9 @@ func (h *Handler) libCats(ctx context.Context, u *store.User) *libCats {
 	if err != nil {
 		g = map[int]bool{}
 	}
-	return newLibCats(ctx, h.st, g, u.AdultMode == "hide")
+	lc := newLibCats(ctx, h.st, g, u.AdultMode == "hide")
+	lc.age = lineAgeLock(ctx, u)
+	return lc
 }
 
 func newLibCats(ctx context.Context, st *store.Store, granted map[int]bool, hideAdult bool) *libCats {
@@ -253,7 +256,7 @@ func (v libraryView) items() []store.VODItem {
 	all := v.cat.Items()
 	out := make([]store.VODItem, 0, len(all))
 	for i := range all {
-		if v.visible(&all[i]) {
+		if v.visible(&all[i]) && !v.leftOut(&all[i]) {
 			out = append(out, all[i])
 		}
 	}
@@ -365,7 +368,7 @@ func (h *Handler) libraryVODStreams(ctx context.Context, base string, u *store.U
 					"num": start + len(out) + 1, "name": displayName(it), "title": it.Title, "year": yearStr(it),
 					"stream_type": "movie", "stream_id": movieOffset + it.ID, "stream_icon": logo(base, it.Poster),
 					"rating": ratingStr(it.Rating), "rating_5based": float64(int(it.Rating*5)) / 10,
-					"added": strconv.FormatInt(it.AddedAt.Unix(), 10), "is_adult": adultFlag(v.adult(it)),
+					"added": strconv.FormatInt(it.AddedAt.Unix(), 10), "is_adult": adultFlag(v.adult(it)), "age": ageStr(it), "age_lock": v.ageLockFlag(it),
 					"category_id": strconv.Itoa(cat), "category_ids": cats,
 					"container_extension": containerExt(it.Container), "custom_sid": "", "direct_source": "", "tmdb": tmdbStr(it),
 				})
@@ -459,14 +462,14 @@ func (h *Handler) libraryVODInfo(w http.ResponseWriter, r *http.Request, u *stor
 		"info": map[string]any{
 			"tmdb_id": tmdbStr(it), "name": it.Title, "o_name": it.OriginalTitle, "cover_big": poster, "movie_image": poster,
 			"releasedate": dateStr(it), "youtube_trailer": it.Trailer, "director": it.Director, "actors": it.Actors, "cast": it.Actors,
-			"description": it.Overview, "plot": it.Overview, "age": "", "country": it.Country, "genre": strings.Join(it.Genres, ", "),
+			"description": it.Overview, "plot": it.Overview, "age": ageStr(it), "mpaa_rating": mpaaStr(it), "age_rating": it.AgeText, "country": it.Country, "genre": strings.Join(it.Genres, ", "),
 			"backdrop_path": backdrops(panelBase(r), it), "duration_secs": it.Runtime * 60, "duration": durationStr(it.Runtime),
 			"rating": ratingStr(it.Rating), "year": yearStr(it),
 		},
 		"movie_data": map[string]any{
 			"stream_id": id, "name": displayName(it), "added": strconv.FormatInt(it.AddedAt.Unix(), 10),
 			"category_id": strconv.Itoa(v.itemCat(it)), "container_extension": containerExt(it.Container), "custom_sid": "", "direct_source": "",
-			"is_adult": adultFlag(v.adult(it)),
+			"is_adult": adultFlag(v.adult(it)), "age_lock": v.ageLockFlag(it),
 		},
 	})
 }
@@ -485,7 +488,7 @@ func (h *Handler) seriesEntry(base string, num int, v libraryView, it *store.VOD
 		"rating": ratingStr(it.Rating), "rating_5based": float64(int(it.Rating*5)) / 10, "backdrop_path": backdrops(base, it),
 		"youtube_trailer": it.Trailer, "episode_run_time": strconv.Itoa(it.Runtime),
 		"category_id": strconv.Itoa(cat), "category_ids": v.itemCats(it), "tmdb": tmdbStr(it),
-		"is_adult": adultFlag(v.adult(it)),
+		"is_adult": adultFlag(v.adult(it)), "age": ageStr(it), "age_rating": it.AgeText, "age_lock": v.ageLockFlag(it),
 	}
 }
 

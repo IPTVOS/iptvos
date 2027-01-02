@@ -205,7 +205,7 @@ func (h *Handler) authenticateFor(r *http.Request, username, password string, ch
 		r = withSTB(r, app)
 	}
 	if u != nil {
-		r = withDevice(r.WithContext(i18n.WithLang(r.Context(), h.b.ForRequest(r, u.LangPreference))))
+		r = withAsks(withDevice(r.WithContext(i18n.WithLang(r.Context(), h.b.ForRequest(r, u.LangPreference)))), asksParam(r))
 	}
 	if err == nil && !(stb && app) { // a portal app's calls come from its vendor's servers: the stream server checks and records the TV
 		if cerr := check(r.Context(), u, httpx.ClientIP(r), r.UserAgent()); cerr != nil {
@@ -1010,6 +1010,9 @@ func (h *Handler) userInfo(r *http.Request, u *store.User, password string) map[
 		"broadcast":              h.set.Get().BroadcastMessage,
 		"expiry_warning":         h.expiresSoon(u),
 		"adult_pin_set":          u.AdultPinHash != "",
+		// the age lock (agelock.go): the age the player asks for the PIN from (0 = off)
+		"age_pin":     u.AgePin,
+		"age_unrated": u.AgeUnrated,
 	}
 }
 

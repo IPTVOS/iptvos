@@ -144,6 +144,27 @@ Im Bereich **Abonnement**:
 
   Bei **Mit PIN sperren** kannst du eine **PIN** mit 4–8 Ziffern vorgeben.
   Leer = der Kunde wählt eine im Web-Player.
+- **PIN abfragen ab Alter**: die Alterssperre für Filme und Serien mit
+  Altersfreigabe. **Aus** oder **Ab 6**, **Ab 12**, **Ab 16**, **Ab 18**. Sie
+  nutzt dieselbe **PIN** wie **Mit PIN sperren** und braucht eine: Ohne PIN
+  speichert das Formular die Sperre nicht. Wo die PIN abgefragt wird, hängt vom
+  Player ab:
+
+  | Player | Was passiert |
+  |---|---|
+  | Web-Player, das Portal des Panels für Set-Top-Boxen | Titel ab diesem Alter zeigen ein Schloss; die **PIN** der Line öffnet sie, bis der Player geschlossen oder wieder gesperrt wird. |
+  | Boxen und Apps mit dem Portal-Protokoll | Sie fragen vor einem solchen Titel nach der Jugendschutz-PIN der Box (**Jugendschutz-PIN der Box**, Abschnitt 5). |
+  | Playlists und Apps, die sich mit den Zugangsdaten anmelden | Sie können nicht fragen. Sie listen und spielen diese Titel ohne PIN, außer **Diese Titel weglassen, wo keine PIN abgefragt werden kann** ist an. |
+
+  **Auch Titel ohne Altersfreigabe** behandelt Titel, deren Freigabe nicht
+  bekannt ist, wie freigegebene ab diesem Alter. **Diese Titel weglassen, wo
+  keine PIN abgefragt werden kann** nimmt die Titel aus der Playlist und den
+  Listen dieser Apps; ein Link zu einem solchen Titel, den eine App zuvor
+  gespeichert hat, spielt weiterhin. Die Sperre gilt für Filme und Serien;
+  Kanäle und Erwachsenenkategorien folgen wie bisher **Erwachsenenkanäle**.
+  Der Kunde kann die Alterssperre im Kundenbereich ändern (**Alterssperre** auf
+  der Seite der Line); sobald die Line eine PIN hat, braucht jede Änderung dort
+  die PIN.
 
 ### Schritt 5 – Erstellen
 
@@ -335,7 +356,7 @@ Unter **Geräte** siehst du, ob die Box schon **gebunden** ist oder noch
 Kunde eine neue Box hat.
 
 Manche Boxen und Portal-Apps fragen selbst nach einer Jugendschutz-PIN. Sie ist
-**0000**, bis du unter **Jugendschutz-PIN der Box** (Abschnitt **Inhalte für Erwachsene**
+**0000**, bis du unter **Jugendschutz-PIN der Box** (Abschnitt **Inhalte für Erwachsene und Alterssperre**
 im Formular) 4 Ziffern einträgst. An einer Box, die das anbietet, kann auch der
 Kunde die PIN ändern. Eine im Panel geänderte PIN bekommt die Box beim nächsten
 Start. Diese PIN ist unabhängig von der **PIN** für **Mit PIN sperren**.

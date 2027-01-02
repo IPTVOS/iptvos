@@ -47,7 +47,12 @@ export interface LineSummary {
   mac?: string;
 }
 
+/** The age lock of a line: its players ask for the PIN from this age (0 = off). */
+export interface AgeLockInfo { age_pin: number; age_unrated: boolean; age_leave_out: boolean; pin_set: boolean }
+
 export interface LineDetail extends LineSummary {
+  /** Not for restream lines. */
+  age_lock?: AgeLockInfo;
   created_at: string;
   active_connections: number;
   can_renew: boolean;

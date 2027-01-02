@@ -26,6 +26,7 @@ import (
 //	GET  /api/account/lines/{id}/whitelist     restream line: those entries with their last use
 //	GET  /api/account/lines/{id}/bouquet-order the line's bouquets in the order its apps show them
 //	PUT  /api/account/lines/{id}/bouquet-order {ids} own order ([] = the provider's order)
+//	PUT  /api/account/lines/{id}/age-lock      {age_pin, age_unrated, age_leave_out, pin, new_pin} the age lock; pin: the current PIN, when one is set
 //	POST /api/shop/trial                       {kind, mac} the customer's one free trial line
 func (h *Handler) registerSelfService(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/account/lines/{id}/password", h.accountLine(h.selfPassword))
@@ -36,6 +37,7 @@ func (h *Handler) registerSelfService(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/account/lines/{id}/whitelist", h.accountLine(h.selfWhitelist))
 	mux.HandleFunc("GET /api/account/lines/{id}/bouquet-order", h.accountLine(h.selfBouquetOrder))
 	mux.HandleFunc("PUT /api/account/lines/{id}/bouquet-order", h.accountLine(h.selfSetBouquetOrder))
+	mux.HandleFunc("PUT /api/account/lines/{id}/age-lock", h.accountLine(h.selfAgeLock))
 	mux.HandleFunc("POST /api/shop/trial", h.account(h.shopTrial))
 }
 
@@ -98,6 +100,69 @@ func (h *Handler) selfPassword(w http.ResponseWriter, r *http.Request, s *sessio
 		}
 	}
 	httpx.JSON(w, http.StatusOK, out)
+}
+
+// selfAgeLock sets the line's age lock (xtream/agelock.go). Whoever has the
+// line's login can sign in here, so a line with a PIN changes nothing
+// without it; a lock that is switched on needs a PIN, the one there or a
+// new one. new_pin also changes the PIN.
+func (h *Handler) selfAgeLock(w http.ResponseWriter, r *http.Request, _ *session, u *store.User) {
+	var in struct {
+		AgePin      *int   `json:"age_pin"`
+		AgeUnrated  *bool  `json:"age_unrated"`
+		AgeLeaveOut *bool  `json:"age_leave_out"`
+		Pin         string `json:"pin"`
+		NewPin      string `json:"new_pin"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in); err != nil || in.AgePin != nil && (*in.AgePin < 0 || *in.AgePin > 21) {
+		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.bad_request")
+		return
+	}
+	if in.NewPin != "" && !auth.ValidAdultPin(in.NewPin) {
+		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.adult_pin_format")
+		return
+	}
+	u, err := h.st.UserByID(r.Context(), u.ID) // with its PIN, as it is now
+	if err != nil {
+		h.authError(w, r, err)
+		return
+	}
+	if !h.selfLimit(w, r, "age", u, 20) {
+		return
+	}
+	if u.AdultPinHash != "" && !h.xc.CheckLinePin(w, r, u, in.Pin) {
+		return
+	}
+	age := u.AgePin
+	if in.AgePin != nil {
+		age = *in.AgePin
+	}
+	if age > 0 && u.AdultPinHash == "" && in.NewPin == "" {
+		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.age_lock_needs_pin")
+		return
+	}
+	patch := store.UserPatch{AgePin: in.AgePin, AgeUnrated: in.AgeUnrated, AgeLeaveOut: in.AgeLeaveOut}
+	if in.NewPin != "" {
+		hash, err := auth.HashPassword(in.NewPin)
+		if err != nil {
+			h.authError(w, r, err)
+			return
+		}
+		patch.AdultPinHash = &hash
+	}
+	nu, err := h.st.UpdateUser(r.Context(), u.ID, patch)
+	if err != nil {
+		h.authError(w, r, err)
+		return
+	}
+	_ = h.c.DropUser(r.Context(), nu) // its players read the lock with their next list
+	h.log.Info("log.self_age_lock", "line", u.Username, "age", strconv.Itoa(nu.AgePin), "ip", httpx.ClientIP(r))
+	httpx.JSON(w, http.StatusOK, ageLockOf(nu))
+}
+
+// ageLockOf is a line's age lock as the customer area shows it.
+func ageLockOf(u *store.User) map[string]any {
+	return map[string]any{"age_pin": u.AgePin, "age_unrated": u.AgeUnrated, "age_leave_out": u.AgeLeaveOut, "pin_set": u.AdultPinHash != ""}
 }
 
 func (h *Handler) selfDisconnect(w http.ResponseWriter, r *http.Request, _ *session, u *store.User) {

@@ -80,6 +80,13 @@ type User struct {
 	// ("" = the panel's setting, VODListings).
 	VODLanguage string `json:"vod_language"`
 	VODListing  string `json:"vod_listing"`
+	// The age lock (0340): players that can ask for the line's PIN do so before
+	// a title rated AgePin or above (0 = off), with AgeUnrated also before a
+	// title without a rating; with AgeLeaveOut the players that cannot ask do
+	// not list those titles.
+	AgePin      int  `json:"age_pin"`
+	AgeUnrated  bool `json:"age_unrated"`
+	AgeLeaveOut bool `json:"age_leave_out"`
 	// PackageRules: the access rules the line has no value of its own for
 	// (RuleKeys); they follow its package (linerules.go).
 	PackageRules []string `json:"package_rules"`
@@ -200,7 +207,7 @@ const userCols = `id, username, password, status, exp_date, max_connections,
 	active_connections, lang_preference, is_trial, created_at, owner_id, password_enc, package_id, notes,
 	adult_mode, adult_pin_hash, allowed_ips, allowed_countries, allowed_uas, kind, customer_id,
 	isp_lock, isp_asn, isp_name, allow_vpn, restream_package_id, extra_connections, COALESCE(portal_token, ''), external_ref, COALESCE(updated_at, created_at),
-	play_scheme, parent_pin, start_hours, started_at, vod_language, vod_listing, package_rules`
+	play_scheme, parent_pin, start_hours, started_at, vod_language, vod_listing, package_rules, age_pin, age_unrated, age_leave_out`
 
 func scanUser(row pgx.Row) (*User, error) {
 	var u User
@@ -208,7 +215,7 @@ func scanUser(row pgx.Row) (*User, error) {
 		&u.MaxConnections, &u.ActiveConnections, &u.LangPreference, &u.IsTrial, &u.CreatedAt,
 		&u.OwnerID, &u.PasswordEnc, &u.PackageID, &u.Notes, &u.AdultMode, &u.AdultPinHash, &u.AllowedIPs, &u.AllowedCountries, &u.AllowedUAs, &u.Kind, &u.CustomerID,
 		&u.ISPLock, &u.ISPASN, &u.ISPName, &u.AllowVPN, &u.RestreamPackageID, &u.ExtraConnections, &u.PortalToken, &u.ExternalRef, &u.UpdatedAt,
-		&u.PlayScheme, &u.ParentPin, &u.StartHours, &u.StartedAt, &u.VODLanguage, &u.VODListing, &u.PackageRules)
+		&u.PlayScheme, &u.ParentPin, &u.StartHours, &u.StartedAt, &u.VODLanguage, &u.VODListing, &u.PackageRules, &u.AgePin, &u.AgeUnrated, &u.AgeLeaveOut)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -952,7 +959,10 @@ type UserPatch struct {
 	ParentPin        *string // MAG lines: the box's parental PIN ("" = 0000)
 	VODLanguage      *string // the content language ("" = its bouquets', then the player's)
 	VODListing       *string // "" | each | work (VODListings)
-	BouquetIDs       *[]int  // the line's bouquets, saved together with the rest
+	AgePin           *int    // the age lock: 0 = off
+	AgeUnrated       *bool
+	AgeLeaveOut      *bool
+	BouquetIDs       *[]int // the line's bouquets, saved together with the rest
 }
 
 func (s *Store) UpdateUser(ctx context.Context, id int64, p UserPatch) (*User, error) {
@@ -1008,6 +1018,9 @@ func updateUser(ctx context.Context, q interface {
 			parent_pin      = COALESCE($28, parent_pin),
 			vod_language    = COALESCE($29, vod_language),
 			vod_listing     = COALESCE($30, vod_listing),
+			age_pin         = COALESCE($31, age_pin),
+			age_unrated     = COALESCE($32, age_unrated),
+			age_leave_out   = COALESCE($33, age_leave_out),
 			-- a rule given another value is the line's own from now on (linerules.go)
 			package_rules   = ARRAY(SELECT x FROM unnest(package_rules) x WHERE NOT (
 				(x = 'countries' AND $15::text[] IS NOT NULL AND NOT ($15::text[] <@ allowed_countries AND $15::text[] @> allowed_countries))
@@ -1020,7 +1033,7 @@ func updateUser(ctx context.Context, q interface {
 		id, p.PasswordHash, p.Status, p.SetExpDate, p.ExpDate, p.MaxConnections, p.LangPreference, p.IsTrial,
 		p.PasswordEnc, p.Notes, p.OwnerID, p.AdultMode, p.AdultPinHash, p.AllowedIPs, p.AllowedCountries, p.AllowedUAs,
 		p.ISPLock, p.ResetISP, p.AllowVPN, p.SetOwner, p.SetCustomer, p.CustomerID, p.Username, p.ExternalRef, p.AdminNotes, p.VODMode,
-		p.PlayScheme, p.ParentPin, p.VODLanguage, p.VODListing))
+		p.PlayScheme, p.ParentPin, p.VODLanguage, p.VODListing, p.AgePin, p.AgeUnrated, p.AgeLeaveOut))
 }
 
 // VODModes: how a line's devices get movies and series on the 2.0 stream

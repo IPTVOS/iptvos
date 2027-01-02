@@ -662,6 +662,8 @@ func (h *Handler) accountMe(w http.ResponseWriter, r *http.Request, _ *session, 
 	}
 	if u.Kind == "restream" {
 		out["allowed_ips"] = nonNilStrings(u.AllowedIPs) // the customer's servers (self service)
+	} else {
+		out["age_lock"] = ageLockOf(u)
 	}
 	if u.Kind == "mag" {
 		devs := []map[string]any{}

@@ -25,6 +25,7 @@ import (
 // There are no play links in it (the body stays the same while the
 // catalogue does): an app asks LinePlayURL for one.
 func (h *Handler) LineCatalog(r *http.Request, u *store.User) (map[string]any, error) {
+	r = withAsks(r, asksParam(r)) // an app that asks for the PIN of the age lock says locks=1 (agelock.go)
 	ctx, base := r.Context(), panelBase(r)
 	cats, err := h.st.CachedCategories(ctx)
 	if err != nil {
