@@ -238,6 +238,7 @@ func New(cfg Config, t channel.Timing, log *slog.Logger) *Agent {
 	cfg.FFmpeg.RuntimeDir = ffmpegDir(cfg.FFmpeg.RuntimeDir, cfg.Workers.RuntimeDir)
 	a.ff = ffsrc.New(cfg.FFmpeg, log)
 	a.ff.Library = a.libraryFile
+	a.ff.Prepared = a.preparedFile
 	a.chans.Store(newChanTable(cfg.Channels, nil))
 	a.HLSSession, a.HLSReadyWait = 60*time.Second, 20*time.Second
 	a.hls = newHLSServer(a, cfg.HLS)
