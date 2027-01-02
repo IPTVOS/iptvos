@@ -285,7 +285,18 @@ func (r *recorder) sync() error {
 			c.setState("error: no recording directory (record.dir) on this node")
 			continue
 		}
-		if _, err := r.store.Use(id, retention(c.settings())*r.minute.Milliseconds(), configs[id].Num); err != nil {
+		keep := retention(c.settings()) * r.minute.Milliseconds()
+		if c.settings().RecordMinutes > 0 {
+			// a planned recording never cuts what the archive holds: a longer
+			// plan before it, or the channel's catch-up from before it was
+			// switched off, expires by the time it was recorded with
+			if a := r.store.Lookup(id); a != nil {
+				if _, _, holds := a.Span(); holds && (a.Retention() == 0 || a.Retention() > keep) {
+					keep = a.Retention()
+				}
+			}
+		}
+		if _, err := r.store.Use(id, keep, configs[id].Num); err != nil {
 			c.setState("error: " + err.Error())
 			if first == nil {
 				first = fmt.Errorf("record: channel %s: %w", id, err)

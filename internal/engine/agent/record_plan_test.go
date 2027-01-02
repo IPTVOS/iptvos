@@ -41,6 +41,27 @@ func TestPlannedRecording(t *testing.T) {
 		t.Fatalf("retention %d, want %d (minutes, not the day)", got, want)
 	}
 
+	// a shorter plan after it does not cut what the archive holds; a longer one extends it
+	waitUntil(t, "something recorded", 10*time.Second, func() bool { _, _, ok := a.recr().archive("c1").Span(); return ok })
+	ch.RecordMinutes = 30
+	a.ApplyChannels(fromUplink([]uplink.Channel{ch}))
+	if got, want := a.recr().archive("c1").Retention(), 90*recTuning().Minute.Milliseconds(); got != want {
+		t.Fatalf("a shorter plan lowered the retention to %d, want %d", got, want)
+	}
+	ch.RecordMinutes = 120
+	a.ApplyChannels(fromUplink([]uplink.Channel{ch}))
+	if got, want := a.recr().archive("c1").Retention(), 120*recTuning().Minute.Milliseconds(); got != want {
+		t.Fatalf("retention %d, want %d", got, want)
+	}
+	// nor the catch-up the channel had: its days stay for what was recorded with them
+	day := ch
+	day.RecordMinutes, day.TimeshiftDays = 0, 2
+	a.ApplyChannels(fromUplink([]uplink.Channel{day}))
+	a.ApplyChannels(fromUplink([]uplink.Channel{ch}))
+	if got, want := a.recr().archive("c1").Retention(), 2*24*60*recTuning().Minute.Milliseconds(); got != want {
+		t.Fatalf("a plan cut the catch-up's retention to %d, want %d", got, want)
+	}
+
 	// it keeps its connection: a yield changes nothing
 	a.Control("c1", uplink.ControlYield)
 	time.Sleep(100 * time.Millisecond)
