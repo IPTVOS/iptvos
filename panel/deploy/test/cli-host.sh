@@ -137,6 +137,7 @@ case "$*" in
   "status verbose") printf 'Status: active\nLogging: on (low)\nDefault: %s (incoming), allow (outgoing), disabled (routed)\nNew profiles: skip\n\nTo                         Action      From\n--                         ------      ----\n' "$(cat /tmp/t/ufw-default)"
     cut -d'|' -f1 /tmp/t/ufw ;;
   "show added") echo "Added user rules (see 'ufw status' for running firewall):"; cut -d'|' -f2 /tmp/t/ufw ;;
+  *) echo "$*" >> /tmp/t/ufw.calls ;;
 esac
 EOF
 chmod 755 /stub/ufw; echo deny > $T/ufw-default
@@ -145,7 +146,8 @@ allowed() { # allowed WHAT PORTS: the ports `iptvos firewall status` calls allow
   [ "$got" = "$2" ] || bad "firewall status, $1: allowed ${got:-none}, wanted ${2:-none}"
   # the same question on a load balancer
   got="$(bash -c 'eval "$(sed -n "/^lb_allows() {/,/^}/p" /l/lbinstall.sh)"; for p in 80 443 8444 8445; do ! lb_allows "$p/tcp" || printf "%s/tcp " "$p"; done')"
-  [ "$got" = "$2" ] || bad "firewall on a load balancer, $1: allowed ${got:-none}, wanted ${2:-none}"
+  want="${2%8890/udp 1935/tcp }" # the encoders' ports are asked for below
+  [ "$got" = "$want" ] || bad "firewall on a load balancer, $1: allowed ${got:-none}, wanted ${want:-none}"
 }
 printf '%s\n' '80/tcp                     ALLOW IN    Anywhere|ufw allow 80/tcp' '443                        LIMIT IN    Anywhere                   # panel|ufw limit 443 comment '"'panel'" > $T/ufw
 allowed "one port each" "80/tcp 443/tcp "
@@ -157,7 +159,20 @@ echo '443/tcp (v6)               ALLOW IN    Anywhere (v6)|ufw allow 443/tcp' > 
 printf '%s\n' '443/tcp                    ALLOW IN    198.51.100.7|ufw allow from 198.51.100.7 to any port 443 proto tcp' '80/udp                     ALLOW IN    Anywhere|ufw allow 80/udp' \
   '8444/tcp                   DENY IN     Anywhere|ufw deny 8444/tcp' '8444/tcp                   ALLOW IN    Anywhere|ufw allow 8444/tcp' '8445/tcp                   ALLOW OUT   Anywhere|ufw allow out 8445/tcp' > $T/ufw
 allowed "one address, another protocol, a refusal before, outgoing" ""
-: > $T/ufw; allowed "no rule" ""; echo allow > $T/ufw-default; allowed "everything is let in" "80/tcp 443/tcp 8444/tcp 8445/tcp "
+: > $T/ufw; allowed "no rule" ""; echo allow > $T/ufw-default; allowed "everything is let in" "80/tcp 443/tcp 8444/tcp 8445/tcp 8890/udp 1935/tcp "
+
+# own encoders (SRT 8890/udp, RTMP 1935/tcp): let in by the command only
+: > $T/ufw; echo deny > $T/ufw-default; : > $T/ufw.calls
+out="$(iptvos firewall status 2>&1)"
+has "$out" "sudo iptvos firewall encoders on" "firewall status says how own encoders are let in"
+[ ! -s $T/ufw.calls ] || bad "firewall status changed the firewall: $(cat $T/ufw.calls)"
+out="$(iptvos firewall encoders on 2>&1)"; rc=$?
+[ "$rc" = 0 ] && [ "$(tr '\n' ' ' < $T/ufw.calls)" = "allow 8890/udp allow 1935/tcp " ] || bad "firewall encoders on: exit $rc, ufw $(cat $T/ufw.calls): $out"
+: > $T/ufw.calls; out="$(iptvos firewall encoders off 2>&1)"; rc=$?
+[ "$rc" = 0 ] && [ "$(tr '\n' ' ' < $T/ufw.calls)" = "delete allow 8890/udp delete allow 1935/tcp " ] || bad "firewall encoders off: exit $rc, ufw $(cat $T/ufw.calls): $out"
+: > $T/ufw.calls; out="$(iptvos firewall encoders 2>&1)"; rc=$?
+[ "$rc" = 1 ] && [ ! -s $T/ufw.calls ] || bad "firewall encoders without on|off: exit $rc, ufw $(cat $T/ufw.calls)"
+has "$out" "iptvos firewall encoders on|off" "firewall encoders without on|off"
 rm -f /stub/ufw
 
 # domain: what cannot be an e-mail address is refused, and nothing is changed
@@ -389,6 +404,16 @@ out="$(lb drain off 2>&1)"; has "$(cat $T/agent.log)" "-off" "lb drain off"
 out="$(lb update 2>&1)"; rc=$?
 [ "$rc" = 1 ] || bad "lb update without an updater exits 1 (got $rc)"; has "$out" "no updater on this server" "lb update without an updater"
 out="$(lb cert renew 2>&1)"; has "$out" "come from the panel" "lb cert renew"
+# own encoders on a load balancer: the same command, and nothing without it
+: > $T/ufw; echo deny > $T/ufw-default; : > $T/ufw.calls
+out="$(lb firewall status 2>&1)"; has "$out" "sudo iptvos firewall encoders on" "lb firewall status says how own encoders are let in"
+[ ! -s $T/ufw.calls ] || bad "lb firewall status changed the firewall: $(cat $T/ufw.calls)"
+out="$(lb firewall encoders on 2>&1)"; rc=$?
+[ "$rc" = 0 ] && [ "$(tr '\n' ' ' < $T/ufw.calls)" = "allow 8890/udp allow 1935/tcp " ] || bad "lb firewall encoders on: exit $rc, ufw $(cat $T/ufw.calls): $out"
+: > $T/ufw.calls; out="$(lb firewall encoders off 2>&1)"; rc=$?
+[ "$rc" = 0 ] && [ "$(tr '\n' ' ' < $T/ufw.calls)" = "delete allow 8890/udp delete allow 1935/tcp " ] || bad "lb firewall encoders off: exit $rc, ufw $(cat $T/ufw.calls): $out"
+: > $T/ufw.calls; out="$(lb firewall encoders maybe 2>&1)"; rc=$?
+[ "$rc" = 1 ] && [ ! -s $T/ufw.calls ] || bad "lb firewall encoders with another word: exit $rc"
 out="$(lb nope 2>&1)"; rc=$?; [ "$rc" = 2 ] || bad "lb: an unknown command exits 2 (got $rc)"
 # Main moved (#147): the agent checks the new address against its link CA, then hands over
 has "$(lb help 2>&1)" "iptvos main-address <address>" "lb help: main-address"
