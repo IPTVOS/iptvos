@@ -471,9 +471,10 @@ brauchen und wie viel sie brauchen dürfen.“), nicht bei einem Proxy-Server:
   einem Agent-Update kennt er sie sofort.
 - **Jetzt**: der **Prozessoranteil des Transcodings** („{pct} % aller Kerne ·
   Limit {limit} %“), die **Kanäle in Umwandlung** und, wenn es welche gibt, die
-  Zahl bei **Unverändert weitergegeben**. Darunter jeder umgewandelte Kanal mit dem,
-  der ihn umwandelt, und seinem Anteil am Prozessor; ein Klick öffnet den
-  Kanal.
+  Zahl bei **Unverändert weitergegeben** sowie unter **Niedrigere Qualitäten in
+  Umwandlung** deren Zahl (mit einem Limit auch **Zusammen gegen das Limit**). Darunter jeder
+  umgewandelte Kanal und jede niedrigere Qualität (mit ihrer Größe) mit dem, der sie
+  umwandelt, und dem Anteil am Prozessor; ein Klick öffnet den Kanal.
 - **Gleichzeitig umgewandelte Kanäle, höchstens** (0: kein Limit) und
   **Prozessoranteil für Transcoding, höchstens** (0: der Standard, 80 %; sonst
   10 bis 100): Darüber startet keine neue Umwandlung, damit die Kanäle, die der
@@ -484,8 +485,8 @@ brauchen und wie viel sie brauchen dürfen.“), nicht bei einem Proxy-Server:
   Schätzung aus Bildgröße, Bildrate und Codec, bis der Server sie gemessen
   hat; so überschreiten Kanäle, die gemeinsam starten, das Limit nicht
   gemeinsam. Brauchen die Umwandlungen eine halbe Minute lang mehr als den
-  Anteil, gibt der Server den zuletzt gestarteten Kanal weiter, einen nach dem
-  anderen; er wird wieder umgewandelt, wenn er das nächste Mal startet und
+  Anteil, lässt der Server zuerst niedrigere Qualitäten weg und gibt
+  dann den zuletzt gestarteten Kanal weiter, einen nach dem anderen; er wird wieder umgewandelt, wenn er das nächste Mal startet und
   Platz ist. Umwandlungen
   laufen außerdem mit niedrigerer Priorität als alles andere, was der Server
   tut. **Speichern** wendet die Limits sofort an.

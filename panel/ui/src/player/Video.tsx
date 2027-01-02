@@ -1,9 +1,10 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react';
 import { fixed, formatLocale } from '../lib/format';
 import type Hls from 'hls.js';
-import { Check, Info, Languages, Loader2, Maximize, Minimize, PictureInPicture2, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import { Check, Info, Languages, Loader2, Maximize, Minimize, PictureInPicture2, Play, RotateCcw, Settings2, Volume2, VolumeX } from 'lucide-react';
 import { toggleFullscreen } from '../lib/fullscreen';
 import { useI18n } from '../lib/i18n';
+import { choose, heightsOf, keepEstimate, startEstimate } from '../lib/hlsLevels';
 import { trackBitrate } from '../lib/hlsRate';
 import { cn } from '../components/ui';
 import type { PlayTracks } from './api';
@@ -80,11 +81,16 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
     const [ui, setUi] = useState(true);
     const hideTimer = useRef<number>(0);
     const at = useRef({ url: '', pos: 0 }); // where the film is (a retry goes on there)
-    const [menu, setMenu] = useState<'tracks' | 'speed' | null>(null);
+    const [menu, setMenu] = useState<'tracks' | 'speed' | 'quality' | null>(null);
     const [speed, setSpeed] = useState(readSpeed);
     const [sub, setSub] = useState(-1);
     const [audio, setAudio] = useState(-1);
     const [lists, setLists] = useState<{ audio: Track[]; subs: Track[] }>({ audio: [], subs: [] });
+
+    const [heights, setHeights] = useState<number[]>([]); // a live channel's qualities, if it has several
+    const [height, setHeight] = useState(0); // the one chosen, 0 = automatic; it stays for the next channel
+    const wanted = useRef(0);
+    wanted.current = height;
 
     const [held, setHeld] = useState(false); // paused, or the browser wants a click before it plays
     const lost = useRef(false); // the error was the connection: worth another try when it is back
@@ -192,6 +198,7 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
       setSub(-1);
       setAudio(-1);
       setLists({ audio: [], subs: [] });
+      setHeights([]);
       // a position from another version goes on where that is in this one (its length is known with its tracks, else with the file)
       const carried = src.startOf !== undefined && !src.live;
       if (at.current.url !== src.url) at.current = { url: src.url, pos: carried ? carryPosition(src.startAt ?? 0, src.startOf ?? 0, tracks?.duration ?? 0) : src.startAt ?? 0 };
@@ -245,9 +252,15 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
           h.loadSource(hlsURL);
           h.attachMedia(v);
         } else if (HlsCtor.isSupported()) {
-          const h = new HlsCtor({ lowLatencyMode: true, manifestLoadingTimeOut: 30000, manifestLoadingMaxRetry: 3, backBufferLength: 30 });
+          const h = new HlsCtor({ lowLatencyMode: true, ...startEstimate(), manifestLoadingTimeOut: 30000, manifestLoadingMaxRetry: 3, backBufferLength: 30 });
           hls.current = h;
           rate.current = trackBitrate(h, HlsCtor);
+          h.on(HlsCtor.Events.MANIFEST_PARSED, () => {
+            const list = heightsOf(h.levels);
+            setHeights(list);
+            if (list.length && wanted.current) choose(h, wanted.current);
+          });
+          h.on(HlsCtor.Events.FRAG_BUFFERED, () => keepEstimate(h));
           h.on(HlsCtor.Events.ERROR, (_, d) => {
             if (!d.fatal) return;
             if (d.type === HlsCtor.ErrorTypes.MEDIA_ERROR) {
@@ -332,6 +345,13 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
       if (c.langs[0]) savePrefs({ audio: c.langs[0] });
       onVersion?.(c.version, c.langs[0] ?? '');
     };
+    const chooseHeight = (n: number) => {
+      setMenu(null);
+      setHeight(n);
+      if (hls.current) choose(hls.current, n);
+    };
+    // what is on the screen: a quality that is just starting shows the channel's own picture first
+    const playing = video.current?.videoHeight ? `${video.current.videoHeight}p` : '';
     const choice = spoken.length > 1 || lists.subs.length > 0;
 
     // Stats + resume position.
@@ -433,6 +453,7 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
               <div className="pointer-events-auto flex gap-1">
                 {src.live && <span className="rounded bg-red-600 px-1.5 py-0.5 text-[11px] font-bold tracking-wide text-white">LIVE</span>}
                 {choice && <CtlButton label={t('ui.languages')} expanded={menu === 'tracks'} onClick={() => setMenu((m) => (m === 'tracks' ? null : 'tracks'))}><Languages /></CtlButton>}
+                {heights.length > 0 && <CtlButton label={t('ui.quality')} expanded={menu === 'quality'} onClick={() => setMenu((m) => (m === 'quality' ? null : 'quality'))}><Settings2 /></CtlButton>}
                 {!src.live && <CtlButton label={t('ui.speed')} expanded={menu === 'speed'} onClick={() => setMenu((m) => (m === 'speed' ? null : 'speed'))}><span className="text-xs font-semibold tabular">{speedText(speed)}</span></CtlButton>}
                 <CtlButton label={t('ui.stats')} onClick={() => setStats((s) => !s)}><Info /></CtlButton>
                 {src.live && <CtlButton label={muted ? t('ui.unmute') : t('ui.mute')} onClick={() => setMuted((m) => !m)}>{muted ? <VolumeX /> : <Volume2 />}</CtlButton>}
@@ -446,6 +467,14 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
           <div className="absolute right-3 top-14 z-10 max-h-[70%] w-40 overflow-y-auto rounded-lg bg-black/85 p-2 text-sm text-white shadow-pop">
             <div className="px-2 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-white/50">{t('ui.speed')}</div>
             {SPEEDS.map((n) => <MenuRow key={n} on={speed === n} onClick={() => { chooseSpeed(n); setMenu(null); }} label={speedText(n)} />)}
+          </div>
+        )}
+        {src && menu === 'quality' && heights.length > 0 && (
+          <div className="absolute right-3 top-14 z-10 max-h-[70%] w-52 overflow-y-auto rounded-lg bg-black/85 p-2 text-sm text-white shadow-pop">
+            <div className="px-2 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-white/50">{t('ui.quality')}</div>
+            {playing && <div className="px-2 pb-1 text-xs text-white/60">{t('ui.quality_now', { p: playing })}</div>}
+            <MenuRow on={height === 0} onClick={() => chooseHeight(0)} label={t('ui.quality_auto')} />
+            {heights.map((n) => <MenuRow key={n} on={height === n} onClick={() => chooseHeight(n)} label={`${n}p`} />)}
           </div>
         )}
         {src && menu === 'tracks' && choice && (

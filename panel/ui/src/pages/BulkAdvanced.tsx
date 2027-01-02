@@ -3,6 +3,7 @@ import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import type { ChannelOptions } from '../lib/types';
 import { KeepTimes } from './ChannelAdvanced';
+import { QualitiesPicker } from './ChannelQualities';
 import { TranscodeChoices } from './TranscodeProfiles';
 import { StartBufferOptions } from './EngineSettings';
 import { Alert, Button, Field, Input, Modal, NumberInput, Select, errorMessage } from '../components/ui';
@@ -30,6 +31,7 @@ export function BulkAdvancedDialog({ ids, busy, onClose, onApply }: {
   const [ch, setCh] = useState<Change>({});
   const [delay, setDelay] = useState<number | null>(null);
   const [fallback, setFallback] = useState<'' | 'live' | 'stop'>(LEAVE);
+  const [lower, setLower] = useState<'' | 'off' | 'set'>(LEAVE); // the lower qualities: "set" stays while the last one is exchanged
   const put = (v: Change) => setCh((c) => ({ ...c, ...v }));
   const drop = (...keys: (keyof Change)[]) => setCh((c) => Object.fromEntries(Object.entries(c).filter(([k]) => !keys.includes(k as keyof Change))) as Change);
 
@@ -57,7 +59,7 @@ export function BulkAdvancedDialog({ ids, busy, onClose, onApply }: {
   }, [body, touched, sameTimes, selected]);
 
   /** On, off or as it is. */
-  const onOff = (k: 'all_streams' | 'allow_recording' | 'gen_pts' | 'native_frames' | 'fps_restart' | 'restart_on_edit', label: string, hint: string) => (
+  const onOff = (k: 'all_streams' | 'allow_recording' | 'gen_pts' | 'native_frames' | 'fps_restart' | 'restart_on_edit' | 'qualities_ready', label: string, hint: string) => (
     <Field label={label} hint={hint}>
       {(id) => (
         <Select id={id} value={k in ch ? (ch[k] ? 'on' : 'off') : LEAVE} onChange={(e) => (e.target.value === LEAVE ? drop(k) : put({ [k]: e.target.value === 'on' }))}>
@@ -125,6 +127,24 @@ export function BulkAdvancedDialog({ ids, busy, onClose, onApply }: {
               </Select>
             )}
           </Field>
+          <Field label={t('admin.q_lower')} hint={t('admin.q_lower_hint')} className="sm:col-span-2">
+            {(id) => (
+              <div className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
+                <Select id={id} value={lower} onChange={(e) => {
+                  const v = e.target.value as typeof lower;
+                  setLower(v);
+                  drop('qualities', 'qualities_ready');
+                  if (v !== LEAVE) put({ qualities: v === 'set' ? ['480p'] : [] });
+                }}>
+                  <option value={LEAVE}>{t('admin.bulk_adv_leave')}</option>
+                  <option value="off">{t('admin.off')}</option>
+                  <option value="set">{t('admin.bulk_adv_set')}</option>
+                </Select>
+                {lower === 'set' && <QualitiesPicker value={ch.qualities ?? []} onChange={(v) => { if (!v.length) drop('qualities_ready'); put({ qualities: v }); }} />}
+              </div>
+            )}
+          </Field>
+          {!!ch.qualities?.length && onOff('qualities_ready', t('admin.q_ready'), t('admin.q_ready_hint'))}
           {onOff('all_streams', t('admin.adv_all_codecs'), t('admin.adv_all_codecs_hint'))}
           {onOff('allow_recording', t('admin.adv_allow_recording'), t('admin.adv_allow_recording_hint'))}
           <Field label={t('admin.delay_minutes')} hint={t('admin.bulk_adv_delay_hint')}>
@@ -229,7 +249,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="space-y-3 border-t border-border pt-4 first:border-t-0 first:pt-0">
       <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">{title}</h3>
-      <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">{children}</div>
+      <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">{children}</div>
     </section>
   );
 }

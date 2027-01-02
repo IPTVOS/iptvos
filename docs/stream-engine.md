@@ -208,6 +208,7 @@ Classic HLS (RFC 8216, MPEG-TS segments; no fMP4, no LL-HLS) is the second outpu
 | `GET /live/<id>.m3u8` | Master playlist with one variant; opens a session. `BANDWIDTH` is the highest segment bit rate in the window |
 | `GET /live/<id>/index.m3u8?s=<session>` | Live media playlist (`Cache-Control: no-cache`). Without a valid `s` a new session is opened |
 | `GET /live/<id>/<seq>.ts?s=<session>` | Segment (`Cache-Control: max-age=…, immutable`, Range requests). A segment that has left the window answers `302` to the live playlist (rejoin); one not written yet `404` |
+| `GET /live/<id>/<key>.m3u8`, `/<key>-<seq>.ts` | The same of a lower quality, if the channel has any ("Several qualities of one channel") |
 
 - **Segments.** The segmenter reads the channel buffer like a viewer (it does not count as one) and cuts at the
   channel's start points (PAT, PMT, keyframe), so every segment starts with PAT/PMT and a keyframe
@@ -1151,6 +1152,90 @@ arguments for NVENC, Quick Sync and VA-API, `-hwaccel cuda`, the session probe a
 written from FFmpeg's and the drivers' documentation; only a server with a card shows whether they hold. Until
 then the test encode decides: what does not encode there is "not available, because …", and the processor
 converts.
+
+## Several qualities of one channel (`internal/engine/ladder`, `hls/follow.go`, `hls/variant.go`, `agent/ladder.go`)
+
+A channel can offer up to three lower qualities beside itself (`channel.Options.Qualities`, protocol 28: profile
+keys). A player on a weak line then goes down to a smaller picture by itself. Off unless set; a channel without the
+option takes the same path as before and its master playlist is the same byte for byte.
+
+**One source, one sound, the pictures exchanged.** The ladder follows the channel's HLS output
+(`hls.Output.Follow`): the packets of every segment as they are written, slate included. The picture alone goes to
+one FFmpeg per quality (`-copyts`, `-fps_mode passthrough`, `-force_key_frames source`), and every picture comes back
+with its timestamp and every keyframe at its place. Segment *n* of a quality is segment *n* of the channel with the
+pictures exchanged (`hls.Remuxer`): the same number, duration, discontinuity and clock, and the sound, subtitles and
+everything else are the same packets. Each variant carries its sound: a player that changes hears the identical frames
+go on, no second list has to be fetched, and a player that knows no separate sound plays as before. FFmpeg gets
+timestamps that begin at 10 s, so it never meets the 33-bit wrap; another one goes on at a discontinuity (what
+the old one still held then comes at once), when the codec or the size of the picture changes, and after 20 hours.
+
+**The list is read once, and nobody waits.** hls.js, Safari and ExoPlayer read a live master playlist once: it
+cannot grow. It names the channel first (players begin there) and every quality a player can begin with as well as
+with the channel (`ladder.State.Listed`); without one it is the list of a channel without the option, byte for byte.
+What a quality's list (`<key>.m3u8`) names for a number is its own segment (`<key>-<seq>.ts`) or a **stand-in**: the
+same segment of the next lower quality, a higher one or the channel. A segment is left out until 3 s after the
+channel's own one, a request is never held. What was named once for a number stays (`hls.Variant`). Which way a list
+goes on depends on the channel's codec (`hls.Segment.Picture`), because a quality is always H.264:
+
+- **H.264**: the channel can stand in. So every quality that has room is named at once, before its first segment is
+  there, and a list never stops because a conversion does. One that was out before is named again only when it runs.
+- **HEVC, MPEG-2**: the channel cannot stand in. A quality is named once its list has three segments of its own up
+  to the channel's newest or the one before. The player that started the channel therefore has only the original; it
+  gets the qualities when it opens the channel again, and with `QualitiesReady` everybody finds them from a few
+  segments after the channel's start on. A quality that ends (limit, failure, too slow, switched off) has its list
+  refused (404) as soon as a segment is missing: players then take another one of the list while they still have some
+  seconds to play. With three new segments it is back, and its list begins after the hole. Waiting for the first segment instead would delay the channel change of every player that opens
+  all qualities first (FFmpeg and what is built on it), and HEVC qualities would cost several times the processor.
+
+FFmpeg's reader, under whatever name (it asks even for a playlist with `Icy-MetaData`), gets the list without
+qualities and starts none: it would open each of them before its first picture and then stay with one. The first
+FFmpeg of a quality starts a second after it was asked for, so that it does not compete with the first viewer's
+picture. After a minute without any running quality the lists are refused for an H.264 channel too, to players known to
+go on with another one (browsers, ExoPlayer, Apple's): what they get under a quality's name has the channel's bit rate
+by then. Any other player keeps the stand-ins.
+
+**Start and end.** The qualities start with the first master playlist that is asked for and end when no HLS
+playlist of the channel was asked for during 20 s (at least two and a half segments). `QualitiesReady` keeps them as
+long as the channel runs; it does not start the channel. Each is one conversion for the server's limits
+(`ffsrc.Rung`) on every server that has HLS viewers of the channel, relays included: a relay would otherwise have
+to carry all of them. They are the first to go: a conversion that a channel needs takes their room, and over the
+processor's limit they end before it. The smallest gets room first. What has none, fails, comes more than 6 s late
+five times in a row or is not smaller than the channel's picture is left out of new lists and tried again after
+two minutes. So is one whose FFmpeg makes no keyframe where the channel's segments begin (a picture that is refreshed
+bit by bit, without whole ones): a segment without its keyframe, and the one before it, are dropped, and three in a
+row end the quality (`keyframes`). Changed settings and profiles reach a running channel within 2 s
+without touching it.
+
+**What a profile gives.** Its height, highest bit rate, quality and graphics card. The codec is always H.264;
+the sound, the frame rate, the keyframes and the logo are the channel's. The bit rate is held to three quarters of
+what the quality above it takes. For the first one that is the channel's own rate: the highest mean of 12 s in the last
+five minutes of the playing source, without the slate. When the limit changes by three tenths or more, another FFmpeg
+goes on at the next segment, at most every 30 s.
+
+**Room for the segments.** The files of the qualities are beside the channel's in the work directory (usually
+`/dev/shm`), up to three quarters of its size for the first one and less for each further one. A quality starts only
+if the directory has room for all its segments beside what the channel may still need and a twentieth of the
+directory. When it runs short, every quality ends and its files go at once (`space`); the channel's own segments are
+never the ones that find no room because of them.
+
+**The master playlist.** `BANDWIDTH` and `AVERAGE-BANDWIDTH` are measured from the segments; until a quality has
+one, they are what its encoder is held to plus the channel's sound. `RESOLUTION`, `FRAME-RATE`, and `CODECS` when the
+picture is H.264 or HEVC and the sound AAC or none: with a sound the browser does not know, a list that names it
+would lose qualities that played without it.
+
+| With | |
+|---|---|
+| MPEG-TS viewers | The channel as it comes. No address for one fixed quality: it would need the whole conversion for one viewer who cannot change back, and a channel converted by a profile does the same with everything the channel list offers |
+| Relay, upgrade | Each server makes its own from its output. After an upgrade the channel's list goes on as before; a quality's addresses stay and stand-ins fill them until it runs again (of an HEVC channel: players take the original) |
+| Minute Delay, catch-up, recording, pushes, 24/7, own encoders | They read the channel, never a quality. A delayed channel's own list has one quality, and nothing is kept ready for it |
+| Converted channel | The qualities are made from the converted picture: one more conversion each |
+| Fingerprint | The invisible mark goes into every quality's segment as it is served. A line with the visible one gets the one picture it is in: its list has no qualities |
+| Radio, Direct Source, Direct Stream | No qualities |
+| Connection limit | A session is one viewer, whichever quality he fetches; the report says which one (`ReportSession.Quality`) |
+
+**Open GOPs.** Pictures of an open GOP that are shown before its keyframe belong to the segment of the keyframe in
+the channel and to the one before it in a quality. A change from the channel to a quality at such a place leaves
+out up to three pictures; between two qualities nothing is missing.
 
 ## HLS sources (`internal/engine/source/hls.go`, #89)
 

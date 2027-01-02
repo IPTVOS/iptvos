@@ -138,19 +138,19 @@ func TestCatalogLiveFields(t *testing.T) {
 	// LLOD, restart on FPS drop with its threshold and the custom SID are the channel's settings (#102)
 	wantOpts := store.DefaultChannelOptions()
 	wantOpts.LLOD, wantOpts.FPSRestart, wantOpts.FPSThreshold, wantOpts.CustomSID = "v3", true, 85, "0x10"
-	if one.Options == nil || *one.Options != wantOpts {
+	if one.Options == nil || !one.Options.Equal(wantOpts) {
 		t.Errorf("one: options %+v, want %+v", one.Options, wantOpts)
 	}
 	// restart on FPS drop off in XUI: off here too; its threshold alone stays the default
 	wantOpts = store.DefaultChannelOptions()
 	wantOpts.FPSRestart = false
-	if two.Options == nil || *two.Options != wantOpts {
+	if two.Options == nil || !two.Options.Equal(wantOpts) {
 		t.Errorf("two: options %+v, want %+v", two.Options, wantOpts)
 	}
 	// another LLOD version, a threshold below 50 % (moved to 50) and a too long SID are in the report
 	wantOpts = store.DefaultChannelOptions()
 	wantOpts.FPSThreshold = 50
-	if three.Options == nil || *three.Options != wantOpts {
+	if three.Options == nil || !three.Options.Equal(wantOpts) {
 		t.Errorf("three: options %+v, want %+v", three.Options, wantOpts)
 	}
 	if got := unmappedOf(c, 3); got[codeLLOD] != "v1" || got[codeFPSRestart] != "30% → 50%" || got[codeCustomSID] != strings.Repeat("A", 64)+"…" {

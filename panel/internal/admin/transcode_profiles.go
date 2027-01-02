@@ -245,15 +245,17 @@ func (h *Handler) setTranscodeLogo(w http.ResponseWriter, r *http.Request) {
 
 // transcodeKnown refuses a transcode option that names no profile: true when
 // the request was answered.
-func (h *Handler) transcodeKnown(w http.ResponseWriter, r *http.Request, key string) bool {
-	known, err := h.st.TranscodeKnown(r.Context(), key)
-	if err != nil {
-		h.fail(w, r, err)
-		return true
-	}
-	if !known {
-		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.profile_unknown")
-		return true
+func (h *Handler) transcodeKnown(w http.ResponseWriter, r *http.Request, keys ...string) bool {
+	for _, key := range keys {
+		known, err := h.st.TranscodeKnown(r.Context(), key)
+		if err != nil {
+			h.fail(w, r, err)
+			return true
+		}
+		if !known {
+			httpx.Error(w, r, h.b, http.StatusBadRequest, "error.profile_unknown")
+			return true
+		}
 	}
 	return false
 }
