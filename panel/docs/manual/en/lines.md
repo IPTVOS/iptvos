@@ -119,7 +119,9 @@ In the **Subscription** card:
   [Library](./library.md), section 4.6).
 - **Content language**: "The language this line gets first when a film or series
   is there in several. Without one, the languages of its bouquets count, then
-  the player's." **From the bouquets** is the default.
+  the player's." **From the bouquets** is the default. On a line with **One per
+  title** the customer can set it too, in the customer area under **Self
+  service** (chapter [Library](./library.md), section 5.5).
 - **A title in several languages**: **Panel default**, **Each language** or
   **One per title**: whether the line's players list every language of a movie
   as its own entry or the movie once (chapter [Library](./library.md),
@@ -234,6 +236,10 @@ line. Besides live channels, TV guide, movies and series it offers:
 - **Continue watching**: the titles begun, at the top of **Movies** and
   **Series**. The positions follow the line to other devices with the web player.
 - **Playback speed** for movies, episodes and catch-up, from 0.5× to 2×.
+- **Languages of a title**: a movie or series that is there in several languages
+  shows them as buttons on its page and, while it plays, under **Audio &
+  subtitles**, in one list with the audio tracks of the file (chapter
+  [Library](./library.md), section 5.5).
 - **Next episode**: at the end of an episode the next one starts after
   10 seconds, also across seasons. **Play now** skips the wait, **Cancel** stops it.
 - **More like this** and, when the title has one, **Trailer** (opens YouTube in a

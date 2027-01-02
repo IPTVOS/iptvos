@@ -1039,6 +1039,9 @@ func (h *Handler) userInfo(r *http.Request, u *store.User, password string) map[
 		"broadcast":              h.set.Get().BroadcastMessage,
 		"expiry_warning":         h.expiresSoon(u),
 		"adult_pin_set":          u.AdultPinHash != "",
+		// IPTV OS extra: how the line's lists name a film that is there in
+		// several languages ("work" = once, "each" = every language).
+		"vod_listing": h.listing(u),
 	}
 }
 
