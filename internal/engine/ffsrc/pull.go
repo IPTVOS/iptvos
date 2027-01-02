@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os/exec"
@@ -206,22 +205,21 @@ func (r *Runner) pullRouted(ctx context.Context, spec source.Spec, u *url.URL, s
 }
 
 // proxyFault says whose fault it was that FFmpeg got nothing through via. To
-// an https address it asks the proxy for the tunnel again; the answer to a
-// plain request is the status FFmpeg names.
+// an https address it asks the proxy for the tunnel again. To a plain one it
+// asks the proxy for a sign of life, which tells a refused login too (FFmpeg
+// names no 407), and then goes by the status FFmpeg names.
 func proxyFault(ctx context.Context, d *srcproxy.Dialer, via srcproxy.Proxy, u *url.URL, err error) (srcproxy.Fault, string) {
-	var c net.Conn
-	var derr error
 	if strings.EqualFold(u.Scheme, "https") {
-		c, derr = d.Tunnel(ctx, via, srcproxy.Target(u.String()))
-	} else {
-		c, derr = d.Proxy(ctx, via)
-	}
-	if derr == nil {
-		c.Close()
-	}
-	var pe *srcproxy.Error
-	if errors.As(derr, &pe) {
-		return pe.Fault, pe.Why
+		c, derr := d.Tunnel(ctx, via, srcproxy.Target(u.String()))
+		if derr == nil {
+			c.Close()
+		}
+		var pe *srcproxy.Error
+		if errors.As(derr, &pe) {
+			return pe.Fault, pe.Why
+		}
+	} else if f, why := d.Alive(ctx, via); f == srcproxy.FaultProxy {
+		return f, why
 	}
 	var e *source.Error
 	if strings.EqualFold(u.Scheme, "https") || !errors.As(err, &e) {
