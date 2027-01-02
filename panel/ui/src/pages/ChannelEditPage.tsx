@@ -40,7 +40,7 @@ import { ChannelStatusBadge } from './ChannelStatusBadge';
 import { useEngineStates } from './EngineDashboard';
 import { ModeCards, useRunStates } from './ChannelMode';
 import { modeOf, withMode, type RunMode } from '../lib/runMode';
-import { channelStatus, liveWaits, qualityOf, viewersOf, type ChannelFacts } from '../lib/channelStatus';
+import { channelStatus, downReason, qualityOf, viewersOf, type ChannelFacts } from '../lib/channelStatus';
 import { probeError, reasonKey, type EngineReason } from '../lib/engineStatus';
 import { StartHistory, failedStarts, startReason, startServer, useStartOutcome, type ControlResult } from './StartReasons';
 import { NameHistory } from './TitleSync';
@@ -289,7 +289,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
   const facts: ChannelFacts = { engine: stream && engine?.[stream.id], known: !!engine && !!runs, run: stream && runs?.[stream.id], live, health: health.data, starting: !!startingAt && Date.now() - startingAt < STARTING_MS };
   const status = stream ? channelStatus(stream, facts) : 'ready';
   const viewers = viewersOf(facts);
-  const downReason = status === 'down' ? reasonKey(facts.engine?.reason ?? (facts.run?.reason as EngineReason | undefined)) : '';
+  const downWhy = status === 'down' ? reasonKey(downReason(facts) as EngineReason) : '';
   const quality = qualityOf(live, health.data, stream?.id);
 
   const serverNames = useMemo(() => new Map<number, string>(), []); // the stream servers' starts and tracks carry their names
@@ -569,6 +569,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
                 <code>{stream!.stream_slug}</code>
                 <span>{t('admin.col_id')} {stream!.id}</span>
                 {live?.online && <span className="tabular">{viewers} {t('admin.col_viewers').toLowerCase()}</span>}
+                {downWhy && <span className="text-danger">{t(downWhy)}</span>}
                 {stream!.is_adult && <Badge tone="danger">18+</Badge>}
               </div>
             )}
@@ -580,7 +581,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
                 <Button size="icon-sm" variant="ghost" icon={<ChevronRight />} disabled={!next} onClick={() => next && goTo(next)} aria-label={t('admin.ed_next')} title={next ? `${t('admin.ed_next')}: ${next.name}` : t('admin.ed_next')} />
               </span>
             )}
-            {canControl && (status === 'online' || status === 'down' || liveWaits(status)
+            {canControl && (status === 'online' || status === 'down'
               ? <Button size="sm" icon={<Square />} loading={control.isPending && control.variables === 'stop'} onClick={stopStream}>{t('admin.ctl_stop')}</Button>
               : <Button size="sm" icon={<Play />} loading={control.isPending && control.variables === 'start'} disabled={status === 'starting'} onClick={() => control.mutate('start')}
                   title={stream!.run_mode === 'on_demand' ? t('admin.ctl_test_hint') : undefined}>{t(stream!.run_mode === 'on_demand' ? 'admin.ctl_test' : 'admin.ctl_start')}</Button>)}
@@ -817,8 +818,8 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
                   {health.data && (health.data.recent.get(stream!.id) ?? 0) > 0 && (
                     <Row label={t('admin.ed_dropouts')}><Badge tone={(health.data.recent.get(stream!.id) ?? 0) >= health.data.threshold ? 'warning' : 'neutral'}>{t('admin.st_dropouts', { n: health.data.recent.get(stream!.id) ?? 0, h: health.data.hours })}</Badge></Row>
                   )}
-                  {downReason && <Row label={t('admin.ed_down_reason')}><span className="text-danger">{t(downReason)}</span></Row>}
-                  {status === 'down' && !downReason && !healthRec?.last_error && fails.length === 0 && <p className="col-span-2 text-xs text-text-2">{t('admin.ed_down_no_report')}</p>}
+                  {downWhy && <Row label={t('admin.ed_down_reason')}><span className="text-danger">{t(downWhy)}</span></Row>}
+                  {status === 'down' && !downWhy && !healthRec?.last_error && fails.length === 0 && <p className="col-span-2 text-xs text-text-2">{t('admin.ed_down_no_report')}</p>}
                   {fails.map((a) => (
                     <Row key={a.server} label={t('admin.ed_last_start', { server: startServer(a.server, t, serverNames, a.server_name) })}>
                       <span className="break-words text-danger">{startReason(a, t)}</span><span className="text-muted"> · {fmtRelative(a.at, lang)}</span>

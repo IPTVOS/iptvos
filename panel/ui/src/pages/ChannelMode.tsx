@@ -44,9 +44,7 @@ export function ModeSelect({ value, onChange, disabled, hint }: { value: RunMode
   );
 }
 
-type ModePreview = Preview & { over: { id: number; name: string; live: number; connections: number; wait: number }[] };
-
-/** Set mode: many channels at once. Before it is applied the panel counts them and names the providers with too few connections. */
+/** Set mode: many channels at once. Before it is applied the panel counts them. */
 export function SetModeDialog({ ids, busy, onClose, onApply }: {
   ids: number[]; busy: boolean; onClose: () => void;
   /** sends the change as the bulk action "run_mode" */
@@ -58,7 +56,7 @@ export function SetModeDialog({ ids, busy, onClose, onApply }: {
   const [times, setTimes] = useState({ from: '', to: '' });
   const same = mode === 'live' && times.from !== '' && times.from === times.to;
   const body = useMemo(() => ({ run_mode: mode, ...(mode === 'live' && { keep_from: times.from, keep_to: times.to }) }), [mode, times]);
-  const [pre, setPre] = useState<ModePreview | null>(null);
+  const [pre, setPre] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     setPre(null);
@@ -66,7 +64,7 @@ export function SetModeDialog({ ids, busy, onClose, onApply }: {
     if (!mode || same) return;
     let gone = false;
     const timer = setTimeout(() => {
-      api<ModePreview>('POST', '/api/admin/streams/bulk/preview', { ids: selected, action: 'run_mode', ...body })
+      api<Preview>('POST', '/api/admin/streams/bulk/preview', { ids: selected, action: 'run_mode', ...body })
         .then((p) => { if (!gone) setPre(p); }, (e) => { if (!gone) setError(errorMessage(e)); });
     }, 300);
     return () => { gone = true; clearTimeout(timer); };
@@ -81,13 +79,6 @@ export function SetModeDialog({ ids, busy, onClose, onApply }: {
         {mode === 'live' && <KeepTimes from={times.from} to={times.to} onChange={(from, to) => setTimes({ from, to })} />}
         {mode && !pre && !error && !same && <p className="text-[13px] text-muted" role="status">{t('admin.bulk_adv_counting')}</p>}
         {error && <Alert tone="danger">{error}</Alert>}
-        {pre && pre.over.length > 0 && (
-          <Alert tone="warning" title={t('admin.rm_over')}>
-            <ul className="max-h-40 space-y-0.5 overflow-y-auto text-[13px]">
-              {pre.over.map((p) => <li key={p.id}><span className="font-medium">{p.name}</span>: {t('admin.rm_over_row', { live: p.live, connections: p.connections, wait: p.wait })}</li>)}
-            </ul>
-          </Alert>
-        )}
         {pre && mode === 'stopped' && pre.change > 0 && <Alert tone="warning">{t('admin.bulk_stop_desc')}</Alert>}
         {pre && <BulkPreview pre={pre} total={selected.length} unchanged={t('admin.rm_unchanged', { n: pre.unchanged })} />}
       </div>

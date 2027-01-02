@@ -58,37 +58,45 @@ ständig laufen.
 
 ### Zählerleiste
 
-Oben stehen Zähler: **Gesamt**, **Läuft** (mit „… mit Zuschauern“),
-**Startet…** (nur wenn gerade Kanäle hochfahren), **Im Leerlauf** (auf Abruf,
-niemand schaut), **Ausgefallen**, **Keine freie Verbindung** und **Agent des
-Servers aktualisieren** (nur wenn es welche gibt), **Probleme**, **Gestoppt**
-(nur wenn es welche gibt) und **Deaktiviert**. Ein Klick filtert die Liste, ein zweiter Klick hebt den
-Filter wieder auf. **Zuschauer** und **Eingang** (die Bitrate aller laufenden
-Kanäle) sortieren nach Zuschauern bzw. Bitrate.
+Oben stehen Zähler: **Gesamt**, **Live**, **Auf Abruf** (mit der Zahl derer, die
+gerade laufen), **Gestoppt**, **Ausgefallen**, **Probleme** und **Deaktiviert**.
+Ein Klick filtert die Liste, ein zweiter Klick hebt den Filter wieder auf.
+**Zuschauer** und **Eingang** (die Bitrate aller laufenden Kanäle) sortieren nach
+Zuschauern bzw. Bitrate.
 
 Ist kein Stream-Server verbunden, steht das oben auf der Seite: Dann läuft kein
-Kanal, und die Liste zeigt sie als **Ausgefallen**.
+Kanal, und die Liste zeigt Live-Kanäle in Rot.
 
 ### Der Status eines Kanals
 
+Der Status ist der Modus des Kanals:
+
 | Status | Bedeutung |
 |---|---|
-| **Live** / **Auf Abruf, läuft** | Läuft, mit seinem Modus. Dahinter die Laufzeit, gegebenenfalls **Backup-Quelle** (läuft gerade über ein Backup) und z. B. „3× abgebrochen / 24 h“. |
-| **Startet…** | Der Server fährt den Kanal gerade hoch. |
-| **Ausgefallen** | Der Kanal sollte laufen und läuft nicht: Seine Quellen scheitern, während jemand schaut, ein Live-Kanal läuft nicht, kein Server kann ihn abspielen oder sein Provider ist deaktiviert. Teammitglieder sehen daneben direkt **Neu starten**, wenn das helfen kann. |
-| **Keine freie Verbindung** | Ein Live-Kanal, dessen Provider keine Verbindung mehr frei hat. Er wird erneut versucht und startet von selbst, sobald eine frei ist. |
-| **Agent des Servers aktualisieren** | Ein Live-Kanal, dessen Server einen Agenten hat, der zu alt ist, um einen Kanal am Laufen zu halten. Bis du ihn aktualisierst (**Server → Agent aktualisieren**), startet der Kanal mit seinem ersten Zuschauer. |
-| **Auf Abruf** | Er wartet auf seinen ersten Zuschauer („lief zuletzt …“ oder „noch nicht geschaut“). Ein Live-Kanal mit Uhrzeiten steht außerhalb davon auch so da. |
-| **Quelle instabil** / **Quelle ausgefallen** | Ein Kanal auf Abruf, dessen Quelle bei den Prüfungen zuletzt Probleme hatte. |
+| **Live** | Grün, solange er läuft. Dahinter die Laufzeit, gegebenenfalls **Backup-Quelle** (läuft gerade über ein Backup) und z. B. „3× abgebrochen / 24 h“. Grau, während er hochfährt, und außerhalb seiner Uhrzeiten, wenn er nur zwischen zwei Uhrzeiten Live ist. |
+| **Auf Abruf** | Er wartet auf seinen ersten Zuschauer („lief zuletzt …“ oder „noch nicht geschaut“). |
+| **Auf Abruf · Live** | Auf Abruf, und er läuft gerade, weil jemand schaut. |
 | **Gestoppt** | Im Panel gestoppt; dahinter, seit wann. Er startet nicht, auch nicht für einen Zuschauer, bis du **Starten** oder **Neu starten** drückst. |
-| **Deaktiviert** | Für alle Nutzer ausgeblendet. |
+
+Bei einem Kanal, der für alle Nutzer ausgeblendet ist, steht **Deaktiviert** neben
+dem Modus.
+
+Stimmt etwas nicht, bleibt der Modus stehen und wird rot oder gelb mit einem
+Warnzeichen; der Grund steht daneben:
+
+- **Rot:** Der Kanal sollte laufen und läuft nicht. Er zählt unter
+  **Ausgefallen**: Seine Quellen scheitern, während jemand schaut, ein Live-Kanal
+  läuft nicht, kein Server kann ihn abspielen oder sein Provider ist deaktiviert.
+  Teammitglieder sehen daneben direkt **Neu starten**, wenn das helfen kann.
+- **Gelb** (**Quelle instabil**) oder rot mit **Quelle ausgefallen**: ein Kanal
+  auf Abruf, dessen Quelle bei den Prüfungen zuletzt Probleme hatte.
 
 Fährt der Mauszeiger über den Status, siehst du den Grund, warum ein Start
 fehlschlug, pro Server.
 
 Der Status kommt aus den Meldungen der Stream-Server (alle 5 Sekunden). Läuft ein
 Kanal auf irgendeinem Server, gilt er als laufend. Editor, Filter und die Zahlen
-über der Liste nutzen denselben Status. Bei **Ausgefallen** steht der Grund
+über der Liste nutzen denselben Status. Bei einem ausgefallenen Kanal steht der Grund
 dabei; bei **Kompakte Zeilen** auf einem kleinen Bildschirm siehst du ihn, wenn
 der Mauszeiger darüber fährt:
 
@@ -99,7 +107,7 @@ der Mauszeiger darüber fährt:
 | „Sein Provider ist deaktiviert“ | Jede Quelle des Kanals gehört zu einem Provider, den du deaktiviert hast. |
 | „Er ist Live und läuft nicht“ | Der Kanal sollte ständig laufen, gerade führt ihn aber kein Server aus. |
 | „Kein Server kann ihn abspielen“ | Kein Server des Kanals kann Zuschauer annehmen (nicht verbunden, wird geleert oder Agent zu alt). |
-| „Der Agent seines Servers ist für diese Quelle zu alt (Server → Agent aktualisieren)“ | Ein Server des Kanals ist verbunden, aber sein Agent kann diese Art von Quelle noch nicht lesen (zum Beispiel MPEG-DASH). Aktualisiere ihn unter **Server → Agent aktualisieren**. |
+| „Der Agent seines Servers ist zu alt (Server → Agent aktualisieren)“ | Ein Server des Kanals ist verbunden, aber sein Agent kann diese Art von Quelle noch nicht lesen (zum Beispiel MPEG-DASH) oder keinen Live-Kanal am Laufen halten; der startet dann mit seinem ersten Zuschauer. Aktualisiere ihn unter **Server → Agent aktualisieren**. |
 
 **Zuschauer** zählt dann die Zuschauer aller Stream-Server. Die Spalte
 **Quellserver** zeigt, welcher Server die Quelle des Kanals gerade holt. Sie
@@ -427,12 +435,10 @@ Allgemein**). Das Ende darf nach Mitternacht liegen, zum Beispiel von 18:00 bis
 
 Gut zu wissen über **Live**:
 
-- Rechne diese Kanäle zu den Verbindungen, die dein Provider dir gibt. Der
-  Zuschauer eines anderen Kanals verdrängt einen Live-Kanal nicht: Sind alle
-  Verbindungen belegt, bekommt dieser Zuschauer dieselbe Antwort wie bei einem
-  ausgelasteten Provider.
-- Mehr Live-Kanäle als Verbindungen: Die überzähligen zeigen **Keine freie
-  Verbindung** und starten, sobald eine frei ist.
+- Ein Live-Kanal läuft ständig, egal welches Verbindungslimit für seinen Provider
+  eingestellt ist. Er zählt als belegt: Ist **Verbindungslimit durchsetzen** an,
+  findet ein Kanal auf Abruf desselben Providers womöglich keine freie
+  Verbindung.
 - Auf einem Server mit vielen solchen Kanälen starten sie nacheinander, nicht
   alle auf einmal. Ein Zuschauer wartet darauf nie.
 - **Auf Abruf** lässt sich nicht wählen, solange der Kanal Catch-up hat oder an
@@ -1140,7 +1146,7 @@ spielt, wird nicht angezeigt.
 **Stoppen** hält einen Kanal gestoppt, bis du **Starten** oder **Neu starten**
 drückst, auch für Zuschauer. Suche in der Liste nach **Gestoppt**.
 
-**Ein Kanal steht auf „Ausgefallen“.**
+**Der Modus eines Kanals ist rot.**
 Fahre mit der Maus über den Status: Dort steht der Grund. Prüfe die Quelle
 (**Quelle prüfen**), ersetze sie (**Quelle aus Providern ersetzen…**) oder gib
 dem Kanal ein Backup.

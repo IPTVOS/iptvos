@@ -17,10 +17,8 @@ import (
 //	POST  /api/admin/streams        {…, run_mode}
 //	PATCH /api/admin/streams/{id}   {…, run_mode}
 //	POST  /api/admin/streams/bulk          {ids, action: "run_mode", run_mode, keep_from?, keep_to?}
-//	POST  /api/admin/streams/bulk/preview  the same body → {change, unchanged, refused_count, refused, over: [{id, name, live, connections, wait}]}
+//	POST  /api/admin/streams/bulk/preview  the same body → {change, unchanged, refused_count, refused}
 //	GET   /api/admin/streams/run-states    → {states: {id: {state, reason}}}, without the idle and the stopped ones
-//
-// over: the providers with fewer connections than Live channels after the change.
 
 // runModeCode is the error key of a mode a channel cannot have ("": another error).
 func runModeCode(err error) string {
@@ -106,12 +104,7 @@ func (h *Handler) bulkRunMode(r *http.Request, ids []int64, mode string, times *
 	return res, nil
 }
 
-// runModePreview is what setting the mode would do, before it is done.
-type runModePreview struct {
-	advancedPreview
-	Over []store.RunModeProvider `json:"over"`
-}
-
+// previewRunMode is what setting the mode would do, before it is done.
 func (h *Handler) previewRunMode(w http.ResponseWriter, r *http.Request, in *bulkIn) {
 	mode, times, msg := runModeOf(in)
 	if msg != "" {
@@ -123,9 +116,8 @@ func (h *Handler) previewRunMode(w http.ResponseWriter, r *http.Request, in *bul
 		h.fail(w, r, err)
 		return
 	}
-	out := runModePreview{advancedPreview{Refused: []refusedRow{}}, []store.RunModeProvider{}}
+	out := advancedPreview{Refused: []refusedRow{}}
 	lang := i18n.LangFrom(r.Context())
-	var change []int64
 	for _, s := range rows {
 		switch err := s.Error(mode); {
 		case err != nil:
@@ -134,19 +126,10 @@ func (h *Handler) previewRunMode(w http.ResponseWriter, r *http.Request, in *bul
 				out.Refused = append(out.Refused, refusedRow{ID: s.ID, Name: s.Name, Message: h.b.T(lang, runModeCode(err))})
 			}
 		case s.Changes(mode, times):
-			change = append(change, s.ID)
+			out.Change++
 		default:
 			out.Unchanged++
 		}
-	}
-	out.Change = len(change)
-	if mode == store.RunLive && len(change) > 0 {
-		over, err := h.st.LiveOverLimit(r.Context(), change)
-		if err != nil {
-			h.fail(w, r, err)
-			return
-		}
-		out.Over = append(out.Over, over...)
 	}
 	httpx.JSON(w, http.StatusOK, out)
 }

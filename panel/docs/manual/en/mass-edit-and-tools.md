@@ -133,10 +133,8 @@ or no server would be left."
 [Live Streams](./live-streams.md), section 2), with **Live** for all day or
 between two times. The same button is in the action bar of **Live Streams**.
 
-Before you apply it the panel counts the channels that change. When a provider
-would have more Live channels than connections it says so, for example "42
-channels, 10 connections: 32 will wait". Channels that cannot take the mode are
-named with the reason: **On demand** for a channel with catch-up or one that is
+Before you apply it the panel counts the channels that change. Channels that
+cannot take the mode are named with the reason: **On demand** for a channel with catch-up or one that is
 sent to other platforms, **Live** for a **Direct stream**.
 
 ### Advanced options

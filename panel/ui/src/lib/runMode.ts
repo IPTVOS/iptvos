@@ -6,7 +6,7 @@ import type { ChannelOptions, Stream } from './types';
 export type RunMode = 'live' | 'on_demand' | 'stopped';
 export const RUN_MODES: readonly RunMode[] = ['live', 'on_demand', 'stopped'];
 /** What a channel does now, where its mode alone does not say it. */
-export type RunState = 'running' | 'starting' | 'down' | 'no_connection' | 'agent_old' | 'idle' | 'stopped';
+export type RunState = 'running' | 'starting' | 'down' | 'idle' | 'stopped';
 
 /** Live between two times of the day only. */
 export const liveTimes = (o?: Pick<ChannelOptions, 'keep_from' | 'keep_to'>) => (o?.keep_from && o.keep_to ? `${o.keep_from}–${o.keep_to}` : '');

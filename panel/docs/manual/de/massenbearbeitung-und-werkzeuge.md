@@ -138,10 +138,8 @@ es bliebe kein Server.“ dazu.
 oder zwischen zwei Uhrzeiten. Derselbe Knopf steht in der Aktionsleiste von
 **Live-Streams**.
 
-Vor dem Anwenden zählt das Panel die Kanäle, die sich ändern. Hätte ein Provider
-danach mehr Live-Kanäle als Verbindungen, steht das da, zum Beispiel „42 Kanäle,
-10 Verbindungen: 32 warten“. Kanäle, die den Modus nicht haben können, werden mit
-dem Grund genannt: **Auf Abruf** bei einem Kanal mit Catch-up oder einem, der an
+Vor dem Anwenden zählt das Panel die Kanäle, die sich ändern. Kanäle, die den
+Modus nicht haben können, werden mit dem Grund genannt: **Auf Abruf** bei einem Kanal mit Catch-up oder einem, der an
 andere Plattformen gesendet wird, **Live** bei einem **Direkten Stream**.
 
 ### Erweiterte Optionen

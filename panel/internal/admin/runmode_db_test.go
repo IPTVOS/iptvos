@@ -205,9 +205,8 @@ func TestRunMode(t *testing.T) {
 	bulk := func(more string) string {
 		return fmt.Sprintf(`{"ids":[%d,%d,%d,%d,%d,999999999],"action":"run_mode",%s}`, a, b, rec, direct, vod.ID, more)
 	}
-	var pre runModePreview
-	if code := call(h.previewBulkStreams, 0, bulk(`"run_mode":"live"`), &pre); code != http.StatusOK || pre.Change != 3 || pre.Unchanged != 0 || pre.RefusedCount != 2 ||
-		len(pre.Over) != 1 || pre.Over[0] != (store.RunModeProvider{ID: prov, Name: "Run mode test", Live: 3, Connections: 2, Wait: 1}) {
+	var pre advancedPreview
+	if code := call(h.previewBulkStreams, 0, bulk(`"run_mode":"live"`), &pre); code != http.StatusOK || pre.Change != 3 || pre.Unchanged != 0 || pre.RefusedCount != 2 {
 		t.Fatalf("preview: %d %+v", code, pre)
 	}
 	want(a, "on_demand", "", false)
@@ -237,7 +236,7 @@ func TestRunMode(t *testing.T) {
 	want(rec, "stopped", "catchup", true)
 
 	// what the channels do now: by the servers, a stop goes first
-	eng.states = map[int64]streamlink.RunState{one: {State: "no_connection"}, a: {State: "running"}, b: {State: "idle"}}
+	eng.states = map[int64]streamlink.RunState{one: {State: "down", Reason: "update_agent"}, a: {State: "running"}, b: {State: "idle"}}
 	rr := httptest.NewRecorder()
 	h.listStreams(rr, httptest.NewRequest(http.MethodGet, "/api/admin/streams", nil))
 	var list []store.Stream
@@ -247,13 +246,13 @@ func TestRunMode(t *testing.T) {
 	state := func(id int64) string {
 		return list[slices.IndexFunc(list, func(s store.Stream) bool { return s.ID == id })].RunState
 	}
-	if state(one) != "no_connection" || state(a) != "stopped" || state(vod.ID) != "" {
+	if state(one) != "down" || state(a) != "stopped" || state(vod.ID) != "" {
 		t.Fatalf("states: %q %q %q", state(one), state(a), state(vod.ID))
 	}
 	var now struct {
 		States map[string]struct{ State string } `json:"states"`
 	}
-	if code := call(h.runStates, 0, ``, &now); code != http.StatusOK || len(now.States) != 2 || now.States[strconv.FormatInt(one, 10)].State != "no_connection" {
+	if code := call(h.runStates, 0, ``, &now); code != http.StatusOK || len(now.States) != 2 || now.States[strconv.FormatInt(one, 10)].State != "down" {
 		t.Fatalf("run states: %d %+v", code, now)
 	}
 }

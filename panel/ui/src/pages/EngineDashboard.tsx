@@ -48,11 +48,9 @@ export function useProblems(enabled = true): { problems: EngineProblem[]; known:
   const stats = useStats(enabled).data;
   const runs = Object.values(useRunStates(enabled).data?.states ?? {});
   const problems = currentProblems(dash.data, health, stats?.channels);
-  // Live channels that wait for something outside them
-  for (const [state, key] of [['no_connection', 'admin.rm_dash_no_connection'], ['agent_old', 'admin.rm_dash_agent_old']] as const) {
-    const n = runs.filter((r) => r.state === state).length;
-    if (n > 0) problems.push({ level: 'warning', key, args: { n: String(n) }, link: `/channels?state=${state}` });
-  }
+  // the servers' dashboard does not know the Live channels an older agent cannot keep running
+  const old = runs.filter((r) => r.state === 'down' && r.reason === 'update_agent').length;
+  if (old > 0 && !problems.some((p) => p.key === 'admin.dash_p_down_update_agent')) problems.push({ level: 'warning', key: 'admin.rm_dash_agent_old', args: { n: String(old) }, link: '/channels?state=down' });
   return { problems, known: !!health && !!stats && !dash.isLoading };
 }
 
@@ -108,7 +106,7 @@ export function EngineHealth({ d }: { d: EngineDashboard }) {
       <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-5">
         <StatCard label={t('admin.nav_servers')} icon={<HardDrive />} accent={tile.away > 0 ? 'red' : 'blue'} to="/servers"
           value={tile.value} sub={tile.sub.map(([k, a]) => t(k, a)).join(' · ')} />
-        <StatCard label={t('admin.dash_channels')} icon={<Tv />} accent={c.down > 0 ? 'red' : 'teal'} to="/channels?state=online"
+        <StatCard label={t('admin.dash_channels')} icon={<Tv />} accent={c.down > 0 ? 'red' : 'teal'} to="/channels"
           value={c.running} sub={t('admin.dash_channels_sub', { starting: c.starting, down: c.down })} />
         <StatCard label={t('admin.dash_viewers')} icon={<Activity />} accent="blue" value={d.viewers} sub={t('admin.dash_viewers_sub')} />
         <StatCard label={t('admin.dash_traffic')} icon={<ArrowDownUp />} accent="violet"

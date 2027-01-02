@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { modeOf, withMode } from '../src/lib/runMode.ts';
-import { ISSUES, canRestartDown, channelStatus, hasQualityProblem, matchesIssue, qualityOf, viewersOf } from '../src/lib/channelStatus.ts';
+import { ISSUES, canRestartDown, channelStatus, downReason, hasQualityProblem, matchesIssue, qualityOf, viewersOf } from '../src/lib/channelStatus.ts';
 
 const ch = (x = {}) => ({ id: 7, enabled: true, stopped_at: null, stream_type: 'live', archive_days: 0, ...x });
 const on = (state, x = {}) => ({ known: true, engine: { id: 7, name: 'x', state, viewers: 0, ...x } });
@@ -39,10 +39,12 @@ test('a Live channel runs, or the state says why not', () => {
   const live = ch({ run_mode: 'live', engine_options: { keep_from: '', keep_to: '' } });
   const run = (state) => ({ known: true, run: { state } });
   assert.equal(channelStatus(live, on('running')), 'online');
-  assert.equal(channelStatus(live, run('no_connection')), 'no_connection');
-  assert.equal(channelStatus(live, run('agent_old')), 'agent_old');
-  assert.equal(channelStatus(live, { ...run('no_connection'), engine: { state: 'running' } }), 'online');
   assert.equal(channelStatus(live, run('down')), 'down');
+  assert.equal(channelStatus(live, { ...run('down'), engine: { state: 'running' } }), 'online');
+  // what the panel makes of it says more than "does not run"
+  assert.equal(downReason({ run: { state: 'down', reason: 'update_agent' }, engine: { state: 'down', reason: 'not_running' } }), 'update_agent');
+  assert.equal(downReason(on('down', { reason: 'source_failed' })), 'source_failed');
+  assert.equal(downReason({}), '');
   // no server runs it and nobody says why: not "waiting"
   assert.equal(channelStatus(live, { known: true }), 'down');
   assert.equal(channelStatus(live, { known: true, starting: true }), 'starting');
@@ -79,10 +81,10 @@ test('viewers and restart', () => {
   assert.equal(viewersOf({ engine: { viewers: 3 }, live: { viewers: 5 } }), 3);
   assert.equal(viewersOf({ live: { viewers: 5 } }), 5);
   assert.equal(viewersOf({}), 0);
-  assert.equal(canRestartDown({ reason: 'source_failed' }), true);
-  assert.equal(canRestartDown(undefined), true);
-  assert.equal(canRestartDown({ reason: 'no_server' }), false);
-  assert.equal(canRestartDown({ reason: 'provider_disabled' }), false);
+  assert.equal(canRestartDown('source_failed'), true);
+  assert.equal(canRestartDown(''), true);
+  assert.equal(canRestartDown('no_server'), false);
+  assert.equal(canRestartDown('provider_disabled'), false);
 });
 
 test('the issue filters', () => {
@@ -95,7 +97,6 @@ test('the issue filters', () => {
   assert.deepEqual(hits({ quality: { ...none, lowBitrate: true } }), ['low_bitrate']);
   assert.deepEqual(hits({ status: 'problem' }), ['any', 'failing']);
   assert.deepEqual(hits({ status: 'down', noServer: true }), ['any', 'failing', 'no_server']);
-  assert.deepEqual(hits({ status: 'no_connection' }), ['any']);
   assert.deepEqual(hits({ noEPG: true }), ['no_epg']);
   assert.equal(hasQualityProblem({ ...none, lowBitrate: true }), false);
   assert.equal(hasQualityProblem({ ...none, slow: true }), true);

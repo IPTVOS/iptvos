@@ -3951,21 +3951,19 @@
               "running",
               "starting",
               "down",
-              "no_connection",
-              "agent_old",
               "idle",
               "stopped",
               "",
               null
             ],
-            "description": "The team only (null for resellers). What the channel does now. `no_connection`: live, but its provider has no free connection; it is tried again. `agent_old`: live, but the agent of its server is too old to keep channels running. `idle`: waits for its first viewer. Empty: disabled, or no stream server has told yet."
+            "description": "The team only (null for resellers). What the channel does now. `idle`: waits for its first viewer. Empty: disabled, or no stream server has told yet."
           },
           "run_reason": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The team only (null for resellers). Why a channel that is `down` does not run, as a code (`source_failed`, `no_server`, …); else empty."
+            "description": "The team only (null for resellers). Why a channel that is `down` does not run, as a code (`source_failed`, `no_server`, `update_agent`: the agent of its server is too old, …); else empty."
           }
         }
       },

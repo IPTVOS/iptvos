@@ -56,37 +56,43 @@ always Live, because that needs it all the time.
 
 ### Summary strip
 
-At the top are counters: **Total**, **Running** (with "… watched"),
-**Starting…** (only while channels come up), **Idle** (on demand, nobody
-watches), **Down**, **No free connection** and **Update the server's agent**
-(only when there are any), **Problems**, **Stopped** (only when there are any)
-and **Disabled**. A click filters the list, a second click removes the filter.
-**Viewers** and **Ingest** (the bitrate of all running channels) sort by viewers
-or bitrate.
+At the top are counters: **Total**, **Live**, **On demand** (with how many of
+them run now), **Stopped**, **Down**, **Problems** and **Disabled**. A click
+filters the list, a second click removes the filter. **Viewers** and **Ingest**
+(the bitrate of all running channels) sort by viewers or bitrate.
 
 When no stream server is connected, the page says so at the top: no channel
-plays then, and the list shows them as **Down**.
+plays then, and the list shows Live channels in red.
 
 ### A channel's status
 
+The status is the channel's mode:
+
 | Status | Meaning |
 |---|---|
-| **Live** / **On demand, running** | Running, with its mode. After it the uptime, if it applies **backup source** (running on a backup right now) and e.g. "3× dropped / 24 h". |
-| **Starting…** | The server is bringing the channel up. |
-| **Down** | The channel should play and does not: its sources fail while someone watches, a Live channel does not run, no server can play it, or its provider is disabled. Team members see **Restart** right next to it when that can help. |
-| **No free connection** | A Live channel whose provider has no connection left. It is tried again and starts by itself as soon as one is free. |
-| **Update the server's agent** | A Live channel whose server's agent is too old to keep a channel running. Until you update it (**Servers → Update agent**) the channel starts with its first viewer. |
-| **On demand** | It waits for its first viewer ("last ran …" or "not watched yet"). A Live channel with hours reads like this outside them. |
-| **Source problems** / **Source down** | A channel on demand whose source had problems in the last checks. |
+| **Live** | Green while it runs. After it the uptime, if it applies **backup source** (running on a backup right now) and e.g. "3× dropped / 24 h". Grey while it comes up, and outside its hours when it is Live between two times. |
+| **On demand** | It waits for its first viewer ("last ran …" or "not watched yet"). |
+| **On demand · Live** | On demand, and running now because somebody watches. |
 | **Stopped** | Stopped in the panel; after it, since when. It does not start, not even for a viewer, until you press **Start** or **Restart**. |
-| **Disabled** | Hidden from every user. |
+
+A channel hidden from every user has **Disabled** beside its mode.
+
+When something is wrong, the mode stays and turns red or yellow with a warning
+sign, and the reason stands beside it:
+
+- **Red:** the channel should play and does not. It counts under **Down**: its
+  sources fail while someone watches, a Live channel does not run, no server can
+  play it, or its provider is disabled. Team members see **Restart** right next
+  to it when that can help.
+- **Yellow** (**Source problems**), or red with **Source down**: a channel on
+  demand whose source had problems in the last checks.
 
 Hover over the status to see why a start failed, per server.
 
 The status comes from the stream servers' reports (every 5 seconds). When a
 channel runs on any server, it counts as running. The editor, the filters and the
-numbers above the list use the same status. **Down** comes with its reason; with
-**Compact rows** on a small screen, hover over it:
+numbers above the list use the same status. A channel that is down comes with its
+reason; with **Compact rows** on a small screen, hover over it:
 
 | Reason | Meaning |
 |---|---|
@@ -95,7 +101,7 @@ numbers above the list use the same status. **Down** comes with its reason; with
 | "Its provider is disabled" | Every source of the channel belongs to a provider you disabled. |
 | "It is Live and does not run" | The channel should run all the time, but no server runs it right now. |
 | "No server can play it" | None of the channel's servers can take viewers (not connected, draining or agent too old). |
-| "Its server's agent is too old for this source (Servers → Update agent)" | A server of the channel is connected, but its agent cannot read this kind of source yet (for example MPEG-DASH). Update it under **Servers → Update agent**. |
+| "Its server's agent is too old (Servers → Update agent)" | A server of the channel is connected, but its agent cannot read this kind of source yet (for example MPEG-DASH), or cannot keep a Live channel running; that one then starts with its first viewer. Update it under **Servers → Update agent**. |
 
 **Viewers** then counts the viewers of all stream servers. The column **Source
 server** shows which server reads the channel's source right now. It
@@ -409,11 +415,9 @@ hours the channel is on demand.
 
 Good to know about **Live**:
 
-- Count these channels against the connections your provider gives you. A viewer
-  of another channel does not push a Live one out: when all connections are
-  taken, that viewer gets the same answer as when the provider is busy.
-- More Live channels than connections: those that do not fit say **No free
-  connection** and start as soon as one is free.
+- A Live channel runs all the time, whatever connection limit is set for its
+  provider. It counts as used: with **Enforce the connection limit** on, a channel
+  on demand of the same provider may find no connection free.
 - On a server with many such channels they start one after the other, not all at
   once. A viewer never waits for that.
 - **On demand** cannot be chosen while the channel has catch-up or is sent to
@@ -1086,7 +1090,7 @@ become radio stations by themselves. The title a station is playing is not shown
 **Stop** keeps a channel stopped until you press **Start** or **Restart**, also
 for viewers. Look for **Stopped** in the list.
 
-**A channel shows "Down".**
+**A channel's mode is red.**
 Hover over the status: the reason is there. Check the source (**Check source**),
 replace it (**Replace source from providers…**) or give the channel a backup.
 
