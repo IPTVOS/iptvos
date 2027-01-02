@@ -191,6 +191,10 @@ type Options struct {
 	// no play address takes it). "": none.
 	PanelDomain string
 
+	// ReachAlerts: the alert threshold tells the reach watch's findings. Only
+	// then a drop of the same network is not told as well (reach.go). nil: no.
+	ReachAlerts func() bool
+
 	// Events takes what goes wrong with the channels and servers (Streams ›
 	// Events, events.go); nil: none is noted.
 	Events EventSink

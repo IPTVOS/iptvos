@@ -36,7 +36,7 @@ Abschnitt 7.
 
 Kurz gesagt:
 
-> **Ereignisse sind eine Liste, die du liest. Gesendet wird nichts, bis du eine Schwelle einschaltest.**
+> **Ereignisse sind eine Liste, die du liest. Meldungen kommen von den Schwellen, und alle bis auf eine sind aus, bis du sie einschaltest.**
 
 ---
 
@@ -112,10 +112,11 @@ Provider, nicht einer deiner Server.
 
 ## 3. Alarmschwellen
 
-Der Reiter **Alarmschwellen** enthält neun Schwellen. Nach dem Update sind alle
-aus: Das Panel sendet, was es bisher gesendet hat, die Meldungen aus
-**Einstellungen › Benachrichtigungen**. Eine Schwelle, die du einschaltest, fügt
-ihre eigene Meldung hinzu.
+Der Reiter **Alarmschwellen** enthält neun Schwellen. Nach dem Update sendet das
+Panel, was es bisher gesendet hat, die Meldungen aus **Einstellungen ›
+Benachrichtigungen**, und acht Schwellen sind aus. **Ein Netz kommt nicht an** ist
+an: Sie ersetzt die frühere Meldung, dass Starts aus einem Netz fehlschlagen. Eine
+Schwelle, die du einschaltest, fügt ihre eigene Meldung hinzu.
 
 | Schwelle | Sendet, wenn | Vorgabe |
 |---|---|---|
@@ -318,8 +319,10 @@ aktiver Kanal unter **Einstellungen › Benachrichtigungen** „Kanalausfälle�
 Meldung nicht schon innerhalb von **Nicht erneut innerhalb von (Minuten)**
 gesendet wurde.
 
-**Ersetzen die Schwellen die Meldungen, die ich schon bekomme?** Nein. Sie
-kommen dazu; was vor dem Update gesendet wurde, wird wie bisher gesendet.
+**Ersetzen die Schwellen die Meldungen, die ich schon bekomme?** Nein, mit einer
+Ausnahme: **Ein Netz kommt nicht an** ersetzt die Meldung, dass Starts aus einem
+Netz fehlschlagen. Die anderen kommen dazu; was vor dem Update gesendet wurde,
+wird wie bisher gesendet.
 
 **Das Log eines Servers ist leer.** Sein Agent ist gerade neu gestartet, oder
 der Server ist nicht verbunden.

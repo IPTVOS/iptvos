@@ -184,7 +184,11 @@ func (h *Handler) getAlertRules(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) putAlertRules(w http.ResponseWriter, r *http.Request) {
-	var in events.Rules
+	in, err := h.AlertRules(r.Context()) // what the request leaves out stays as it is
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	if err := decode(w, r, &in); err != nil {
 		h.badRequest(w, r, "invalid JSON")
 		return

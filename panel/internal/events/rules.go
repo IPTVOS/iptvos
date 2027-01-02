@@ -17,8 +17,9 @@ import (
 
 // Alert thresholds (Streams › Events › Alert thresholds): when something that
 // lasts becomes an alert, and which of the panel's notification channels
-// gets it. Every threshold is off until the operator switches it on: what
-// the panel sent before stays as it was.
+// gets it. Every threshold but one is off until the operator switches it on:
+// what the panel sent before stays as it was. Reach is on, because the panel
+// sent a message of failed starts before there was a threshold for it.
 
 // Rule is one threshold.
 type Rule struct {
@@ -52,7 +53,8 @@ type Rules struct {
 	AgainMinutes int `json:"again_minutes"`
 }
 
-// DefaultRules: everything off, with numbers that make sense once it is on.
+// DefaultRules: everything off but Reach, with numbers that make sense once
+// it is on.
 func DefaultRules() Rules {
 	return Rules{
 		ChannelDown:  Rule{Value: 5},
@@ -61,6 +63,7 @@ func DefaultRules() Rules {
 		ServerDisk: Rule{Value: 90, Minutes: 5}, ServerTraffic: Rule{Value: 90, Minutes: 10},
 		ProviderConns: Rule{Value: 90, Minutes: 5},
 		CertExpiry:    Rule{Value: 14},
+		Reach:         Rule{On: true},
 		Resolved:      true, AgainMinutes: 60,
 	}
 }

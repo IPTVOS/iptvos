@@ -595,7 +595,11 @@ func run() error {
 		ASN:              geoASN(geo), // the reach watch's networks (#193)
 		GeoReady:         func() (bool, bool) { return geo.Ready(), geo.ASNReady() },
 		Events:           eventLog, // Streams › Events
-		Suspended:        func(owner int64) bool { return auth.SuspendedOwner != nil && auth.SuspendedOwner(owner) }}, cfg.PublicURL)
+		ReachAlerts: func() bool {
+			rules, err := adm.AlertRules(ctx)
+			return err == nil && rules.Reach.On
+		},
+		Suspended: func(owner int64) bool { return auth.SuspendedOwner != nil && auth.SuspendedOwner(owner) }}, cfg.PublicURL)
 	engineOff := "" // why its API answers 404: Servers says what is missing (#170)
 	if err != nil {
 		base.Warn("the stream engine is off", "err", err)
@@ -609,7 +613,7 @@ func run() error {
 		// tracks, start / stop / restart, start history, stream health,
 		// statistics and the lines' connection counts from the servers' reports
 		adm.SetStreamEngine(engine2)
-		// The alert thresholds (Streams › Events): all off until the operator switches one on.
+		// The alert thresholds (Streams › Events): off until the operator switches one on, but for the networks that do not arrive.
 		thresholds := &events.Watcher{Notify: alerts, Rules: func() (events.Rules, error) { return adm.AlertRules(ctx) },
 			Past: func(ctx context.Context) ([]store.OpsIncident, error) {
 				return st.OpsIncidentsWith(ctx, events.IncidentPrefix, events.PastSince(time.Now()))

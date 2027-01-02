@@ -565,7 +565,7 @@ func (e *Engine) reachConf(ctx context.Context) (ReachSettings, error) {
 // reachCheck judges once a minute (outside e.mu): the arrivals
 // (reachfinding.go), then the drops. A drop's incident stays open while it
 // lasts and resolves 30 minutes after the last; a drop of a network that is a
-// finding already is not told twice.
+// finding already is not told twice, as long as the findings are told at all.
 func (e *Engine) reachCheck(ctx context.Context, now time.Time) {
 	r := &e.reach
 	cur := now.Unix() / 60
@@ -590,16 +590,21 @@ func (e *Engine) reachCheck(ctx context.Context, now time.Time) {
 		f    ReachFinding
 		name string
 	}
-	var found []named
+	var found, told []named
 	r.mu.Lock()
 	for id, s := range r.srv {
 		for _, f := range reachFind(id, s, cur, conf) {
-			if !r.finds.covers(f) {
-				found = append(found, named{f, s.names[f.Group]})
+			if x := (named{f, s.names[f.Group]}); r.finds.covers(f) {
+				told = append(told, x)
+			} else {
+				found = append(found, x)
 			}
 		}
 	}
 	r.mu.Unlock()
+	if len(told) > 0 && (e.o.ReachAlerts == nil || !e.o.ReachAlerts()) {
+		found = append(found, told...)
+	}
 	if len(found) == 0 {
 		return
 	}

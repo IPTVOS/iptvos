@@ -34,7 +34,7 @@ are tabs of **Maintenance** (under **Settings**). Who sees what: section 7.
 
 In short:
 
-> **Events are a list you read. Nothing is sent until you switch on a threshold.**
+> **Events are a list you read. Messages come from the thresholds, and all but one are off until you switch them on.**
 
 ---
 
@@ -106,9 +106,11 @@ are on every server, so the cause is the provider, not a server of yours.
 
 ## 3. Alert thresholds
 
-The tab **Alert thresholds** holds nine thresholds. All of them are off after
-the update: the panel sends what it sent before, the alerts of **Settings ›
-Notifications**. A threshold you switch on adds its own alert.
+The tab **Alert thresholds** holds nine thresholds. After the update the panel
+sends what it sent before, the alerts of **Settings › Notifications**, and eight
+thresholds are off. **A network does not arrive** is on: it replaces the earlier
+message that starts from a network failed. A threshold you switch on adds its
+own alert.
 
 | Threshold | Sends when | Default |
 |---|---|---|
@@ -120,7 +122,7 @@ Notifications**. A threshold you switch on adds its own alert.
 | **Disk** | a server's fullest disk is this full | 90 percent, for 5 minutes |
 | **Traffic** | a server's network card is this busy, measured against its speed | 90 percent, for 10 minutes |
 | **Certificate running out** | a certificate a stream server serves is valid for no more than this many days | 14 days |
-| **A network does not arrive** | **Monitor › Reach** finds that the viewers of a network no longer arrive at a server while the others do (chapter [Servers](./servers.md), section 11) | as set under **Settings › Streaming › Reach watch** |
+| **A network does not arrive** | **Monitor › Reach** finds that the viewers of a network no longer arrive at a server while others do (chapter [Servers](./servers.md), section 11) | as set under **Settings › Streaming › Reach watch** |
 
 Each threshold has a switch, its number, where it applies **For minutes**, and
 **Sent to**. Leave **Sent to** empty to send it to every notification channel
@@ -300,8 +302,10 @@ under **Settings › Notifications** takes "Channel failures" or "Server
 problems", that you are not in the **Quiet hours**, and that the same alert was
 not already sent within **Not again within (minutes)**.
 
-**Do the thresholds replace the alerts I already get?** No. They come in
-addition; what was sent before the update is sent as before.
+**Do the thresholds replace the alerts I already get?** No, with one exception:
+**A network does not arrive** replaces the message that starts from a network
+failed. The others come in addition; what was sent before the update is sent as
+before.
 
 **The log of a server is empty.** Its agent restarted a moment ago, or the
 server is not connected.

@@ -224,13 +224,11 @@ type reachOver struct {
 	why string
 }
 
-// covers: a drop of viewers is part of a finding that is open already.
+// covers: a drop of a network's viewers is an open finding already. A drop of
+// a country is not: a finding is one network of it.
 func (x *reachFinds) covers(f ReachFinding) bool {
 	for k := range x.open {
-		if k.lb != f.Server {
-			continue
-		}
-		if g := groupKeys(k.net.cc, strconv.FormatInt(k.net.asn, 10)); slices.Contains(g[1:], f.Group) {
+		if k.lb == f.Server && f.Group == "a:"+strconv.FormatInt(k.net.asn, 10) {
 			return true
 		}
 	}

@@ -6,12 +6,20 @@ import (
 )
 
 // A network that does not arrive at a server: one message per finding, and
-// its end as the facts show it.
+// its end as the facts show it. It is on until somebody switches it off: the
+// message it replaces was sent without a threshold.
 func TestReachRule(t *testing.T) {
 	r := DefaultRules()
 	x := ReachFinding{Whose: "4/64500/ES", Server: "edge", Network: "Example Net (ES)", Gone: true, Since: t0.Add(-5 * time.Minute), Lines: 41}
 	const key = "/rule:reach:4/64500/ES"
 	f := Facts{Now: t0, ReachRead: true, Reach: []ReachFinding{x}}
+	expect(t, "nothing changed", walk(&Watcher{}, r, &f, time.Hour), "notify.rule_reach"+key+" ")
+	stored := ParseRules(`{"channel_down":{"on":true,"value":3}}`) // saved before there was this threshold
+	if !stored.Reach.On || !stored.ChannelDown.On {
+		t.Fatalf("stored rules without it: %+v", stored)
+	}
+	r = ParseRules(`{"reach":{"on":false}}`)
+	f.Now = t0
 	expect(t, "off", walk(&Watcher{}, r, &f, time.Hour), "")
 
 	r.Reach.On, r.Reach.Only = true, []int{7}

@@ -1,8 +1,11 @@
 package streamlink
 
 import (
+	"context"
 	"fmt"
+	"slices"
 	"testing"
+	"time"
 )
 
 // series builds a server's minutes [cur-75, cur) from the viewers by group
@@ -158,6 +161,45 @@ func TestReachSettingsValid(t *testing.T) {
 	} {
 		if c.valid() {
 			t.Errorf("%+v valid", c)
+		}
+	}
+}
+
+// A network's drop is left out only while its finding is told by the alert
+// threshold; its country's never is: other networks are in it.
+func TestReachDropAndFinding(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	cur := now.Unix() / 60
+	drop := func(m int64) map[string]float64 {
+		v := map[string]float64{"c:ES": 120, "c:DE": 600, "a:64500": 60, "a:64501": 60, "a:64502": 600}
+		if m >= cur-reachRecent {
+			v["c:ES"], v["a:64500"], v["a:64501"] = 0, 0, 0
+		}
+		return v
+	}
+	for _, c := range []struct {
+		name   string
+		alerts func() bool
+		want   []string
+	}{
+		{"the findings are told", func() bool { return true }, []string{"AS64501", "ES"}},
+		{"the threshold is off", func() bool { return false }, []string{"AS64500", "AS64501", "ES"}},
+		{"nobody tells them", nil, []string{"AS64500", "AS64501", "ES"}},
+	} {
+		e, log := pickRig(t), &alarms{}
+		e.o.Notify, e.o.ReachAlerts = log, c.alerts
+		r, conf := &e.reach, DefaultReach
+		r.conf, r.srv = &conf, map[uint32]*reachSrv{1: series(cur, drop)}
+		k := reachPairKey{1, netKey{64500, "ES"}}
+		r.finds = reachFinds{loaded: true, open: map[reachPairKey]*reachOpen{k: {id: 1, key: k, state: ReachGone, checking: true, lastStart: now, lastFresh: now}}}
+		e.reachCheck(context.Background(), now)
+		var got []string
+		for _, ev := range log.evs {
+			got = append(got, ev.Args["who"])
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: told of %q, want %q", c.name, got, c.want)
 		}
 	}
 }

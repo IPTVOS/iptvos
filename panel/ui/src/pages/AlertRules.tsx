@@ -9,7 +9,8 @@ import { Alert, Card, CardBody, CardGrid, CardHeader, Field, FormBar, Input, Mul
 
 // Streams › Events › Alert thresholds (internal/events/rules.go): when
 // something that lasts becomes an alert, and which notification channels get
-// it. Everything is off until it is switched on here.
+// it. Off until it is switched on here, but for the networks that do not
+// arrive: the panel told of these before there was a threshold.
 
 interface Rule { on: boolean; value: number; minutes: number; channels: number[] | null }
 type RuleKey = 'channel_down' | 'provider_down' | 'server_cpu' | 'server_memory' | 'server_disk' | 'server_traffic' | 'provider_conns' | 'cert_expiry' | 'reach';
