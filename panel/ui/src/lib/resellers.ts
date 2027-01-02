@@ -66,6 +66,8 @@ export interface AccountPermissions {
   groups: Named[];
   /** the packages the caller may hand on */
   packages: Named[];
+  /** the add-ons it may hand on, with the same permission */
+  addons?: Named[];
 }
 
 /** A package the account may sell (GET …/prices). */
@@ -81,7 +83,7 @@ export interface PriceRow {
   /** the price set for the account (null: the package's credits) */
   credits: number | null;
 }
-export interface AccountPrices { prices: Record<string, number>; packages: PriceRow[]; can_edit: boolean }
+export interface AccountPrices { prices: Record<string, number>; packages: PriceRow[]; addon_prices: Record<string, number>; addons: PriceRow[]; can_edit: boolean }
 
 export const useResellerGroups = (enabled = true) =>
   useQuery({ queryKey: ['reseller-groups'], queryFn: () => api<ResellerGroup[]>('GET', '/api/admin/reseller-groups'), enabled });
@@ -119,9 +121,9 @@ export const useAccountPrices = (id: number) =>
 export function useSaveAccountRights(id: number) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ rights, prices }: { rights?: { group_id?: number; override?: Partial<PermissionValues> }; prices?: Record<string, number> }) => {
+    mutationFn: async ({ rights, prices, addon_prices }: { rights?: { group_id?: number; override?: Partial<PermissionValues> }; prices?: Record<string, number>; addon_prices?: Record<string, number> }) => {
       if (rights) await api('PUT', `/api/admin/accounts/${id}/permissions`, rights);
-      if (prices) await api('PUT', `/api/admin/accounts/${id}/prices`, { prices });
+      if (prices) await api('PUT', `/api/admin/accounts/${id}/prices`, { prices, addon_prices: addon_prices ?? {} });
     },
     onSettled: () => Promise.all(['account-permissions', 'account-prices', 'accounts', 'reseller-groups'].map((k) => qc.invalidateQueries({ queryKey: [k] }))),
   });

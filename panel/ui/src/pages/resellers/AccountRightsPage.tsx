@@ -52,10 +52,12 @@ export function AccountRightsPage() {
   const savedOverride = d?.override ?? {};
   const cur = override ?? savedOverride;
   const group = groupId ?? d?.group_id ?? 0;
-  const savedPrices = Object.fromEntries((prices.data?.packages ?? []).map((p) => [p.id, p.credits == null ? '' : String(p.credits)]));
+  // packages, then the add-ons (the API keeps them apart)
+  const priceRows = useMemo(() => [...(prices.data?.packages ?? []), ...(prices.data?.addons ?? []).map((p) => ({ ...p, addon: true }))], [prices.data]);
+  const savedPrices = Object.fromEntries(priceRows.map((p) => [p.id, p.credits == null ? '' : String(p.credits)]));
   const pt = priceText ?? savedPrices;
   const rightsDirty = !!d && (group !== (d.group_id ?? 0) || JSON.stringify(sortKeys(cur)) !== JSON.stringify(sortKeys(savedOverride)));
-  const pricesDirty = (prices.data?.packages ?? []).some((p) => (pt[p.id] ?? '') !== savedPrices[p.id]);
+  const pricesDirty = priceRows.some((p) => (pt[p.id] ?? '') !== savedPrices[p.id]);
   const dirty = rightsDirty || pricesDirty;
   useLeaveGuard(dirty);
 
@@ -73,9 +75,11 @@ export function AccountRightsPage() {
     if (rightsDirty) body.rights = { ...(group !== (d.group_id ?? 0) ? { group_id: group } : {}), override: cur };
     if (pricesDirty) {
       const out: Record<string, number> = {};
-      for (const p of prices.data!.packages) if ((pt[p.id] ?? '') !== '') out[String(p.id)] = parseCredits(pt[p.id]) ?? NaN;
-      if (Object.values(out).some((v) => Number.isNaN(v) || v < MIN_CREDITS)) { setError(t('admin.ap_price_min')); return; }
+      const addons: Record<string, number> = {};
+      for (const p of priceRows) if ((pt[p.id] ?? '') !== '') (p.addon ? addons : out)[String(p.id)] = parseCredits(pt[p.id]) ?? NaN;
+      if ([...Object.values(out), ...Object.values(addons)].some((v) => Number.isNaN(v) || v < MIN_CREDITS)) { setError(t('admin.ap_price_min')); return; }
       body.prices = out;
+      body.addon_prices = addons;
     }
     try {
       await save.mutateAsync(body);
@@ -117,7 +121,7 @@ export function AccountRightsPage() {
             ))}
           </CardBody>
         </Card>
-        <PricesCard rows={prices.data.packages} name={account.username} parentName={parentName} canEdit={canEdit} text={pt}
+        <PricesCard rows={priceRows} name={account.username} parentName={parentName} canEdit={canEdit} text={pt}
           onChange={(pid, v) => setPriceText({ ...pt, [pid]: v })} />
       </div>
       {canEdit && <FormBar dirty={dirty} onDiscard={discard} onCancel={() => nav(listPath)} saving={save.isPending} disabled={!dirty} />}
@@ -152,7 +156,8 @@ function PermissionRow({ k, d, cur, canEdit, parentName, changedGroup, onChange 
   onChange: (next: Partial<PermissionValues>) => void;
 }) {
   const { t } = useI18n();
-  const ctx = { groups: d.groups, packages: d.packages };
+  const packages = [...d.packages, ...(d.addons ?? [])];
+  const ctx = { groups: d.groups, packages };
   const groupValue = groupPermissions(d.group_permissions)[k];
   const own = k in cur;
   const value = (own ? cur[k] : groupValue) as PermissionValues[typeof k];
@@ -175,7 +180,7 @@ function PermissionRow({ k, d, cur, canEdit, parentName, changedGroup, onChange 
           <Segmented<'group' | 'own'> value={own ? 'own' : 'group'} onChange={set} size="sm"
             options={[{ value: 'group', label: t('admin.ap_from_group') }, { value: 'own', label: t('admin.ap_own') }]} />
         </div>
-        {own && <div><PermissionInput k={k} value={value} onChange={(v) => onChange({ ...cur, [k]: v })} groups={d.groups} packages={d.packages} /></div>}
+        {own && <div><PermissionInput k={k} value={value} onChange={(v) => onChange({ ...cur, [k]: v })} groups={d.groups} packages={packages} /></div>}
       </> : (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <Badge>{own ? t('admin.ap_own') : t('admin.ap_from_group')}</Badge>

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
+	"github.com/IPTVOS/iptvos/panel/internal/credit"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
@@ -115,4 +117,98 @@ func TestAddonsOverV1(t *testing.T) {
 	e.fails(call{method: "POST", path: path + "/addons", key: other, body: add.body}, 404, "not_found")
 	// a key that only reads changes nothing
 	e.fails(call{method: "POST", path: path + "/addons", key: e.key(shop, []string{"lines:read"}), body: add.body}, 403, "scope_missing")
+}
+
+// TestAddonsForClientsOfBefore: a billing system that knows only packages
+// keeps working. Its renewal, which names no add-ons, renews the line alone
+// when the credits do not cover a gift of the team too; add-ons are never
+// among the package prices, and writing those leaves the add-on prices.
+func TestAddonsForClientsOfBefore(t *testing.T) {
+	e, _ := setupLines(t)
+	team := e.account("before-team", "owner", nil, 0)
+	tk := e.key(team, adminauth.AllScopes)
+	shop := e.account("before", store.RoleReseller, nil, 20)
+	k := e.key(shop, whmcs)
+	home := e.pkg("Home before", 30, 10, 1, false, true)
+	var base int
+	if err := e.pool.QueryRow(e.ctx, `INSERT INTO bouquets (name) VALUES ('Home before channels') ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id`).Scan(&base); err != nil {
+		t.Fatal(err)
+	}
+	e.pkgBouquet(home, base)
+	sports := e.addon("Sports before", 6)
+
+	line := e.ok(call{method: "POST", path: "/api/v1/lines", key: k, body: fmt.Sprintf(`{"package_id":%d}`, home)}, 201)
+	path := fmt.Sprintf("/api/v1/lines/%d", lineID(line))
+	// the team puts the add-on on the line: nobody pays
+	e.ok(call{method: "POST", path: path + "/addons", key: tk, body: fmt.Sprintf(`{"addon_ids":[%d]}`, sports)}, 200)
+	if c := e.credits(shop.ID); c != 10 {
+		t.Fatalf("credits %v, want 10", c)
+	}
+	// 10 credits: the line, not the add-on too. Naming it changes nothing …
+	e.fails(call{method: "POST", path: path + "/renew", key: k, body: fmt.Sprintf(`{"addon_ids":[%d]}`, sports)}, 409, "insufficient_credits")
+	// … naming none renews the line
+	r := e.ok(call{method: "POST", path: path + "/renew", key: k}, 200)
+	ended, _ := r["addons_ended"].([]any)
+	if r["charged"] != 10.0 || r["addons_charged"] != 0.0 || r["charged_total"] != 10.0 || len(ended) != 1 || ended[0].(map[string]any)["reason"] != "credits" {
+		t.Fatalf("renew with credits for the line only: %v %v %v %v", r["charged"], r["addons_charged"], r["charged_total"], r["addons_ended"])
+	}
+	if c := e.credits(shop.ID); c != 0 {
+		t.Fatalf("credits %v, want 0", c)
+	}
+
+	// prices: add-ons under a key of their own
+	prices := fmt.Sprintf("/api/v1/resellers/%d/prices", shop.ID)
+	got := e.ok(call{method: "GET", path: prices, key: tk}, 200)
+	for _, p := range got["prices"].([]any) {
+		if int(p.(map[string]any)["package_id"].(float64)) == sports {
+			t.Fatal("an add-on among the package prices")
+		}
+	}
+	found := false
+	for _, p := range got["addon_prices"].([]any) {
+		if m := p.(map[string]any); int(m["addon_id"].(float64)) == sports {
+			found = m["list_credits"] == 6.0 && m["credits"] == nil
+		}
+	}
+	if !found {
+		t.Fatalf("addon_prices: %v", got["addon_prices"])
+	}
+	e.ok(call{method: "PUT", path: prices, key: tk, body: fmt.Sprintf(`{"prices":[{"package_id":%d,"credits":8}],"addon_prices":[{"addon_id":%d,"credits":4}]}`, home, sports)}, 200)
+	// a client that knows only packages writes its prices: the add-on's stays
+	e.ok(call{method: "PUT", path: prices, key: tk, body: `{"prices":[]}`}, 200)
+	own, err := e.st.ResellerPrices(e.ctx, shop.ID)
+	if err != nil || len(own) != 1 || own[sports] != credit.Whole(4) {
+		t.Fatalf("prices after a write without addon_prices: %v %v", own, err)
+	}
+	// each under its own key only
+	e.fails(call{method: "PUT", path: prices, key: tk, body: fmt.Sprintf(`{"prices":[{"package_id":%d,"credits":8}]}`, sports)}, 400, "bad_request")
+	e.fails(call{method: "PUT", path: prices, key: tk, body: fmt.Sprintf(`{"prices":[],"addon_prices":[{"addon_id":%d,"credits":8}]}`, home)}, 400, "bad_request")
+	if own, _ := e.st.ResellerPrices(e.ctx, shop.ID); len(own) != 1 || own[sports] != credit.Whole(4) {
+		t.Fatalf("a refused write changed the prices: %v", own)
+	}
+	e.ok(call{method: "PUT", path: prices, key: tk, body: `{"prices":[],"addon_prices":[]}`}, 200)
+	if own, _ := e.st.ResellerPrices(e.ctx, shop.ID); len(own) != 0 {
+		t.Fatalf("prices after both were cleared: %v", own)
+	}
+}
+
+// TestCatalogOfAnAddon: a reseller that may sell an add-on sees its channels.
+func TestCatalogOfAnAddon(t *testing.T) {
+	e, _ := setupCatalog(t)
+	c := e.content()
+	shop := e.account("addon-catalog", store.RoleReseller, nil, 0)
+	k := e.key(shop, adminauth.AllScopes)
+	p := e.pkg("Catalog base", 30, 1, 1, false, true)
+	e.pkgBouquet(p, c.bq["a"])
+	if got := names(t, e.ok(call{method: "GET", path: "/api/v1/channels", key: k}, 200), "channels", "name"); len(got) != 1 || got[0] != "Channel a" {
+		t.Fatalf("without the add-on: %v", got)
+	}
+	var addon int
+	if err := e.pool.QueryRow(e.ctx, `INSERT INTO packages (name, duration_days, credits, enabled, is_addon) VALUES ('Catalog add-on', 30, 10, true, true) RETURNING id`).Scan(&addon); err != nil {
+		t.Fatal(err)
+	}
+	e.pkgBouquet(addon, c.bq["b"])
+	if got := names(t, e.ok(call{method: "GET", path: "/api/v1/channels", key: k}, 200), "channels", "name"); len(got) != 2 || got[0] != "Channel a" || got[1] != "Channel b" {
+		t.Fatalf("with the add-on: %v", got)
+	}
 }

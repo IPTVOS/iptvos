@@ -3,6 +3,7 @@ package adminauth
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -387,15 +388,17 @@ func (s *Service) rightsBody(r *http.Request, a *store.Admin) (map[string]any, e
 			ps = append(ps, named{ID: pk.ID, Name: pk.Name})
 		}
 	}
-	// add-ons are handed on with the same permission, after the packages
+	// add-ons are handed on with the same permission; they are listed on
+	// their own, so that nobody takes one for a package
 	addons, err := s.st.AddonsFor(ctx, p.Admin, s.TrialDefaults())
 	if err != nil {
 		return nil, err
 	}
+	as := []named{}
 	for _, pk := range addons {
-		ps = append(ps, named{ID: pk.ID, Name: pk.Name, Addon: true})
+		as = append(as, named{ID: pk.ID, Name: pk.Name, Addon: true})
 	}
-	body["groups"], body["packages"] = gs, ps
+	body["groups"], body["packages"], body["addons"] = gs, ps, as
 	// own: what its group and override give it before the account above caps
 	// them (the form marks what the account above limits)
 	chain, err := s.st.RightsChain(ctx, a.ID)
@@ -683,12 +686,16 @@ func (s *Service) accountPrices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pkgs, all = append(pkgs, addons...), append(all, allAddons...)
+	isAddon := map[int]bool{}
+	for _, p := range allAddons {
+		isAddon[p.ID] = true
+	}
 	list := map[int]store.Package{}
 	for _, p := range all {
 		list[p.ID] = p
 	}
 	caller := PrincipalFrom(ctx)
-	rows := []priceRow{}
+	rows, addonRows := []priceRow{}, []priceRow{}
 	for _, p := range pkgs {
 		if p.IsTrial {
 			continue
@@ -707,9 +714,23 @@ func (s *Service) accountPrices(w http.ResponseWriter, r *http.Request) {
 		if caller.ID() == a.ID { // its own prices: what it pays, nothing of the accounts above
 			row.ListCredits, row.ParentPrice = p.Credits, p.Credits
 		}
-		rows = append(rows, row)
+		if p.IsAddon {
+			addonRows = append(addonRows, row)
+		} else {
+			rows = append(rows, row)
+		}
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"prices": prices, "packages": rows, "can_edit": canManage(caller, a) && caller.Role != "viewer"})
+	// add-ons under keys of their own: a client that knows only packages
+	// neither takes one for a package nor clears its price
+	addonPrices := map[int]credit.Amount{}
+	for id, c := range prices {
+		if isAddon[id] {
+			addonPrices[id] = c
+			delete(prices, id)
+		}
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"prices": prices, "packages": rows, "addon_prices": addonPrices, "addons": addonRows,
+		"can_edit": canManage(caller, a) && caller.Role != "viewer"})
 }
 
 func (s *Service) setAccountPrices(w http.ResponseWriter, r *http.Request) {
@@ -719,13 +740,30 @@ func (s *Service) setAccountPrices(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Prices map[int]credit.Amount `json:"prices"` // package id → credits (at least 0.1); a package left out costs its own credits
+		// AddonPrices: the same for add-ons, a month. Absent: they stay as they are.
+		AddonPrices *map[int]credit.Amount `json:"addon_prices"`
 	}
 	if !decode(w, r, &in) {
 		s.fail(w, r, http.StatusBadRequest, "error.bad_request", "detail", "invalid JSON")
 		return
 	}
-	ids := make([]int, 0, len(in.Prices))
-	for id, c := range in.Prices {
+	all := maps.Clone(in.Prices)
+	if all == nil {
+		all = map[int]credit.Amount{}
+	}
+	var addonPrices map[int]credit.Amount
+	if in.AddonPrices != nil {
+		addonPrices = map[int]credit.Amount{}
+		for id, c := range *in.AddonPrices {
+			if _, dup := all[id]; dup {
+				s.fail(w, r, http.StatusBadRequest, "error.bad_request", "detail", "an id is in prices and in addon_prices")
+				return
+			}
+			all[id], addonPrices[id] = c, c
+		}
+	}
+	ids := make([]int, 0, len(all))
+	for id, c := range all {
 		if c < credit.Min {
 			// a price for an account below is at least 0.1 credit (the owner's decision of 19 Dec 2026)
 			s.fail(w, r, http.StatusBadRequest, "error.price_min_credit")
@@ -749,7 +787,11 @@ func (s *Service) setAccountPrices(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.st.SetResellerPrices(r.Context(), a.ID, in.Prices); err != nil {
+	if err := s.st.SetPricesByKind(r.Context(), a.ID, in.Prices, addonPrices); err != nil {
+		if errors.Is(err, store.ErrInvalidRef) {
+			s.fail(w, r, http.StatusBadRequest, "error.bad_request", "detail", "prices takes packages, addon_prices takes add-ons")
+			return
+		}
 		s.internal(w, r, err)
 		return
 	}
@@ -757,5 +799,9 @@ func (s *Service) setAccountPrices(w http.ResponseWriter, r *http.Request) {
 	if in.Prices == nil {
 		in.Prices = map[int]credit.Amount{}
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"prices": in.Prices})
+	out := map[string]any{"prices": in.Prices}
+	if addonPrices != nil {
+		out["addon_prices"] = addonPrices
+	}
+	httpx.JSON(w, http.StatusOK, out)
 }

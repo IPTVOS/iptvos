@@ -542,7 +542,7 @@
       "post": {
         "operationId": "renewLine",
         "summary": "Renew a line",
-        "description": "Adds the package's days to the expiry (counted from now when it passed) and charges the account's price of the package, in one transaction: 409 `insufficient_credits` changes nothing. A bigger package applies at once, so a line that still has time left also pays the package difference for that time, worked out like `change-package`; `charged` is the whole price. A smaller package applies at once too and refunds nothing. A line without an expiry is not renewed: 409 `line_never_expires`. Without `package_id` the line's own package. Send the Idempotency-Key: a retried renew must not charge twice. Resellers cannot renew with a trial package; a trial line is converted by renewing it with a paid package. A package the reseller may not sell: 403 `package_not_allowed`. The line's add-ons are renewed with it for the same time (a month of the package: the add-on's price for a month; other terms by their days) and charged in the same transaction: `addons_charged`, on top of `charged`. To renew without them, or with some, send `addon_ids`; too few credits for the line and its add-ons together change nothing.",
+        "description": "Adds the package's days to the expiry (counted from now when it passed) and charges the account's price of the package, in one transaction: 409 `insufficient_credits` changes nothing. A bigger package applies at once, so a line that still has time left also pays the package difference for that time, worked out like `change-package`; `charged` is the whole price of the package (period and difference). A smaller package applies at once too and refunds nothing. A line without an expiry is not renewed: 409 `line_never_expires`. Without `package_id` the line's own package. Send the Idempotency-Key: a retried renew must not charge twice. Resellers cannot renew with a trial package; a trial line is converted by renewing it with a paid package. A package the reseller may not sell: 403 `package_not_allowed`. The line's add-ons are renewed with it for the same time (a month of the package: the add-on's price for a month; other terms by their days) and charged in the same transaction: `addons_charged`, on top of `charged`; `charged_total` is the sum of both, what the renewal took from the balance. To renew without them, or with some, send `addon_ids`: then too few credits for the line and the add-ons named change nothing. Without `addon_ids` a balance that covers the line but not its add-ons too renews the line alone: the add-ons end with the end the line had (`addons_ended`, `reason` `credits`), so a client that does not know add-ons keeps renewing. An add-on that was left out of an earlier renewal is renewed again only when `addon_ids` names it.",
         "x-scope": "lines:write",
         "parameters": [
           {
@@ -565,7 +565,7 @@
                     "items": {
                       "type": "integer"
                     },
-                    "description": "The add-ons of the line to renew with it. Left out: all it has. []: none. One that is not renewed ends with the end the line has now."
+                    "description": "The add-ons of the line to renew with it. Left out: all it has to its end, if the credits cover them (see above). []: none. One that is not renewed ends with the end the line has now."
                   }
                 }
               },
@@ -651,7 +651,7 @@
                     "items": {
                       "type": "integer"
                     },
-                    "description": "The add-ons of the line to renew with it. Left out: all it has. []: none. One that is not renewed ends with the end the line has now."
+                    "description": "The add-ons of the line to renew with it. Left out: all it has to its end, if the credits cover them (see above). []: none. One that is not renewed ends with the end the line has now."
                   }
                 }
               },
@@ -1625,7 +1625,7 @@
       "get": {
         "operationId": "getResellerPrices",
         "summary": "Reseller prices",
-        "description": "What the account pays per package it may sell.",
+        "description": "What the account pays per package it may sell, and, in `addon_prices`, per add-on for a month.",
         "x-scope": "account:read",
         "responses": {
           "200": {
@@ -1656,7 +1656,7 @@
       "put": {
         "operationId": "setResellerPrices",
         "summary": "Set reseller prices",
-        "description": "Replaces the account's prices: a package left out costs its own credits again (`list_credits`). A price is at least 0.1 credit (`price_too_low`); one below what the caller pays is allowed.",
+        "description": "Replaces the account's prices: a package left out costs its own credits again (`list_credits`). A price is at least 0.1 credit (`price_too_low`); one below what the caller pays is allowed. `addon_prices` replaces the prices of the add-ons in the same way; without it they stay as they are, so a client that knows only packages changes none of them. An add-on in `prices` or a package in `addon_prices`: 400 `bad_request`.",
         "x-scope": "account:admin",
         "parameters": [
           {
@@ -1688,6 +1688,26 @@
                         "credits": {
                           "type": "number",
                           "description": "One decimal place (2.5)."
+                        }
+                      }
+                    }
+                  },
+                  "addon_prices": {
+                    "type": "array",
+                    "description": "Left out: the add-on prices stay. []: all of them are cleared.",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "addon_id",
+                        "credits"
+                      ],
+                      "properties": {
+                        "addon_id": {
+                          "type": "integer"
+                        },
+                        "credits": {
+                          "type": "number",
+                          "description": "For a month. One decimal place (2.5)."
                         }
                       }
                     }
@@ -2896,6 +2916,10 @@
                 "type": "number",
                 "description": "Credits charged for the add-ons renewed with the line, on top of `charged`."
               },
+              "charged_total": {
+                "type": "number",
+                "description": "`charged` + `addons_charged`: all the renewal took from the balance."
+              },
               "addons": {
                 "type": "array",
                 "items": {
@@ -3574,10 +3598,43 @@
                     "null"
                   ],
                   "description": "The price set for this account; null: it pays list_credits."
+                }
+              }
+            }
+          },
+          "addon_prices": {
+            "type": "array",
+            "description": "The add-ons the account may sell (GET /addons), each with its price for a month. Never among `prices`.",
+            "items": {
+              "type": "object",
+              "required": [
+                "addon_id",
+                "name",
+                "list_credits",
+                "parent_credits",
+                "credits"
+              ],
+              "properties": {
+                "addon_id": {
+                  "type": "integer"
                 },
-                "addon": {
-                  "type": "boolean",
-                  "description": "The row is an add-on: its prices are for a month."
+                "name": {
+                  "type": "string"
+                },
+                "list_credits": {
+                  "type": "number",
+                  "description": "The add-on's own credits a month. One decimal place (2.5)."
+                },
+                "parent_credits": {
+                  "type": "number",
+                  "description": "What the account above pays for a month (top level: list_credits)."
+                },
+                "credits": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "The price set for this account; null: it pays list_credits."
                 }
               }
             }
@@ -4535,6 +4592,13 @@
           "refunded": {
             "type": "number",
             "description": "Credits given back (only for charges within the panel's refund time)."
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "credits"
+            ],
+            "description": "Only on a renewal without `addon_ids`: `credits` = the balance covered the line but not its add-ons, so this one was not renewed. Absent otherwise."
           }
         }
       },
