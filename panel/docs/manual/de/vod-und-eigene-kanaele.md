@@ -174,9 +174,8 @@ Oben steht, wie viele Titel es sind und wie lang eine Schleife dauert.
   dabei zusammen und in ihrer Reihenfolge.
 - Änderst du das Programm eines vorhandenen Kanals, erscheint **Schleife neu
   starten** (Vorgabe: an): Der erste Titel startet sofort. Aus = der laufende
-  Titel läuft weiter, die neue Liste folgt danach. Mit festen Sendezeiten bleibt
-  stattdessen die Position in der Schleife, und das laufende Programm kann
-  springen.
+  Titel läuft weiter, die neue Liste folgt danach. Ein Titel mit fester
+  Sendezeit startet trotzdem pünktlich und beendet den Titel davor.
 
 #### Ganze Ordner, Serien und Kategorien
 
@@ -188,7 +187,11 @@ füllt:
   [Bibliothek](./bibliothek.md)) oder eines **Verzeichnisses** darin, mit oder
   ohne **Mit den Unterverzeichnissen**. Eine neue Datei kommt dazu, sobald ihr
   Titel in der Bibliothek steht, eine verschwundene fällt weg.
-- **Kategorie**: alle Filme und Serien einer VOD-Kategorie.
+- **Kategorie**: alle Filme und Serien einer VOD-Kategorie. Eine Kategorie mit
+  **18+** ist nur für einen Kanal, der selbst in einer Erwachsenen-Kategorie
+  ist. In jedem anderen Kanal fallen Erwachsenen-Titel eines Ordners, einer
+  Serie oder einer Kategorie weg, auch wenn sie es erst später wurden; der
+  Eintrag sagt, wie viele.
 - **Ganze Serie** (unter **Titel**, nach **Episoden**): alle Folgen in ihrer
   Reihenfolge; neue Folgen kommen von selbst dazu. **Alle Episoden hinzufügen**
   fügt die Folgen hinzu, die es jetzt gibt, und später nichts mehr.
@@ -198,7 +201,9 @@ Serie in einer Kategorie bleibt zusammen und in ihrer Reihenfolge. Das Panel
 gleicht einmal pro Minute ab. Ändert sich die Liste, wird der laufende Titel
 nie abgeschnitten, und der TV-Guide zieht nach. Ein solcher Eintrag wird als
 Ganzes verschoben und entfernt. Eine Liste fasst höchstens 5000 Einträge; was
-nicht mehr passt, wird am Eintrag gezählt.
+nicht mehr passt, wird am Eintrag gezählt. Löschst du die Kategorie oder den
+Watch Folder, bleiben die Titel im Kanal, und neue kommen nicht mehr dazu; die
+Rückfrage vor dem Löschen einer Kategorie nennt, wie viele Kanäle ihr folgen.
 
 #### Titel mit fester Sendezeit
 
@@ -244,9 +249,11 @@ dem Stream-Server, der den Kanal abspielt. Was er sonst braucht, bestimmt
   „H.264 / AAC“: Ein Titel in einem anderen Format bekommt eine **vorbereitete
   Kopie** im Format des Kanals. Sein Server erstellt sie einmalig, im
   Hintergrund und eine nach der anderen, nach Importen und anderen
-  Umwandlungen. Bis sie fertig ist, fällt der Titel weg und zeigt **Wird
-  vorbereitet** mit dem Fortschritt in Prozent; danach kommt er von selbst
-  dazu. Bei **Das häufigste** legt das Panel das Format fest, sobald es die
+  Umwandlungen, die nächsten Titel zuerst. Bis sie fertig ist, fällt der Titel
+  weg und zeigt **Wird vorbereitet** mit dem Fortschritt in Prozent; danach
+  kommt er von selbst dazu. Änderst du Format oder Sprache eines laufenden
+  Kanals, läuft er weiter wie bisher, bis ebenso viele Titel auf die neue Art
+  laufen können; er fällt deshalb nie aus. Bei **Das häufigste** legt das Panel das Format fest, sobald es die
   Dateien kennt; Titel, die du später hinzufügst, ändern es also nie.
 
 Unter dem Feld steht vor dem Speichern, wie viele Titel eine Kopie bekommen
@@ -254,21 +261,26 @@ und wie viel Platz sie auf dem Server etwa brauchen. Bildgröße, Bildrate,
 Bitrate und die Zahl der Tonkanäle dürfen von Titel zu Titel verschieden sein;
 dafür entsteht keine Kopie. Eine Kopie entsteht für einen anderen Video-Codec
 (immer nach H.264) oder einen anderen Ton-Codec (nach AAC, AC-3 oder E-AC-3).
-Kanäle mit demselben Format teilen sich eine Kopie; sie wird gelöscht, wenn
-kein Kanal sie mehr braucht, und ist kein Titel deiner Bibliothek. Der Server
+Kanäle mit demselben Format teilen sich eine Kopie; sie ist kein Titel deiner
+Bibliothek. Kopien belegen höchstens ein Fünftel der Platte des Servers; unter
+dem Feld steht, wie viel das ist und wie viel belegt ist. Ist es voll, gehen
+zuerst Kopien, die kein Kanal mehr braucht; ein Titel, dessen Kopie keinen
+Platz findet, fällt weg. HDR-Filme werden zu gewöhnlichen Bildern, Filme mit
+Zeilensprung zu Vollbildern. Der Server
 braucht den aktuellen Agenten (**Server → Agent aktualisieren**); mit einem
 älteren fallen Titel in einem anderen Format weiterhin weg.
 
 **Tonsprache**: Es läuft die Spur in dieser Sprache. Ein Titel ohne eine
 solche spielt seine erste Spur und hat einen Hinweis in der Liste. **Zweite
-Sprache** läuft als zweite Tonspur mit, wenn jeder Titel, der läuft, sie hat;
-sonst fällt sie weg, und die Karte nennt, wie vielen Titeln sie fehlt, denn die
-Spuren eines Kanals müssen bei jedem Titel gleich sein. Erzwungene Untertitel
+Sprache** läuft als zweite Tonspur mit. Bei einem Titel ohne sie läuft dort auch
+seine erste Spur, denn die Spuren eines Kanals müssen bei jedem Titel gleich
+sein; die Karte nennt, bei wie vielen Titeln das so ist. Erzwungene Untertitel
 werden nicht gezeigt: Sie müssten in das Bild jedes Titels eingebrannt werden.
 
-**Jede Runde neu mischen** spielt jede Runde in einer anderen Reihenfolge. Kein
-Titel kommt wieder, bevor alle anderen dran waren, die Reihenfolge ist nach
-einem Neustart dieselbe, und der TV-Guide zeigt sie exakt. Titel mit fester
+**Jede Runde neu mischen** spielt in jeder Runde jeden Titel einmal, in einer
+anderen Reihenfolge. Wo zwei Runden aufeinandertreffen, kann ein Titel früher
+wiederkommen, aber mindestens ein Drittel der anderen läuft dazwischen. Die
+Reihenfolge ist nach einem Neustart dieselbe, und der TV-Guide zeigt sie exakt. Titel mit fester
 Sendezeit behalten sie.
 
 Titel, die nicht laufen, fehlen im Kanal und im TV-Guide.
@@ -284,6 +296,10 @@ Ein Titel, der nicht läuft, nennt den Grund direkt in der Liste:
 | **Die einzige Kopie liegt auf einem anderen Server als dem, der den Kanal abspielt** | Wähle den Server mit den Dateien als Quellserver des Kanals, oder kopiere die Datei auf diesen Server. |
 | **Andere Codecs als der erste Titel** | Wähle ein **Format** in der Karte **Wiedergabe**, entferne den Titel, oder nimm nur Titel mit einem Codec in den Kanal. |
 | **Wird im Format des Kanals vorbereitet** | Warte: Der Titel kommt dazu, sobald seine Kopie fertig ist. |
+| **Der Server prüft die Datei noch; sie kommt dazu, sobald ihre Codecs bekannt sind** | Warte. Bleibt es dabei, ist die Datei beschädigt oder ihr Server offline. |
+| **Auf dem Server ist kein Platz für seine vorbereitete Kopie** | Wähle das Format, das die meisten Titel haben, nimm Titel heraus, oder gib dem Server eine größere Platte. |
+| **Keine Tonspur in der zweiten Sprache – dort läuft auch die erste Spur des Kanals** | Nichts zu tun; der Titel läuft. |
+| **Noch ohne Titel** | Der Ordner, die Serie oder die Kategorie ist leer. Titel kommen von selbst dazu. |
 | **Die Kopie im Format des Kanals konnte nicht erstellt werden; der Server versucht es erneut** | Sieh auf dem Server nach: Ist die Platte voll, ist die Datei beschädigt? |
 | **Die Codecs lassen sich nicht in das Format des Kanals umwandeln** | Wähle H.264 als Format des Kanals, oder entferne den Titel. |
 | **Anderes Format als der Kanal, und der Agent des Servers ist zu alt, um eine Kopie vorzubereiten** | Aktualisiere den Agenten unter **Server → Agent aktualisieren**. |

@@ -168,8 +168,8 @@ you see how many titles there are and how long one loop takes.
   together and in their order.
 - When you change the programme of an existing channel, **Start the loop over**
   appears (default: on): the first title starts right away. Off = the title on
-  air plays on and the new list follows after it. With fixed times the position
-  in the loop is kept instead, and the current programme may jump.
+  air plays on and the new list follows after it. A title with a fixed time
+  still starts on time and ends the title before it.
 
 #### Whole folders, series and categories
 
@@ -180,7 +180,10 @@ The other two add a part of the list that fills itself:
   [Library](./library.md)), or of one **Directory** in it, with or without
   **With the directories below**. A new file joins once its title is in the
   library, a file that is gone is dropped.
-- **Category**: all movies and series of a VOD category.
+- **Category**: all movies and series of a VOD category. A category marked
+  **18+** is only for a channel that is in an adult category itself. In any
+  other channel, adult titles of a folder, series or category are left out,
+  also when they became adult later; the entry says how many.
 - **Whole series** (in **Titles**, after **Episodes**): all episodes in their
   order; new episodes join by themselves. **Add all episodes** adds the
   episodes there are now and nothing later.
@@ -189,7 +192,9 @@ The other two add a part of the list that fills itself:
 category stays together and in its order. The panel compares once a minute.
 When the list changes, the title on air is never cut and the TV guide follows.
 Such an entry moves and is removed as a whole. A list holds at most 5000
-entries; what does not fit is counted at the entry.
+entries; what does not fit is counted at the entry. When you delete the
+category or the Watch Folder, its titles stay in the channel and no new ones
+join; the question before deleting a category says how many channels follow it.
 
 #### Titles at a fixed time
 
@@ -232,9 +237,11 @@ that plays the channel. What else it needs depends on **Format** in the
 - **The most common, prepare the others**, or a format from the list such as
   "H.264 / AAC": a title in another format gets a **prepared copy** in the
   channel's format. Its server makes it once, in the background and one at a
-  time, after imports and other conversions. Until it is ready the title is
-  left out and shows **Being prepared** with its percentage; then it joins by
-  itself. With **The most common** the panel fixes the format once it knows
+  time, after imports and other conversions, the next titles first. Until it
+  is ready the title is left out and shows **Being prepared** with its
+  percentage; then it joins by itself. When you change the format or the
+  language of a running channel, it goes on as before until as many titles can
+  play in the new way, so it never goes off air for it. With **The most common** the panel fixes the format once it knows
   the files, so titles you add later never change it.
 
 Below the field you see how many titles get a copy and about how much room
@@ -242,20 +249,24 @@ they take on the server, before you save. Picture size, frame rate, bit rate
 and the number of audio channels may differ from title to title; no copy is
 made for them. A copy is made for another video codec (always to H.264) or
 another audio codec (to AAC, AC-3 or E-AC-3). Channels with the same format
-share a copy; it is deleted when no channel needs it any more, and it is not a
-title of your library. The server needs the current agent (**Servers → Update
+share a copy, and it is not a title of your library. Copies take at most a
+fifth of the server's disk; the field says how much that is and how much is in
+use. When it is full, copies no channel needs any more go first, and a title
+whose copy finds no room is left out. HDR films are made into ordinary
+pictures, interlaced ones into full frames. The server needs the current agent (**Servers → Update
 agent**); with an older one, titles in another format stay left out.
 
 **Audio language**: the track in this language plays. A title without one
 plays its first track and has a note in the list. **Second language** is
-carried as a second audio track when every title that plays has it; otherwise
-it is left out and the card says how many titles lack it, because a channel's
-tracks must be the same for every title. Forced subtitles are not shown: they
+carried as a second audio track. A title without it carries its first track
+there as well, because a channel's tracks must be the same for every title;
+the card says how many titles that is. Forced subtitles are not shown: they
 would have to be burnt into the picture of every title.
 
-**Shuffle every round** plays each round in another order. No title comes
-again before all others had their turn, the order is the same after a restart,
-and the TV guide shows it exactly. Titles with a fixed time keep it.
+**Shuffle every round** plays every title once in each round, in another
+order. Where two rounds meet a title may come again sooner than that, but at
+least a third of the others play in between. The order is the same after a
+restart, and the TV guide shows it exactly. Titles with a fixed time keep it.
 
 Titles that do not play are left out of the channel and of the TV guide.
 
@@ -270,6 +281,10 @@ not play says why right in the list:
 | **The only copy is on another server than the one that plays the channel** | Choose the server that has the files as the channel's source server, or copy the file to this server. |
 | **Other codecs than the first title** | Choose a **Format** in the **Playback** card, remove the title, or put titles of one codec into the channel. |
 | **Being prepared in the channel's format** | Wait: the title joins when its copy is ready. |
+| **The server is still looking at the file; it joins once its codecs are known** | Wait. If it stays, the file is damaged or its server is offline. |
+| **No room for its prepared copy on the server** | Choose the format most titles have, take titles out, or give the server a larger disk. |
+| **No audio track in the second language – the channel's first track plays there too** | Nothing to do; the title plays. |
+| **It has no titles yet** | The folder, series or category is empty. Titles join by themselves. |
 | **The copy in the channel's format could not be made; the server tries again** | Look at the server: is its disk full, is the file damaged? |
 | **Its codecs cannot be converted to the channel's format** | Choose H.264 as the channel's format, or remove the title. |
 | **Another format than the channel's, and the server's agent is too old to prepare a copy** | Update the agent under **Servers → Update agent**. |

@@ -1007,13 +1007,20 @@ tracks may not (the PMT stays). A channel with a format (`playout_channels.forma
 title with other codecs as a **prepared copy**: `vod_copies` names every copy a server should keep (the whole list;
 what is not on it is deleted), the server makes them one at a time in the slot class `prepare` (below every other
 conversion) as `<library>/<id>/playout.<key>.mp4`, and reports queued, building with percent, ready with length and
-size, or failed in `vod.copies`. Video is copied or encoded to H.264 (size and frame rate untouched, a key frame every
-2 s), audio copied or encoded to AAC, AC-3 or E-AC-3; no audio filter runs. `PlayoutFile.copy` plays a copy,
-`PlayoutFile.audio` names the audio tracks of the file that play (the channel's language; a second one only when every
-title has it). Both go only to agents of protocol 28; an older agent gets the titles that have the format as they
-are and the others are left out. A channel without a format is sent exactly the list it was sent before. The panel
-keeps the title on air when a list changes (`store.AnchorPlayout` moves the loop's epoch, not with fixed times), and an
-agent of protocol 28 takes a changed list of the same channel (`Playout.key`) at the next joint instead of restarting.
+size, no room or failed in `vod.copies`. The copies take at most a fifth of the disk (`place.CopiesShare`), in the order
+of the list, which is the order the titles play in; one that is on the list no more is kept for a day and goes first when
+the room is needed. A copy whose length differs from its source by more than 2 s and 2 % is a failed one. Video is copied or encoded to H.264 (size and frame rate untouched, a key frame every
+2 s), audio copied or encoded to AAC, AC-3 or E-AC-3; no audio filter runs. HDR becomes
+BT.709 (zscale, tonemap), an interlaced picture is deinterlaced (bwdif). `PlayoutFile.copy` plays a copy,
+`PlayoutFile.audio` names the audio tracks of the file that play (the channel's language, and the second one; a
+title without the second carries its first twice). Both go only to agents of protocol 28; an older agent gets the titles that have the format as they
+are and the others are left out. A channel without a format is sent exactly the list it was sent before. What
+plays is one line (`store.PlayoutLine`), from which the servers' lists and the guide are made: when the list changes, the
+title on air becomes the line's lead (`Playout.lead`), to its end or to a fixed time, and the list begins after it
+(`epoch`, with fixed times `from`); `store.AnchorPlayout` notes it with the settings in force. A changed format or
+language takes effect once as many titles can play so as play now, or no copy is left to make; another source server
+takes over by the same rule. An agent of protocol 28 takes a changed list of the same channel (`Playout.key`) at the next
+joint instead of restarting. The lists are kept (`Engine.playoutLists`) until `store.PlayoutRevision` changes.
 A shuffled channel is sent several rounds of its list in orders that follow from its seed; sets (a Watch Folder, a
 series, a category) are rows of the list the panel refreshes once a minute. Verified in CI's image with FFmpeg 7.1
 (`TestPlayoutMixedFiftyJoints`): four files that differ in size, frame rate, sample rate and channels, one of them a
