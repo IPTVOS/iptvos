@@ -40,9 +40,6 @@ func Tables(pid uint16, typ uint8) []byte {
 
 const tablesPID = 0x1000
 
-// h264Type is H.264's stream type in a PMT.
-const h264Type = 0x1B
-
 // Segment writes to w the channel's segment seg with pics, in decoding order,
 // in the place of its pictures.
 func (x *Remuxer) Segment(w io.Writer, seg []byte, pics []Picture) error {

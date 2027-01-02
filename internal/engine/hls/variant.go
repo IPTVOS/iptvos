@@ -1,8 +1,10 @@
 package hls
 
 import (
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -13,8 +15,12 @@ import (
 // Variant is the playlist of a lower quality of an output. Its segments have
 // the output's numbers, durations and discontinuities; each one is the
 // quality's own file or, while there is none, a stand-in: the same segment of
-// another quality or of the channel itself. So the playlist is there from the
-// first request on and never stops because a conversion does.
+// another quality or, if its picture is in the same codec, of the channel
+// itself. So of an H.264 channel the playlist is there from the first request
+// on and never stops because a conversion does. Of another channel it holds
+// only what was converted, and when nothing more comes it is refused: a player
+// then takes another quality while it still has something to play. Nobody
+// waits for a playlist in either case.
 //
 // What stands for a number is decided once, when the playlist first names it
 // or a player first asks for it, and stays: a player may ask for a segment
@@ -34,7 +40,6 @@ type Variant struct {
 	choice map[uint64]string // what was decided
 	peak   int64             // the highest bit rate of an own segment (bit/s)
 	gone   bool              // Remove
-	fresh  chan struct{}     // closed and replaced with every own segment
 }
 
 type variantFile struct {
@@ -44,7 +49,7 @@ type variantFile struct {
 
 // NewVariant returns a lower quality of o; name is its key.
 func (o *Output) NewVariant(name string) *Variant {
-	return &Variant{o: o, name: name, own: map[uint64]variantFile{}, choice: map[uint64]string{}, fresh: make(chan struct{})}
+	return &Variant{o: o, name: name, own: map[uint64]variantFile{}, choice: map[uint64]string{}}
 }
 
 // Segment finds a segment the output still has.
@@ -67,6 +72,21 @@ func (o *Output) Read(seq uint64) ([]byte, bool) {
 	return b, err == nil
 }
 
+// Head returns the first n bytes of the channel's own segment seq.
+func (o *Output) Head(seq uint64, n int64) ([]byte, bool) {
+	s, ok := o.Segment(seq)
+	if !ok {
+		return nil, false
+	}
+	f, err := os.Open(s.path)
+	if err != nil {
+		return nil, false
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, n))
+	return b, err == nil
+}
+
 // Put adds the quality's own segment seq and returns the channel's. false: the
 // output no longer has that number.
 func (v *Variant) Put(seq uint64, data []byte) (Segment, bool) {
@@ -86,8 +106,6 @@ func (v *Variant) Put(seq uint64, data []byte) (Segment, bool) {
 	if s.Duration > 0 {
 		v.peak = max(v.peak, int64(len(data))*8*ts.ClockHz/s.Duration)
 	}
-	close(v.fresh)
-	v.fresh = make(chan struct{})
 	return s, true
 }
 
@@ -123,10 +141,7 @@ func (v *Variant) Remove() {
 		delete(v.own, seq)
 	}
 	clear(v.choice)
-	if !v.gone {
-		v.gone = true
-		close(v.fresh)
-	}
+	v.gone = true
 }
 
 // Own is the file of the quality's own segment seq ("": there is none).
@@ -134,13 +149,6 @@ func (v *Variant) Own(seq uint64) string {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	return v.own[seq].path
-}
-
-// Fresh is closed when the next own segment is there.
-func (v *Variant) Fresh() <-chan struct{} {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	return v.fresh
 }
 
 // decide is the file for s: what was decided, else the own one, else a
@@ -171,40 +179,81 @@ func (v *Variant) decide(s Segment, wait bool) string {
 	return path
 }
 
+// h264Type is H.264's stream type in a PMT: every variant is in it.
+const h264Type = 0x1B
+
+// StandsIn tells whether the channel's own segment can stand for a variant's.
+func (s Segment) StandsIn() bool { return s.Picture == h264Type }
+
+// discsBefore is the discontinuity sequence disc of a playlist once gone, its
+// first segments, left it.
+func discsBefore(gone []Segment, disc uint64) uint64 {
+	for _, s := range gone {
+		if s.Disc {
+			disc++
+		}
+	}
+	return disc
+}
+
 // Playlist renders the quality's live media playlist; false: nothing of it is
-// there yet and nothing stands in.
+// there and nothing stands in, or it ended while the channel goes on.
 func (v *Variant) Playlist(query string) ([]byte, bool) {
 	o := v.o
 	o.mu.Lock()
 	pl := append([]Segment(nil), o.playlist()...)
 	disc := o.discSeq
 	o.mu.Unlock()
-	first, n := 0, 0
+	first, n, hole := 0, 0, false
 	for wait := true; n == 0; wait = false { // an empty list helps nobody: rather a stand-in than the wait
+		first = 0
 		for i, s := range pl {
 			if v.decide(s, wait) != "" {
 				n++
-			} else if n > 0 {
-				break // the list has no hole: what follows comes later
-			} else {
-				first = i + 1
+				continue
 			}
+			if n > 0 {
+				if v.Wait != nil && v.Wait(s) {
+					break // the list has no hole: what follows comes later
+				}
+				hole = true
+			}
+			first, n = i+1, 0
 		}
-		if n == 0 {
-			if !wait {
-				return nil, false
-			}
-			first = 0
+		if !wait && n == 0 {
+			return nil, false
 		}
 	}
-	for _, s := range pl[:first] { // the discontinuities before the first one listed
-		if s.Disc {
-			disc++
-		}
+	if hole && !v.Covers() { // it ended, or has only just begun again
+		return nil, false
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return o.render(pl[first:first+n], disc, v.name+"-", query), true
+	return o.render(pl[first:first+n], discsBefore(pl[:first], disc), v.name+"-", query), true
+}
+
+// coverOf is how many segments a player that begins looks for: it starts up
+// to three before the end of the list.
+const coverOf = 3
+
+// Covers tells whether a player that begins now finds as much in this playlist
+// as in the channel's own one, with the channel's segments or with enough own
+// ones. It decides nothing.
+func (v *Variant) Covers() bool {
+	v.o.mu.Lock()
+	pl := append([]Segment(nil), v.o.playlist()...)
+	v.o.mu.Unlock()
+	n := 0
+	for i := len(pl) - 1; i >= 0 && n < coverOf; i-- {
+		switch s := pl[i]; {
+		case v.Own(s.Seq) != "" || v.Stand != nil && v.Stand(s) != "":
+			n++
+		case i == len(pl)-1 && v.Wait != nil && v.Wait(s): // the newest one is being made
+		default:
+			return false
+		}
+	}
+	return n == coverOf || n > 0 && !slices.ContainsFunc(pl, func(s Segment) bool { return !s.StandsIn() })
 }
 
 // Lookup finds the file of segment seq, as Output.Lookup does; own tells

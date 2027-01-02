@@ -1165,13 +1165,30 @@ go on, no second list has to be fetched, and a player that knows no separate sou
 timestamps that begin at 10 s, so it never meets the 33-bit wrap; another one goes on at a discontinuity (what
 the old one still held then comes at once), when the codec or the size of the picture changes, and after 20 hours.
 
-**The list is read once.** hls.js, Safari and ExoPlayer read a live master playlist once: it cannot grow. It
-therefore names the channel first (players begin there) and every quality that has room, before its first segment is
-there. What a quality's list (`<key>.m3u8`) names for a number is its own segment (`<key>-<seq>.ts`) or a
-**stand-in**: the same segment of the next lower quality, a higher one or the channel. A segment is waited for until
-3 s after the channel's own one. So a list is complete at the first request and never stops because a conversion
-does, and what was named once for a number stays (`hls.Variant`). A stand-in has the codec of the quality (H.264);
-of a channel in HEVC or MPEG-2 a quality's list begins with its first own segment.
+**The list is read once, and nobody waits.** hls.js, Safari and ExoPlayer read a live master playlist once: it
+cannot grow. It names the channel first (players begin there) and every quality a player can begin with as well as
+with the channel (`ladder.State.Listed`); without one it is the list of a channel without the option, byte for byte.
+What a quality's list (`<key>.m3u8`) names for a number is its own segment (`<key>-<seq>.ts`) or a **stand-in**: the
+same segment of the next lower quality, a higher one or the channel. A segment is left out until 3 s after the
+channel's own one, a request is never held. What was named once for a number stays (`hls.Variant`). Which way a list
+goes on depends on the channel's codec (`hls.Segment.Picture`), because a quality is always H.264:
+
+- **H.264**: the channel can stand in. So every quality that has room is named at once, before its first segment is
+  there, and a list never stops because a conversion does. One that was out before is named again only when it runs.
+- **HEVC, MPEG-2**: the channel cannot stand in. A quality is named once its list has three segments of its own up
+  to the channel's newest or the one before. The player that started the channel therefore has only the original; it
+  gets the qualities when it opens the channel again, and with `QualitiesReady` everybody finds them from a few
+  segments after the channel's start on. A quality that ends (limit, failure, too slow, switched off) has its list
+  refused (404) as soon as a segment is missing: players then take another one of the list while they still have some
+  seconds to play. With three new segments it is back, and its list begins after the hole. Waiting for the first segment instead would delay the channel change of every player that opens
+  all qualities first (FFmpeg and what is built on it), and HEVC qualities would cost several times the processor.
+
+FFmpeg's reader, under whatever name (it asks even for a playlist with `Icy-MetaData`), gets the list without
+qualities and starts none: it would open each of them before its first picture and then stay with one. The first
+FFmpeg of a quality starts a second after it was asked for, so that it does not compete with the first viewer's
+picture. After a minute without any running quality the lists are refused for an H.264 channel too, to players known to
+go on with another one (browsers, ExoPlayer, Apple's): what they get under a quality's name has the channel's bit rate
+by then. Any other player keeps the stand-ins.
 
 **Start and end.** The qualities start with the first master playlist that is asked for and end when no HLS
 playlist of the channel was asked for during 20 s (at least two and a half segments). `QualitiesReady` keeps them as
@@ -1180,7 +1197,7 @@ long as the channel runs; it does not start the channel. Each is one conversion 
 to carry all of them. They are the first to go: a conversion that a channel needs takes their room, and over the
 processor's limit they end before it. The smallest gets room first. What has none, fails, comes more than 6 s late
 five times in a row or is not smaller than the channel's picture is left out of new lists and tried again after
-two minutes; its viewers go on with stand-ins. Changed settings and profiles reach a running channel within 2 s
+two minutes. Changed settings and profiles reach a running channel within 2 s
 without touching it.
 
 **What a profile gives.** Its height, highest bit rate, quality and graphics card. The codec is always H.264;
@@ -1195,7 +1212,7 @@ would lose qualities that played without it.
 | With | |
 |---|---|
 | MPEG-TS viewers | The channel as it comes. No address for one fixed quality: it would need the whole conversion for one viewer who cannot change back, and a channel converted by a profile does the same with everything the channel list offers |
-| Relay, upgrade | Each server makes its own from its output. After an upgrade the channel's list goes on as before; a quality's addresses stay and stand-ins fill them until it runs again |
+| Relay, upgrade | Each server makes its own from its output. After an upgrade the channel's list goes on as before; a quality's addresses stay and stand-ins fill them until it runs again (of an HEVC channel: players take the original) |
 | Minute Delay, catch-up, recording, pushes, 24/7, own encoders | They read the channel, never a quality. A delayed channel's own list has one quality, and nothing is kept ready for it |
 | Converted channel | The qualities are made from the converted picture: one more conversion each |
 | Fingerprint | The invisible mark goes into every quality's segment as it is served. A line with the visible one gets the one picture it is in: its list has no qualities |

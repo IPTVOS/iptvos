@@ -193,3 +193,71 @@ func TestRealAlignment(t *testing.T) {
 		})
 	}
 }
+
+var hevcArgs = []string{"-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error:keyint=50:min-keyint=50:scenecut=0:open-gop=0", "-pix_fmt", "yuv420p"}
+
+// A channel in HEVC through a fault of its source: the quality's list goes on
+// with the channel's all the time, slate included, and holds nothing in HEVC.
+func TestRealOtherCodecThroughAFault(t *testing.T) {
+	needFFmpeg(t)
+	for name, args := range map[string][]string{"HEVC": hevcArgs, "MPEG-2": {"-c:v", "mpeg2video", "-b:v", "6M", "-g", "12", "-bf", "2"}} {
+		t.Run(name, func(t *testing.T) { throughAFault(t, clip(t, "1280x720", "25", 20, args...)) })
+	}
+}
+
+func throughAFault(t *testing.T, one []byte) {
+	run := ffsrc.New(ffsrc.Config{RuntimeDir: t.TempDir(), RlimitASMB: -1}, slog.Default())
+	t.Cleanup(run.StopAll)
+	r := newRig(t, hls.Options{Window: 6})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.play(one, 20, 1)
+		time.Sleep(8 * time.Second)
+		r.joint()
+		r.play(one, 20, 1)
+	}()
+	r.ready()
+	l := Start(Options{Out: r.out, Runner: run, Channel: "test"}, []Quality{q480()})
+	t.Cleanup(l.Close)
+	v := l.Variant("480p")
+	began := time.Now()
+	soon(t, "offered", 20*time.Second, func() bool { return l.States()[0].Listed })
+	t.Logf("offered after %s", time.Since(began))
+	behind, refused, asked := 0, 0, 0
+	seen := map[string]bool{}
+	for tick := time.NewTicker(500 * time.Millisecond); ; <-tick.C {
+		select {
+		case <-done:
+			tick.Stop()
+			t.Logf("%d lists, %d refused, %d segments behind at most, %d segments, %d of them slate", asked, refused, behind, len(seen), r.out.Status().SlateSegments)
+			if refused > 0 || behind > 4 || r.out.Status().SlateSegments == 0 {
+				t.Errorf("the quality did not go on: %+v", l.States()[0])
+			}
+			return
+		default:
+		}
+		b, ok := v.Playlist("")
+		asked++
+		if !ok {
+			refused++
+			continue
+		}
+		mine, channels := uris(b), uris(r.out.Playlist(""))
+		last, _ := strconv.Atoi(mine[len(mine)-1][len("480p-") : len(mine[len(mine)-1])-len(".ts")])
+		newest, _ := strconv.Atoi(channels[len(channels)-1][:len(channels[len(channels)-1])-len(".ts")])
+		behind = max(behind, newest-last)
+		for _, u := range mine {
+			if seen[u] {
+				continue
+			}
+			seen[u] = true
+			seq, _ := strconv.ParseUint(u[len("480p-"):len(u)-len(".ts")], 10, 64)
+			path, _, own := v.Lookup(seq)
+			b, err := os.ReadFile(path)
+			if err != nil || !own || contentOf(b).vtype != 0x1B {
+				t.Errorf("%s: %v, its own %v", u, err, own)
+			}
+		}
+	}
+}

@@ -844,10 +844,24 @@ jeden Kanal aus, bis du eine wählst.
   [Server](./server.md), Abschnitt 6.1). Das kostet Prozessorleistung: Fang mit
   einem Kanal und ein oder zwei Qualitäten an.
 - Sie starten mit dem ersten Zuschauer über HLS und enden etwa 20 Sekunden nach dem
-  letzten. Der erste Zuschauer wartet auf nichts: Bis eine niedrigere Qualität da
-  ist, steht an ihrer Stelle das Original. **Niedrigere Qualitäten immer bereit**
-  lässt sie laufen, solange der Kanal läuft, auch ohne Zuschauer über HLS. Der Kanal
-  selbst läuft dadurch nicht weiter; das macht **Dauerhaft laufen lassen**.
+  letzten. Niemand wartet auf sie, und das Umschalten bleibt so schnell wie ohne
+  sie. **Niedrigere Qualitäten immer bereit** lässt sie laufen, solange der Kanal
+  läuft, auch ohne Zuschauer über HLS. Der Kanal selbst läuft dadurch nicht weiter;
+  das macht **Dauerhaft laufen lassen**.
+- **Ein Kanal in H.264** hat sie ab dem ersten Zuschauer: Bis eine niedrigere Qualität
+  da ist, steht an ihrer Stelle das Original.
+- **Ein Kanal in HEVC oder MPEG-2** kann diese Stelle nicht füllen, denn die
+  niedrigeren Qualitäten sind H.264. Der Player, der den Kanal startet, bekommt deshalb
+  nur das Original. Die niedrigeren Qualitäten findet er, wenn er den Kanal wieder
+  öffnet, meist ab etwa zehn Sekunden nach dem Start des Kanals, und ebenso jeder, der
+  später dazukommt. Mit **Niedrigere Qualitäten immer bereit** und **Dauerhaft laufen
+  lassen** hat sie jeder. Endet eine niedrigere Qualität, werden ihre Zuschauer zum
+  Original geschickt. Manche Apps wechseln nicht von selbst zwischen zwei Bildcodecs
+  und bleiben beim Original. Ein Gerät, das HEVC nicht abspielen kann, zeigt die
+  niedrigeren Qualitäten, aber nichts, solange keine von ihnen läuft.
+- Apps, die mit FFmpeg lesen (zum Beispiel mpv und viele Player auf Boxen), können die
+  Qualität beim Abspielen nicht wechseln. Der Server erkennt sie und gibt ihnen nur das
+  Original, damit sie so schnell starten wie immer.
 - Beim Wechsel springt nichts: Bild und Ton aller Qualitäten sind an denselben
   Stellen geschnitten. Der Ton ist in jeder Qualität der des Kanals.
 - Aus einem Profil kommen die Größe, die höchste Bitrate, die **Qualität** und wer das
@@ -861,7 +875,7 @@ jeden Kanal aus, bis du eine wählst.
   oder **Direktem Stream**.
 - Ein Player liest die Liste der Qualitäten, wenn er den Kanal öffnet: Wer schon
   schaut, wenn du sie einschaltest, bekommt sie beim nächsten Mal. Schaltest du sie
-  aus, geht es für die Zuschauer sofort mit dem Original weiter.
+  aus, geht es für die Zuschauer mit dem Original weiter.
 - Aktualisiere dafür deine Stream-Server (**Server → Agent aktualisieren**); ein
   älterer Agent bietet nur das Original an, und die Karte **Status** des Kanals sagt
   das.

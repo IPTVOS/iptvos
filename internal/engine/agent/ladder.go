@@ -34,10 +34,31 @@ const (
 	// request, and never before two and a half of its segments.
 	ladderIdle  = 20 * time.Second
 	ladderEvery = 2 * time.Second
-	// firstWait: a quality with nothing to stand in for its first segment is
-	// waited for so long.
-	firstWait = 6 * time.Second
 )
+
+// bridgeFor: when no quality has run for so long, what a player gets under a
+// quality's name is the channel itself, with more than the bit rate the list
+// promised. Players known to take another quality then are sent there. Tests
+// shorten it.
+var bridgeFor = time.Minute
+
+// movesOn are the players known to go to another quality of the list when one
+// is refused: browsers (hls.js, Safari), ExoPlayer, Apple's.
+var movesOn = []string{"mozilla/", "exoplayer", "media3", "applecoremedia"}
+
+func playerIs(r *http.Request, words ...string) bool {
+	ua := strings.ToLower(r.UserAgent())
+	return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(ua, w) })
+}
+
+// staysWithOne tells whether a player opens every quality of a list before it
+// shows a picture and then stays with one: FFmpeg's reader, which many apps
+// play with. The list would only make it start later. It asks even for a
+// playlist with the radio stations' Icy-MetaData, under whatever name; VLC may
+// do so too and reads lists in its own way.
+func staysWithOne(r *http.Request) bool {
+	return playerIs(r, "lavf", "mpv") || r.Header.Get("Icy-MetaData") != "" && !playerIs(r, "vlc")
+}
 
 // ladderOn is an output's ladder.
 type ladderOn struct {
@@ -197,11 +218,14 @@ func (h *hlsServer) stopLadders() {
 }
 
 // writeMaster writes the master playlist of a channel with lower qualities:
-// the channel itself first, where players begin, then each quality that runs
-// or is about to. The list is read once, so it names those that have room; a
-// quality that ends later goes on with stand-ins.
-func (a *Agent) writeMaster(w http.ResponseWriter, id, sid string, o *hlsOutput, l *ladder.Ladder) {
+// the channel itself first, where players begin, then each quality a player
+// can begin with as well as with the channel (ladder.State.Listed). false:
+// there is none, and the channel's list is the one of every other channel.
+func (a *Agent) writeMaster(w http.ResponseWriter, id, sid string, o *hlsOutput, l *ladder.Ladder) bool {
 	src, states := l.Source(), l.States()
+	if !slices.ContainsFunc(states, func(s ladder.State) bool { return s.Listed }) {
+		return false
+	}
 	peak, mean := o.out.Status().Bandwidth, o.out.MeanRate()
 	if peak <= 0 {
 		peak = 5_000_000
@@ -231,10 +255,11 @@ func (a *Agent) writeMaster(w http.ResponseWriter, id, sid string, o *hlsOutput,
 	}
 	line(peak, mean, v.Tag, v.Width, v.Height, v.FPS, "index.m3u8")
 	for _, s := range states {
-		if s.On {
+		if s.Listed {
 			line(s.Peak, s.Mean, s.Tag, s.Width, s.Height, s.FPS, s.Key+".m3u8")
 		}
 	}
+	return true
 }
 
 // soundTag is the sound's part of CODECS. false: a browser may not know the
@@ -250,42 +275,33 @@ func soundTag(audio []probe.Audio) (string, bool) {
 	return "," + audio[0].Tag(), true
 }
 
-// qualityPlaylist is a quality's playlist; nil: it has nothing to play.
+// qualityPlaylist is a quality's playlist; nil: it has nothing to play, and the
+// player is to take another quality of its list. It never waits.
 func (a *Agent) qualityPlaylist(r *http.Request, id, key, query string, o *hlsOutput) []byte {
-	var v *hls.Variant
-	if l := a.ladder(id, o); l != nil {
-		v = l.Variant(key)
-	}
-	if v == nil { // taken away since the player read the list: the channel itself
-		return o.out.PlaylistAs(key, query)
-	}
-	t := time.NewTimer(firstWait)
-	defer t.Stop()
-	for {
-		fresh := v.Fresh()
-		if b, ok := v.Playlist(query); ok {
+	l := a.ladder(id, o)
+	if l != nil {
+		if v := l.Variant(key); v != nil {
+			if l.Silent(time.Now()) > bridgeFor && playerIs(r, movesOn...) {
+				return nil
+			}
+			b, _ := v.Playlist(query)
 			return b
 		}
-		select {
-		case <-fresh:
-		case <-t.C:
-			return nil
-		case <-o.out.Done():
-			return nil
-		case <-r.Context().Done():
-			return nil
-		}
 	}
+	return o.out.PlaylistAs(key, query) // taken away since the player read the list: the channel itself
 }
 
 // qualitySegment finds segment seq of quality key. A quality that is gone
-// has the channel's own segments.
+// has the channel's own segments, if their picture is in its codec.
 func (o *hlsOutput) qualitySegment(key string, seq uint64) (path string, state int) {
 	if l := o.current(); l != nil {
 		if v := l.Variant(key); v != nil {
 			path, state, _ = v.Lookup(seq)
 			return path, state
 		}
+	}
+	if s, ok := o.out.Segment(seq); ok && !s.StandsIn() {
+		return "", hls.NotYet // refused: the player takes another quality
 	}
 	return o.out.Lookup(seq)
 }

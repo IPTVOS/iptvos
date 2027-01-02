@@ -373,9 +373,8 @@ func (a *Agent) serveMaster(w http.ResponseWriter, r *http.Request, id, sid stri
 	w.Header().Set("Content-Type", playlistType)
 	w.Header().Set("Cache-Control", "no-cache")
 	// a line with a visible fingerprint gets the one picture it is in
-	if !a.overlaid(id, sid) {
-		if l := a.ladder(id, o); l != nil {
-			a.writeMaster(w, id, sid, o, l)
+	if !staysWithOne(r) && !a.overlaid(id, sid) {
+		if l := a.ladder(id, o); l != nil && a.writeMaster(w, id, sid, o, l) {
 			return
 		}
 	}

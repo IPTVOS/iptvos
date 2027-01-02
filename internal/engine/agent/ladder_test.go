@@ -23,7 +23,12 @@ import (
 // stands for FFmpeg ("exec cat": a conversion that changes nothing).
 func ladderAgent(t *testing.T, program string, o channel.Options) (*Agent, *httptest.Server) {
 	t.Helper()
-	src := httptest.NewServer(tstest.Serve(&tstest.Gen{FPS: 100, ADTS: true}, -1, 10*time.Millisecond))
+	return ladderAgentOf(t, &tstest.Gen{FPS: 100, ADTS: true}, program, o)
+}
+
+func ladderAgentOf(t *testing.T, g *tstest.Gen, program string, o channel.Options) (*Agent, *httptest.Server) {
+	t.Helper()
+	src := httptest.NewServer(tstest.Serve(g, -1, 10*time.Millisecond))
 	t.Cleanup(src.Close)
 	f := filepath.Join(t.TempDir(), "ffmpeg")
 	if err := os.WriteFile(f, []byte("#!/bin/sh\n"+program+"\n"), 0o755); err != nil {

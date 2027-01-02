@@ -85,6 +85,7 @@ type Segment struct {
 	Disc     bool  // EXT-X-DISCONTINUITY before it
 	Slate    bool
 	Size     int64
+	Picture  uint8 // the stream type of its picture (0: it has none, or it is not known)
 	path     string
 	at       time.Time // published (zero: taken over from before an upgrade)
 }
@@ -288,11 +289,19 @@ func (o *Output) Playlist(query string) []byte {
 
 // PlaylistAs is Playlist with the segment names of the variant name, for a
 // player that goes on with a variant that is gone: a segment it knows keeps
-// its address.
+// its address. nil: the channel's picture is in another codec than a variant's.
 func (o *Output) PlaylistAs(name, query string) []byte {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return o.render(o.playlist(), o.discSeq, name+"-", query)
+	pl := o.playlist()
+	first := len(pl)
+	for first > 0 && pl[first-1].StandsIn() {
+		first--
+	}
+	if first == len(pl) {
+		return nil
+	}
+	return o.render(pl[first:], discsBefore(pl[:first], o.discSeq), name+"-", query)
 }
 
 // render writes the live media playlist of pl, whose first segment has the

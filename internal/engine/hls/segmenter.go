@@ -164,7 +164,7 @@ func (s *segmenter) finish(full bool) error {
 		s.discNext = s.discNext || f.disc
 		return nil
 	}
-	return s.o.publish(f.tmp, Segment{Duration: dur, Disc: f.disc, Size: f.size}, full)
+	return s.o.publish(f.tmp, Segment{Duration: dur, Disc: f.disc, Size: f.size, Picture: s.picture()}, full)
 }
 
 func (s *segmenter) data(b []byte, mark buffer.Mark, skips int, now time.Time) error {
@@ -329,6 +329,16 @@ func (s *segmenter) setPMT(m ts.PMT) {
 	}
 }
 
+// picture is the stream type of the channel's picture (0: it has none).
+func (s *segmenter) picture() uint8 {
+	for _, st := range s.prog.Streams {
+		if ts.IsVideo(st.Type) {
+			return st.Type
+		}
+	}
+	return 0
+}
+
 // maxAhead: at most this much content sent ahead puts the slate off.
 const maxAhead = 20 * time.Second
 
@@ -465,7 +475,7 @@ func (s *segmenter) slateSegment(disc bool) error {
 		return err
 	}
 	s.slateClock = end
-	return s.o.publish(f.tmp, Segment{Duration: s.slateDur, Disc: disc, Slate: true, Size: f.size}, false)
+	return s.o.publish(f.tmp, Segment{Duration: s.slateDur, Disc: disc, Slate: true, Size: f.size, Picture: s.picture()}, false)
 }
 
 // endSlate ends the slate. The live output that follows goes on after the

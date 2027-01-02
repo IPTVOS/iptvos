@@ -26,6 +26,14 @@ const (
 	// lateAfter: a segment of a quality that is not there this long after the
 	// channel's own one is replaced by a stand-in.
 	lateAfter = 3 * time.Second
+	// lateSlate is the same of a slate's segment nothing stands in for: an
+	// encoder holds some pictures back, and a slate has two a second. What the
+	// player shows stands still anyway.
+	lateSlate = 8 * time.Second
+	// startAfter: the first FFmpeg of a quality starts so long after it was
+	// asked for. That is when the channel's first viewer gets his first
+	// picture, and nothing is to compete with it. What it reads is kept.
+	startAfter = time.Second
 	// slowAfter and slowTimes: so many segments in a row that come later than
 	// this show that the server does not keep up with the quality.
 	slowAfter = 6 * time.Second
@@ -75,7 +83,8 @@ type Source struct {
 // State is a quality as it is now.
 type State struct {
 	Key           string
-	On            bool // offered: it runs or is about to
+	On            bool // it runs or is about to
+	Listed        bool // a player that opens the channel now gets it offered
 	Width, Height int
 	FPS           float64
 	Tag           string // the codec in a playlist's CODECS
@@ -97,11 +106,10 @@ type Ladder struct {
 	mu     sync.Mutex
 	rungs  []*rung // the tallest first
 	src    Source
-	kbps   int             // the channel's own bit rate when the ladder started
-	other  int64           // bit/s of what is not the picture
-	h264   map[uint64]bool // whether the channel's segment is H.264, for the last ones
-	codec  bool            // the same of the newest one
-	lost   bool            // the follower's queue ran over
+	kbps   int       // the channel's own bit rate when the ladder started
+	other  int64     // bit/s of what is not the picture
+	ownAt  time.Time // a quality last had a segment of its own
+	lost   bool      // the follower's queue ran over
 	closed bool
 }
 
@@ -114,8 +122,9 @@ func Start(o Options, qs []Quality) *Ladder {
 		o.Log = slog.Default()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	l := &Ladder{o: o, ctx: ctx, cancel: cancel, pieces: make(chan hls.Piece, 1024), h264: map[uint64]bool{}}
+	l := &Ladder{o: o, ctx: ctx, cancel: cancel, pieces: make(chan hls.Piece, 1024), ownAt: time.Now()}
 	l.learn()
+	l.kbps = int(o.Out.MeanRate() / 1000)
 	l.Set(qs)
 	l.wg.Add(1)
 	go l.run()
@@ -159,11 +168,11 @@ func (l *Ladder) learn() {
 	if !ok {
 		return
 	}
-	b, ok := l.o.Out.Read(seg.Seq)
-	if !ok {
+	b, ok := l.o.Out.Head(seg.Seq, 4<<20/ts.PacketSize*ts.PacketSize) // a viewer may wait for the answer
+	if !ok || len(b) == 0 {
 		return
 	}
-	r := probe.Probe(b[:min(len(b), 4<<20/ts.PacketSize*ts.PacketSize)])
+	r := probe.Probe(b)
 	if r.Video == nil && len(r.Audio) == 0 {
 		return
 	}
@@ -178,12 +187,8 @@ func (l *Ladder) learn() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.src = Source{Video: r.Video, Audio: r.Audio}
-	l.codec = r.Video != nil && r.Video.Codec == "h264"
 	if seg.Duration > 0 {
-		l.other = other * 8 * ts.ClockHz / seg.Duration
-	}
-	if l.kbps == 0 {
-		l.kbps = int(l.o.Out.MeanRate() / 1000)
+		l.other = int64(float64(other) / float64(len(b)) * float64(seg.Size) * 8 * ts.ClockHz / float64(seg.Duration))
 	}
 }
 
@@ -209,7 +214,6 @@ func (l *Ladder) Set(qs []Quality) {
 		l.mu.Unlock()
 		return
 	}
-	var gone []*rung
 	old := l.rungs
 	l.rungs = nil
 	for _, q := range qs {
@@ -220,13 +224,16 @@ func (l *Ladder) Set(qs []Quality) {
 		}
 		l.rungs = append(l.rungs, l.newRung(q))
 	}
-	gone = old
 	started := l.tryLocked(time.Now(), true)
-	l.mu.Unlock()
-	for _, g := range gone {
-		g.end()
-		g.v.Remove()
+	for _, g := range old { // beside this: nobody waits for an FFmpeg that hangs
+		l.wg.Add(1)
+		go func() {
+			defer l.wg.Done()
+			g.end()
+			g.v.Remove()
+		}()
 	}
+	l.mu.Unlock()
 	for i := len(started) - 1; i >= 0; i-- { // the smallest first: it helps the weakest line and costs least
 		started[i].admit()
 	}
@@ -253,13 +260,8 @@ func (l *Ladder) tryLocked(now time.Time, first bool) []*rung {
 				g.outLocked(note, "")
 			}
 		case g.state == stateOut && (first && g.at.IsZero() || g.note == NoteNotSmaller || g.note == NoteNoPicture || now.Sub(g.at) >= l.o.Retry):
-			p := g.q.Profile
-			// a lower quality that needs as much of the line as the one above it
-			// helps nobody
-			if kbps > 0 {
-				p.MaxKbps = max(ffsrc.MinKbps, min(p.MaxKbps, kbps*3/4))
-			}
-			g.p = p
+			g.p = g.q.Profile
+			g.p.MaxKbps = g.limit(kbps)
 			g.state, g.note, g.detail, g.at = stateStarting, "", "", now
 			out = append(out, g)
 		}
@@ -319,29 +321,19 @@ func (l *Ladder) give(f feed) {
 	}
 }
 
-// began notes a segment's picture: src is what its first picture shows.
-func (l *Ladder) began(seq uint64, src *probe.Video, changed bool) {
+// changed: from the segment that begins now on the channel's picture is src
+// (nil: it has none).
+func (l *Ladder) changed(src *probe.Video) {
 	l.mu.Lock()
-	l.codec = src != nil && src.Codec == "h264"
-	l.h264[seq] = l.codec
-	for s := range l.h264 {
-		if s+64 < seq {
-			delete(l.h264, s)
-		}
+	if src != nil && l.src.Video != nil {
+		src.FPS = l.src.Video.FPS
 	}
-	if changed {
-		if src != nil && l.src.Video != nil {
-			src.FPS = l.src.Video.FPS
-		}
-		l.src.Video = src
-		started := l.tryLocked(time.Now(), false)
-		l.mu.Unlock()
-		for i := len(started) - 1; i >= 0; i-- {
-			started[i].admit()
-		}
-		return
-	}
+	l.src.Video = src
+	started := l.tryLocked(time.Now(), false)
 	l.mu.Unlock()
+	for i := len(started) - 1; i >= 0; i-- {
+		started[i].admit()
+	}
 }
 
 func (l *Ladder) find(key string) *rung {
@@ -376,17 +368,13 @@ func (l *Ladder) stand(g *rung, s hls.Segment) string {
 			order = append(order, l.rungs[i])
 		}
 	}
-	same, seen := l.h264[s.Seq]
-	if !seen {
-		same = l.codec
-	}
 	l.mu.Unlock()
 	for _, o := range order {
 		if path := o.v.Own(s.Seq); path != "" {
 			return path
 		}
 	}
-	if same {
+	if s.StandsIn() {
 		return s.Path()
 	}
 	return ""
@@ -406,7 +394,16 @@ func (l *Ladder) States() []State {
 	l.mu.Unlock()
 	out := make([]State, 0, len(rungs))
 	for _, g := range rungs {
-		out = append(out, g.show(src, other))
+		s, sure := g.show(src, other)
+		s.Listed = sure && g.v.Covers()
+		out = append(out, s)
 	}
 	return out
+}
+
+// Silent is how long no quality has made a segment of its own.
+func (l *Ladder) Silent(now time.Time) time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return now.Sub(l.ownAt)
 }

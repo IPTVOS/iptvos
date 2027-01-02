@@ -33,6 +33,7 @@ type rung struct {
 	note   string
 	detail string
 	at     time.Time     // the state's (stateOut: since when)
+	again  bool          // it was out before: offered only once it runs
 	p      ffsrc.Profile // the quality's, its rate kept below the one above
 	job    *job
 	size   probe.Video // what FFmpeg makes, once seen
@@ -76,7 +77,11 @@ func (g *rung) waits(s hls.Segment) bool {
 	g.mu.Lock()
 	j := g.job
 	g.mu.Unlock()
-	if j == nil || s.Age() >= lateAfter {
+	limit := lateAfter
+	if s.Slate && !s.StandsIn() {
+		limit = lateSlate
+	}
+	if j == nil || s.Age() >= limit {
 		return false
 	}
 	j.mu.Lock()
@@ -87,7 +92,7 @@ func (g *rung) waits(s hls.Segment) bool {
 // outLocked takes the quality out of the offer; g.mu is held.
 func (g *rung) outLocked(note, detail string) {
 	j := g.job
-	g.job, g.state, g.note, g.detail, g.at, g.late = nil, stateOut, note, detail, time.Now(), 0
+	g.job, g.state, g.note, g.detail, g.at, g.again, g.late = nil, stateOut, note, detail, time.Now(), true, 0
 	if j != nil {
 		go j.end()
 	}
@@ -100,6 +105,16 @@ func (g *rung) out(j *job, note, detail string) {
 	if g.job == j {
 		g.outLocked(note, detail)
 	}
+}
+
+// limit is the highest bit rate of the quality below one of kbps (0: not
+// known): a quality that needs as much of the line as the one above it helps
+// nobody.
+func (g *rung) limit(kbps int) int {
+	if kbps <= 0 {
+		return g.q.Profile.MaxKbps
+	}
+	return max(ffsrc.MinKbps, min(g.q.Profile.MaxKbps, kbps*3/4))
 }
 
 // admit asks for room and starts the conversion with the next segment.
@@ -222,6 +237,11 @@ func (j *job) run() {
 		ff = nil
 	}
 	defer finish(false)
+	select {
+	case <-j.stop:
+		return
+	case <-time.After(startAfter):
+	}
 	for {
 		var f feed
 		select {
@@ -356,7 +376,7 @@ func (j *job) read(ff *ffsrc.Filter, base int64, done chan struct{}) {
 // ffPID is the first stream of a transport stream FFmpeg writes.
 const ffPID = 0x100
 
-// cut finds the segment that begins with the keyframe at pts; nil: none does.
+// cut finds the segment that begins with the keyframe at pts.
 func (j *job) cut(pts int64) *bound {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -390,6 +410,9 @@ func (j *job) segment(b *bound, pics []hls.Picture) {
 	if !ok {
 		return
 	}
+	g.l.mu.Lock()
+	g.l.ownAt = time.Now()
+	g.l.mu.Unlock()
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.job != j {
@@ -412,11 +435,12 @@ func (j *job) segment(b *bound, pics []hls.Picture) {
 	}
 }
 
-// show is the quality's state; src and other are the channel's.
-func (g *rung) show(src Source, other int64) State {
+// show is the quality's state; src and other are the channel's. sure: nothing
+// speaks against offering it.
+func (g *rung) show(src Source, other int64) (s State, sure bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	s := State{Key: g.q.Key, On: g.state != stateOut, Note: g.note, Detail: g.detail}
+	s = State{Key: g.q.Key, On: g.state != stateOut, Note: g.note, Detail: g.detail}
 	if g.job != nil {
 		st := g.job.room.State()
 		s.Encoder, s.CPU = st.Encoder, st.CPU
@@ -443,7 +467,7 @@ func (g *rung) show(src Source, other int64) State {
 		s.Peak = int64(kbps)*1030 + other
 		s.Mean = int64(kbps)*800 + other
 	}
-	return s
+	return s, g.state == stateRuns || g.state == stateStarting && !g.again
 }
 
 // scaled is the size FFmpeg's scale filter makes (Profile.rungArgs).

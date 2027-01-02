@@ -89,7 +89,7 @@ func (s *splitter) piece(p hls.Piece) {
 		if s.t.read(q) {
 			if s.opened && s.t.known && s.t.vid == 0 && s.now.Codec != "" {
 				s.now = probe.Video{} // the channel lost its picture
-				s.l.began(s.seq, nil, true)
+				s.l.changed(nil)
 			}
 			continue
 		}
@@ -145,7 +145,9 @@ func (s *splitter) begin() {
 	changed := v != s.now
 	s.now = v
 	s.learn = s.learn || changed
-	s.l.began(s.seq, &v, changed)
+	if changed {
+		s.l.changed(&v)
+	}
 	// a discontinuity: what FFmpeg holds of the time before it comes at once
 	// when its input ends, not when enough of the new one is there
 	fresh := !s.started || changed || s.disc

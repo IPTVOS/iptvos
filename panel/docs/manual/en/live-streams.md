@@ -809,10 +809,23 @@ Off for every channel until you choose one.
   [Servers](./servers.md), section 6.1). That costs processor: start with one
   channel and one or two qualities.
 - They start with the first viewer over HLS and end about 20 seconds after the
-  last one. The first viewer waits for nothing: until a lower quality is there,
-  its place is filled with the original. **Lower qualities always ready** keeps
-  them as long as the channel runs, also without viewers over HLS. It does not
-  keep the channel itself running; that is **Keep running**.
+  last one. Nobody waits for them, and changing channels stays as fast as without
+  them. **Lower qualities always ready** keeps them as long as the channel runs, also
+  without viewers over HLS. It does not keep the channel itself running; that is
+  **Keep running**.
+- **A channel in H.264** has them from the first viewer on: until a lower quality is
+  there, its place is filled with the original.
+- **A channel in HEVC or MPEG-2** cannot fill that place, because the lower qualities
+  are H.264. The player that starts the channel therefore gets only the original. It
+  finds the lower qualities when it opens the channel again, usually from about ten
+  seconds after the channel's start, as does everybody who joins later. With **Lower
+  qualities always ready** and **Keep running** everybody has them. When a
+  lower quality ends, its viewers are sent to the original. Some apps do not change
+  between two picture codecs by themselves and stay with the original. A device that
+  cannot play HEVC shows the lower qualities, but nothing while none of them runs.
+- Apps that read with FFmpeg (for example mpv, and many players on boxes) cannot
+  change the quality while they play. The server recognises them and gives them only
+  the original, so they start as fast as ever.
 - Changing the quality shows no jump: picture and sound of all qualities are cut
   at the same places. The sound is the channel's own in every quality.
 - From a profile come the size, the highest bit rate, the **Quality** and who
@@ -825,7 +838,7 @@ Off for every channel until you choose one.
   channels have no lower qualities. Not with **Direct source** or **Direct stream**.
 - A player reads the list of qualities when it opens the channel: who is watching
   when you switch them on gets them the next time. When you switch them off, the
-  viewers go on with the original at once.
+  viewers go on with the original.
 - Update your stream servers for this (**Servers → Update agent**); an older
   agent offers only the original, and the channel's **Status** card says so.
 
