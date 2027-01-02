@@ -63,6 +63,8 @@ func (e *Engine) Register(mux *http.ServeMux, protect, view func(http.HandlerFun
 	mux.HandleFunc("GET /api/admin/engine/servers/{id}", protect(a.server))
 	mux.HandleFunc("PUT /api/admin/engine/servers/{id}/drain", protect(a.drain))
 	mux.HandleFunc("PUT /api/admin/engine/servers/{id}/prefer", protect(a.prefer))
+	mux.HandleFunc("GET /api/admin/engine/servers/{id}/transcoding", protect(a.transcoding))
+	mux.HandleFunc("PUT /api/admin/engine/servers/{id}/transcoding", protect(a.setTranscoding))
 	mux.HandleFunc("GET /api/admin/engine/servers/{id}/load", protect(a.load))
 	mux.HandleFunc("GET /api/admin/engine/servers/{id}/move-channels", protect(a.moveChannels))
 	mux.HandleFunc("POST /api/admin/engine/servers/{id}/move-channels", protect(a.moveChannels))

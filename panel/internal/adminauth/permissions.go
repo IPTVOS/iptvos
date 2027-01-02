@@ -19,7 +19,7 @@ var areaOfPrefix = map[string][]string{
 	"lines": {"lines"}, "packages": {"lines"}, "customers": {"lines"}, "restream": {"lines"},
 	"newsletters": {"lines"}, "newsletter-templates": {"lines"}, // the newsletter goes to the customers
 	"streams": {"channels"}, "categories": {"channels"}, "bouquets": {"channels"}, "catalog": {"channels"}, "providers": {"channels"},
-	"epg": {"channels"}, "logos": {"channels"}, "import": {"channels"},
+	"epg": {"channels"}, "logos": {"channels"}, "import": {"channels"}, "transcode-profiles": {"channels"},
 	"adult": {"vod"}, "vod": {"vod"}, "titles": {"vod"}, "playout": {"vod"},
 	"lookup":   {"vod", "support"}, // title search: answering requests
 	"requests": {"support"}, "reports": {"support"}, "tickets": {"support"},

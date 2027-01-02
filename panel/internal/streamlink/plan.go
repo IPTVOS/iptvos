@@ -435,6 +435,7 @@ func (e *Engine) route(ctx context.Context) {
 		first  []uplink.Route // the routes with those of the channels that leave
 		final  []uplink.Route
 		chans  []uplink.Channel
+		tc     *uplink.Transcoding // the own profiles of chans and the server's limits
 		ch     [32]byte
 		carry  map[string]bool
 		legacy bool
@@ -491,7 +492,11 @@ func (e *Engine) route(ctx context.Context) {
 				cl = append(cl, lc)
 			}
 		}
-		sends = append(sends, send{id: id, l: l, first: sortRoutes(first), final: final, chans: cl, ch: hash(cl), carry: c, legacy: legacy[id]})
+		tc := transcodingFor(cl, e.tcProfiles, e.tcLimits[id])
+		sends = append(sends, send{id: id, l: l, first: sortRoutes(first), final: final, chans: cl, tc: tc, ch: hash(struct {
+			C []uplink.Channel
+			T *uplink.Transcoding
+		}{cl, tc}), carry: c, legacy: legacy[id]})
 	}
 	for id, rs := range heldRoutes {
 		if l := e.live[id]; l != nil {
@@ -534,7 +539,7 @@ func (e *Engine) route(ctx context.Context) {
 		e.mu.Lock()
 		chansSent := s.l.chanHash == s.ch
 		e.mu.Unlock()
-		if !chansSent && !e.hub.Send(s.id, uplink.Message{Type: uplink.MsgChannels, Channels: s.chans}) {
+		if !chansSent && !e.hub.Send(s.id, uplink.Message{Type: uplink.MsgChannels, Channels: s.chans, Transcoding: s.tc}) {
 			continue
 		}
 		e.mu.Lock()

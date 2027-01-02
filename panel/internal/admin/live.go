@@ -84,6 +84,9 @@ func (h *Handler) updateStream(w http.ResponseWriter, r *http.Request) {
 			h.badRequest(w, r, err.Error())
 			return
 		}
+		if h.transcodeKnown(w, r, in.EngineOptions.Transcode) {
+			return
+		}
 	}
 	if in.EPGOffset != nil && (*in.EPGOffset < -1440 || *in.EPGOffset > 1440) {
 		h.badRequest(w, r, "epg_offset must be between -1440 and 1440 minutes")
@@ -314,6 +317,17 @@ type channelState struct {
 	LowBitrate bool `json:"low_bitrate,omitempty"`
 	// TranscodeSlow: its server converts it more slowly than it plays.
 	TranscodeSlow bool `json:"transcode_slow,omitempty"`
+	// Transcode: how its server converts it now (nil: it does not).
+	Transcode *channelTranscode `json:"transcode,omitempty"`
+}
+
+// channelTranscode is a running channel's conversion.
+type channelTranscode struct {
+	Encoder string  `json:"encoder"`          // "cpu", "nvenc", "qsv", "vaapi"; "": passed on as it is
+	Note    string  `json:"note,omitempty"`   // no_card, card_full, card_failed, limit, failed
+	Detail  string  `json:"detail,omitempty"` // FFmpeg's last line
+	CPUPct  float64 `json:"cpu_pct"`          // of all the server's cores
+	Server  string  `json:"server"`
 }
 
 func (h *Handler) stats(w http.ResponseWriter, r *http.Request) {

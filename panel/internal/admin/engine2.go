@@ -153,6 +153,9 @@ func engineChannelState(cs *channelState, c streamlink.ChannelLive) {
 		q := streamhealth.QualityOf(c)
 		cs.Frozen, cs.NoAudio, cs.Loops, cs.LowBitrate = q.Frozen, q.NoAudio, q.Loops, q.LowBitrate
 		cs.TranscodeSlow = c.TranscodeSlow
+		if t := c.Transcode; t != nil {
+			cs.Transcode = &channelTranscode{Encoder: t.Encoder, Note: t.Note, Detail: t.Detail, CPUPct: t.CPUPct, Server: c.TranscodeServer}
+		}
 	}
 }
 

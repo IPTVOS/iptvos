@@ -185,6 +185,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	h.registerWebhooks(mux)
 	h.registerPreview(mux)
 	h.registerPlayout(mux)
+	h.registerTranscodeProfiles(mux)
 	h.registerGeo(mux)
 	h.registerAudit(mux)
 	h.registerNotify(mux)

@@ -249,10 +249,12 @@ type Engine struct {
 	policyChanged bool
 	dirty         bool // a line changed: build now
 	lastBuild     time.Time
-	chans         []uplink.Channel       // the live channels as the servers get them
-	chanInfo      map[string]liveChannel // by channel id ("c<id>"); nil before the first build
-	stoppedRec    map[int64]bool         // the stopped channels with catch-up: what was recorded of them plays
-	confs         map[int64]chanConf     // the channels' server settings
+	chans         []uplink.Channel                   // the live channels as the servers get them
+	tcProfiles    map[string]uplink.TranscodeProfile // the own transcoding profiles by key (transcoding.go)
+	tcLimits      map[uint32]transcodeLimits         // what conversion may take of a server
+	chanInfo      map[string]liveChannel             // by channel id ("c<id>"); nil before the first build
+	stoppedRec    map[int64]bool                     // the stopped channels with catch-up: what was recorded of them plays
+	confs         map[int64]chanConf                 // the channels' server settings
 	hops          map[string]*seed.HopHealth
 	hopSeen       map[hopKey]int // unreachable attempts last reported per hop
 	brokenAt      map[hopAt]time.Time
@@ -1004,6 +1006,14 @@ func (e *Engine) Build(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	tcProfiles, err := e.d.ownProfiles(ctx)
+	if err != nil {
+		return err
+	}
+	tcLimits, err := e.d.transcodeLimits(ctx)
+	if err != nil {
+		return err
+	}
 	bq, err := e.d.bouquetChannels(ctx)
 	if err != nil {
 		return err
@@ -1154,6 +1164,7 @@ func (e *Engine) Build(ctx context.Context) error {
 	e.pushes, e.pushTo = pushes, pushTo
 	e.chans, e.chanInfo, e.confs, e.provMax, e.chanSrc, e.chanRows, e.chanFirst, e.provOff = list, info, confs, provMax, chanSrc, chanRows, chanFirst, provOff
 	e.stoppedRec = stoppedRec
+	e.tcProfiles, e.tcLimits = tcProfiles, tcLimits
 	denied := e.deniedSessions(now, byLine, &chanAccess{live: live, stopped: stoppedRec, adult: adult, bq: bq, sets: map[int]map[int64]bool{}})
 	e.mu.Unlock()
 	for id, list := range denied {
