@@ -299,3 +299,91 @@ func TestEarlyReaderSlowClient(t *testing.T) {
 		}
 	}
 }
+
+// woken tells whether the readers waiting on w have been woken.
+func woken(w <-chan struct{}) bool {
+	select {
+	case <-w:
+		return true
+	default:
+		return false
+	}
+}
+
+// Readers are woken for 64 KB or every 20 ms, not for every batch; the first
+// start point wakes at once, and what a Flush left is not forgotten.
+func TestFlushWakesInPieces(t *testing.T) {
+	b := New(time.Second, 1<<30)
+	w := b.Wait()
+	b.Append(pkt(0), true)
+	b.Flush()
+	if !woken(w) {
+		t.Fatal("the first start point did not wake those who wait for it")
+	}
+	r, _ := b.NewReader()
+	dst := make([]byte, 1024*ts.PacketSize)
+	if n, err := r.Read(context.Background(), dst, time.Second); err != nil || n != ts.PacketSize {
+		t.Fatalf("a new reader read %d bytes: %v", n, err)
+	}
+
+	// small batches right after a wake: one wake later for all of them
+	w = b.Wait()
+	for i := 1; i <= 10; i++ {
+		b.Append(pkt(i), false)
+		b.Flush()
+	}
+	if woken(w) {
+		t.Fatal("ten small batches within a millisecond woke the readers")
+	}
+	start := time.Now()
+	n, err := r.Read(context.Background(), dst, time.Second)
+	if err != nil || n != 10*ts.PacketSize {
+		t.Fatalf("read %d bytes, want the ten packets at once: %v", n, err)
+	}
+	if d := time.Since(start); d > 500*time.Millisecond {
+		t.Fatalf("what a Flush left came after %v", d)
+	}
+
+	// 64 KB are not held back
+	w = b.Wait()
+	for i := 0; i < wakeBytes/ts.PacketSize+1; i++ {
+		b.Append(pkt(100+i), false)
+	}
+	b.Flush()
+	if !woken(w) {
+		t.Fatal("64 KB of new output did not wake the readers at once")
+	}
+
+	// after the time every Flush wakes, also without new output
+	time.Sleep(wakeEvery + 5*time.Millisecond)
+	w = b.Wait()
+	b.Flush()
+	if !woken(w) {
+		t.Fatal("a Flush 25 ms after the last wake did not wake")
+	}
+	b.Close()
+	b.Flush() // nothing to wake, nothing breaks
+}
+
+// A reader that waits several times uses one timer, and the idle time is
+// that of each call.
+func TestReadIdleEveryCall(t *testing.T) {
+	b := New(time.Second, 1<<30)
+	b.Append(pkt(0), true)
+	r, _ := b.NewReader()
+	dst := make([]byte, ts.PacketSize)
+	if _, err := r.Read(context.Background(), dst, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		start := time.Now()
+		if _, err := r.Read(context.Background(), dst, 30*time.Millisecond); !errors.Is(err, ErrIdle) || time.Since(start) < 30*time.Millisecond {
+			t.Fatalf("%v after %v, want idle after 30 ms", err, time.Since(start))
+		}
+	}
+	b.Append(pkt(1), false)
+	b.Flush()
+	if n, err := r.Read(context.Background(), dst, time.Second); err != nil || n != ts.PacketSize || seqOf(dst) != 1 {
+		t.Fatalf("after the idle reads: %d bytes, %v", n, err)
+	}
+}
