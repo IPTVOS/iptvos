@@ -190,6 +190,7 @@ var LogTables = []LogTable{
 	{"ip_history", "line_ips", "last_seen < $1"},
 	{"watch_history", "line_history", "last_seen < $1"},
 	{"refusals", "refusals", "hour < $1"},
+	{"events", "stream_events", "last_at < $1 AND NOT open"},
 	{"stats", "stat_samples", "t < $1"},
 	{"stats_channels", "stat_channels", "day < $1::date"},
 	{"stats_vod", "stat_vod", "day < $1::date"},
@@ -242,6 +243,8 @@ func (s *Store) LogStats(ctx context.Context) ([]LogStat, error) {
 			col = "started_at"
 		case "refusals":
 			col = "hour"
+		case "events":
+			col = "first_at"
 		case "stats":
 			col = "t"
 		case "stats_channels", "stats_vod":

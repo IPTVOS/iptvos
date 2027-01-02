@@ -284,12 +284,10 @@ func (h *Handler) vodPreview(w http.ResponseWriter, r *http.Request) {
 			h.fail(w, r, err)
 			return
 		}
-		all, err := h.st.UserBouquets(r.Context())
-		if err != nil {
+		if bq, err = h.st.LineWatchBouquetIDs(r.Context(), uid); err != nil { // with its add-ons'
 			h.fail(w, r, err)
 			return
 		}
-		bq = all[uid]
 		hideAdult = u.AdultMode == "hide"
 		line = true
 		listing.Line = u

@@ -106,6 +106,10 @@ type LB struct {
 	size  sync.Map                // session → int64: the size of the playlist's title it plays (protocol 28)
 	parts sync.Map                // session → *atomic.Uint64: the parts of its title's file that went out (protocol 28)
 	gone  map[string]bool         // sessions missing from the last report's snapshot (their entries go at the next)
+	// how well the viewers keep up (viewquality.go): session → its MPEG-TS
+	// connection's *tsReader, session → *segQuality (HLS)
+	readers sync.Map
+	segq    sync.Map
 
 	load       hostMeter   // the server's load in the report (protocol 17, hostload.go)
 	restarting atomic.Bool // an agent_restart from Main runs (protocol 17)
@@ -363,6 +367,7 @@ func (l *LB) onMessage(m uplink.Message) {
 	case uplink.MsgVODWatch:
 		l.vodWatchMessage(m)
 	case uplink.MsgChannels:
+		l.a.ApplyTranscoding(m.Transcoding) // first: a channel that starts finds its profile
 		n := l.a.ApplyChannels(fromUplink(m.Channels))
 		l.log.Info("channel list from Main applied", "channels", n)
 	case uplink.MsgProxy:
@@ -382,6 +387,8 @@ func (l *LB) onMessage(m uplink.Message) {
 		l.applyFingerprint(m.Fingerprint)
 	case uplink.MsgPictures:
 		l.a.pics.ask(m.Pictures)
+	case uplink.MsgLogs:
+		l.answerLogs(m.Logs)
 	case uplink.MsgAgentRestart:
 		l.restart()
 	case uplink.MsgAgentUpdate:
@@ -633,6 +640,7 @@ func (l *LB) report() uplink.Report {
 		if ua, ok := l.ua.Load(s.ID); ok {
 			rs.UserAgent = ua.(string)
 		}
+		l.qualityReport(&rs)
 		rep.Sessions = append(rep.Sessions, rs)
 	}
 	for sid := range l.kinds { // sessions that ended on their own
@@ -644,7 +652,7 @@ func (l *LB) report() uplink.Report {
 	// entries of sessions that ended go once two reports missed them (one
 	// admitted after the snapshot has its entries already)
 	gone := map[string]bool{}
-	for _, m := range []*sync.Map{&l.sent, &l.ua, &l.skips, &l.size, &l.parts} {
+	for _, m := range []*sync.Map{&l.sent, &l.ua, &l.skips, &l.size, &l.parts, &l.segq} {
 		m.Range(func(k, _ any) bool {
 			sid := k.(string)
 			if !live[sid] {
@@ -679,6 +687,8 @@ func (l *LB) report() uplink.Report {
 		l.a.pics.cpu.Store(int64(rep.Host.CPUPct))
 	}
 	rep.Pictures = l.a.pics.available(l.a.ff.FFmpeg)
+	rep.Logs = l.a.logRing.Load() != nil
+	l.a.transcodeReport(&rep, time.Now())
 	rep.Ingest = l.a.ingestReport()
 	l.updateReport(&rep)
 	for _, leaf := range l.certs.Named() {

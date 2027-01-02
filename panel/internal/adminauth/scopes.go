@@ -87,7 +87,7 @@ func scopeFor(method, path string) string {
 		return ""
 	case read && (path == "/api/auth/credits" || under("/api/v1/credits")):
 		return ScopeCreditsRead
-	case read && (under("/api/admin/packages") || under("/api/v1/packages")):
+	case read && (under("/api/admin/packages") || under("/api/admin/addons") || under("/api/v1/packages") || under("/api/v1/addons")):
 		return ScopePackagesRead
 	case read && under("/api/v1/whmcs-module"):
 		return ScopeLinesRead // the module that provisions them

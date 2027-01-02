@@ -450,6 +450,55 @@ Abschnitt 2.2), **Verbunden seit**, **Letzte Meldung**, **Ping**,
 **Langsamster Relay-Verbindungsaufbau** (die langsamste Verbindung zu den
 Servern, von denen er Kanäle holt) und **Letzter Abbruch**.
 
+**Transcoding** („Womit dieser Server umwandelt, was seine Umwandlungen gerade
+brauchen und wie viel sie brauchen dürfen.“), nicht bei einem Proxy-Server:
+
+- **Grafikkarten**: Beim Start seines Agenten sucht der Server mit einer kurzen
+  Testkodierung nach Grafikkarten („Der Server sucht mit einer kurzen
+  Testkodierung nach Grafikkarten.“). Für **NVIDIA (NVENC)**, **Intel Quick
+  Sync** und **VAAPI** zeigt er die Codecs, die die Karte kodiert hat
+  (**H.264**, **H.265**), die **Karte**, ihren **Treiber**, die **Sitzungen in
+  Gebrauch** („{n} von {max}“, wenn der Treiber sie begrenzt, und „{n} mit
+  anderen Programmen“, wenn auch andere Programme die Karte nutzen) und die
+  **Kartenlast**. Eine Karte, die da ist, aber nicht genutzt werden kann, zeigt
+  **Nicht verfügbar** und „Nicht verfügbar, weil: …“ mit dem Grund, zum
+  Beispiel ein Treiber, der nicht installiert ist, oder ein FFmpeg ohne den
+  Encoder. „Keine Grafikkarte gefunden. Der Prozessor wandelt um.“ ist der
+  Normalfall auf einem Server ohne Karte. Ein Kanal, der startet, während der
+  Server noch sucht, wartet auf die Antwort, höchstens acht Sekunden und nur
+  auf einem Server mit Karte. Der Server merkt sich die nutzbaren Karten,
+  solange sein FFmpeg, seine Karten und ihre Treiber dieselben bleiben: Nach
+  einem Agent-Update kennt er sie sofort.
+- **Jetzt**: der **Prozessoranteil des Transcodings** („{pct} % aller Kerne ·
+  Limit {limit} %“), die **Kanäle in Umwandlung** und, wenn es welche gibt, die
+  Zahl bei **Unverändert weitergegeben**. Darunter jeder umgewandelte Kanal mit dem,
+  der ihn umwandelt, und seinem Anteil am Prozessor; ein Klick öffnet den
+  Kanal.
+- **Gleichzeitig umgewandelte Kanäle, höchstens** (0: kein Limit) und
+  **Prozessoranteil für Transcoding, höchstens** (0: der Standard, 80 %; sonst
+  10 bis 100): Darüber startet keine neue Umwandlung, damit die Kanäle, die der
+  Server nur weitergibt, ihren Anteil behalten. Ein Kanal über einem Limit wird
+  so weitergegeben, wie die Quelle ihn sendet, und meldet das. Der Anteil
+  bezieht sich auf die Kerne, die der Server nutzen darf (in einem Container:
+  auf dessen Kontingent). Eine Umwandlung, die startet, zählt mit einer
+  Schätzung aus Bildgröße, Bildrate und Codec, bis der Server sie gemessen
+  hat; so überschreiten Kanäle, die gemeinsam starten, das Limit nicht
+  gemeinsam. Brauchen die Umwandlungen eine halbe Minute lang mehr als den
+  Anteil, gibt der Server den zuletzt gestarteten Kanal weiter, einen nach dem
+  anderen; er wird wieder umgewandelt, wenn er das nächste Mal startet und
+  Platz ist. Umwandlungen
+  laufen außerdem mit niedrigerer Priorität als alles andere, was der Server
+  tut. **Speichern** wendet die Limits sofort an.
+
+Was ein Server für eine Grafikkarte braucht: den Treiber der Karte (bei NVIDIA
+den proprietären Treiber mit seiner Encode-Bibliothek; bei Intel und AMD den
+VAAPI-Treiber der Karte) und ein FFmpeg, das den Encoder hat (`h264_nvenc`,
+`hevc_nvenc`, `h264_qsv`, `hevc_qsv`, `h264_vaapi`, `hevc_vaapi`). Die
+Stream-Server nutzen das FFmpeg aus Ubuntus eigenem Paket; fehlt ihm ein
+Encoder, nennt die Karte ihn beim Namen. Der Installer installiert keine
+Treiber. Starte nach der Installation eines Treibers den Agenten auf dem Server
+neu (`systemctl restart iptvos-agent`): Er sucht dann erneut.
+
 **Disks und Speicher** zeigt jede Disk des Servers mit ihrem Einhängepunkt und
 „{used} von {total}“, danach die **Filmbibliothek** (oder den **Film-Cache**
 eines Servers, der Filme nur zwischenspeichert) und die **Aufnahmen**-Disk mit

@@ -393,7 +393,7 @@ func (s *Store) WorkIndex(ctx context.Context) (*WorkIndex, error) {
 // LineVODLanguages are the content languages of a line's bouquets that have
 // one, in the line's bouquet order.
 func (s *Store) LineVODLanguages(ctx context.Context, userID int64) ([]string, error) {
-	rows, err := s.pool.Query(ctx, `SELECT b.vod_language FROM user_bouquets ub JOIN bouquets b ON b.id = ub.bouquet_id
+	rows, err := s.pool.Query(ctx, `SELECT b.vod_language FROM line_bouquets ub JOIN bouquets b ON b.id = ub.bouquet_id
 		WHERE ub.user_id = $1 AND b.vod_language <> '' ORDER BY b.sort_order, b.id`, userID)
 	if err != nil {
 		return nil, err

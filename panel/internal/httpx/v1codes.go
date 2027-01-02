@@ -48,6 +48,10 @@ const (
 	CodeMaintenanceReadOnly     = "maintenance_read_only"     // maintenance: reseller accounts read, they change nothing (503)
 	CodeTrialMinCredits         = "trial_min_credits"         // fewer credits than the account needs to make trial lines (409)
 	CodeRestrictionsOff         = "restrictions_off"          // the reseller may not change a line's restrictions (403)
+	// Add-ons (addons.go in apiv1).
+	CodeAddonNotPossible = "addon_not_possible" // the line takes no add-on now: no package, a trial, switched off, expired, without an end, not started, every channel already (409)
+	CodeAddonNoFit       = "addon_no_fit"       // the add-on is not for the line's package (409)
+	CodeAddonNotAllowed  = "addon_not_allowed"  // no such add-on, or not the account's to sell (403)
 )
 
 // v1Codes maps panel message keys to v1 codes. A key that is not listed
@@ -97,6 +101,16 @@ var v1Codes = map[string]string{
 	"error.trial_min_credits":         CodeTrialMinCredits,
 	"error.restrictions_off":          CodeRestrictionsOff,
 	"error.sub_fee_credits":           CodeInsufficientCredits,
+	"error.addon_line_restream":       CodeAddonNotPossible,
+	"error.addon_line_no_package":     CodeAddonNotPossible,
+	"error.addon_line_trial":          CodeAddonNotPossible,
+	"error.addon_line_off":            CodeAddonNotPossible,
+	"error.addon_line_not_started":    CodeAddonNotPossible,
+	"error.addon_line_no_end":         CodeAddonNotPossible,
+	"error.addon_line_expired":        CodeAddonNotPossible,
+	"error.addon_line_all_channels":   CodeAddonNotPossible,
+	"error.addon_no_fit":              CodeAddonNoFit,
+	"error.addon_not_allowed":         CodeAddonNotAllowed,
 }
 
 // IsV1 tells whether a request goes to the Reseller API v1.

@@ -50,6 +50,8 @@ import (
 //	GET    /api/account/lines/{id}/ips       where the line was used from
 //	GET    /api/account/lines/{id}/packages  renewal offers (operator lines)
 //	POST   /api/account/lines/{id}/renew     {package_id} -> order with checkout_url
+//	GET    /api/account/lines/{id}/line-addons  the line's add-ons, and those it can buy to its end
+//	POST   /api/account/lines/{id}/line-addons  {line_addon_ids} -> order (?quote=1: the price only)
 //	GET    /api/account/orders            payments
 //	GET    /api/account/orders/{ref}      one payment (checks 11Pay)
 //	GET    /api/account/ipcheck           is the caller's IP blocked? (no sign-in)
@@ -84,6 +86,8 @@ func (h *Handler) registerAccount(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/account/lines/{id}/ips", h.accountLine(h.accountIPs))
 	mux.HandleFunc("GET /api/account/lines/{id}/packages", h.accountLine(h.accountPackages))
 	mux.HandleFunc("POST /api/account/lines/{id}/renew", h.accountLine(h.accountRenew))
+	mux.HandleFunc("GET /api/account/lines/{id}/line-addons", h.accountLine(h.accountLineAddons))
+	mux.HandleFunc("POST /api/account/lines/{id}/line-addons", h.accountLine(h.accountBuyLineAddons))
 	mux.HandleFunc("GET /api/account/orders", h.account(h.accountOrders))
 	mux.HandleFunc("POST /api/account/quote", h.account(h.accountQuote))
 	mux.HandleFunc("GET /api/account/orders/{ref}", h.account(h.accountOrder))
@@ -898,6 +902,55 @@ func (h *Handler) accountRenew(w http.ResponseWriter, r *http.Request, _ *sessio
 		return
 	}
 	o, err := h.bill.Renew(r.Context(), u, in.CheckoutRequest, billing.Pay{Coupon: in.Coupon, Method: in.Method, UseRewards: in.UseRewards}, billing.Base(r), httpx.ClientIP(r))
+	if err != nil {
+		h.bill.Fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, orderView(o))
+}
+
+// accountLineAddons: the add-ons a line has (each included until a day) and
+// those its shop sells for it, priced to the line's end. A line that buys
+// nothing here still sees what it has.
+func (h *Handler) accountLineAddons(w http.ResponseWriter, r *http.Request, _ *session, u *store.User) {
+	if h.bill == nil {
+		httpx.JSON(w, http.StatusOK, billing.LineAddonsView{Has: []billing.LineAddonHas{}, Offers: []billing.LineAddonOffer{}})
+		return
+	}
+	v, err := h.bill.LineAddons(r.Context(), u)
+	if err != nil {
+		h.bill.Fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, v)
+}
+
+// accountBuyLineAddons opens the order for add-ons of a line (?quote=1: its
+// price only).
+func (h *Handler) accountBuyLineAddons(w http.ResponseWriter, r *http.Request, _ *session, u *store.User) {
+	if h.bill == nil {
+		http.NotFound(w, r)
+		return
+	}
+	var in struct {
+		IDs        []int  `json:"line_addon_ids"`
+		Method     string `json:"method"`
+		UseRewards bool   `json:"use_rewards"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in); err != nil {
+		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.bad_request", "detail", err.Error())
+		return
+	}
+	if r.URL.Query().Get("quote") == "1" {
+		p, err := h.bill.QuoteLineAddons(r.Context(), u, in.IDs, in.UseRewards)
+		if err != nil {
+			h.bill.Fail(w, r, err)
+			return
+		}
+		httpx.JSON(w, http.StatusOK, p)
+		return
+	}
+	o, err := h.bill.OrderLineAddons(r.Context(), u, in.IDs, billing.Pay{Method: in.Method, UseRewards: in.UseRewards}, billing.Base(r), httpx.ClientIP(r))
 	if err != nil {
 		h.bill.Fail(w, r, err)
 		return

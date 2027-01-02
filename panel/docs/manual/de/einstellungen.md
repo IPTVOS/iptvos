@@ -53,6 +53,7 @@ dieselben Einträge als Tabs über der Seite.
 | | **Playlist & API** | Nachrichten an Kunden, Playlist-Links, Limits, Zugangstext | 7 |
 | | **Set-Top-Boxen** | MAG-Portal und Box-Sicherheit | 10 |
 | | **Logos** | Logo-Bibliothek, Kapitel [EPG & Logos](./epg-und-logos.md) | – |
+| | **Transcoding** | Die Transcoding-Profile, Kapitel [Live-Streams](./live-streams.md), Abschnitt 5.6, Transcoding | – |
 | **Sicherheit** | **Schutz**, **Origin-Schutz**, **Länder**, **Gesperrte IPs**, **Gesperrte Netze**, **Nie sperren**, **User-Agents**, **Temporäre Sperren**, **Netze** | Kapitel [Sicherheit](./sicherheit.md) | – |
 | **Nachrichten** | **E-Mail** | Versand, Vorlagen, Ticket-Postfach | 8 |
 | | **Benachrichtigungen** | Telegram, E-Mail, Webhook, Kanalbericht | 9 |
@@ -906,6 +907,7 @@ Stunden automatisch gelöscht.“
 | **Wiedergabe-Verlauf der Lines** | 7 Tage, aus |
 | **IP-Verlauf der Lines** | 30 Tage |
 | **Abweisungen** | 30 Tage |
+| **Ereignisse** | 14 Tage |
 | **Statistiken (Server)** | 400 Tage |
 | **Statistiken (Kanäle)** | 400 Tage |
 | **Statistiken (Filme und Serien)** | 400 Tage |
@@ -914,7 +916,8 @@ Pro Zeile stehen Anzahl, Größe und der älteste Eintrag. Unter **Aufbewahren**
 stellst du 0 bis 3650 Tage ein; „0 Tage = für immer behalten.“ Die drei
 Statistik-Zeilen teilen sich einen Wert: Änderst du eine, ändern sich die anderen
 mit. **Abweisungen** (Kapitel [Sicherheit](./sicherheit.md), Abschnitt 5.9) nimmt
-1 bis 365 Tage.
+1 bis 365 Tage, **Ereignisse** (Kapitel
+[Ereignisse, Alarmschwellen, Logs](./ereignisse-und-logs.md)) 1 bis 90 Tage.
 
 **Wiedergabe-Verlauf der Lines** hat einen Schalter, **Aufzeichnen**, und ist
 zuerst aus. Ist er an, zeichnet das Panel auf, welchen Sender, Film oder welche
@@ -1183,6 +1186,7 @@ oder nur **Auf diesem Panel**.
 | Ein Log komplett leeren | ✓ | – | – | – |
 | **Geänderte Einstellungen**: zurücksetzen; **Export / Import**: importieren | ✓ | ✓ | Bereich **Einstellungen**, schreiben | – |
 | Bereich **Logos** | ✓ | ✓ | Bereich **Kanäle** | ✓ |
+| Bereich **Transcoding** | ✓ | ✓ | Bereich **Kanäle** | ✓ |
 
 Betrachter sehen die meisten Bereiche nur zum Lesen. **Integrationen**,
 **Status**, **Daten & Logs** und die E-Mail-Vorlagen zeigen ihnen keine Daten. Reseller sehen die

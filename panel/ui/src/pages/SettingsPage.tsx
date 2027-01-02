@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router';
-import { Activity, ArrowLeftRight, Ban, Bell, Bot, Clock, Database, EyeOff, Globe, History, Image, Link2, Lock, Mail, Megaphone, Network, Plug, Radio, RotateCcw, Send, Settings2, ShieldCheck, ShieldPlus, Store, Tv, UserRound, Users, UsersRound } from 'lucide-react';
+import { Activity, ArrowLeftRight, Ban, Bell, Bot, Clock, Database, EyeOff, Film, Globe, History, Image, Link2, Lock, Mail, Megaphone, Network, Plug, Radio, RotateCcw, Send, Settings2, ShieldCheck, ShieldPlus, Store, Tv, UserRound, Users, UsersRound } from 'lucide-react';
 import { CountryRule, LineNetworks, SecurityListView, UserAgentSwitch, useSecurityCounts, type ListView } from './SecurityPage';
 import { useI18n } from '../lib/i18n';
 import { GUIDE_LANGUAGES, LANGUAGES, keptGuideLanguages } from '../lib/languages';
@@ -10,6 +10,7 @@ import { useSaveSettings, useSendExpiryMails, useSettings } from '../lib/queries
 import { afterSave, changes, withEdits } from '../lib/edits';
 import type { SettingsValues } from '../lib/types';
 import { LogoLibraryCard } from './LogoLibraryCard';
+import { TranscodeProfilesSection } from './TranscodeProfiles';
 import { NumberField } from './NumberField';
 import { DataSettings } from './DataSettings';
 import { NotifySettings } from './NotifySettings';
@@ -43,7 +44,7 @@ import {
 /** The countries whose age ratings a panel can choose: the ones it reads well (internal/tmdb/certification.go). */
 const RATING_COUNTRIES = ['AU', 'BR', 'CA', 'DE', 'ES', 'FR', 'GB', 'IT', 'NL', 'TR', 'US'];
 
-const TABS = ['general', 'integrations', 'domains', 'status-page', 'streaming', 'playlist', 'security', 'mail', 'notify', 'stb', 'logos', 'data'] as const;
+const TABS = ['general', 'integrations', 'domains', 'status-page', 'streaming', 'playlist', 'security', 'mail', 'notify', 'stb', 'logos', 'transcoding', 'data'] as const;
 // Sections of the page's menu (#general, #protection …): the old tabs, the security sections, and the panel's own pages.
 const EXTRA = ['shop', 'account', 'reseller-groups', 'system', 'changed', 'transfer'] as const;
 type Extra = (typeof EXTRA)[number];
@@ -149,6 +150,7 @@ export function SettingsPage() {
           { value: 'playlist', label: t('admin.settings_tab_playlist'), icon: <Link2 />, alert: dirtyIn('playlist') },
           { value: 'stb', label: t('admin.settings_tab_stb'), icon: <Tv />, alert: dirtyIn('stb') },
           ...(logosOK ? [{ value: 'logos' as Section, label: t('admin.settings_tab_logos'), icon: <Image /> }] : []),
+          ...(logosOK ? [{ value: 'transcoding' as Section, label: t('admin.tc_title'), icon: <Film /> }] : []),
         ] },
         { label: t('admin.settings_tab_security'), items: [
           { value: 'protection', label: t('admin.sec_group_protection'), icon: <ShieldCheck />, alert: dirtyIn('protection') },
@@ -386,6 +388,7 @@ export function SettingsPage() {
       {section === 'reseller-groups' && <ResellerGroupsSettings />}
       {section === 'shop' && shopOK && <ShopSettingsLinks />}
       {section === 'logos' && (logosOK ? <LogoLibraryCard /> : <Alert tone="info">{t('admin.settings_logos_no_access')}</Alert>)}
+      {section === 'transcoding' && (logosOK ? <TranscodeProfilesSection /> : <Alert tone="info">{t('admin.settings_logos_no_access')}</Alert>)}
       {section === 'data' && <DataSettings v={v} set={set} ro={ro} />}
       {section === 'integrations' && <IntegrationsSettings go={go} v={v} set={set} ro={ro} />}
       {section === 'mail' && (
