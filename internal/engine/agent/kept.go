@@ -878,9 +878,9 @@ func (a *Agent) Older() *KeptView {
 // feedOlder sends the channel's output to the old process (conn), which gives
 // it to its halted channel.
 func (a *Agent) feedOlder(id string, conn net.Conn) {
-	defer conn.Close()
 	ch, err := a.channel(id)
 	if err != nil {
+		conn.Close()
 		return
 	}
 	a.feedFrom(ch, conn)
@@ -893,6 +893,7 @@ func (a *Agent) feedFrom(ch *channel.Channel, conn net.Conn) {
 	defer k.drop()
 	ctx, cancel := context.WithCancel(a.ctx)
 	defer cancel()
+	context.AfterFunc(ctx, func() { conn.Close() })
 	go func() { // the other side reads on or closes; it sends nothing
 		var b [1]byte
 		_, _ = conn.Read(b[:])
