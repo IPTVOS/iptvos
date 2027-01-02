@@ -103,6 +103,7 @@
 - **Answers are not for shared caches:** every answer of the panel that sets no caching rule of its own now carries `Cache-Control: no-store`, so a proxy or CDN in front of it keeps no answer with a line's data or a sign-in.
 
 ### Fixed
+- **More channels at once on a server:** a stream server used to stop starting channels at about 136, whatever memory it had. What it may use now follows its memory, and a channel counts with what it really uses. Live channels leave room for channels viewers open, and when a server is full, viewers and new channels go to another server of the channel's list that has room.
 - **HLS sources that end:** when a source's playlist says that the stream has ended, the channel always goes on to its next source. Connections to an HLS source close as soon as the channel stops reading it. **Update your stream servers** for this.
 - **MAG lines and extra connections:** the shop no longer offers extra connections for a MAG line, which is one box with one connection.
 - **Logo library:** logos with a percent sign in their name can be used.
