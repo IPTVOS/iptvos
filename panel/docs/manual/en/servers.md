@@ -587,6 +587,12 @@ The files imported on the stream servers are in the card **Files on the stream
 servers** at the bottom of the **Libraries** page (**Library ›
 Libraries**): chapter [Library](./library.md), section 4.6.
 
+The directories a server looks through for new files are in the card **Watch
+Folders** on the same page (section 4.7). Which directories the panel may name
+there is set on the server itself: `watch_roots` in `/etc/iptvos/agent.json`.
+A server whose agent is too old for the card shows **Update this stream
+server** there; use **Update agent…** (section 5).
+
 ---
 
 ## 10. Updates
@@ -687,6 +693,7 @@ Is a restart waiting? `ls /var/run/reboot-required` (Ubuntu / Debian) or
 | View the **Servers** page | yes | yes | with the **Servers** right (read) | yes, without the addresses |
 | Open a server's page | yes | yes | with the **Servers** right (read) | no |
 | **Add load balancer**, **Server actions**, a server's **Settings** tab | yes | yes | with the **Servers** right (write) | no |
+| **Watch Folders** of a server (on the **Libraries** page) | yes | yes | with the **Movies & series** right | no |
 
 ---
 
