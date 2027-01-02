@@ -2920,7 +2920,7 @@ EOF
 ${C_B}maintenance${C_0} – maintenance windows, the status page, backups
   iptvos maintenance list           the windows (scheduled, running, past)
   iptvos maintenance announce --title T --start "YYYY-MM-DD HH:MM" (--end … | --minutes N)
-                    [--announce now|1d|3d|7d|"YYYY-MM-DD HH:MM"] [--text T] [--components a,b] [--broadcast]
+                    [--announce now|1d|3d|7d|"YYYY-MM-DD HH:MM"] [--text T] [--components a,b] [--broadcast] [--reseller-read-only]
                                     schedule one: on the status page, in the customer area and the reseller panel
   iptvos maintenance start <id>     start a scheduled one now
   iptvos maintenance start --title T [--minutes N]   start a new one at once (an urgent update)

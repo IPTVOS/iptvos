@@ -622,7 +622,9 @@ Panels. Ist IPTV OS Manager aktiv, zeigt er auch, ob der Service **Stimmt
 Panel an“, wenn der Key den Scope `panel:login` hat und deine Admin-Rolle
 Korrekturen ausführen darf. Ohne den Scope bleibt der Button ein einfacher
 Link, und den gibt es nur, wenn im **Username** des Servers der Zugangscode des
-Panels steht (Abschnitt 5).
+Panels steht (Abschnitt 5). Verlangt die Reseller-Gruppe des Kontos den zweiten
+Faktor, öffnet der Link das Panel erst, wenn das Konto ihn in seiner eigenen
+Anmeldung eingerichtet hat; vorher zeigt das Panel, wie das geht.
 
 ---
 
@@ -839,7 +841,11 @@ Das Wichtigste:
   Fehler tragen einen festen Code, und Inkompatibles kommt als neue Version.“
 - Schick bei jedem schreibenden Aufruf einen `Idempotency-Key`-Header mit
   (Abschnitt 8). Derselbe Key mit anderem Inhalt wird abgelehnt
-  (`idempotency_key_reused`).
+  (`idempotency_key_reused`). Das Panel bewahrt die erste Antwort verschlüsselt
+  auf und wiederholt sie nur für den API-Schlüssel, der den Aufruf gemacht hat;
+  ein anderer Schlüssel des Kontos erhält 200 mit
+  `"idempotent_replay": "other_key"`:
+  Der Aufruf ist erledigt und läuft nicht noch einmal.
 - `GET /api/v1/ping` nennt Konto, Rolle, Credits, die Scopes des Keys, die
   Panel-Version und `api_version`, die IP-Liste des Keys und die Adresse, von
   der das Panel dich aufrufen sah, und das WHMCS-Modul, das dieses Panel
@@ -899,14 +905,17 @@ Fehlercodes:
 |---|---|
 | Key und Zugang | `unauthorized`, `key_expired`, `forbidden`, `scope_missing`, `ip_not_allowed`, `api_disabled`, `rate_limited` |
 | Anfrage | `bad_request`, `not_found`, `conflict`, `idempotency_key_invalid`, `idempotency_key_reused`, `idempotency_in_progress` |
-| Lines und Credits | `insufficient_credits`, `package_disabled`, `package_not_allowed`, `delete_lines_off`, `line_banned`, `line_never_expires`, `username_taken`, `mac_taken`, `external_ref_taken`, `trials_off`, `trial_limit`, `plan_overdue`, `plan_line_limit` |
+| Lines und Credits | `insufficient_credits`, `package_disabled`, `package_not_allowed`, `delete_lines_off`, `line_banned`, `line_never_expires`, `username_taken`, `mac_taken`, `external_ref_taken`, `trials_off`, `trial_limit`, `trial_min_credits`, `restrictions_off`, `plan_overdue`, `plan_line_limit`, `maintenance_read_only` |
 | Reseller | `account_exists`, `create_resellers_off`, `group_not_allowed`, `group_not_found`, `email_disabled` (kein Passwort und das Panel verschickt keine E-Mails), `invalid_amount`, `price_too_low`, `lines_paused_by_team` |
 | Panel | `internal_error`, `public_url_missing` (keine PUBLIC_URL für den Anmeldelink von `sso`), `stream_server_unavailable` |
 
 **Webhooks** für Abrechnungssysteme: Neben `line.updated` schickt das Panel
 `line.suspended` und `line.unsuspended`, und `credits.low`, wenn das Guthaben
 nach einer Line-Buchung unter die Warnschwelle fällt (Abschnitt 7).
-Line-Ereignisse tragen die `external_ref`. Für ein Helpdesk oder ein
+Line-Ereignisse tragen die `external_ref`. In `order.*`-Ereignissen und im
+`order` eines Line-Ereignisses erhält ein Konto ohne die Berechtigung
+**Line-Passwörter sehen** von der Bestellung einer neuen Line die
+Bestellnummer (die ersten acht Zeichen) statt der Referenz. Für ein Helpdesk oder ein
 Monitoring gibt es `ticket.created` und `ticket.answered`, und für das Team
 `channel.down`, `channel.up`, `server.down` und `server.up`. Webhooks einrichten:
 [Team & Konto](./team-und-konto.md#_6-7-webhooks).

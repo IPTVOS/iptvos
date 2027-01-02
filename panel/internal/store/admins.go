@@ -207,6 +207,13 @@ type NewAdmin struct {
 }
 
 func (s *Store) CreateAdmin(ctx context.Context, in NewAdmin) (*Admin, error) {
+	return s.CreateAdminFor(ctx, in, 0)
+}
+
+// CreateAdminFor creates an account and books fee (0: none) from the
+// credits of the account above it, the fee for a sub-reseller: both or
+// neither (ErrInsufficientCredits when the balance is short).
+func (s *Store) CreateAdminFor(ctx context.Context, in NewAdmin, fee credit.Amount) (*Admin, error) {
 	group := in.GroupID
 	if IsResellerRole(in.Role) && group == nil {
 		g, err := s.DefaultResellerGroup(ctx, 0)
@@ -217,10 +224,24 @@ func (s *Store) CreateAdmin(ctx context.Context, in NewAdmin) (*Admin, error) {
 	} else if !IsResellerRole(in.Role) {
 		group = nil
 	}
-	return scanAdmin(s.pool.QueryRow(ctx, `
-		INSERT INTO admins (username, email, password, role, lang_preference, parent_id, company, dns, email_verified, group_id)
-		VALUES ($1, lower($2), $3, $4, $5, $6, $7, $8, $9, $10) RETURNING `+adminCols,
-		in.Username, strings.TrimSpace(in.Email), in.PasswordHash, in.Role, in.Lang, in.ParentID, in.Company, in.DNS, in.EmailVerified, group))
+	var a *Admin
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		var err error
+		a, err = scanAdmin(tx.QueryRow(ctx, `
+			INSERT INTO admins (username, email, password, role, lang_preference, parent_id, company, dns, email_verified, group_id)
+			VALUES ($1, lower($2), $3, $4, $5, $6, $7, $8, $9, $10) RETURNING `+adminCols,
+			in.Username, strings.TrimSpace(in.Email), in.PasswordHash, in.Role, in.Lang, in.ParentID, in.Company, in.DNS, in.EmailVerified, group))
+		if err != nil || fee <= 0 || in.ParentID == nil {
+			return err
+		}
+		_, err = book(ctx, tx, Booking{Account: *in.ParentID, Delta: -fee, Reason: "sub_fee", Note: a.Username,
+			System: SysConsumption, ActorID: in.ParentID})
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return a, nil
 }
 
 type AdminPatch struct {

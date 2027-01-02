@@ -202,6 +202,22 @@ func (s *Service) registerPasskeys(mux *http.ServeMux) {
 			return
 		}
 		id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if !p.Admin.TOTPEnabled { // the last second factor of an account whose group requires one stays
+			n, err := s.st.PasskeyCount(r.Context(), p.Admin.ID)
+			if err != nil {
+				s.internal(w, r, err)
+				return
+			}
+			if n <= 1 {
+				if rights, err := s.Rights(r.Context(), p); err != nil {
+					s.internal(w, r, err)
+					return
+				} else if rights.Require2FA {
+					s.fail(w, r, http.StatusConflict, "error.passkey_required_by_group")
+					return
+				}
+			}
+		}
 		name, err := s.st.DeletePasskey(r.Context(), p.Admin.ID, id)
 		if err != nil {
 			s.failErr(w, r, err)
