@@ -11,6 +11,7 @@
 package source
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -273,7 +274,7 @@ type Reader struct {
 func NewReader() *Reader {
 	r := &Reader{Resolver: NewResolver(30 * time.Second), ConnectTimeout: 5 * time.Second}
 	tr := &http.Transport{
-		DialContext:           r.Resolver.DialContext,
+		DialContext:           icyDial(r.Resolver.DialContext),
 		TLSHandshakeTimeout:   r.ConnectTimeout,
 		ResponseHeaderTimeout: r.ConnectTimeout,
 		ForceAttemptHTTP2:     false,
@@ -348,6 +349,11 @@ func PutBatch(b []byte) { b = b[:0]; batchPool.Put(&b) }
 // stall returns the current stall time (it may change while running: a
 // channel with viewers is stricter). Run always returns an *Error.
 func (r *Reader) Run(ctx context.Context, spec Spec, stall func() time.Duration, sink func([]byte)) error {
+	return r.run(ctx, spec, stall, sink, 0)
+}
+
+// run is Run; hops counts the station lists (radio.go) that led here.
+func (r *Reader) run(ctx context.Context, spec Spec, stall func() time.Duration, sink func([]byte), hops int) error {
 	batchN := r.BatchPackets
 	if batchN <= 0 {
 		batchN = 64
@@ -367,6 +373,7 @@ func (r *Reader) Run(ctx context.Context, spec Spec, stall func() time.Duration,
 	if IsHLS(spec.URL) {
 		return r.runHLS(ctx, spec, stall, sink, batchN, nil)
 	}
+	outer := ctx
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, spec.URL, nil)
@@ -399,10 +406,23 @@ func (r *Reader) Run(ctx context.Context, spec Spec, stall func() time.Duration,
 	case resp.StatusCode < 200 || resp.StatusCode > 299:
 		return &Error{Kind: KindTransient, Status: resp.StatusCode}
 	}
-	if isPlaylistType(resp.Header.Get("Content-Type")) { // an HLS playlist behind a URL without .m3u8
+	ct := resp.Header.Get("Content-Type")
+	station := isStationList(ct, resp.Request.URL)
+	if isPlaylistType(ct) || station { // an HLS playlist behind a URL without .m3u8, or a radio station's list
 		body, err := io.ReadAll(io.LimitReader(resp.Body, maxPlaylist+1))
 		if err != nil || len(body) > maxPlaylist {
 			return &Error{Kind: KindTransient, Err: errors.New("playlist could not be read")}
+		}
+		if next, ok := stationAddress(body, resp.Request.URL); ok {
+			if hops >= maxListHops {
+				return &Error{Kind: KindDead, Err: errors.New("the list of addresses leads to further lists")}
+			}
+			resp.Body.Close()
+			cancel(nil)
+			spec.URL = next
+			return r.run(outer, spec, stall, sink, hops+1)
+		} else if station && !bytes.Contains(body, []byte("#EXT-X-")) {
+			return &Error{Kind: KindDead, Err: errors.New("the list names no address")}
 		}
 		return r.runHLS(ctx, spec, stall, sink, batchN, &hlsFetched{url: resp.Request.URL, body: body, jar: session.Jar})
 	}
@@ -427,6 +447,50 @@ func (r *Reader) Run(ctx context.Context, spec Spec, stall func() time.Duration,
 		}
 	}()
 
+	// ended says how the session ended when reading gave rerr.
+	ended := func(rerr error, empty bool) error {
+		var known *Error
+		switch {
+		case errors.Is(context.Cause(ctx), errStall):
+			return &Error{Kind: KindStall}
+		case ctx.Err() != nil:
+			return &Error{Kind: KindStopped, Err: ctx.Err()}
+		case errors.As(rerr, &known):
+			return known
+		case rerr == io.EOF && empty:
+			return &Error{Kind: KindTransient, Status: resp.StatusCode, Err: errEmpty}
+		case rerr == io.EOF:
+			return &Error{Kind: KindTransient, Err: io.ErrUnexpectedEOF}
+		}
+		return &Error{Kind: KindTransient, Err: rerr}
+	}
+
+	// A radio station: MP3 or AAC frames, not MPEG-TS (radio.go).
+	var body io.Reader = resp.Body
+	metaint := icyInterval(resp.Header.Get("icy-metaint"))
+	if kind := audioType(ct); kind != notAudio || metaint > 0 {
+		br := audioBody(resp.Body, metaint)
+		body = br
+		head, _ := br.Peek(audioSniff)
+		if len(head) > 0 {
+			last.Store(int64(time.Since(began)))
+		}
+		switch sniffed := sniffAudio(head); {
+		case looksTS(head): // whatever the type says
+			kind = notAudio
+		case kind == audioFrames:
+		case kind != audioOther || sniffed == audioFrames:
+			kind = sniffed
+		}
+		switch kind {
+		case audioOther:
+			return &Error{Kind: KindDead, Err: errNoTS}
+		case audioFrames:
+			rerr := runAudio(ctx, br, batchN, touchAt(began, &last), sink)
+			return ended(rerr, false)
+		}
+	}
+
 	bufSize := r.ReadBuffer
 	if bufSize < 4*ts.MaxStride { // the aligner may keep two packets back
 		bufSize = 64 * 1024
@@ -438,7 +502,7 @@ func (r *Reader) Run(ctx context.Context, spec Spec, stall func() time.Duration,
 	al := newCounting(ctx)
 	empty := true // nothing came yet
 	for {
-		n, rerr := resp.Body.Read(buf[have:])
+		n, rerr := body.Read(buf[have:])
 		have += n
 		empty = empty && have == 0
 		data, used := al.Align(buf[:have])
@@ -463,17 +527,7 @@ func (r *Reader) Run(ctx context.Context, spec Spec, stall func() time.Duration,
 			d -= step
 		}
 		if rerr != nil {
-			switch {
-			case errors.Is(context.Cause(ctx), errStall):
-				return &Error{Kind: KindStall}
-			case ctx.Err() != nil:
-				return &Error{Kind: KindStopped, Err: ctx.Err()}
-			case rerr == io.EOF && empty:
-				return &Error{Kind: KindTransient, Status: resp.StatusCode, Err: errEmpty}
-			case rerr == io.EOF:
-				return &Error{Kind: KindTransient, Err: io.ErrUnexpectedEOF}
-			}
-			return &Error{Kind: KindTransient, Err: rerr}
+			return ended(rerr, empty)
 		}
 	}
 }

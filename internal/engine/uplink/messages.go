@@ -337,6 +337,13 @@ type Channel struct {
 	TimeshiftDays int    `json:"timeshift_days,omitempty"` // retention, 1–365
 	MinuteDelay   int    `json:"minute_delay,omitempty"`   // live plays this many minutes behind (needs Record)
 	DelayFallback string `json:"delay_fallback,omitempty"` // "live" (default) or "stop"
+	// A planned recording on a channel without catch-up (protocol 28):
+	// RecordMinutes is how long the recording is kept, instead of
+	// TimeshiftDays (which Main still sets, to 1); RecordYields: the control
+	// `yield` pauses the recording, so a viewer's channel gets its provider
+	// connection.
+	RecordMinutes int  `json:"record_minutes,omitempty"`
+	RecordYields  bool `json:"record_yields,omitempty"`
 
 	// The channel settings of the 2.0 plan §8 (protocol 10, #102). Zero
 	// values do what an agent before them did; Main sends the panel's
@@ -727,6 +734,9 @@ type VODRecord struct {
 	Num     uint64 `json:"num"`     // Channel.Num: finds the recording of a channel the server no longer carries
 	From    int64  `json:"from"`    // unix ms
 	To      int64  `json:"to"`
+	// Partial (a planned recording): what there is of the time is kept, also
+	// when its start or a part in between is missing.
+	Partial bool `json:"partial,omitempty"`
 }
 
 // VODStatus is a server's VOD part in its report: what it can do, its

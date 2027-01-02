@@ -164,6 +164,7 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
   const noServer = useMemo(() => new Set(noServerQ.data?.ids ?? []), [noServerQ.data]);
   const vodKind = kind === 'vod' ? oneOf(VOD_KINDS, params.get('vod'), 'all') : 'all';
   const catFilter = Number(params.get('cat')) || 0;
+  const radioFilter = kind === 'live' ? oneOf(['', 'radio', 'tv'] as const, params.get('kind'), '') : '';
   const provFilter = Number(params.get('prov')) || 0;
   const urlQ = params.get('q') ?? '';
   const sortParam = params.get('sort') ?? '';
@@ -286,9 +287,10 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
       (vodKind === 'all' || (vodKind === 'series') === !!s.episode) &&
       (!provFilter || (provFilter === -1 ? !s.provider_id : s.provider_id === provFilter)) &&
       (!catFilter || s.category_ids.includes(catFilter)) &&
+      (!radioFilter || (radioFilter === 'radio') === !!s.radio) &&
       matchesIssue(issue, { status: statusOf(s), quality: qualityOf(live[s.id], health.data, s.id), noServer: noServer.has(s.id), noEPG: !s.epg_channel_id }) &&
       (!needle || (idOnly ? s.id === idOnly : haystack.get(s.id)!.includes(needle))));
-  }, [all, q, state, vodKind, provFilter, catFilter, issue, live, health.data, starting, tick, haystack, v2, noServer]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [all, q, state, vodKind, provFilter, catFilter, radioFilter, issue, live, health.data, starting, tick, haystack, v2, noServer]); // eslint-disable-line react-hooks/exhaustive-deps
   const episodes = useMemo(() => all.filter((s) => s.episode).length, [all]);
 
   // Summary strip: one pass over all channels of this kind.
@@ -374,6 +376,7 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
               <div className="flex items-center gap-1.5">
                 <span className="max-w-44 truncate font-medium text-text lg:max-w-52 2xl:max-w-80">{s.name}</span>
                 {s.is_adult && <Badge tone="danger" className="px-1.5 py-0 text-[10px]">18+</Badge>}
+                {s.radio && <Badge className="px-1.5 py-0 text-[10px]">{t('admin.radio_badge')}</Badge>}
                 {s.name_sync && !!s.provider_id && <span title={t('admin.title_sync_on_hint')} className="text-violet"><RefreshCcw className="size-3" /></span>}
               </div>
               {!dense && <code className="block truncate text-xs text-muted">{s.stream_slug}</code>}
@@ -487,7 +490,8 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
 
   const visibleCats = (cats.data ?? []).filter((c) => c.category_type === kind);
   const count = (f: StateFilter) => (f === 'all' ? summary.total : f === 'online' ? summary.online + summary.starting : f === 'ready' ? all.filter((s) => statusOf(s) === 'ready').length : f === 'down' ? summary.down : f === 'problems' ? summary.problems : f === 'stopped' ? summary.stopped : summary.disabled);
-  const filtered = !!(q || state !== 'all' || vodKind !== 'all' || catFilter || provFilter || issue);
+  const filtered = !!(q || state !== 'all' || vodKind !== 'all' || catFilter || provFilter || radioFilter || issue);
+  const anyRadio = useMemo(() => kind === 'live' && all.some((s) => s.radio), [all, kind]);
   const chip = (f: StateFilter) => () => setParam({ state: state === f ? null : f });
   if (legacy) return <Navigate to={`/channels/${legacy}`} replace />;
   return (
@@ -555,6 +559,13 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
               <option value={0}>{t('admin.all_providers')}</option>
               <option value={-1}>{t('admin.own_sources')}</option>
               {(providers.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </Select>
+          )}
+          {(anyRadio || radioFilter) && (
+            <Select value={radioFilter} onChange={(e) => setParam({ kind: e.target.value })} aria-label={t('admin.radio_filter')} className="w-full sm:w-36">
+              <option value="">{t('admin.radio_filter')}</option>
+              <option value="tv">{t('admin.radio_filter_tv')}</option>
+              <option value="radio">{t('admin.radio_filter_radio')}</option>
             </Select>
           )}
           {kind === 'live' && (

@@ -335,6 +335,7 @@ func (h *Handler) createStream(w http.ResponseWriter, r *http.Request) {
 		SortOrder    int    `json:"sort_order"`
 		ProviderID   int64  `json:"provider_id"` // 0 = none
 		Notes        string `json:"notes"`
+		Radio        bool   `json:"radio"` // a radio station (live channels)
 		// RestartSchedule: automatic restarts of the ingest (nil / off = none).
 		RestartSchedule *store.RestartSchedule `json:"restart_schedule"`
 		// What the editor sets with the rest: catch-up, VOD delivery and
@@ -416,7 +417,7 @@ func (h *Handler) createStream(w http.ResponseWriter, r *http.Request) {
 	s, err := h.st.CreateStream(r.Context(), store.NewStream{
 		Name: in.Name, Slug: in.Slug, SourceURL: in.SourceURL, StreamType: in.StreamType,
 		Category: in.Category, CategoryID: categoryID, CategoryIDs: in.CategoryIDs, LogoURL: in.LogoURL, EPGChannelID: in.EPGChannelID, EPGByHand: in.EPGChannelID != "", SortOrder: in.SortOrder,
-		ProviderID: providerID, Notes: strings.TrimSpace(in.Notes), RestartSchedule: in.RestartSchedule,
+		ProviderID: providerID, Notes: strings.TrimSpace(in.Notes), RestartSchedule: in.RestartSchedule, Radio: in.Radio,
 	})
 	if err != nil {
 		h.fail(w, r, err)

@@ -537,6 +537,7 @@ Schalter aus ist.
 |---|---|---|
 | **M3U-Download erlauben (/playlist/… und get.php)** | an | Aus: Lines melden sich nur über die Xtream-Codes-API an. „Komplette M3U-Dateien lassen sich am einfachsten teilen und weiterverkaufen.“ |
 | **Filme und Serien in der M3U-Playlist** | an | Die Playlist enthält nach den Kanälen und VOD-Streams auch die Filme der Bibliothek und jede Folge ihrer Serien, jeweils unter ihrer Kategorie. Aus: nur Kanäle und VOD-Streams; die Xtream-Codes-API listet die Bibliothek in jedem Fall. |
+| **Radiosender den Apps als Radio melden** | aus | Die Player-API gibt Kanälen, die als **Radiosender** markiert sind, den Typ `radio_streams` statt `live`. Apps mit einem Radio-Bereich zeigen sie dort; Apps ohne einen führen sie dann nicht mehr auf. |
 | **Stream-Links in Playlists** | **Verschlüsselt (empfohlen)** | siehe unten |
 | **Format der Playlist-Links** | **Neues Format (Standard)** | Wie die ausgegebenen Links aussehen. „Der Server beantwortet beide Formate, egal was du wählst.“ |
 | **M3U-Downloads** | 30 pro Line / Stunde | Gilt auch für EPG-Downloads. 0 = aus. |
