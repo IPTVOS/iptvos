@@ -102,7 +102,10 @@ import "time"
 // parts of a title's file that went out (an older agent sends none).
 // MsgVODWatch, VODStatus.Watch and VODReady.Folder: the panel manages a
 // server's Watch Folders (an agent without VODStatus.Watch gets none of it
-// and scans its config's folders).
+// and scans its config's folders). MsgLogs and Report.Logs: the panel shows
+// the last lines of an agent's log (an agent that does not say Logs is not
+// asked). ReportSession.LagMS, Late and Missed: how well a viewer's
+// connection keeps up (an older agent sends none).
 const ProtocolVersion = 28
 
 // SetLastContact carries the last contact with Main over an agent upgrade,
