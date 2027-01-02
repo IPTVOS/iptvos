@@ -10,7 +10,8 @@ import { Poster } from '../vod/Poster';
 
 type PreviewCategory = {
   id: number; name: string; auto: boolean; adult: boolean; titles: number; library_id: number;
-  samples: { item_id: number; title: string; year: number | null; poster: string }[];
+  /** languages: of a title that is there in several the line may see – what its page offers, this entry's own first */
+  samples: { item_id: number; title: string; year: number | null; poster: string; languages?: string[] }[];
 };
 
 /** What a line's player shows under Movies or Series: the categories in their order, with their titles – the same code as the player API. */
@@ -31,7 +32,7 @@ export function PlayerPreview() {
   if (as === 'bouquets') params.set('bouquet_ids', bouquetIds.join(','));
   const q = useQuery({
     queryKey: ['vod-preview', params.toString()],
-    queryFn: () => api<{ categories: PreviewCategory[] }>('GET', `/api/admin/vod/preview?${params}`),
+    queryFn: () => api<{ categories: PreviewCategory[]; listing?: 'work' | 'each' }>('GET', `/api/admin/vod/preview?${params}`),
     enabled: ready,
   });
   const user = line.data;
@@ -40,6 +41,8 @@ export function PlayerPreview() {
   const missing = (libs.data ?? []).filter((l) => l.kind === kind && l.enabled && seen.length > 0 && !l.bouquet_ids.some((b) => seen.includes(b)));
   const cats = q.data?.categories ?? [];
   const total = cats.reduce((a, c) => Math.max(a, c.titles), 0);
+  // titles in several languages: every tile gets the line for them, so the rows stay even
+  const several = cats.some((c) => c.samples.some((s) => s.languages?.length));
   return (
     <>
       <PageHeader title={t('admin.pp_title')} description={t('admin.pp_sub')} />
@@ -77,7 +80,7 @@ export function PlayerPreview() {
       {ready && q.isLoading && <Skeleton className="h-64" />}
       {q.isError && <Alert tone="danger">{(q.error as Error).message}</Alert>}
       {ready && q.data && cats.length === 0 && <EmptyState icon={<Eye />} title={t('admin.pp_empty')} description={t('admin.pp_empty_desc')} />}
-      {cats.length > 0 && <p className="mb-3 text-sm text-text-2">{t('admin.pp_summary', { n: cats.length, max: total })}</p>}
+      {cats.length > 0 && <p className="mb-3 max-w-3xl text-sm text-text-2">{t('admin.pp_summary', { n: cats.length, max: total })}{several && ` ${t(q.data?.listing === 'work' ? 'admin.pp_versions_work' : 'admin.pp_versions_each')}`}</p>}
       <div className="space-y-5">
         {cats.map((c, i) => (
           <section key={`${c.id}-${c.library_id}`}>
@@ -93,6 +96,7 @@ export function PlayerPreview() {
                 <Link key={s.item_id} to={`/vod/${s.item_id}`} className="w-24 shrink-0" title={s.year ? `${s.title} (${s.year})` : s.title}>
                   <Poster item={s} />
                   <span className="mt-1 block truncate text-xs text-text-2">{s.title}</span>
+                  {several && <span className="block truncate text-[11px] text-muted uppercase">{s.languages?.length ? <><span className="sr-only">{t('admin.pp_languages')}: </span>{s.languages.join(' · ')}</> : '\u00a0'}</span>}
                 </Link>
               ))}
               {c.titles > c.samples.length && <div className="flex w-24 shrink-0 items-center justify-center rounded-md border border-dashed border-border text-xs text-muted">+{c.titles - c.samples.length}</div>}

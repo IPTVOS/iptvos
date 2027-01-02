@@ -1072,7 +1072,7 @@
     return (versionLangs(v) || '–') + (q.resolution ? ' · ' + q.resolution + 'p' : '') + (q.hdr ? ' HDR' : '');
   }
   function movieVersions(r) {
-    var out = [], seen = {}, i, v = (r && r.versions) || [];
+    var out = [], seen = {}, i, v = unlocked((r && r.versions) || []); // a version behind the PIN is no language to choose while it is locked
     for (i = 0; i < v.length; i++) if (v[i].stream_id) out.push({ id: v[i].stream_id, name: versionName(v[i]), title: v[i].name ? (versionLangs(v[i]) ? versionLangs(v[i]) + ' · ' : '') + v[i].name : '', def: !!v[i]['default'], url: A.movieURL(v[i].stream_id, v[i].container_extension), key: 'movie:' + v[i].stream_id });
     for (i = 0; i < out.length; i++) seen[out[i].name] = (seen[out[i].name] || 0) + 1;
     for (i = 0; i < out.length; i++) if (seen[out[i].name] > 1 && out[i].title) out[i].name = out[i].title;
