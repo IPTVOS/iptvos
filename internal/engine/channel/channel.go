@@ -774,7 +774,7 @@ func (c *Channel) run(ctx context.Context) {
 		if res.played == 0 && !errors.Is(res.err, ErrBusy) {
 			c.mem.failed(c.cfg.ID, c.cfg.Sources[idx], st.lastErr, time.Now())
 		}
-		next := idx
+		next, tried := idx, st.trial
 		if idx == 0 { // read just now
 			c.primaryAt = time.Now().Add(c.t.PrimaryRetry)
 		}
@@ -826,6 +826,9 @@ func (c *Channel) run(ctx context.Context) {
 		}
 		c.cur = next
 		over := !alone || c.roundOver(idx, next)
+		if alone && !tried && c.allRest() { // the last one goes to its rest now: a whole one
+			round, rest = time.Now(), c.rest(played)
+		}
 		c.mu.Unlock()
 		c.log.Info("source ended", "source", idx, "err", res.err, "played", res.played.Round(time.Millisecond))
 		if res.played < short {

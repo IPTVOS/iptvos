@@ -207,7 +207,13 @@ func TestFullServer(t *testing.T) {
 	r.maxChannels = 2
 	a := r.addServer("full-a")
 	r.maxChannels = 0
-	r.is("the first Live channel", first, RunRunning, 20*time.Second)
+	waitUntil(t, "one Live channel runs", 20*time.Second, func() bool {
+		s := r.e.RunStates()
+		if s[second].State == RunRunning { // either may have the first turn
+			first, second = second, first
+		}
+		return s[first].State == RunRunning || s[second].State == RunRunning
+	})
 	r.is("no room for the second", second, RunDown, 20*time.Second)
 	if s := r.e.RunStates()[second]; s.Reason != ReasonServerFull {
 		t.Fatalf("the second: %+v", s)

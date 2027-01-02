@@ -52,8 +52,14 @@ func TestHeldChannelAsksRarely(t *testing.T) {
 			t.Parallel()
 			var asked atomic.Int64
 			var up atomic.Bool
+			var mu sync.Mutex
+			var at []time.Duration
+			began := time.Now()
 			src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				asked.Add(1)
+				mu.Lock()
+				at = append(at, time.Since(began))
+				mu.Unlock()
 				if up.Load() {
 					tstest.Serve(&tstest.Gen{}, -1, 4*time.Millisecond)(w, r)
 					return
@@ -63,7 +69,6 @@ func TestHeldChannelAsksRarely(t *testing.T) {
 			defer src.Close()
 			tm := fast()
 			tm.Backoff, tm.RecorderRetry, tm.ViewerRetry, tm.BreakerAfter = 10*time.Millisecond, 300*time.Millisecond, 300*time.Millisecond, 1200*time.Millisecond
-			began := time.Now()
 			c := Start(context.Background(), cfgOf(source.Spec{URL: src.URL}), tm, source.NewReader(), nil)
 			defer c.Stop()
 			defer c.Hold()()
@@ -82,10 +87,17 @@ func TestHeldChannelAsksRarely(t *testing.T) {
 			if n := in(7*time.Second, 10*time.Second); n < 2 || n > 7 {
 				t.Errorf("after a long time: asked %d times in ten RecorderRetry", n)
 			}
+			mu.Lock()
+			for i := 1; i < len(at); i++ {
+				if gap := at[i] - at[i-1]; at[i] > 1500*time.Millisecond && gap < 250*time.Millisecond {
+					t.Errorf("asked again after %v, %v after the start", gap, at[i])
+				}
+			}
+			mu.Unlock()
 			up.Store(true)
-			at := time.Now()
+			back := time.Now()
 			waitFor(t, "the source that is back", func() bool { return c.Status().ActiveSource == 0 })
-			if d := time.Since(at); d > 1500*time.Millisecond {
+			if d := time.Since(back); d > 1500*time.Millisecond {
 				t.Errorf("back after %v", d)
 			}
 		})

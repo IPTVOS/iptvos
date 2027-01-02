@@ -76,3 +76,14 @@ func (c *Channel) roundOver(idx, next int) bool {
 	}
 	return closed
 }
+
+// allRest: every source's breaker is open (c.mu held).
+func (c *Channel) allRest() bool {
+	now := time.Now()
+	for j := range c.src {
+		if !now.Before(c.src[j].breakerUntil) {
+			return false
+		}
+	}
+	return true
+}
