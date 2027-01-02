@@ -96,6 +96,7 @@ type hlsRemux struct {
 	lead   bool // a frame of the first track went out: others may follow
 
 	// fMP4
+	shift   int64  // added to the samples' times (hlsSegment.shift)
 	initKey string // the EXT-X-MAP init is from
 	init    *fmp4.Init
 	next    map[uint32]int64 // decode time after the last fragment per track id
@@ -263,7 +264,7 @@ func (m *hlsRemux) write(t *remuxTrack, dts, pts int64, au [][]byte) error {
 		}
 		m.lead = true
 	}
-	dts, pts = dts&ts.TimeMask, pts&ts.TimeMask
+	dts, pts = (dts+m.shift)&ts.TimeMask, (pts+m.shift)&ts.TimeMask
 	if t == m.tracks[0] {
 		m.out.pcrBefore(dts)
 	}

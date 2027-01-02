@@ -3,6 +3,7 @@ package streamlink
 import (
 	"context"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -39,6 +40,7 @@ const (
 	ChannelIdle                = "idle"              // no server runs it: it starts when a viewer opens it
 	ChannelUnknown             = "unknown"           // no server that carries it could tell: the panel just started, or only old agents
 	ReasonNoServer             = "no_server"         // no server can take its viewers (away, draining, an old agent)
+	ReasonUpdateAgent          = "update_agent"      // the same, and a server of its own is there whose agent is too old to read its source
 	ReasonProviderDisabled     = "provider_disabled" // every source is a disabled provider's
 	ReasonNotRunning           = "not_running"       // it has catch-up, so it runs all the time, and does not
 	diskOK, diskWarn, diskFull = "ok", "warn", "full"
@@ -136,6 +138,7 @@ type dashChannel struct {
 	id       int64
 	name     string
 	servable bool
+	update   bool // not servable, and a connected server of its own has an agent too old for its sources
 	off      bool // its sources are all of disabled providers: it does not run
 	always   bool // it has catch-up or is kept running: it runs without a viewer too
 	old      bool // a server with an agent before protocol 6 carries it: its state is unknown when no other reports it
@@ -307,6 +310,9 @@ func channelStates(in dashInput) []ChannelView {
 			v.State = ChannelUnknown // an old agent may run it, or its servers have not reported yet
 		case !c.servable:
 			v.State, v.Reason = uplink.ChannelDown, ReasonNoServer
+			if c.update {
+				v.Reason = ReasonUpdateAgent
+			}
 		case !detail:
 			v.State = ChannelUnknown
 		case c.always:
@@ -383,7 +389,7 @@ func buildDashboard(in dashInput) Dashboard {
 			d.Channels.Unknown++
 		}
 	}
-	for _, r := range []string{uplink.ReasonSourceFailed, uplink.ReasonBreakerOpen, ReasonNotRunning, ReasonNoServer, ReasonProviderDisabled} {
+	for _, r := range []string{uplink.ReasonSourceFailed, uplink.ReasonBreakerOpen, ReasonNotRunning, ReasonNoServer, ReasonUpdateAgent, ReasonProviderDisabled} {
 		names := down[r]
 		if len(names) == 0 {
 			continue
@@ -479,6 +485,7 @@ func (e *Engine) dashSnapshot(ctx context.Context) (dashInput, error) {
 				dc.old = dc.old || e.live[id].rep.Protocol < detailProtocol
 			}
 		}
+		dc.update = !dc.servable && e.agentTooOld(key)
 		in.channels = append(in.channels, dc)
 	}
 	for _, c := range e.provOff {
@@ -486,6 +493,16 @@ func (e *Engine) dashSnapshot(ctx context.Context) (dashInput, error) {
 	}
 	sort.Slice(in.channels, func(i, j int) bool { return in.channels[i].id < in.channels[j].id })
 	return in, nil
+}
+
+// agentTooOld: a connected server of channel key's own has an agent that
+// reads none of its sources (sources.go; e.mu held).
+func (e *Engine) agentTooOld(key string) bool {
+	need := needProtocol(uplink.Channel{Sources: e.chanSrc[key]})
+	return slices.ContainsFunc(e.orders[key], func(id uint32) bool {
+		l := e.live[id]
+		return l != nil && l.connected && l.rep.Protocol >= ViewerProtocol && l.rep.Protocol < need
+	})
 }
 
 // Dashboard is the 2.0 dashboard now.
