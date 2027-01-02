@@ -230,6 +230,9 @@ func TestAddonChargesAfterLedgerReset(t *testing.T) {
 	if _, err := e.st.ResetLedger(e.ctx, true); err != nil {
 		t.Fatal(err)
 	}
+	if kept := 0; e.pool.QueryRow(e.ctx, `SELECT count(*) FROM line_addons WHERE charge_ids <> '{}'`).Scan(&kept) != nil || kept != 0 {
+		t.Fatalf("%d add-ons still name numbers of the cleared ledger", kept)
+	}
 	e.give(res, other, sports) // takes the first numbers again
 	q, _ := e.quote(res, line)
 	if len(q.Has) != 1 || q.Has[0].Refund != 0 {
