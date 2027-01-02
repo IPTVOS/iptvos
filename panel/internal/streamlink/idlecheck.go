@@ -125,7 +125,7 @@ func noVerdict(msg string) bool {
 // idleTarget is the server that checks channel key (0: no check) (e.mu held).
 func (e *Engine) idleTarget(key string, now time.Time) uint32 {
 	c, ok := e.chanInfo[key]
-	if !ok || c.Opts.Direct() || isPlayout(c.Source) {
+	if !ok || c.Opts.Direct() || isPlayout(c.Source) || isIngest(c.Source) {
 		return 0
 	}
 	running, target := e.carriers(key, now)

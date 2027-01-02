@@ -667,6 +667,7 @@ func (l *LB) report() uplink.Report {
 	}
 	rep.Pictures = l.a.pics.available(l.a.ff.FFmpeg)
 	l.a.transcodeReport(&rep, time.Now())
+	rep.Ingest = l.a.ingestReport()
 	l.updateReport(&rep)
 	for _, leaf := range l.certs.Named() {
 		if ci := certInfo(leaf); ci != nil {

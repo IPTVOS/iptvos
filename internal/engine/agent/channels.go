@@ -83,6 +83,9 @@ func checkChannel(ch channel.Config) error {
 	if err := ch.Options.Check(); err != nil {
 		return fmt.Errorf("channel %q: %w", ch.ID, err)
 	}
+	if err := checkIngest(ch); err != nil {
+		return fmt.Errorf("channel %q: %w", ch.ID, err)
+	}
 	if ch.Direct() && ch.Record {
 		return fmt.Errorf("channel %q: a direct source or direct stream is not recorded", ch.ID)
 	}
@@ -163,6 +166,7 @@ func (a *Agent) ApplyChannels(list []channel.Config) int {
 		a.log.Info("channels stopped by Main's list (removed or changed)", "count", len(stop))
 	}
 	a.syncRecording()
+	a.syncIngest()
 	a.syncKeep()
 	return len(ok)
 }
@@ -178,6 +182,7 @@ func sameStream(x, y channel.Config) bool {
 	x.Pools, y.Pools = nil, nil         // where the connection comes from (slots.go)
 	x.Fingerprint, y.Fingerprint = false, false
 	x.KeepRunning, y.KeepRunning = false, false // who holds it, not what plays (keep.go)
+	x.Ingest, y.Ingest = nil, nil               // who may send it: the ingest cuts an encoder off itself (ingest.go)
 	x.Race, y.Race = false, false
 	x.LeavePoor, y.LeavePoor = false, false
 	// where the next viewer begins (startbuffer.go)
@@ -214,7 +219,11 @@ func (a *Agent) mainChannels() []channel.Config {
 func fromUplink(list []uplink.Channel) []channel.Config {
 	out := make([]channel.Config, 0, len(list))
 	for _, c := range list {
-		cfg := channel.Config{ID: c.ID, Num: c.Num, AllStreams: c.AllStreams, Fingerprint: c.Fingerprint, KeepRunning: c.KeepRunning, Race: c.Race, LeavePoor: c.LeavePoor, Settings: record.Settings{Record: c.Record,
+		var ing *source.Ingest
+		if g := c.Ingest; g != nil {
+			ing = &source.Ingest{Key: g.Key, Passphrase: g.Passphrase, LatencyMS: g.LatencyMS, Allow: g.Allow}
+		}
+		cfg := channel.Config{ID: c.ID, Num: c.Num, AllStreams: c.AllStreams, Fingerprint: c.Fingerprint, KeepRunning: c.KeepRunning, Race: c.Race, LeavePoor: c.LeavePoor, Ingest: ing, Settings: record.Settings{Record: c.Record,
 			TimeshiftDays: c.TimeshiftDays, MinuteDelay: c.MinuteDelay, DelayFallback: c.DelayFallback, RecordMinutes: c.RecordMinutes, Yields: c.RecordYields},
 			Options: channel.Options{GenPTS: c.GenPTS, NativeFrames: c.NativeFrames, Probesize: c.Probesize, LLOD: c.LLOD,
 				DirectSource: c.DirectSource, DirectStream: c.DirectStream, FPSRestart: c.FPSRestart, FPSThreshold: c.FPSThreshold,

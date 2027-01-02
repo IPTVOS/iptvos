@@ -283,6 +283,12 @@ gibt es denselben Sender beim „Zweit-Provider“.
    zeigt in **Stream-Info** Auflösung, Video, Ton und Bitrate oder den Fehler.
    **Nach Qualität sortieren** setzt die beste funktionierende Quelle nach oben.
 
+Statt einer Adresse kann Zeile 1 dein **eigener Encoder** sein: Wähle unter
+**Art der Quelle** **Eigener Encoder (SRT)** oder **Eigener Encoder (RTMP)** und
+sende den Stream aus OBS, von einem Hardware-Encoder oder mit FFmpeg an den
+Stream-Server. Das Kapitel [Eigener Encoder](./eigener-encoder.md) hat die
+Schritte und die Einstellungen für den Encoder.
+
 Erlaubt sind Adressen mit `http(s)://`, `rtsp(s)://`, `rtmp(s)://`, `srt://`,
 `udp://` und `rtp://`. Eine Adresse, die die Stream-Server nicht lesen können, lehnt das
 Panel beim Speichern mit dem Grund ab. Gescannt werden nur gespeicherte Zeilen;

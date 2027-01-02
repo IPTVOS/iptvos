@@ -275,6 +275,12 @@ func (e *Engine) route(ctx context.Context) {
 				noServer = append(noServer, info.ID)
 			}
 		}
+		if isIngest(info.Source) { // the encoder sends to one server: that one is the source node
+			in.Mode = seed.Single
+			if home := ingestHome(conf); home != 0 {
+				in.Source = lbID(home)
+			}
+		}
 		waitsFor := uint32(0)
 		if isPlayout(info.Source) { // a custom channel plays its files where they are
 			chosen := uint32(0)
@@ -478,6 +484,10 @@ func (e *Engine) route(ctx context.Context) {
 				var ok bool
 				if lc, ok = forProtocol(lc, l.rep.Protocol); !ok {
 					continue // no source this agent reads (sources.go)
+				}
+				info := chans[lc.ID]
+				if lc, ok = forIngest(lc, info.Ingest, l.rep.Ingest != nil, ingestHome(confs[info.ID]) == id); !ok {
+					continue
 				}
 				if pl := chans[lc.ID].Playout.list(id); pl != nil { // a custom channel: the titles this server has
 					lc.Sources = []uplink.Source{{URL: playoutPrefix, Playout: pl}}
