@@ -337,6 +337,12 @@ type Channel struct {
 	// that reads the source ("": passed as they are, as an older agent does).
 	Transcode string `json:"transcode,omitempty"`
 
+	// KeepRunning (protocol 28): the server starts the channel and keeps it
+	// running without a viewer. Main sets it for the channel's source server
+	// only, and only while the channel is to run; a channel that is only kept
+	// running stops for Main's yield. An older agent starts it on demand.
+	KeepRunning bool `json:"keep_running,omitempty"`
+
 	// Fingerprint (protocol 11, #108): every viewer's output carries the
 	// invisible mark of its line (signed with Fingerprint.Key).
 	Fingerprint bool `json:"fingerprint,omitempty"`

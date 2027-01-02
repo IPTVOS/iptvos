@@ -57,6 +57,9 @@ func (h *Handler) updateStream(w http.ResponseWriter, r *http.Request) {
 		SourceHLSMaxBandwidth *int64 `json:"source_hls_max_bandwidth"`
 		// The channel's settings of plan §8 (#102), the whole object (a missing field: its default).
 		EngineOptions *store.ChannelOptions `json:"engine_options"`
+		// The options the caller read to work out engine_options (a mass edit):
+		// changed by another since, nothing is saved (409).
+		EngineOptionsWas *store.ChannelOptions `json:"engine_options_was"`
 		// The backup sources, as PUT …/sources takes them, stored in one step
 		// with the main one: a source that moves between them is never missing
 		// for a channel that plays it.
@@ -163,7 +166,12 @@ func (h *Handler) updateStream(w http.ResponseWriter, r *http.Request) {
 		EPGOffset: in.EPGOffset, Delivery: in.Delivery, NameSync: in.NameSync, RestartSchedule: in.RestartSchedule,
 		SourceUserAgent: in.SourceUserAgent, SourceReferer: in.SourceReferer, SourceHeaders: in.SourceHeaders,
 		SourceHLSMaxBandwidth: in.SourceHLSMaxBandwidth, EngineOptions: in.EngineOptions, Backups: in.Backups,
+		EngineOptionsWas: in.EngineOptionsWas,
 	})
+	if errors.Is(err, store.ErrChangedMeanwhile) {
+		httpx.Error(w, r, h.b, http.StatusConflict, "error.changed_meanwhile")
+		return
+	}
 	if err != nil {
 		h.fail(w, r, err)
 		return

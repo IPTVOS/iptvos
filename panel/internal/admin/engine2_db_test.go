@@ -35,6 +35,8 @@ type fakeEngine2 struct {
 	stopCount int
 	pics      map[int64][]byte // live pictures
 	picsOff   bool
+	noCatchup map[int64]bool // SetDelay refuses a delay for them
+	kept      map[int64]bool // kept running now
 }
 
 func (f *fakeEngine2) ServersUp() bool { return !f.away }
@@ -68,6 +70,18 @@ func (f *fakeEngine2) StartsOf(context.Context, int64) ([]store.StartAttempt, er
 	return f.starts, nil
 }
 func (e *fakeEngine2) VODServers() []streamlink.VODServerView { return nil }
+
+// SetDelay stores nothing: it notes what was asked and refuses a delay
+// without catch-up as the engine does.
+func (f *fakeEngine2) SetDelay(_ context.Context, id int64, minutes int, fallback string) error {
+	if f.noCatchup[id] && minutes > 0 {
+		return streamlink.ErrBadDelay
+	}
+	f.note("delay " + strconv.FormatInt(id, 10) + " " + strconv.Itoa(minutes) + " " + fallback)
+	return nil
+}
+func (f *fakeEngine2) Replan(context.Context)      { f.note("replan") }
+func (f *fakeEngine2) KeptRunning() map[int64]bool { return f.kept }
 
 func (e *fakeEngine2) VODPlayURL(context.Context, int64, int, string, int64, int64, bool) (string, bool, bool, error) {
 	return "", false, false, nil

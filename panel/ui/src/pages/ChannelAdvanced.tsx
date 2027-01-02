@@ -97,6 +97,17 @@ export function ChannelAdvanced({ value, onChange, engine, disabled, nameSync, o
         </Group>
 
         {engine && (
+          <Group title={t('admin.adv_group_keep')}>
+            <Switch checked={value.keep_running && !value.direct_stream} disabled={disabled || value.direct_stream}
+              onChange={(v) => onChange({ ...value, keep_running: v, keep_from: '', keep_to: '' })}
+              label={t('admin.adv_keep_running')} description={t(value.direct_stream ? 'admin.adv_keep_running_direct' : 'admin.adv_keep_running_hint')} />
+            {value.keep_running && !value.direct_stream && (
+              <KeepTimes from={value.keep_from} to={value.keep_to} disabled={disabled} onChange={(from, to) => onChange({ ...value, keep_from: from, keep_to: to })} />
+            )}
+          </Group>
+        )}
+
+        {engine && (
           <Group title={t('admin.adv_group_restarts')}>
             <div className="space-y-2">
               <Switch checked={value.auto_restart} onChange={(v) => set('auto_restart', v)} disabled={disabled}
@@ -125,6 +136,36 @@ export function ChannelAdvanced({ value, onChange, engine, disabled, nameSync, o
         </Group>
       </CardBody>
     </Card>
+  );
+}
+
+/** The hours of the day a channel keeps running: all day, or between two times (the panel's time zone; may cross midnight). */
+const KEEP_FROM = '06:00';
+const KEEP_TO = '23:00';
+export function KeepTimes({ from, to, disabled, onChange }: { from: string; to: string; disabled?: boolean; onChange: (from: string, to: string) => void }) {
+  const { t } = useI18n();
+  const timed = from !== '' || to !== '';
+  return (
+    <div className="space-y-2">
+      <Field label={t('admin.adv_keep_when')} hint={timed ? t('admin.adv_keep_times_hint') : undefined} error={timed && from === to ? t('admin.adv_keep_times_same') : undefined}>
+        {(id) => (
+          <Select id={id} value={timed ? 'times' : 'all'} disabled={disabled} onChange={(e) => (e.target.value === 'times' ? onChange(KEEP_FROM, KEEP_TO) : onChange('', ''))}>
+            <option value="all">{t('admin.adv_keep_all_day')}</option>
+            <option value="times">{t('admin.adv_keep_between')}</option>
+          </Select>
+        )}
+      </Field>
+      {timed && (
+        <div className="flex flex-wrap gap-3">
+          <Field label={t('admin.adv_keep_from')}>
+            {(id) => <Input id={id} type="time" value={from} disabled={disabled} className="w-32! tabular" onChange={(e) => e.target.value && onChange(e.target.value, to)} />}
+          </Field>
+          <Field label={t('admin.adv_keep_to')}>
+            {(id) => <Input id={id} type="time" value={to} disabled={disabled} className="w-32! tabular" onChange={(e) => e.target.value && onChange(from, e.target.value)} />}
+          </Field>
+        </div>
+      )}
+    </div>
   );
 }
 

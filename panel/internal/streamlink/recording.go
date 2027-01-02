@@ -751,23 +751,32 @@ func (a api) setDelay(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, errBadDelay)
 		return
 	}
-	if in.DelayFallback == "" {
-		in.DelayFallback = "live"
-	}
-	cur, ok, err := a.e.d.delayConf(r.Context(), id)
-	if err != nil || !ok {
-		a.fail(w, r, cmpErr(err, errNotFound))
-		return
-	}
-	if in.MinuteDelay < 0 || (in.DelayFallback != "live" && in.DelayFallback != "stop") ||
-		(in.MinuteDelay > 0 && in.MinuteDelay >= min(cur.ArchiveDays, maxDays)*24*60) {
-		a.fail(w, r, errBadDelay)
-		return
-	}
-	if err := a.e.d.setDelay(r.Context(), id, in.MinuteDelay, in.DelayFallback); err != nil {
+	if err := a.e.SetDelay(r.Context(), id, in.MinuteDelay, in.DelayFallback); err != nil {
 		a.fail(w, r, err)
 		return
 	}
 	a.e.Replan(r.Context())
 	a.delay(w, r)
+}
+
+// ErrBadDelay: a Minute Delay that is not one, or not shorter than the
+// channel's catch-up.
+var ErrBadDelay = errBadDelay
+
+// SetDelay stores channel id's Minute Delay by the rules of PUT …/delay
+// (fallback "": live). The servers hear of it with the next plan: the
+// caller replans, once for many channels.
+func (e *Engine) SetDelay(ctx context.Context, id int64, minutes int, fallback string) error {
+	if fallback == "" {
+		fallback = "live"
+	}
+	cur, ok, err := e.d.delayConf(ctx, id)
+	if err != nil || !ok {
+		return cmpErr(err, errNotFound)
+	}
+	if minutes < 0 || (fallback != "live" && fallback != "stop") ||
+		(minutes > 0 && minutes >= min(cur.ArchiveDays, maxDays)*24*60) {
+		return errBadDelay
+	}
+	return e.d.setDelay(ctx, id, minutes, fallback)
 }
