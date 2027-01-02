@@ -306,7 +306,12 @@ func cvView(ctx context.Context, c *cvChan, m *cardMgr, line uint64, behind time
 // keyframe somewhere, and is stopped at any moment; viewers at the newest
 // packets and behind, fast and with pauses.
 func TestCardViewRandom(t *testing.T) {
-	n := 8
+	n, entered := 8, atomic.Int32{}
+	t.Cleanup(func() { // after the parallel ones
+		if e := int(entered.Load()); e < n/2 {
+			t.Errorf("a viewer entered only %d of %d cards", e, n)
+		}
+	})
 	if os.Getenv("IPTV_CARD_LONG") != "" {
 		n = 48
 	}
@@ -420,6 +425,9 @@ func TestCardViewRandom(t *testing.T) {
 					}
 					ended = true
 				}
+			}
+			if inside {
+				entered.Add(1)
 			}
 			jend()
 			sh.j.out.Close()
@@ -626,9 +634,7 @@ func TestCardViewSlowLine(t *testing.T) {
 			go view(2, &plain)
 			sh := cvStart(c, m, 20, norm.OutFirstPID, 7200)
 			stop := cvRun(t, c, sh, 90*time.Millisecond)
-			for sh.j.inside.Load() == 0 {
-				time.Sleep(5 * time.Millisecond)
-			}
+			waitUntil(t, "a viewer is in the card", 15*time.Second, func() bool { return sh.j.inside.Load() > 0 })
 			time.Sleep(time.Second)
 			for near := false; !near; time.Sleep(2 * time.Millisecond) { // 50 ms before the next keyframe
 				c.mu.Lock()
