@@ -476,16 +476,16 @@ func TestWatchFoldersOldAgent(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = r.st.Pool().Exec(context.Background(), `DELETE FROM engine_watch_folders WHERE server_id = $1`, int32(id.LB))
 	})
-	report()
-	found := false
-	for _, f := range r.watchList().Folders {
-		if f.ServerID == id.LB {
-			found = f.State == watchOldAgent && f.Agent == 0
+	// (the engine's own rounds may see the server away between the report and the list)
+	waitUntil(t, "the folder of a server with an older agent", 10*time.Second, func() bool {
+		report()
+		for _, f := range r.watchList().Folders {
+			if f.ServerID == id.LB {
+				return f.State == watchOldAgent && f.Agent == 0
+			}
 		}
-	}
-	if !found {
-		t.Fatalf("the folder of a server with an older agent: %+v", r.watchList().Folders)
-	}
+		return false
+	})
 	// nothing is sent to it
 	r.e.vod.mu.Lock()
 	_, sent := r.e.vod.watchSent[id.LB]
