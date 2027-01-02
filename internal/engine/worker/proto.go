@@ -149,6 +149,7 @@ var kindNames = map[string]source.Kind{
 	source.KindDead.String():      source.KindDead,
 	source.KindStall.String():     source.KindStall,
 	source.KindStopped.String():   source.KindStopped,
+	source.KindEnded.String():     source.KindEnded,
 }
 
 // endMsg encodes how a session ended.

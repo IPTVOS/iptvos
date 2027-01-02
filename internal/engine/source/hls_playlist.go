@@ -80,7 +80,7 @@ type hlsMedia struct {
 	segs   []hlsSegment
 	ended  bool   // EXT-X-ENDLIST
 	back   int    // segments before the live edge to start with, when more than hlsLiveSegments (DASH)
-	clock  bool   // DASH: the segments are counted by the clock, so a reload without a new one says nothing
+	clock  bool   // DASH: the segments are counted by the clock, or the manifest was not due to be read again: a list without a new segment says nothing
 	refuse string // why the playlist cannot be read (an encryption other than AES-128)
 }
 

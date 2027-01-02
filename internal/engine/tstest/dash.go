@@ -39,6 +39,7 @@ type DASH struct {
 	start  atomic.Pointer[time.Time]
 	epoch  atomic.Int64
 	frozen atomic.Int64 // the edge it stopped at, plus one (0: it goes on)
+	over   atomic.Bool  // End
 	// Hits counts the requests per kind: manifest, init, segment.
 	Hits [3]atomic.Int64
 }
@@ -105,6 +106,13 @@ func (d *DASH) edge() int64 {
 
 // Freeze stops the stream: no new segment is written or listed.
 func (d *DASH) Freeze() { d.frozen.Store(d.edge() + 1) }
+
+// End ends the presentation: Freeze, and the number and time routes'
+// manifests become static ones that name what was written.
+func (d *DASH) End() {
+	d.Freeze()
+	d.over.Store(true)
+}
 
 // Revoke ends every token issued so far.
 func (d *DASH) Revoke() { d.epoch.Add(1) }
@@ -283,23 +291,26 @@ func (d *DASH) Manifest(mode string) string {
 	var sb strings.Builder
 	sb.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n")
 	head := `<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" profiles="urn:mpeg:dash:profile:isoff-live:2011" minBufferTime="PT2S" `
-	switch mode {
-	case "static":
+	over := d.over.Load() && (mode == "number" || mode == "time")
+	switch {
+	case over:
+		fmt.Fprintf(&sb, head+`type="static" mediaPresentationDuration="PT%.3fS">`+"\n", (time.Duration(edge) * seg).Seconds())
+	case mode == "static":
 		fmt.Fprintf(&sb, head+`type="static" mediaPresentationDuration="PT%.3fS">`+"\n", (5 * seg).Seconds())
-	case "edge":
+	case mode == "edge":
 		ahead := d.Ahead
 		if ahead <= 0 {
 			ahead = 1500 * time.Millisecond
 		}
 		began = began.Add(-ahead)
 		fallthrough
-	case "tok":
+	case mode == "tok":
 		fmt.Fprintf(&sb, head+`type="dynamic" availabilityStartTime="%s" timeShiftBufferDepth="PT60S">`+"\n", began.UTC().Format("2006-01-02T15:04:05.000Z"))
 	default:
 		fmt.Fprintf(&sb, head+`type="dynamic" availabilityStartTime="%s" minimumUpdatePeriod="PT%.3fS" timeShiftBufferDepth="PT60S" suggestedPresentationDelay="PT%.3fS">`+"\n",
 			began.UTC().Format("2006-01-02T15:04:05.000Z"), update.Seconds(), (3 * seg).Seconds())
 	}
-	if mode == "number" {
+	if mode == "number" && !over {
 		sb.WriteString(`  <UTCTiming schemeIdUri="urn:mpeg:dash:utc:http-iso:2014" value="/dash/now"/>` + "\n")
 	}
 	// the representations of period k, which began at segment from and has the segments [lo, hi)

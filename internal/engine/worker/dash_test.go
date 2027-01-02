@@ -39,7 +39,7 @@ func TestPoolDASH(t *testing.T) {
 		mu.Unlock()
 		source.PutBatch(b)
 	})
-	if source.KindOf(err) != source.KindTransient || !strings.Contains(err.Error(), "presentation ended") {
+	if source.KindOf(err) != source.KindEnded || !strings.Contains(err.Error(), "presentation ended") {
 		t.Fatalf("session ended %v, want the presentation's end", err)
 	}
 	mu.Lock()

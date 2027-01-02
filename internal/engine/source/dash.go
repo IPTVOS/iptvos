@@ -66,7 +66,52 @@ const (
 	dashMaxDelay = 30 * time.Second // the most a suggestedPresentationDelay moves the start back
 	dashMaxLate  = 30 * time.Second // the most the clock's distance grows by waiting
 	dashMisses   = 3                // segments in a row that are not there: a stall
+
+	dashResumeFor = 10 * time.Minute // how long a retry goes on after the segment that played last, when the manifest still names it
+	dashLateFor   = 30 * time.Minute // how long the next session starts with the clock's distance this one learned
+	dashEndedFor  = 12 * time.Hour   // how long the recording of a live presentation that ended here is not played
+	dashMaxSync   = 3 * time.Second  // all of a session's UTCTiming requests
+	dashMaxWait   = 12 * time.Second // the most a session waits at its start for a stream that has just begun
 )
+
+// dashMemory is what the sessions of a DASH source leave for the next one.
+type dashMemory struct {
+	late    time.Duration // the clock's distance (dashState.late)
+	lateAt  time.Time
+	endedAt time.Time // a live presentation ended (zero: none did)
+	era     time.Time // the availabilityStartTime of the last session's manifest
+}
+
+func (r *Reader) dashRecall(url string) dashMemory {
+	r.hlsMu.Lock()
+	defer r.hlsMu.Unlock()
+	return r.dashMem[url]
+}
+
+func (r *Reader) dashNote(url string, change func(*dashMemory)) {
+	r.hlsMu.Lock()
+	defer r.hlsMu.Unlock()
+	if r.dashMem == nil {
+		r.dashMem = map[string]dashMemory{}
+	}
+	m := r.dashMem[url]
+	change(&m)
+	if m == (dashMemory{}) {
+		delete(r.dashMem, url)
+		return
+	}
+	if _, known := r.dashMem[url]; !known && len(r.dashMem) >= 4096 {
+		for k, v := range r.dashMem { // full: the ones that say nothing any more go
+			if time.Since(v.lateAt) > dashResumeFor && time.Since(v.endedAt) > dashEndedFor {
+				delete(r.dashMem, k)
+			}
+		}
+		if len(r.dashMem) >= 4096 {
+			return
+		}
+	}
+	r.dashMem[url] = m
+}
 
 // IsDASH reports whether a source URL names a DASH manifest: http(s) with a
 // path ending in .mpd.
@@ -95,6 +140,18 @@ type dashState struct {
 	sound  bool          // the main track is sound: there is no picture
 	split  bool          // the sound has segments of its own
 	tracks [2]dashTrack  // the main track, the sound beside it
+	size   int           // bytes of the manifest
+	reads  int           // how often it was read
+	// anchors: the start a period with an id was first seen with. A
+	// packager that moves the start of its one period along with the
+	// window (and counts its samples' times on) must not move the times
+	anchors map[string]time.Duration
+
+	hmu   sync.Mutex
+	hosts []string // the channel's own hosts: its address's, and what redirects from there lead to
+
+	live    atomic.Bool // the session began with a live manifest
+	missing atomic.Bool // a segment the clock counted was not there: the manifest is read again
 
 	// read without mu, which is held while a manifest is asked for: nothing
 	// that plays may wait for that
@@ -107,6 +164,40 @@ type dashState struct {
 type dashTrack struct {
 	choice dashChoice
 	nums   dashNumbers
+	saw    int // dashState.reads at its last list
+}
+
+// own tells whether u is on one of the channel's own hosts (or a subdomain
+// of one): only they get the operator's cookie and headers.
+func (d *dashState) own(u *url.URL) bool {
+	host := strings.ToLower(u.Hostname())
+	d.hmu.Lock()
+	defer d.hmu.Unlock()
+	for _, h := range d.hosts {
+		if host == h || strings.HasSuffix(host, "."+h) {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *dashState) trust(u *url.URL) {
+	if u == nil || d.own(u) {
+		return
+	}
+	d.hmu.Lock()
+	defer d.hmu.Unlock()
+	if len(d.hosts) < 16 {
+		d.hosts = append(d.hosts, strings.ToLower(u.Hostname()))
+	}
+}
+
+// ended is how a session ends whose presentation is over.
+func (d *dashState) ended() *Error {
+	if d.live.Load() {
+		d.s.r.dashNote(d.s.spec.URL, func(m *dashMemory) { m.endedAt = time.Now() })
+	}
+	return &Error{Kind: KindEnded, Err: errors.New("the presentation ended (a static manifest)")}
 }
 
 type dashID struct {
@@ -142,7 +233,26 @@ func (n *dashNumbers) number(segs []dashSeg, fresh int64) {
 		}
 	}
 	switch {
-	case found || !n.have:
+	case found:
+	case !n.have:
+		// a session that takes the source up again, and the segment that
+		// played last is not in the list: a list of the same period that
+		// lies before it gets the numbers before its, so nothing of it is
+		// played again; one after it goes on behind it
+		for id, seq := range n.known {
+			tail := segs[len(segs)-1]
+			switch {
+			case tail.period == id.period && tail.id < id.id:
+				step, apart := int64(1), int64(1)
+				if len(segs) > 1 && segs[len(segs)-2].period == id.period {
+					step = max(1, tail.id-segs[len(segs)-2].id)
+				}
+				apart = max(1, (id.id-tail.id+step/2)/step)
+				start = seq - apart - int64(len(segs)-1)
+			case segs[0].period == id.period && segs[0].id > id.id:
+				start = seq + 2
+			}
+		}
 	case segs[0].at > n.lastAt:
 		start = n.last + 2
 		if gap := segs[0].at - n.lastAt - n.lastDur; gap < n.lastDur/2 && gap > -n.lastDur/2 {
@@ -181,12 +291,32 @@ func (r *Reader) runDASH(ctx context.Context, spec Spec, stall func() time.Durat
 		return err
 	}
 	defer done()
-	s.dash = &dashState{s: s}
-	video, audio, err := s.dash.open(first)
+	d := &dashState{s: s, anchors: map[string]time.Duration{}}
+	if u, err := url.Parse(spec.URL); err == nil {
+		d.trust(u)
+	}
+	if first != nil {
+		d.trust(first.url) // (the TS reader was redirected there)
+	}
+	mem := r.dashRecall(spec.URL)
+	if time.Since(mem.lateAt) < dashLateFor {
+		d.late.Store(int64(mem.late))
+	}
+	s.dash = d
+	defer func() {
+		if late := time.Duration(d.late.Load()); late != mem.late && d.clock.Load() {
+			r.dashNote(spec.URL, func(m *dashMemory) { m.late, m.lateAt = late, time.Now() })
+		}
+	}()
+	video, audio, err := s.dash.open(first, mem)
 	if err != nil {
 		return s.result(err)
 	}
-	return s.play(video, audio, sink)
+	err = s.play(video, audio, sink)
+	if KindOf(err) == KindEnded {
+		r.forgetResume(s.resume) // the next session starts at its beginning, not behind what played last
+	}
+	return err
 }
 
 // now is the time by the source's clock, less what segments came late.
@@ -199,7 +329,9 @@ func (d *dashState) now() time.Time {
 func (d *dashState) waited(was, w time.Duration) {
 	for d.clock.Load() {
 		now := d.late.Load()
-		if want := int64(min(was+w, dashMaxLate)); want <= now || d.late.CompareAndSwap(now, want) {
+		// (by half of what it is already: a source that is far behind is
+		// found in a few steps)
+		if want := int64(min(was+max(w, was/2), dashMaxLate)); want <= now || d.late.CompareAndSwap(now, want) {
 			return
 		}
 	}
@@ -261,27 +393,83 @@ func (d *dashState) fetch(again bool, first *hlsFetched) error {
 		return transientErr(errors.New("the DASH manifest names no period"))
 	}
 	if d.view == nil && !v.static {
-		d.offset = d.sync(v, from, date)
+		d.offset = dateOffset(date)
+		if v.needsClock() {
+			if off, ok := d.sync(v, from); ok {
+				d.offset = off
+			}
+		} else if len(v.timing) > 0 { // nothing waits for it: beside the first segments
+			go func() {
+				if off, ok := d.sync(v, from); ok {
+					d.mu.Lock()
+					d.offset = off
+					d.mu.Unlock()
+				}
+			}()
+		}
 	}
-	d.view, d.base, d.at = v, from, time.Now()
+	d.view, d.base, d.at, d.size = v, from, time.Now(), len(body)
+	d.reads++
+	d.missing.Store(false)
 	d.going.Store(!v.static)
 	return nil
 }
 
-// sync is the source's clock minus ours: by the first UTCTiming that can be
-// read here (direct, http-head, http-iso and http-xsdate), else by the Date
-// of the manifest's answer when that is more than 2 s away (it counts in
-// whole seconds), else 0.
-func (d *dashState) sync(v *dashView, base *url.URL, date string) time.Duration {
+// needsClock: which segments there are depends on the time (the ones a
+// duration counts, a timeline that is open at its end, more than one period).
+func (v *dashView) needsClock() bool {
+	if len(v.periods) > 1 {
+		return true
+	}
+	for _, p := range v.periods {
+		for _, r := range p.reps {
+			switch tl := r.addr.Timeline; {
+			case r.whole || r.list:
+			case tl == nil:
+				return true
+			case len(tl.S) > 0 && tl.S[len(tl.S)-1].R < 0:
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// dateOffset is the source's clock minus ours by the Date of an answer,
+// when that is more than 2 s away (it counts in whole seconds), else 0.
+func dateOffset(date string) time.Duration {
+	if at, err := http.ParseTime(date); err == nil {
+		if off := time.Until(at); off > 2*time.Second || off < -2*time.Second {
+			return off
+		}
+	}
+	return 0
+}
+
+// sync is the source's clock minus ours by the manifest's UTCTiming: the
+// first of its first three entries that can be read here (direct, http-head,
+// http-iso and http-xsdate), all within dashMaxSync. The requests go to
+// addresses the manifest chose: they carry the user agent and nothing else of
+// the source's (no cookie, no header of the operator's), and a time server
+// over HTTPS is not asked from a reader that leaves TLS to a worker.
+func (d *dashState) sync(v *dashView, base *url.URL) (time.Duration, bool) {
 	s := d.s
-	for _, t := range v.timing {
+	ctx, cancel := context.WithTimeout(s.ctx, dashMaxSync)
+	defer cancel()
+	client := &http.Client{Transport: s.client.Transport, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 3 || s.toWorker(req.URL) {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}}
+	for _, t := range v.timing[:min(len(v.timing), 3)] {
 		scheme, value := strings.ToLower(t.URI), strings.TrimSpace(t.Value)
 		if value, _, _ = strings.Cut(value, " "); value == "" {
 			continue
 		}
 		if strings.Contains(scheme, ":utc:direct:") {
 			if at, ok := xsTime(value); ok {
-				return time.Until(at)
+				return time.Until(at), true
 			}
 			continue
 		}
@@ -290,26 +478,31 @@ func (d *dashState) sync(v *dashView, base *url.URL, date string) time.Duration 
 			continue
 		}
 		u, err := base.Parse(value)
-		if err != nil {
+		if err != nil || u.Scheme != "http" && u.Scheme != "https" || s.toWorker(u) {
 			continue
 		}
 		method := http.MethodGet
 		if head {
 			method = http.MethodHead
 		}
-		ctx, cancel := context.WithTimeout(s.ctx, 3*time.Second)
-		asked := time.Now()
-		resp, err := s.do(ctx, method, u, "")
+		req, err := http.NewRequestWithContext(ctx, method, u.String(), nil)
 		if err != nil {
-			cancel()
-			if errors.Is(err, ErrNeedsWorker) || s.ctx.Err() != nil {
-				return 0
+			continue
+		}
+		setHeaders(req, s.spec)
+		req.Header = http.Header{"User-Agent": {req.Header.Get("User-Agent")}}
+		asked := time.Now()
+		resp, err := client.Do(req)
+		if err != nil {
+			if ctx.Err() != nil {
+				return 0, false
 			}
 			continue
 		}
 		var at time.Time
-		var ok bool
-		if head {
+		ok := false
+		if resp.StatusCode/100 != 2 {
+		} else if head {
 			at, err = http.ParseTime(resp.Header.Get("Date"))
 			ok = err == nil
 		} else {
@@ -317,17 +510,11 @@ func (d *dashState) sync(v *dashView, base *url.URL, date string) time.Duration 
 			at, ok = xsTime(string(b))
 		}
 		resp.Body.Close()
-		cancel()
 		if ok {
-			return at.Sub(asked.Add(time.Since(asked) / 2))
+			return at.Sub(asked.Add(time.Since(asked) / 2)), true
 		}
 	}
-	if at, err := http.ParseTime(date); err == nil {
-		if off := time.Until(at); off > 2*time.Second || off < -2*time.Second {
-			return off
-		}
-	}
-	return 0
+	return 0, false
 }
 
 const dashNothing = "the DASH manifest has no video or audio"
@@ -358,13 +545,22 @@ func (d *dashState) layout(p *dashPeriod) (main, audio *dashRep, refuse string) 
 }
 
 // open reads the manifest, chooses the tracks and makes their first lists.
-func (d *dashState) open(first *hlsFetched) (video, audio *hlsOpened, err error) {
+func (d *dashState) open(first *hlsFetched, mem dashMemory) (video, audio *hlsOpened, err error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if err := d.fetch(true, first); err != nil {
 		return nil, nil, err
 	}
 	v, now := d.view, d.now()
+	d.live.Store(!v.static)
+	switch {
+	case !v.static && !mem.endedAt.IsZero():
+		d.s.r.dashNote(d.s.spec.URL, func(m *dashMemory) { m.endedAt = time.Time{} })
+	case v.static && time.Since(mem.endedAt) < dashEndedFor:
+		// what is there is the recording of the live presentation that
+		// ended here: playing it would show the viewers old pictures
+		return nil, nil, &Error{Kind: KindEnded, Err: errors.New("the live presentation has ended")}
+	}
 	// where the session starts: the last period that began, or the first
 	// one of an ended presentation that can be read
 	var main, sound *dashRep
@@ -387,8 +583,21 @@ func (d *dashState) open(first *hlsFetched) (video, audio *hlsOpened, err error)
 	at := *d.base
 	at.Fragment = main.id
 	key := d.s.spec.URL + "\n" + at.String()
-	if seq, id, ok := d.s.r.resumeID(key, hlsResumeFor*dashMaxTarget); ok && id != (dashID{}) {
-		d.tracks[0].nums.known = map[dashID]int64{id: seq} // a retry: the numbers of the session before
+	// a retry goes on after the segment that played last, by the numbers of
+	// the session before: of the same presentation only (another start time
+	// is another one, whose segments may be named alike)
+	resumed := false
+	if seq, id, ok := d.s.r.resumeID(key, dashResumeFor); ok && id != (dashID{}) && mem.era.Equal(v.start) {
+		d.tracks[0].nums.known = map[dashID]int64{id: seq}
+		// kept for as long as sessions ask: a source that stands still for
+		// longer is not played twice either when it goes on
+		d.s.r.setResume(key, seq, id)
+		resumed = true
+	} else if ok {
+		d.s.r.forgetResume(key)
+	}
+	if !mem.era.Equal(v.start) {
+		d.s.r.dashNote(d.s.spec.URL, func(m *dashMemory) { m.era = v.start })
 	}
 	m, err := d.build(0, now)
 	if err == nil && len(m.segs) == 0 {
@@ -396,6 +605,28 @@ func (d *dashState) open(first *hlsFetched) (video, audio *hlsOpened, err error)
 	}
 	if err != nil {
 		return nil, nil, err
+	}
+	// A stream that has just begun has fewer segments than a session starts
+	// behind the newest one. Playing them at once would leave it at the
+	// edge for good, every segment late by what its download takes: it
+	// waits until there are as many, or the window moves on without growing
+	// (a short window), for at most dashMaxWait
+	want, began, old := d.s.firstSegments(m), time.Now(), m.seq
+	for limit := min(time.Duration(want)*m.target, dashMaxWait); !v.static && !resumed && len(m.segs) < want && m.seq == old && time.Since(began) < limit; {
+		if sleepCtx(d.s.ctx, min(max(m.target/4, 250*time.Millisecond), time.Second)); d.s.ctx.Err() != nil {
+			return nil, nil, d.s.ctx.Err()
+		}
+		if d.due(false) && d.fetch(false, nil) != nil && d.s.ctx.Err() != nil {
+			return nil, nil, d.s.ctx.Err()
+		}
+		if d.view.static {
+			break
+		}
+		next, err := d.build(0, d.now())
+		if err != nil || len(next.segs) == 0 {
+			break
+		}
+		m, v, now = next, d.view, d.now()
 	}
 	video = &hlsOpened{media: m, url: &at}
 	if sound == nil {
@@ -409,12 +640,31 @@ func (d *dashState) open(first *hlsFetched) (video, audio *hlsOpened, err error)
 	return video, &hlsOpened{media: am, url: d.base, lang: sound.lang}, nil
 }
 
-// build lists a track's segments at now (d.mu held).
+// anchor is the start of a period that the times of its samples are moved
+// by: the one it was first seen with (d.anchors).
+func (d *dashState) anchor(p *dashPeriod) time.Duration {
+	if !p.named || d.anchors == nil {
+		return p.start
+	}
+	if at, ok := d.anchors[p.key]; ok {
+		return at
+	}
+	if len(d.anchors) >= 256 {
+		clear(d.anchors)
+	}
+	d.anchors[p.key] = p.start
+	return p.start
+}
+
+// build lists a track's segments at now (d.mu held): of a live manifest the
+// last dashWindow ones, from its newest period back; of an ended one all,
+// which may be dashMaxStatic over all its periods.
 func (d *dashState) build(track int, now time.Time) (*hlsMedia, error) {
 	v := d.view
-	var segs []dashSeg
-	clock := false
-	for i, p := range v.periods {
+	var parts [][]dashSeg
+	clock, newest, total := false, true, 0
+	for i := len(v.periods) - 1; i >= 0 && (v.static || total < dashWindow); i-- {
+		p := v.periods[i]
 		last := i == len(v.periods)-1
 		if !v.static && !v.start.IsZero() && now.Sub(v.start) < p.start {
 			continue // it has not begun
@@ -433,14 +683,24 @@ func (d *dashState) build(track int, now time.Time) (*hlsMedia, error) {
 			if track == 1 {
 				rep = audio
 			}
-			list, clock, err = rep.segments(v, now, dashWindow)
+			var counted bool
+			list, counted, err = rep.listed(v, now, dashWindow, dashMaxStatic-total, d.anchor(p))
+			if newest {
+				clock, newest = counted, false
+			}
 		}
 		if err != nil {
-			if last && !v.static {
+			if last && !v.static || errors.Is(err, errTooLong) || errors.Is(err, errAddresses) {
 				return nil, err
 			}
 			continue // a period that is over, or one of an ended presentation: left out
 		}
+		total += len(list)
+		parts = append(parts, list)
+	}
+	var segs []dashSeg
+	for i := len(parts) - 1; i >= 0; i-- {
+		list := parts[i]
 		if len(list) > 0 && len(segs) > 0 {
 			list[0].disc = true // a new period is a joint
 		}
@@ -477,24 +737,41 @@ func (d *dashState) build(track int, now time.Time) (*hlsMedia, error) {
 		}
 		d.ids.Store(&ids)
 	}
-	m.clock = clock
+	// a list from a manifest the track saw already says nothing either
+	m.clock = clock || !v.static && d.tracks[track].saw == d.reads
+	d.tracks[track].saw = d.reads
 	return m, nil
 }
 
-// media is a track's list now. The manifest is read again when it is due:
-// a live one after its minimumUpdatePeriod, but not more often than the
-// track's segments last (both tracks ask); one without such a period only
-// when it lists its segments. again: the addresses ran out, it is read from
-// the source's own address (unless the other track did that a moment ago).
+// due tells whether the manifest is to be read again now: a live one after
+// its minimumUpdatePeriod, but not more often than the segments last (both
+// tracks ask) or than its size allows (a second for every 512 KB); one
+// without such a period only when it lists its segments, or when a segment
+// the clock counted was not there (the presentation may have ended). again:
+// the addresses ran out, it is read from the source's own address (unless
+// the other track did that a moment ago).
+func (d *dashState) due(again bool) bool {
+	age := time.Since(d.at)
+	floor := max(d.target*8/10, 500*time.Millisecond, time.Duration(d.size>>19)*time.Second)
+	switch {
+	case again:
+		return age > time.Second
+	case d.view.static:
+		return false
+	case d.clock.Load() && d.missing.Load():
+		return age >= max(floor, time.Second)
+	case d.view.update >= 0 || !d.clock.Load():
+		return age >= max(d.view.update, floor)
+	}
+	return false
+}
+
+// media is a track's list now, from the manifest read again when that is
+// due.
 func (d *dashState) media(audio, again bool) (*hlsMedia, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	age := time.Since(d.at)
-	due := again && age > time.Second
-	if !again && !d.view.static && (d.view.update >= 0 || !d.clock.Load()) {
-		due = age >= max(d.view.update, d.target*8/10, 500*time.Millisecond)
-	}
-	if due {
+	if d.due(again) {
 		if err := d.fetch(again, nil); err != nil {
 			if again || !d.clock.Load() {
 				return nil, err
@@ -552,6 +829,7 @@ func (d *dashState) download(u *url.URL, off, size int64, idle time.Duration) ([
 	for {
 		watch.Reset(idle)
 		n, err := resp.Body.Read(chunk)
+		s.busy.Store(time.Now().UnixNano())
 		b := chunk[:n]
 		if skip > 0 {
 			k := min(skip, int64(len(b)))
@@ -603,6 +881,7 @@ func (t *hlsTrack) dashFetch(u *url.URL, off, size int64) (*hlsBody, error) {
 		switch {
 		case gone && time.Since(began) < patience: // not written yet
 			absent = true
+			s.dash.missing.Store(true)
 			sleepCtx(s.ctx, min(patience/8, 500*time.Millisecond))
 			continue
 		case errors.Is(err, errStuck) && stuck < 2:

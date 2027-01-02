@@ -108,6 +108,13 @@ func (r *Reader) resumeID(key string, maxAge time.Duration) (int64, dashID, bool
 	return v.seq, v.id, true
 }
 
+// forgetResume: the next session of the playlist starts as a first one.
+func (r *Reader) forgetResume(key string) {
+	r.hlsMu.Lock()
+	defer r.hlsMu.Unlock()
+	delete(r.hlsLast, key)
+}
+
 func (r *Reader) setResume(key string, seq int64, id dashID) {
 	r.hlsMu.Lock()
 	defer r.hlsMu.Unlock()
@@ -491,6 +498,9 @@ func (s *hlsSession) checkRedirect(req *http.Request, via []*http.Request) error
 	if s.toWorker(req.URL) {
 		return s.needWorker()
 	}
+	if s.dash != nil && len(via) > 0 && s.dash.own(via[len(via)-1].URL) {
+		s.dash.trust(req.URL) // reached by a redirect from one of the channel's hosts
+	}
 	return nil
 }
 
@@ -509,6 +519,15 @@ func (s *hlsSession) do(ctx context.Context, method string, u *url.URL, rng stri
 		return nil, &Error{Kind: KindDead, Err: err}
 	}
 	setHeaders(req, s.spec)
+	if s.dash != nil && !s.dash.own(u) {
+		// a host the manifest names, not the channel's: nothing of the
+		// operator's but what says who asks
+		ua, ref := req.Header.Get("User-Agent"), req.Header.Get("Referer")
+		req.Header = http.Header{"User-Agent": {ua}}
+		if ref != "" {
+			req.Header.Set("Referer", ref)
+		}
+	}
 	if rng != "" {
 		req.Header.Set("Range", rng)
 	}
@@ -672,12 +691,24 @@ func (t *hlsTrack) start(m *hlsMedia) time.Duration {
 	if !m.ended {
 		from = max(0, len(m.segs)-t.s.firstSegments(m))
 	}
-	if seq, ok := t.s.r.resumeAt(t.s.resume, hlsResumeFor*m.target); ok && len(m.segs) > 0 && seq >= m.segs[0].seq-1 && seq <= m.segs[len(m.segs)-1].seq {
+	keep := hlsResumeFor * m.target
+	if t.s.dash != nil {
+		keep = dashResumeFor // (a segment is found again by what names it, not by a number that may mean another)
+	}
+	seq, resumed := t.s.r.resumeAt(t.s.resume, keep)
+	if resumed && len(m.segs) > 0 && seq >= m.segs[0].seq-1 && seq <= m.segs[len(m.segs)-1].seq {
 		from = max(from, int(seq+1-m.segs[0].seq)) // a retry: after what was played already
+	}
+	held := resumed && t.s.dash != nil && !m.ended && len(m.segs) > 0 && seq > m.segs[len(m.segs)-1].seq
+	if held {
+		from = len(m.segs) // DASH: all of the list was played before (its clock fell back): on when it has passed that point
 	}
 	t.queue = append(t.queue, m.segs[from:]...)
 	if len(m.segs) > 0 {
 		t.lastSeq = m.segs[len(m.segs)-1].seq
+	}
+	if held {
+		t.lastSeq = seq
 	}
 	var d time.Duration
 	for _, seg := range m.segs[from:] {
@@ -762,6 +793,14 @@ func (t *hlsTrack) add(m *hlsMedia) int {
 		return 0
 	}
 	first, last := m.segs[0].seq, m.segs[len(m.segs)-1].seq
+	if m.ended && t.s.dash != nil {
+		// a DASH presentation that ended: what the clock had counted
+		// beyond its real end was never written
+		for len(t.queue) > 0 && t.queue[len(t.queue)-1].seq > last {
+			t.queue = t.queue[:len(t.queue)-1]
+		}
+		t.lastSeq = min(t.lastSeq, last)
+	}
 	prev := t.last
 	// went back: it starts before the last one, or ends before it
 	back := prev != nil && len(prev.segs) > 0 && (first < prev.seq || last < prev.segs[len(prev.segs)-1].seq)
@@ -1031,9 +1070,13 @@ func (t *hlsTrack) refresh(m *hlsMedia) {
 			unchanged, wait, changed = 0, m.reload(), time.Now()
 			continue
 		}
+		if err == nil && m.clock { // (it says nothing about the source)
+			wait = t.reloadNow()
+			continue
+		}
 		unchanged++
 		poll := t.reloadNow()
-		if unchanged >= 2 && (poll == target || time.Since(changed) >= target*3/2) && !(err == nil && m.clock) {
+		if unchanged >= 2 && (poll == target || time.Since(changed) >= target*3/2) {
 			if lastErr != nil {
 				// refused twice. Not after the first time: a reload that
 				// fails once goes on by itself, and a provider with one
@@ -1121,7 +1164,7 @@ func (t *hlsTrack) produce(out chan<- hlsChunk) error {
 				return nil
 			}
 			if s.dash != nil {
-				return &Error{Kind: KindTransient, Err: errors.New("the presentation ended (a static manifest)")}
+				return s.dash.ended()
 			}
 			return &Error{Kind: KindTransient, Err: errors.New("the playlist ended (EXT-X-ENDLIST)")}
 		}

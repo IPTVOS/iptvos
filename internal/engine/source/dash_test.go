@@ -381,7 +381,7 @@ func TestDASHStatic(t *testing.T) {
 	d := &tstest.DASH{}
 	srv := dashServer(t, d, nil)
 	p := playDASH(t, nil, Spec{URL: srv.URL + "/dash/static/1/manifest.mpd"}, 15*time.Second)
-	if KindOf(p.err) != KindTransient || !strings.Contains(p.err.Error(), "ended") || p.joints != 0 {
+	if KindOf(p.err) != KindEnded || !strings.Contains(p.err.Error(), "ended") || p.joints != 0 {
 		t.Fatalf("ended %v after %v, %d joints", p.err, p.took, p.joints)
 	}
 	p.check(t, time.Second)

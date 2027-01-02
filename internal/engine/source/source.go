@@ -70,6 +70,7 @@ const (
 	KindDead                  // 404, 410, an RTSP source without a usable track: go to the next one
 	KindStall                 // connected, but no packets for the stall time
 	KindStopped               // the caller stopped it
+	KindEnded                 // the source said that it is over (a DASH presentation that ended): the next one; nothing is gained by asking it again at once
 )
 
 func (k Kind) String() string {
@@ -80,6 +81,8 @@ func (k Kind) String() string {
 		return "stall"
 	case KindStopped:
 		return "stopped"
+	case KindEnded:
+		return "ended"
 	}
 	return "transient"
 }
@@ -259,9 +262,10 @@ type Reader struct {
 	hlsOnce sync.Once
 	hlsTr   http.RoundTripper // Client's transport with keep-alive (hls.go)
 	hlsMu   sync.Mutex
-	hlsLast map[string]hlsResume // where a retry of a media playlist continues
-	hlsTLS  map[string]time.Time // HLS sources over HTTP that need a worker (NeedsWorker)
-	quiet   time.Duration        // hlsQuiet of a test
+	hlsLast map[string]hlsResume  // where a retry of a media playlist continues
+	dashMem map[string]dashMemory // what sessions of a DASH source learned (dash.go)
+	quiet   time.Duration         // hlsQuiet of a test
+	hlsTLS  map[string]time.Time  // HLS sources over HTTP that need a worker (NeedsWorker)
 
 	proxyMu sync.Mutex
 	proxied map[string]*http.Client // per proxy (Spec.Proxy)

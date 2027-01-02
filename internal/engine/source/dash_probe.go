@@ -93,6 +93,10 @@ func DescribeDASH(body []byte, base *url.URL, maxBandwidth int64, now time.Time)
 	}
 	segs, _, err := main.segments(v, now, dashWindow)
 	if err != nil {
+		var e *Error
+		if errors.As(err, &e) && e.Err != nil {
+			err = e.Err // the reason, without the session's word for its kind
+		}
 		return info, err
 	}
 	if len(segs) == 0 {

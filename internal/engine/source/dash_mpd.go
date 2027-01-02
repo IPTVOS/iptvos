@@ -28,7 +28,32 @@ const (
 	dashWindow     = 64         // segments before the live edge that are looked at
 	dashMaxStatic  = 50_000     // segments of a presentation that has ended
 	dashMaxTarget  = 30 * time.Second
+	// what a manifest may make of its own text, so that none within the
+	// 8 MB costs more than some tens of megabytes in a session
+	mpdMaxPeriods = 1024
+	mpdMaxReps    = 4096    // representations in all
+	mpdMaxID      = 256     // bytes of an id
+	mpdMaxAddress = 8 << 10 // bytes of one segment's address
+	mpdMaxText    = 4 << 20 // bytes of the addresses of one list
+	mpdMaxQuote   = 80      // bytes of the manifest's own words in a reason
 )
+
+// quoted is a value of the manifest for a reason: cut short, in quotes.
+func quoted(s string) string {
+	if len(s) > mpdMaxQuote {
+		s = s[:mpdMaxQuote] + "…"
+	}
+	return strconv.Quote(strings.ToValidUTF8(s, "?"))
+}
+
+// manifestErr is a parser error without the manifest's own text at length.
+func manifestErr(err error) error {
+	s := err.Error()
+	if len(s) > 2*mpdMaxQuote {
+		s = strings.ToValidUTF8(s[:2*mpdMaxQuote], "?") + "…"
+	}
+	return errors.New("manifest: " + s)
+}
 
 type mpdScheme struct {
 	URI   string `xml:"schemeIdUri,attr"`
@@ -128,6 +153,7 @@ type dashView struct {
 
 type dashPeriod struct {
 	key        string        // its id, else its start
+	named      bool          // key is its id
 	start, end time.Duration // on the presentation's timeline; end -1: not known
 	reps       []*dashRep
 }
@@ -166,21 +192,32 @@ func parseMPD(body []byte, base *url.URL) (*dashView, error) {
 		return nil, errors.New("manifest larger than 8 MB")
 	}
 	dec := xml.NewDecoder(bytes.NewReader(body))
-	depth, elements := 0, 0
+	depth, elements, periods, reps := 0, 0, 0, 0
 	for {
 		tok, err := dec.RawToken()
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
-			return nil, fmt.Errorf("manifest: %w", err)
+			return nil, manifestErr(err)
 		}
-		switch tok.(type) {
+		switch tok := tok.(type) {
 		case xml.StartElement:
 			depth++
 			elements++
 			if depth > mpdMaxDepth || elements > mpdMaxElements {
 				return nil, errors.New("manifest nested too deep or with too many elements")
+			}
+			// (before the document is read into memory as a whole)
+			switch tok.Name.Local {
+			case "Period":
+				if periods++; periods > mpdMaxPeriods {
+					return nil, fmt.Errorf("a manifest with more than %d periods", mpdMaxPeriods)
+				}
+			case "Representation":
+				if reps++; reps > mpdMaxReps {
+					return nil, fmt.Errorf("a manifest with more than %d representations", mpdMaxReps)
+				}
 			}
 		case xml.EndElement:
 			depth--
@@ -190,7 +227,7 @@ func parseMPD(body []byte, base *url.URL) (*dashView, error) {
 	}
 	var doc mpdDoc
 	if err := xml.Unmarshal(body, &doc); err != nil {
-		return nil, fmt.Errorf("manifest: %w", err)
+		return nil, manifestErr(err)
 	}
 	if doc.XMLName.Local != "MPD" {
 		return nil, errNotMPD
@@ -216,6 +253,11 @@ func parseMPD(body []byte, base *url.URL) (*dashView, error) {
 		}
 		if p.key == "" {
 			p.key = "@" + p.start.String()
+		} else {
+			p.named = true
+		}
+		if len(p.key) > mpdMaxID {
+			p.key = p.key[:mpdMaxID]
 		}
 		if d, ok := xsDuration(dp.Duration); ok {
 			p.end = p.start + d
@@ -255,6 +297,10 @@ func parseMPD(body []byte, base *url.URL) (*dashView, error) {
 					r.protected, r.refuse = true, "the DASH stream is encrypted (ContentProtection): encrypted sources are not supported"
 				}
 				r.address(dp.mpdAddr, set.mpdAddr, in.mpdAddr)
+				if len(r.id) > mpdMaxID || len(r.lang) > mpdMaxID {
+					r.id, r.lang = r.id[:min(len(r.id), mpdMaxID)], r.lang[:min(len(r.lang), mpdMaxID)]
+					r.refuse = first(r.refuse, "the DASH manifest has an id that is too long")
+				}
 				p.reps = append(p.reps, r)
 			}
 		}
@@ -297,7 +343,7 @@ func (r *dashRep) describe(kind, mime string) {
 		return
 	}
 	if mime != "" && !strings.HasSuffix(mime, "/mp4") && !strings.HasSuffix(mime, "/mp2t") {
-		r.refuse = "DASH segments of type " + strconv.Quote(mime) + " are not supported (only MP4 and MPEG-TS)"
+		r.refuse = "DASH segments of type " + quoted(mime) + " are not supported (only MP4 and MPEG-TS)"
 		return
 	}
 	pictures, sounds := 0, 0
@@ -311,7 +357,7 @@ func (r *dashRep) describe(kind, mime string) {
 		case name == "mp4a" || name == "ac-3" || name == "ec-3":
 			sounds++
 		default:
-			r.refuse = "the DASH stream's codec " + strconv.Quote(c) + " is not supported (H.264, HEVC, AAC, MP3, AC-3, E-AC-3)"
+			r.refuse = "the DASH stream's codec " + quoted(c) + " is not supported (H.264, HEVC, AAC, MP3, AC-3, E-AC-3)"
 		}
 	}
 	r.muxed = r.video && sounds > 0
@@ -438,7 +484,7 @@ func (r *dashRep) expand(tmpl string, number, at uint64) string {
 		return tmpl
 	}
 	var sb strings.Builder
-	for {
+	for sb.Len() <= mpdMaxAddress { // (the caller refuses a longer one)
 		i := strings.IndexByte(tmpl, '$')
 		if i < 0 {
 			break
@@ -524,7 +570,25 @@ func (r *dashRep) ticks(n uint64) time.Duration {
 // source's clock): all of an ended presentation, else the last limit ones.
 // clock: they are counted by the clock, the manifest does not list them.
 func (r *dashRep) segments(v *dashView, now time.Time, limit int) (out []dashSeg, clock bool, err error) {
+	return r.listed(v, now, limit, dashMaxStatic, -1)
+}
+
+var errTooLong = fmt.Errorf("a DASH presentation of more than %d segments is too long", dashMaxStatic)
+
+var errAddresses = errors.New("the DASH manifest has segment addresses that are too long")
+
+var errAddress = errors.New("the DASH manifest has a segment address that cannot be read")
+
+// listed is segments for a list that may have most segments of an ended
+// presentation (a session's list goes over several periods). anchor is the
+// period's start that the times of the samples are moved by, when that is
+// not the one the manifest names now (negative: it is).
+func (r *dashRep) listed(v *dashView, now time.Time, limit, most int, anchor time.Duration) (out []dashSeg, clock bool, err error) {
 	p := r.p
+	if anchor < 0 {
+		anchor = p.start
+	}
+	text := 0
 	// how much of the period there is, on the representation's timeline
 	span, bounded := uint64(0), false
 	if length := p.end - p.start; p.end >= 0 && length >= 0 {
@@ -543,18 +607,25 @@ func (r *dashRep) segments(v *dashView, now time.Time, limit int) (out []dashSeg
 		}
 	}
 	init := r.initOf()
-	shift := fmp4.Ticks(int64(p.start/time.Microsecond), 1_000_000) - fmp4.Ticks(int64(r.pto), uint32(r.scale))
+	shift := fmp4.Ticks(int64(anchor/time.Microsecond), 1_000_000) - fmp4.Ticks(int64(r.pto), uint32(r.scale))
 	add := func(at uint64, id int64, d uint64, u *url.URL, disc bool) {
 		seg := dashSeg{period: p.key, id: id, at: p.start + r.ticks(at) - r.ticks(r.pto),
 			hlsSegment: hlsSegment{uri: u, dur: r.ticks(d), disc: disc, size: -1, init: init, shift: shift}}
 		out = append(out, seg)
 	}
-	media := func(number, at uint64) (*url.URL, error) {
-		u, err := r.base.Parse(r.expand(r.addr.Media, number, at))
+	parse := func(ref string) (*url.URL, error) {
+		if text += len(ref); len(ref) > mpdMaxAddress || text > mpdMaxText {
+			return nil, errAddresses
+		}
+		u, err := r.base.Parse(ref)
 		if err != nil {
-			return nil, errors.New("the DASH manifest has a segment address that cannot be read")
+			return nil, errAddress
 		}
 		return u, nil
+	}
+	media := func(number, at uint64) (*url.URL, error) { return parse(r.expand(r.addr.Media, number, at)) }
+	if init != nil && len(init.uri.String()) > mpdMaxAddress {
+		return nil, false, deadErr(errAddresses)
 	}
 	switch {
 	case r.whole: // one file
@@ -590,8 +661,8 @@ func (r *dashRep) segments(v *dashView, now time.Time, limit int) (out []dashSeg
 			total += n
 			at += n * e.D
 		}
-		if v.static && total > dashMaxStatic {
-			return nil, false, deadErr(fmt.Errorf("a DASH presentation of %d segments is too long", total))
+		if v.static && total > uint64(most) {
+			return nil, false, deadErr(errTooLong)
 		}
 		skip := uint64(0)
 		if !v.static && total > uint64(limit) {
@@ -641,8 +712,8 @@ func (r *dashRep) segments(v *dashView, now time.Time, limit int) (out []dashSeg
 			count = (span + r.dur - 1) / r.dur
 		}
 	}
-	if v.static && count > dashMaxStatic {
-		return nil, false, deadErr(fmt.Errorf("a DASH presentation of %d segments is too long", count))
+	if v.static && count > uint64(most) {
+		return nil, false, deadErr(errTooLong)
 	}
 	if !v.static && count > uint64(limit) {
 		from = max(from, count-uint64(limit))
@@ -650,9 +721,9 @@ func (r *dashRep) segments(v *dashView, now time.Time, limit int) (out []dashSeg
 	for i := from; i < count; i++ {
 		d := r.dur
 		if r.list {
-			u, err := r.base.Parse(r.addr.URLs[i].Media)
+			u, err := parse(r.addr.URLs[i].Media)
 			if err != nil {
-				return nil, false, deadErr(errors.New("the DASH manifest has a segment address that cannot be read"))
+				return nil, false, deadErr(err)
 			}
 			add(i*d+r.pto, int64(r.first+i), d, u, false)
 			if off, size, ok := byteRange(r.addr.URLs[i].Range); ok {
