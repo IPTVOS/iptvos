@@ -26,6 +26,9 @@ var auditSkip = map[string]bool{
 	"titles.bulk_preview": true,
 	"lines.bulk_preview":  true,
 	"auth.touch":          true, // activity ping of the panel
+	// the Cloudflare check changes nothing; a change it offers is recorded by
+	// its handler, with the zone and the old and new value
+	"origin.cloudflare": true, "origin.cloudflare_fix": true,
 }
 
 // auditByMethod are resources below another one's path that are made,
