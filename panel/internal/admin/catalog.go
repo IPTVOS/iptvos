@@ -3,7 +3,6 @@ package admin
 import (
 	"errors"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -195,13 +194,13 @@ func (h *Handler) updateCategory(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, c)
 }
 
-// guideLook checks how a guide is to be shown ("" = fine): a language is one
-// the panel keeps (Settings), or none; the placeholder has blocks of up to 6
-// hours and a short text.
+// guideLook checks how a guide is to be shown ("" = fine): a language of two
+// letters or none (one the panel does not keep, or no longer, changes
+// nothing); the placeholder has blocks of up to 6 hours and a short text.
 func (h *Handler) guideLook(lang *string, fill *int, text *string) string {
 	switch {
-	case lang != nil && *lang != "" && !slices.Contains(h.set.Get().GuideLanguages(), *lang):
-		return "epg_language must be empty or one of the guide languages of the settings"
+	case lang != nil && *lang != "" && (len(*lang) != 2 || vodparse.ShortLanguage(*lang) != *lang):
+		return "epg_language must be empty or a language of two letters"
 	case fill != nil && (*fill < 0 || *fill > 6):
 		return "epg_fill must be 0-6 hours"
 	case text != nil && (utf8.RuneCountInString(*text) > 100 || strings.ContainsAny(*text, "\r\n")):

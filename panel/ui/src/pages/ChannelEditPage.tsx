@@ -61,6 +61,7 @@ interface Form {
   logo: string;
   epg: string;
   epgOffset: number; // guide shift in minutes
+  epgLanguage: string; // the guide language ('' = the category's)
   sort: number;
   enabled: boolean;
   providerId: number;
@@ -108,7 +109,7 @@ const toKbps = (bps?: number | null) => (bps ? Math.round(bps / 1000) : 0);
 
 const fromStream = (s?: Stream, defType: 'live' | 'vod' = 'live'): Form => ({
   name: s?.name ?? '', slug: s?.stream_slug ?? '', source: s?.source_url ?? '', type: s?.stream_type ?? defType,
-  categoryIds: s?.category_ids ?? [], logo: s?.logo_url ?? '', epg: s?.epg_channel_id ?? '', epgOffset: s?.epg_offset ?? 0, sort: s?.sort_order ?? 0,
+  categoryIds: s?.category_ids ?? [], logo: s?.logo_url ?? '', epg: s?.epg_channel_id ?? '', epgOffset: s?.epg_offset ?? 0, epgLanguage: s?.epg_language ?? '', sort: s?.sort_order ?? 0,
   enabled: s?.enabled ?? true, providerId: s?.provider_id ?? 0, notes: s?.notes ?? '', bouquetIds: [], backups: [], hlsMax: toKbps(s?.source_hls_max_bandwidth), archiveDays: s?.archive_days ?? 0,
   delivery: s?.delivery ?? {},
   headers: { ua: s?.source_user_agent ?? '', referer: s?.source_referer ?? '', extra: headerLines(s?.source_headers) }, nameSync: s?.name_sync ?? false, restart: normalizeRestart(s?.restart_schedule),
@@ -412,8 +413,8 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
     if (!same(f.delivery, initial.delivery)) body.delivery = f.delivery;
     if (f.nameSync !== initial.nameSync) body.name_sync = f.nameSync;
     if (f.type === 'live' && !same(f.restart, initial.restart)) body.restart_schedule = f.restart;
-    const encBody: StreamInput = { epg_offset: f.epgOffset };
-    const encChanged = f.epgOffset !== initial.epgOffset;
+    const encBody: StreamInput = { epg_offset: f.epgOffset, epg_language: f.epgLanguage };
+    const encChanged = f.epgOffset !== initial.epgOffset || f.epgLanguage !== initial.epgLanguage;
     if (!same(f.headers, initial.headers)) Object.assign(encBody, { source_user_agent: f.headers.ua.trim(), source_referer: f.headers.referer.trim(), source_headers: parseHeaderLines(f.headers.extra) });
     if (f.hlsMax !== initial.hlsMax) encBody.source_hls_max_bandwidth = f.hlsMax * 1000;
     if (f.type === 'live' && !same(f.opts, initial.opts)) encBody.engine_options = { ...f.opts, custom_sid: f.opts.custom_sid.trim() };
@@ -816,7 +817,8 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
         <div className="min-w-0 space-y-4 xl:col-start-1 xl:row-start-2">
           {/* 6. EPG */}
           {!isPlayout && <Section id="epg">
-            <EPGPanel channelName={f.name} value={f.epg} onChange={(v) => set('epg', v)} offset={f.epgOffset} onOffset={(v) => set('epgOffset', v)} disabled={!canWrite} />
+            <EPGPanel channelName={f.name} value={f.epg} onChange={(v) => set('epg', v)} offset={f.epgOffset} onOffset={(v) => set('epgOffset', v)}
+              language={f.epgLanguage} onLanguage={(v) => set('epgLanguage', v)} disabled={!canWrite} />
           </Section>}
 
           {/* 7. Catch-up */}

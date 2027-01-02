@@ -139,6 +139,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   {s: 'general', l: 'admin.set_default_adult_mode', k: 'default_adult_mode'},
   {s: 'general', l: 'admin.set_card_catalogue'},
   {s: 'general', l: 'admin.set_epg_auto_map', k: 'epg_auto_map'},
+  {s: 'general', l: 'admin.set_epg_languages', k: 'epg_languages'},
   {s: 'general', l: 'admin.set_content_language', k: 'default_content_language'},
   {s: 'general', l: 'admin.set_vod_listing', k: 'vod_listing'},
   {s: 'playlist', l: 'admin.msg_title'},
