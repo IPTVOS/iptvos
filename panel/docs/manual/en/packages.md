@@ -268,11 +268,12 @@ package for a line is chosen.
 |---|---|
 | **Name** | e.g. `Sports`. Resellers see it when they add it to a line. |
 | **Price a month (credits)** | What a reseller pays for 30 days. 0 = free. You can set another price per reseller account (**Permissions & Prices**, as for packages). |
+| **Price a month in the shop (EUR)** | What a customer pays for 30 days in the customer area (the label names your main currency). Empty: customers cannot buy or renew it themselves. **Minimum price for resellers** and **Other currencies** work as for a package. |
 | **For which packages** | **All packages**, or only the packages you pick. A line with another package cannot get the add-on. Trial packages are not in the list: test lines take no add-on. |
 | **Enabled** | Off: resellers can no longer add or renew it. Lines that have it keep it until it ends. |
 | **Bouquets** | What the add-on adds. At least one. |
 
-The list shows **Name**, **Credits a month**, **Bouquets**, **For packages** and
+The list shows **Name**, **Credits a month**, **Shop, a month**, **Bouquets**, **For packages** and
 **Lines** (how many lines have it). An add-on that lines have cannot be deleted:
 switch off **Enabled** instead.
 
@@ -297,6 +298,45 @@ Example: "Sports" costs 6 credits a month, the line runs for another 15 days:
 6 × 15 ÷ 30 = 3 credits. With 10 days left: 6 × 10 ÷ 30 = 2 credits.
 
 The team pays no credits, and neither does a reseller with an Unlimited plan.
+
+### Add-ons in the shop
+
+An add-on with a **Price a month in the shop** is sold to customers in the
+customer area, where the line is renewed. It is not on the shop's pages and
+cannot be ordered together with a new line: the customer buys the line first.
+
+- **Buying.** At the line, the card **Add-ons** lists what the line has
+  ("Included until <date>") and, under **Add to this line**, the add-ons that
+  fit its package. The price is the same rule in money: price a month × days
+  until the line's end ÷ 30, rounded up to the cent. It is paid like a renewal
+  and put on the line when the payment is there.
+- **Renewing.** The card **Renew** lists **Add-ons of this line**, ticked, each
+  with its price for the period (a month × the months of the period). An add-on
+  the customer unticks is not renewed and the row says on which day it ends. An
+  add-on without a shop price cannot be renewed by the customer; the card says
+  so and names the day it ends. You or the reseller can renew it in the panel.
+- **The order keeps what was agreed.** A price you change later, or an add-on
+  you switch off, does not change an order that is already open.
+- **In storefronts.** **Shop › (storefront) › Offer**, card **Add-ons**: the
+  **Panel price** and an **Own price a month** for that storefront. In a
+  reseller's storefront the price never goes under your **Minimum price**; each
+  sale costs the reseller the add-on's credits for the time sold, and a
+  reseller sells only the add-ons its permission **Packages** allows and that
+  cost credits. Coupons are for packages and do not lower an add-on bought
+  alone.
+
+A payment can arrive when the add-on can no longer be delivered as it was
+bought. Then the order is marked paid, nothing is added for that amount, and
+**Orders** shows the reason with the amount so that you can settle it with the
+customer:
+
+| Case | What happens |
+|---|---|
+| Paid after the line's term had ended | Nothing is put on the line. |
+| Paid twice (the line already has the add-on to that day) | It is not added again. |
+| The line no longer has the add-on to renew, it no longer fits the package, or the line takes none | Nothing is added for it; the line itself is renewed. |
+| The line was renewed before the add-on was paid | The add-on runs to the day it was paid to, not to the new end. |
+| A renewal is paid after the line expired | As for the line: the new period starts on the day of payment, and the add-ons run with it. |
 
 ### Which lines take an add-on
 

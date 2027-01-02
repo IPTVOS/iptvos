@@ -453,8 +453,11 @@ extended. Extending several lines at once renews all their add-ons.
 - **A line that gets every channel** (no bouquets of its own any more, for
   example after a change to a package without bouquets) watches everything, so
   its add-ons add nothing. They stay until their end and are not renewed.
-- A renewal by the customer in the shop does not renew add-ons: they end on the
-  day the line would have ended.
+- **A renewal by the customer** in the customer area lists the line's add-ons,
+  ticked, with their prices. Those that stay ticked are renewed with the line;
+  one the customer unticks, or one without a shop price, ends on the day the
+  line would have ended, and the customer is told so before paying. See
+  [Packages](./packages.md), section 7, "Add-ons in the shop".
 
 ---
 

@@ -478,8 +478,12 @@ ihre Zusatzpakete mitverlängert.
   Beispiel nach dem Wechsel in ein Paket ohne Bouquets), sieht alles; ihre
   Zusatzpakete fügen dann nichts hinzu. Sie bleiben bis zu ihrem Ende und werden
   nicht verlängert.
-- Eine Verlängerung durch den Kunden im Shop verlängert keine Zusatzpakete: Sie
-  enden an dem Tag, an dem die Line geendet hätte.
+- **Eine Verlängerung durch den Kunden** im Kundenbereich führt die
+  Zusatzpakete der Line auf, angehakt, mit ihren Preisen. Die angehakten werden
+  mit der Line verlängert; eines, bei dem der Kunde den Haken entfernt, oder
+  eines ohne Shop-Preis endet an dem Tag, an dem die Line geendet hätte, und der
+  Kunde erfährt das vor dem Bezahlen. Siehe [Pakete](./pakete.md), Abschnitt 7,
+  „Zusatzpakete im Shop“.
 
 ---
 
