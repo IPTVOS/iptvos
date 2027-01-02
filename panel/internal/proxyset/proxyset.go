@@ -15,13 +15,14 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
-// Entry is one proxy. Usable is false when it is switched off or its
-// password cannot be read: it is then used by nobody, and nothing goes
-// past it because of that.
+// Entry is one proxy. Usable is false when it is switched off (Off) or its
+// password cannot be read (sealed with another key): it is then used by
+// nobody, and nothing goes past it because of that.
 type Entry struct {
 	srcproxy.Proxy
 	Name   string
 	Usable bool
+	Off    bool
 	Max    int // its connection limit (0: none)
 }
 
@@ -53,7 +54,7 @@ func Load(ctx context.Context, st *store.Store, open func(string) (string, error
 
 func entry(p store.SourceProxy, open func(string) (string, error)) Entry {
 	e := Entry{Proxy: srcproxy.Proxy{ID: p.ID, Kind: p.Kind, Addr: net.JoinHostPort(p.Host, strconv.Itoa(p.Port)), User: p.Username},
-		Name: p.Name, Usable: p.Enabled, Max: p.MaxConnections}
+		Name: p.Name, Usable: p.Enabled, Off: !p.Enabled, Max: p.MaxConnections}
 	if p.PasswordEnc != "" {
 		pass, err := open(p.PasswordEnc)
 		if err != nil {
@@ -75,13 +76,15 @@ func One(p store.SourceProxy, open func(string) (string, error)) (srcproxy.Proxy
 
 // Route is the route of a provider that uses proxy or group (nil, nil:
 // none, and the route is nil). A route may be empty: a proxy that is
-// switched off, a group without a usable one. Its sources are then not
-// read, unless the group says they may go directly.
+// switched off, a group without one that is on. Its sources are then not
+// read, unless the group says they may go directly. A proxy whose password
+// cannot be read stays in a route by its id: no reader knows it, and none
+// takes the group for down because of it.
 func (s *Set) Route(proxy, group *int64) *srcproxy.Route {
 	switch {
 	case proxy != nil:
 		r := &srcproxy.Route{Proxies: []int64{}}
-		if e, ok := s.Proxies[*proxy]; ok && e.Usable {
+		if e, ok := s.Proxies[*proxy]; ok && !e.Off {
 			r.Proxies = append(r.Proxies, e.ID)
 		}
 		return r
@@ -89,7 +92,7 @@ func (s *Set) Route(proxy, group *int64) *srcproxy.Route {
 		g := s.Groups[*group]
 		r := &srcproxy.Route{Group: *group, Shared: g.Mode == "shared", Direct: g.Direct, Proxies: []int64{}}
 		for _, id := range g.Proxies {
-			if e, ok := s.Proxies[id]; ok && e.Usable && len(r.Proxies) < srcproxy.MaxGroup {
+			if e, ok := s.Proxies[id]; ok && !e.Off && len(r.Proxies) < srcproxy.MaxGroup {
 				r.Proxies = append(r.Proxies, e.ID)
 			}
 		}
@@ -107,7 +110,9 @@ func (s *Set) WithTable(r *srcproxy.Route) *srcproxy.Route {
 	out := *r
 	out.Table = make([]srcproxy.Proxy, 0, len(r.Proxies))
 	for _, id := range r.Proxies {
-		out.Table = append(out.Table, s.Proxies[id].Proxy)
+		if e := s.Proxies[id]; e.Usable {
+			out.Table = append(out.Table, e.Proxy)
+		}
 	}
 	return &out
 }
@@ -121,7 +126,7 @@ func (s *Set) Single(r *srcproxy.Route) string {
 		return ""
 	}
 	e := s.Proxies[r.Proxies[0]]
-	if e.Kind != srcproxy.KindHTTP {
+	if e.Kind != srcproxy.KindHTTP || !e.Usable {
 		return ""
 	}
 	u := url.URL{Scheme: "http", Host: e.Addr}

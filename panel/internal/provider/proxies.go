@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/source"
 	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
 	"github.com/IPTVOS/iptvos/panel/internal/proxyset"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
@@ -41,6 +42,13 @@ func (s *Gate) ProxySet(ctx context.Context) (*proxyset.Set, error) {
 		return nil, err
 	}
 	s.set, s.setAt = set, time.Now()
+	limits := map[int64]int{}
+	for id, e := range set.Proxies {
+		if e.Max > 0 {
+			limits[id] = e.Max
+		}
+	}
+	s.pool.SetWholeLimits(limits) // without the stream engine the panel is alone
 	return set, nil
 }
 
@@ -61,18 +69,39 @@ func (s *Gate) client(timeout time.Duration, conn Conn, provider int64) (c *http
 	}
 	tr := base.Transport.(*http.Transport)
 	tr.DisableKeepAlives = true
-	d := &srcproxy.Dialer{ProxyTimeout: 5 * time.Second, ConnectTimeout: 10 * time.Second}
-	sess := &srcproxy.Session{Pool: s.pool, Route: *conn.Route, Key: "provider/" + strconv.FormatInt(provider, 10),
+	d := proxyDialer(tr)
+	tr.DialContext = source.ICYDial(tr.DialContext) // older radio servers answer "ICY 200 OK"
+	sess := &srcproxy.Session{Pool: s.pool, Route: *conn.Route, Key: "provider/" + strconv.FormatInt(provider, 10), Alive: d.Alive,
 		Make: func(via *srcproxy.Proxy) http.RoundTripper {
 			if via == nil {
 				return tr
 			}
-			return d.Transport(tr, *via)
+			t := d.Transport(tr, *via)
+			t.DialContext = source.ICYDial(t.DialContext)
+			return t
 		}}
 	return &http.Client{Timeout: timeout, Transport: sess, CheckRedirect: base.CheckRedirect}, sess.Close
 }
 
-// Transport is the way out for a check of one of the provider's sources
+// proxyDialer reaches the proxies through tr's guard: none in the server's
+// own network. That says nothing about the proxy, and is said so.
+func proxyDialer(tr *http.Transport) *srcproxy.Dialer {
+	dial := tr.DialContext
+	return &srcproxy.Dialer{ConnectTimeout: 10 * time.Second, Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		c, err := dial(ctx, network, addr)
+		if errors.Is(err, webhooks.ErrPrivate) {
+			return nil, &srcproxy.Error{Fault: srcproxy.FaultProxy, Why: srcproxy.WhyPrivate, Err: err}
+		}
+		return c, err
+	}}
+}
+
+// aliveProxy looks whether a proxy that was set aside works again.
+func aliveProxy(ctx context.Context, p srcproxy.Proxy) (srcproxy.Fault, string) {
+	return proxyDialer(webhooks.SourceClient(0, nil).Transport.(*http.Transport)).Alive(ctx, p)
+}
+
+// transport is the way out for a check of one of the provider's sources
 // (package probe); nil: the probe's own.
 func (s *Gate) transport(conn Conn, provider int64) (rt http.RoundTripper, done func()) {
 	if conn.Route == nil {

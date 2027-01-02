@@ -53,7 +53,9 @@ type Gate struct {
 type RunningFunc func() map[int64]int
 
 func newGate(st *store.Store, box *secure.Box, c *cache.Cache) *Gate {
-	return &Gate{st: st, box: box, c: c, checking: map[int64]bool{}, lastEnd: map[int64]time.Time{}, pool: srcproxy.NewPool()}
+	g := &Gate{st: st, box: box, c: c, checking: map[int64]bool{}, lastEnd: map[int64]time.Time{}, pool: srcproxy.NewPool()}
+	g.pool.Check = aliveProxy
+	return g
 }
 
 // SetRunning plugs in the stream engine's running channels.
