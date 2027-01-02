@@ -84,6 +84,7 @@ numbers above the list use the same status. **Down** comes with its reason; with
 | "Its provider is disabled" | Every source of the channel belongs to a provider you disabled. |
 | "It has catch-up and does not run" | A channel with catch-up runs all the time, but no server runs it right now. |
 | "No server can play it" | None of the channel's servers can take viewers (not connected, draining or agent too old). |
+| "Its server's agent is too old for this source (Servers → Update agent)" | A server of the channel is connected, but its agent cannot read this kind of source yet (for example MPEG-DASH). Update it under **Servers → Update agent**. |
 
 **Viewers** then counts the viewers of all stream servers. The column **Source
 server** shows which server reads the channel's source right now. It
@@ -289,6 +290,7 @@ connection for a few seconds.
 |---|---|---|
 | MPEG-TS over HTTP(S) | `http://source.example.com/live/123.ts` | The usual case. |
 | HLS | `https://source.example.com/live/123.m3u8` | For a master playlist the server takes the variant with the highest bandwidth, or the highest up to **Max. HLS bandwidth** (below). A separate audio track of the playlist is read along, AES-128 is decrypted. The segments may be MPEG-TS, fMP4/CMAF (H.264 or HEVC with AAC, AC-3, E-AC-3 or MP3) or audio-only segments (such as `.aac`). Not read: segments encrypted with SAMPLE-AES or DRM, and other codecs in fMP4; the source then counts as down, with the reason. |
+| MPEG-DASH | `https://source.example.com/live/123/manifest.mpd` | Only without encryption. The server takes the video quality with the highest bandwidth, or the highest up to **Max. DASH bandwidth** (below), and the main audio track, and keeps both while the channel runs. The segments are fMP4/CMAF (H.264 or HEVC with AAC, AC-3, E-AC-3 or MP3). Not read: encrypted streams (DRM, ClearKey), WebM and other codecs, subtitles, and live streams that name one file per quality; the source then counts as down, with the reason. The picture is three segments behind the source, or as far as the manifest asks for (at most 30 seconds). When a live stream ends (its manifest says so), the channel plays what is left and goes to its next source; the recording the manifest then names is not played, and the source counts as down until it is live again. A manifest that is a finished recording from the start is played from its beginning to its end; then the channel goes to its next source, and whenever it comes back to the recording (at once when no other source works) it plays it from the beginning again. Cookies and your own request headers go to the host of the address you entered; segments on another host get the user agent and the referer only. Update your stream servers for this (**Servers → Update agent**). |
 | UDP, RTP | `udp://239.1.1.1:5000`, `rtp://239.1.1.1:5000` | Multicast or unicast, plain or in RTP with either address. The address must be an IP; `?iface=eth1` picks the network card for multicast. |
 | RTSP, RTSPS | `rtsp://camera.example.com/stream` | The first video (H.264 or H.265) and the first audio track. |
 | RTMP(S), SRT, files over HTTP(S) | `srt://source.example.com:9000` | Through FFmpeg, only repackaged, never re-encoded. Files end in `.mp4`, `.m4v`, `.mov` or `.flv` and play in real time. |
@@ -297,6 +299,14 @@ An HLS row (an address ending in `.m3u8`) has the field **Max. HLS bandwidth**
 in kbit/s under its URL: "For an HLS master playlist: the stream servers take
 the highest variant at or below this bandwidth (the lowest when every one is
 above). Empty: the highest variant." The field moves with its row.
+
+A DASH row (an address ending in `.mpd`) has the field **Max. DASH bandwidth**
+in the same place: "For a DASH manifest: the stream servers take the highest
+video quality at or below this bandwidth (the lowest when every one is above).
+Empty: the highest quality." A scan of such a row shows what the manifest names
+(video, audio, resolution and bandwidth of the highest quality) and fetches one
+segment. An encrypted stream fails the scan with "The DASH stream is encrypted
+(DRM). Encrypted sources are not supported."
 
 Every row has: **Scan**, **Pick from providers**, **Make primary** (the row
 becomes the main source, the old main source the first backup), **Remove row**

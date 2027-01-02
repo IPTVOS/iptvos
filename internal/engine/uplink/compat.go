@@ -122,6 +122,9 @@ import "time"
 // the last lines of an agent's log (an agent that does not say Logs is not
 // asked). ReportSession.LagMS, StartMS, NeedBytes, Late and Missed: how well
 // a viewer's connection keeps up (an older agent sends none).
+// MPEG-DASH sources (an address ending in .mpd): an agent of 28 reads them;
+// Main gives such a source to no older agent, which would read it as
+// MPEG-TS, and says in the channel's state that the agent is too old.
 const ProtocolVersion = 28
 
 // SetLastContact carries the last contact with Main over an agent upgrade,

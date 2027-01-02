@@ -186,6 +186,12 @@ func (m *hlsMux) step() bool {
 	}
 	switch {
 	case v.joint && (a.joint || a.closed):
+		if a.joint && m.s.dash != nil {
+			// a DASH period: its tracks may be other codecs. The program is
+			// made anew from both tracks' new tables, as at the start, so
+			// no table names one track's old stream beside the other's new
+			m.aStreams, m.vProg, m.noPMT = nil, nil, 0
+		}
 		return m.joint()
 	case v.joint: // the audio up to the video's joint
 		p := a.head()

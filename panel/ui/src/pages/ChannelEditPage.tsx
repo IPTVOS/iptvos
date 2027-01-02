@@ -39,7 +39,7 @@ import { LiveRows, PreviewDrawer, codecLabel, codecName } from './StreamPreview'
 import { ChannelStatusBadge } from './ChannelStatusBadge';
 import { useEngineStates } from './EngineDashboard';
 import { channelStatus, qualityOf, runsAlways, viewersOf, type ChannelFacts } from '../lib/channelStatus';
-import { reasonKey } from '../lib/engineStatus';
+import { probeError, reasonKey } from '../lib/engineStatus';
 import { StartHistory, failedStarts, startReason, startServer, useStartOutcome, type ControlResult } from './StartReasons';
 import { NameHistory } from './TitleSync';
 import { normalizeRestart } from './StreamRestart';
@@ -107,6 +107,8 @@ const parseHeaderLines = (text: string) => {
 
 /** An HLS playlist by its URL (the field for the variant's bandwidth shows on such rows). */
 const isHLSURL = (u: string) => /^https?:\/\/[^?#]*\.m3u8([?#]|$)/i.test(u.trim());
+/** A DASH manifest by its URL (the same field picks its video quality). */
+const isDASHURL = (u: string) => /^https?:\/\/[^?#]*\.mpd([?#]|$)/i.test(u.trim());
 /** bits/s from the API ↔ kbit/s in the form. */
 const toKbps = (bps?: number | null) => (bps ? Math.round(bps / 1000) : 0);
 
@@ -994,12 +996,12 @@ function SourcesTable({ rows, canWrite, providers, activeIndex, liveData, result
                       className="font-mono text-[13px]" aria-label={i === 0 ? t('admin.f_source') : t('admin.backup_url', { n: i })} />
                   )}
                 </div>
-                {(isHLSURL(r.url) || r.hlsMax > 0) && (
-                  <label className="flex items-center gap-1.5 text-xs text-muted" title={t('admin.ed_hls_max_hint')}>
-                    <span className="whitespace-nowrap">{t('admin.ed_hls_max')}</span>
+                {(isHLSURL(r.url) || isDASHURL(r.url) || r.hlsMax > 0) && (
+                  <label className="flex items-center gap-1.5 text-xs text-muted" title={t(isDASHURL(r.url) ? 'admin.ed_dash_max_hint' : 'admin.ed_hls_max_hint')}>
+                    <span className="whitespace-nowrap">{t(isDASHURL(r.url) ? 'admin.ed_dash_max' : 'admin.ed_hls_max')}</span>
                     <Input type="number" min={0} step={100} inputMode="numeric" value={r.hlsMax || ''} disabled={!canWrite} placeholder={t('admin.ed_hls_highest')}
                       onChange={(e) => onChange(i, { hlsMax: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
-                      className="w-28 text-[13px] tabular" aria-label={t('admin.ed_hls_max_n', { n: i + 1 })} />
+                      className="w-28 text-[13px] tabular" aria-label={t(isDASHURL(r.url) ? 'admin.ed_dash_max_n' : 'admin.ed_hls_max_n', { n: i + 1 })} />
                     <span>kbit/s</span>
                   </label>
                 )}
@@ -1044,9 +1046,10 @@ function StreamInfo({ res, live, scanning, active }: { res?: ProbeResult; live?:
   }
   if (!res) return <span className="flex items-center gap-1.5 text-xs text-muted">{active && <Badge tone="success" dot pulse>{t('admin.ed_active')}</Badge>}{t('admin.not_scanned')}</span>;
   if (!res.ok) {
+    const why = probeError(res, t) || `HTTP ${res.http_status || '?'}`;
     return (
       <div className="min-w-0 text-xs">
-        <div className="flex min-w-0 items-center gap-1 text-danger"><CircleAlert className="size-3.5 shrink-0" /><span className="truncate" title={res.error}>{t('admin.ed_failed', { error: res.error || `HTTP ${res.http_status || '?'}` })}</span></div>
+        <div className="flex min-w-0 items-center gap-1 text-danger"><CircleAlert className="size-3.5 shrink-0" /><span className="truncate" title={why}>{t('admin.ed_failed', { error: why })}</span></div>
         <div className="text-muted">{fmtRelative(res.checked_at, lang)}</div>
       </div>
     );
