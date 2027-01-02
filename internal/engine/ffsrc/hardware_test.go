@@ -490,6 +490,18 @@ func TestTranscodeArgs(t *testing.T) {
 	}
 }
 
+// TestAudioKbps: MP2 has its own bit rates, FFmpeg refuses others.
+func TestAudioKbps(t *testing.T) {
+	for _, c := range []struct {
+		codec    string
+		in, want int
+	}{{"aac", 100, 100}, {"ac3", 640, 640}, {"mp2", 32, 32}, {"mp2", 100, 96}, {"mp2", 192, 192}, {"mp2", 640, 384}} {
+		if got := audioKbps(c.codec, c.in); got != c.want {
+			t.Errorf("%s at %d: %d, want %d", c.codec, c.in, got, c.want)
+		}
+	}
+}
+
 func TestParseTicks(t *testing.T) {
 	line := "4242 (ffmpeg (x) y) S 1 4242 4242 0 -1 4194304 500 0 0 0 1234 66 0 0 25 5 9 0 100 1000 200 18446744073709551615 1 1 0 0 0 0 0 0 0 0 0 0 17 3 0 0 0 0 0\n"
 	if n, ok := parseTicks(line); !ok || n != 1300 {

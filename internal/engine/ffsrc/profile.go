@@ -133,6 +133,24 @@ func orDefault(v, d int) int {
 	return v
 }
 
+// mp2Rates are the bit rates MPEG audio layer II has; FFmpeg refuses others.
+var mp2Rates = []int{32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384}
+
+// audioKbps is the sound's bit rate as the codec can make it: for MP2 the
+// highest of its rates that is not above kbps.
+func audioKbps(codec string, kbps int) int {
+	if codec != "mp2" {
+		return kbps
+	}
+	out := mp2Rates[0]
+	for _, r := range mp2Rates {
+		if r <= kbps {
+			out = r
+		}
+	}
+	return out
+}
+
 // Encoders: who makes the picture.
 const (
 	EncCPU   = "cpu"
@@ -272,7 +290,7 @@ func (p Profile) transcodeArgs(enc, device string, audio []uint16, pic picture, 
 		acodec = "aac"
 	}
 	return append(args,
-		"-c:a", acodec, "-b:a", strconv.Itoa(orDefault(p.AudioKbps, 160))+"k", "-ac", strconv.Itoa(orDefault(p.AudioChannels, 2)), "-ar", "48000", "-af", af,
+		"-c:a", acodec, "-b:a", strconv.Itoa(audioKbps(acodec, orDefault(p.AudioKbps, 160)))+"k", "-ac", strconv.Itoa(orDefault(p.AudioChannels, 2)), "-ar", "48000", "-af", af,
 		"-max_interleave_delta", "500000", // a sound that stops does not hold up the picture
 		"-max_muxing_queue_size", "4096", "-flush_packets", "1", "-f", "mpegts", "pipe:1")
 }
