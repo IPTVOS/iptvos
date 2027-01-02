@@ -253,8 +253,9 @@ dem Stream-Server, der den Kanal abspielt. Was er sonst braucht, bestimmt
   weg und zeigt **Wird vorbereitet** mit dem Fortschritt in Prozent; danach
   kommt er von selbst dazu. Änderst du Format oder Sprache eines laufenden
   Kanals, läuft er weiter wie bisher, bis ebenso viele Titel auf die neue Art
-  laufen können; er fällt deshalb nie aus. Bei **Das häufigste** legt das Panel das Format fest, sobald es die
-  Dateien kennt; Titel, die du später hinzufügst, ändern es also nie.
+  laufen können; er fällt deshalb nie aus. Bei **Das häufigste** legt das
+  Panel das Format fest, sobald es die Dateien kennt; Titel, die du später
+  hinzufügst, ändern es also nie.
 
 Unter dem Feld steht vor dem Speichern, wie viele Titel eine Kopie bekommen
 und wie viel Platz sie auf dem Server etwa brauchen. Bildgröße, Bildrate,
@@ -266,9 +267,9 @@ Bibliothek. Kopien belegen höchstens ein Fünftel der Platte des Servers; unter
 dem Feld steht, wie viel das ist und wie viel belegt ist. Ist es voll, gehen
 zuerst Kopien, die kein Kanal mehr braucht; ein Titel, dessen Kopie keinen
 Platz findet, fällt weg. HDR-Filme werden zu gewöhnlichen Bildern, Filme mit
-Zeilensprung zu Vollbildern. Der Server
-braucht den aktuellen Agenten (**Server → Agent aktualisieren**); mit einem
-älteren fallen Titel in einem anderen Format weiterhin weg.
+Zeilensprung zu Vollbildern. Der Server braucht den aktuellen Agenten
+(**Server → Agent aktualisieren**); mit einem älteren fallen Titel in einem
+anderen Format weiterhin weg.
 
 **Tonsprache**: Es läuft die Spur in dieser Sprache. Ein Titel ohne eine
 solche spielt seine erste Spur und hat einen Hinweis in der Liste. **Zweite

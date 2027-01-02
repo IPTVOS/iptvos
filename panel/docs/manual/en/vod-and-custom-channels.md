@@ -241,8 +241,9 @@ that plays the channel. What else it needs depends on **Format** in the
   is ready the title is left out and shows **Being prepared** with its
   percentage; then it joins by itself. When you change the format or the
   language of a running channel, it goes on as before until as many titles can
-  play in the new way, so it never goes off air for it. With **The most common** the panel fixes the format once it knows
-  the files, so titles you add later never change it.
+  play in the new way, so it never goes off air for it. With **The most
+  common** the panel fixes the format once it knows the files, so titles you
+  add later never change it.
 
 Below the field you see how many titles get a copy and about how much room
 they take on the server, before you save. Picture size, frame rate, bit rate
@@ -253,8 +254,9 @@ share a copy, and it is not a title of your library. Copies take at most a
 fifth of the server's disk; the field says how much that is and how much is in
 use. When it is full, copies no channel needs any more go first, and a title
 whose copy finds no room is left out. HDR films are made into ordinary
-pictures, interlaced ones into full frames. The server needs the current agent (**Servers → Update
-agent**); with an older one, titles in another format stay left out.
+pictures, interlaced ones into full frames. The server needs the current agent
+(**Servers → Update agent**); with an older one, titles in another format stay
+left out.
 
 **Audio language**: the track in this language plays. A title without one
 plays its first track and has a note in the list. **Second language** is
