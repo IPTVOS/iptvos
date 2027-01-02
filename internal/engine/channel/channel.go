@@ -72,6 +72,12 @@ type Config struct {
 	Options         // the settings of plan §8 (#102, options.go)
 }
 
+// EveryStream tells whether viewers get every stream the source brings: as
+// set, and always of a file list, which brings only the tracks it names.
+func (c Config) EveryStream() bool {
+	return c.AllStreams || slices.ContainsFunc(c.Sources, func(s source.Spec) bool { return s.Playout != nil })
+}
+
 // Timing holds the channel's rules; zero fields take the plan's defaults.
 type Timing struct {
 	IdleStop       time.Duration // 60 s
@@ -301,7 +307,7 @@ func start(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logge
 	} else {
 		var joints uint64
 		var n *norm.Normalizer
-		n = norm.New(norm.Options{AllStreams: cfg.AllStreams}, func(pkt []byte, start bool) {
+		n = norm.New(norm.Options{AllStreams: cfg.EveryStream()}, func(pkt []byte, start bool) {
 			// a start point that joined a new session (or a clock jump) is
 			// marked in the buffer: HLS puts a discontinuity there
 			if start {

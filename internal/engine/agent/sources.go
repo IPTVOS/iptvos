@@ -69,7 +69,7 @@ func (a *Agent) converted(cfg channel.Config) channel.Runner {
 		a.log.Warn("unknown transcoding profile: the channel is passed on as it is", "channel", cfg.ID, "profile", cfg.Transcode)
 		return rd
 	}
-	return &transcoder{sourceRunner: rd, a: a, id: cfg.ID, profile: p, allAudio: cfg.AllStreams}
+	return &transcoder{sourceRunner: rd, a: a, id: cfg.ID, profile: p, allAudio: cfg.EveryStream()}
 }
 
 func (t *transcoder) Run(ctx context.Context, spec source.Spec, stall func() time.Duration, sink func([]byte)) error {
