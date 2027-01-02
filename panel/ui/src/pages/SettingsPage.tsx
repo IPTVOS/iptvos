@@ -34,12 +34,13 @@ import { useResellerGroups } from '../lib/resellers';
 import { useSettingsSections } from './settingsSections';
 import { ChangedSettings, SettingsSearch, SettingsTransfer, SystemStatus, flashLabel, pageKeys } from './SettingsTools';
 
-/** The countries whose age ratings a panel can choose: the ones it reads well (internal/tmdb/certification.go). */
-const RATING_COUNTRIES = ['AU', 'BR', 'CA', 'DE', 'ES', 'FR', 'GB', 'IT', 'NL', 'TR', 'US'];
 import {
   Alert, Button, Card, CardBody, CardGrid, CardHeader, Field, PageHeader, Skeleton, Switch, Textarea, useToast,
   Select, SubNav, InfoTip, TipPart, FormBar, MultiSelect, useLeaveGuard,
 } from '../components/ui';
+
+/** The countries whose age ratings a panel can choose: the ones it reads well (internal/tmdb/certification.go). */
+const RATING_COUNTRIES = ['AU', 'BR', 'CA', 'DE', 'ES', 'FR', 'GB', 'IT', 'NL', 'TR', 'US'];
 
 const TABS = ['general', 'integrations', 'domains', 'status-page', 'streaming', 'playlist', 'security', 'mail', 'notify', 'stb', 'logos', 'data'] as const;
 // Sections of the page's menu (#general, #protection …): the old tabs, the security sections, and the panel's own pages.

@@ -155,7 +155,7 @@ Im Bereich **Abonnement**:
 
   | Player | Was passiert |
   |---|---|
-  | Web-Player, das Portal des Panels für Set-Top-Boxen | Titel ab diesem Alter zeigen ein Schloss; die **PIN** der Line öffnet sie, bis der Player geschlossen oder wieder gesperrt wird. |
+  | Web-Player, das Portal des Panels für Set-Top-Boxen | Titel ab diesem Alter werden nicht gelistet, nicht gefunden und nicht als andere Version angeboten, bis die **PIN** der Line eingegeben wird: **Titel entsperren** über **Filme** und **Serien** im Web-Player (mit der Anzahl der Titel), die gelbe Taste im Portal. **Titel sperren** im Web-Player blendet sie wieder aus, das Schließen des Players auch. |
   | Boxen und Apps mit dem Portal-Protokoll | Sie fragen vor einem solchen Titel nach der Jugendschutz-PIN der Box (**Jugendschutz-PIN der Box**, Abschnitt 5). |
   | Playlists und Apps, die sich mit den Zugangsdaten anmelden | Sie können nicht fragen. Sie listen und spielen diese Titel ohne PIN, außer **Diese Titel weglassen, wo keine PIN abgefragt werden kann** ist an. |
 

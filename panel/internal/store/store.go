@@ -81,9 +81,9 @@ type User struct {
 	// ("" = the panel's setting, VODListings).
 	VODLanguage string `json:"vod_language"`
 	VODListing  string `json:"vod_listing"`
-	// The age lock (0340): players that can ask for the line's PIN do so before
-	// a title rated AgePin or above (0 = off), with AgeUnrated also before a
-	// title without a rating; with AgeLeaveOut the players that cannot ask do
+	// The age lock (0340): players that can ask for the line's PIN hide
+	// the titles rated AgePin or above until then (0 = off), with AgeUnrated also
+	// those without a rating; with AgeLeaveOut the players that cannot ask do
 	// not list those titles.
 	AgePin      int  `json:"age_pin"`
 	AgeUnrated  bool `json:"age_unrated"`

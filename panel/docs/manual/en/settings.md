@@ -729,14 +729,15 @@ movies, series and favourites.
 - **Search** finds channels, movies and series by name. The viewer types on a
   keyboard on the screen (the digits of the remote type too, the red key
   deletes); results come from two characters on while typing, up to 8 of each
-  kind. Adult content only shows for lines that see it without a PIN.
+  kind. Adult content only shows for lines that see it without a PIN, titles
+  held by the line's age lock once its PIN has been entered.
 - **Settings** belong to the box and are kept on your panel, so they are still
   there after a restart: **Language**, **Preferred audio language**,
   **Preferred subtitles**, **Channel list** (**Normal** or **Large**), **Clock**
   (**24 hours** or **12 hours**), **Time zone** (**Of the box** or **Of the
   provider**, which is your panel's), **Picture** (**Fit**, **Zoom**,
   **Optimal**, **Stretch**) and, on lines whose adult content is locked with a
-  PIN, **PIN for adult content** to change it. A first PIN is set in the panel,
+  PIN or that have an age lock, **PIN for locked content** to change it. A first PIN is set in the panel,
   not at the box.
 - While something plays, the blue key opens **Audio, subtitles, picture**: the
   audio track and the subtitles among those the stream has, and the picture.

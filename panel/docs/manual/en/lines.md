@@ -150,7 +150,7 @@ In the **Subscription** card:
 
   | Player | What happens |
   |---|---|
-  | Web player, the panel's portal for set-top boxes | Titles at or above the age show a lock; the line's **PIN** opens them until the player is closed or locked again. |
+  | Web player, the panel's portal for set-top boxes | Titles at or above the age are not listed, found or offered as another version until the line's **PIN** is entered: **Unlock titles** above **Movies** and **Series** in the web player (with the number of titles), the yellow key in the portal. **Lock titles** in the web player hides them again; closing the player does too. |
   | Boxes and apps on the portal protocol | They ask for the parental PIN of the box (**Parental PIN of the box**, section 5) before such a title. |
   | Playlists and apps that sign in with the line's login | They cannot ask. They list and play these titles without a PIN, unless **Leave these titles out where no PIN can be asked** is on. |
 

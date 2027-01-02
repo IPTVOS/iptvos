@@ -12,7 +12,7 @@ import (
 // The age lock of a line (users.age_pin, migration 0340). A title rated at
 // or above the line's age – with age_unrated also a title without a rating –
 // is marked in the lists ("age_lock": "1"), and a player that knows the mark
-// asks for the line's PIN before it opens the title (POST
+// keeps the title out of sight until the line's PIN is entered (POST
 // /api/line/adult/unlock, the PIN of the adult lock). That is a lock in the
 // player, as the adult lock is: the line's login itself still plays the
 // title.

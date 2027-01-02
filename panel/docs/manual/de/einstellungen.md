@@ -751,14 +751,16 @@ Die Startseite des Portals hat neben Live-TV, Filmen, Serien und Favoriten
   auf einer Tastatur auf dem Bildschirm (die Ziffern der Fernbedienung tippen
   auch, die rote Taste löscht); ab zwei Zeichen kommen die Ergebnisse beim
   Tippen, bis zu 8 je Art. Erwachseneninhalte erscheinen nur bei Lines, die sie
-  ohne PIN sehen.
+  ohne PIN sehen, Titel unter der Alterssperre der Line, sobald ihre PIN
+  eingegeben ist.
 - **Einstellungen** gehören zur Box und liegen auf deinem Panel, sie sind also
   nach einem Neustart noch da: **Sprache**, **Bevorzugte Tonsprache**,
   **Bevorzugte Untertitel**, **Kanalliste** (**Normal** oder **Groß**), **Uhr**
   (**24 Stunden** oder **12 Stunden**), **Zeitzone** (**Der Box** oder **Des
   Anbieters**, das ist die deines Panels), **Bild** (**Einpassen**, **Zoom**,
   **Optimal**, **Strecken**) und, bei Lines mit PIN-geschützten
-  Erwachseneninhalten, **PIN für Inhalte ab 18** zum Ändern. Eine erste PIN
+  Erwachseneninhalten oder einer Alterssperre, **PIN für gesperrte Inhalte** zum
+  Ändern. Eine erste PIN
   setzt du im Panel, nicht an der Box.
 - Während etwas läuft, öffnet die blaue Taste **Ton, Untertitel, Bild**: die
   Tonspur und die Untertitel unter denen, die der Stream hat, und das Bild.
