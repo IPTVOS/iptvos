@@ -178,7 +178,7 @@ func drainOut(ctx context.Context, rd *buffer.Reader, buf []byte, write func([]b
 	return true
 }
 
-func (h *handover) thaw() {
+func (h *handover) thaw(pasts map[string]func(<-chan struct{}) *buffer.Past) {
 	h.mu.Lock()
 	h.isFrozen, h.taken = false, false
 	for _, l := range []*leavers{&h.moving, &h.staying} {
@@ -192,7 +192,7 @@ func (h *handover) thaw() {
 	h.handed = nil
 	h.tl, h.carried, h.tlUntil, h.stopped = h.stopped, map[string]*channel.Carried{}, time.Now().Add(timelineTTL), nil
 	for id := range h.tl { // no source left, but the output goes on from its first packet
-		h.carried[id] = &channel.Carried{}
+		h.carried[id] = &channel.Carried{Past: pasts[id]}
 	}
 	dirs := h.keptDirs
 	h.keptDirs = nil
@@ -226,6 +226,7 @@ type connMeta struct {
 	Source string `json:"source,omitempty"` // the channel whose source it is
 	Feed   string `json:"feed,omitempty"`   // the channel whose output the old process wants on it
 	Link   bool   `json:"link,omitempty"`   // the old process's link (keptLink)
+	Past   bool   `json:"past,omitempty"`   // what its channels' buffers held (past.go)
 }
 
 func (m connMeta) json() json.RawMessage {
@@ -460,6 +461,8 @@ type Freezing struct {
 	// Keep: it stands in for the viewers this process keeps, at most so long
 	// (CapViewers); 0: they have to reconnect
 	Keep time.Duration
+	// Past: it fetches what the channels' buffers held (CapPast)
+	Past bool
 }
 
 // CapSources is the capability to go on with a source another process read.
@@ -511,6 +514,7 @@ func (a *Agent) Freeze(f Freezing) (FreezeResult, error) {
 	// the sources stop; the buffers stay for the viewers to finish
 	var srcs []upgrade.HandedConn
 	st.Sources, srcs = a.halt(chs, f.Sources)
+	srcs = append(srcs, a.past.hold(chs, f.Past)...)
 	for _, o := range outs {
 		o.out.End()
 	}
@@ -586,7 +590,7 @@ func (a *Agent) Thaw() {
 		a.pool = p
 		a.mu.Unlock()
 	}
-	a.ho.thaw()
+	a.ho.thaw(a.past.back())
 	a.Resume()
 	a.goBack()
 }
@@ -608,7 +612,7 @@ func (a *Agent) ResumeFrom(state json.RawMessage, conns []upgrade.HandedConn) er
 		return err
 	}
 	viewers, files := conns[:0:0], map[string]*os.File{}
-	var link *os.File
+	var link, past *os.File
 	var feeds []upgrade.HandedConn
 	for _, c := range conns {
 		var m connMeta
@@ -619,6 +623,8 @@ func (a *Agent) ResumeFrom(state json.RawMessage, conns []upgrade.HandedConn) er
 			feeds = append(feeds, c)
 		case m.Link && link == nil:
 			link = c.File
+		case m.Past && past == nil:
+			past = c.File
 		default:
 			viewers = append(viewers, c)
 		}
@@ -627,7 +633,11 @@ func (a *Agent) ResumeFrom(state json.RawMessage, conns []upgrade.HandedConn) er
 	a.ho.mu.Lock()
 	a.ho.tl, a.ho.tlUntil = st.Timelines, time.Now().Add(timelineTTL)
 	a.ho.mu.Unlock()
-	soon := a.ho.carryOn(st.Sources, files)
+	var pasts *pastLoader
+	if past != nil {
+		pasts = loadPasts(a.ctx, past, len(st.Sources))
+	}
+	soon := a.ho.carryOn(st.Sources, files, pasts)
 	if st.Draining {
 		a.SetDraining(true)
 	}
@@ -655,7 +665,7 @@ func (a *Agent) ResumeFrom(state json.RawMessage, conns []upgrade.HandedConn) er
 	}
 	a.hls.mu.Unlock()
 	a.Resume()
-	for _, id := range soon { // a provider sends already
+	for _, id := range soon { // a provider sends already, and a viewer may change to it now
 		if _, err := a.channel(id); err != nil {
 			a.log.Warn("channel not resumed with its source", "channel", id, "err", err)
 			a.ho.dropCarried(id)

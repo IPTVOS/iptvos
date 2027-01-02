@@ -65,6 +65,7 @@ func (c *Channel) tap(ctx context.Context, wait time.Duration, newReader func() 
 		if r, ok := newReader(); ok {
 			return r, nil
 		}
+		c.want()
 		select {
 		case <-c.buf.Wait():
 		case <-timer.C:

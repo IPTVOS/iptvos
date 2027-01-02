@@ -113,7 +113,10 @@ func (h *handover) waitTails(d time.Duration) {
 
 // FinishSources waits at most d until the old process has passed on what it
 // still downloads for the sources that went to the next one.
-func (a *Agent) FinishSources(d time.Duration) { a.ho.waitTails(d) }
+func (a *Agent) FinishSources(d time.Duration) {
+	a.past.wait(d)
+	a.ho.waitTails(d)
+}
 
 // takeBack gives up the handed sources after a failed update: nothing may
 // read a provider on when the channels open their sources again.
@@ -138,9 +141,9 @@ func (h *handover) takeBack() {
 }
 
 // carryOn keeps what the old process left of the sources for the channels
-// that start soon. It returns the channels whose source is on its way: they
-// have to start at once.
-func (h *handover) carryOn(srcs map[string]carriedSource, files map[string]*os.File) (soon []string) {
+// that start soon. It returns the channels that ran: they go on running, with
+// or without a viewer.
+func (h *handover) carryOn(srcs map[string]carriedSource, files map[string]*os.File, pasts *pastLoader) (soon []string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.carried = map[string]*channel.Carried{}
@@ -149,8 +152,11 @@ func (h *handover) carryOn(srcs map[string]carriedSource, files map[string]*os.F
 		if f := files[id]; f != nil && s.Handed != nil {
 			c.Handed = &source.Handed{State: *s.Handed, File: f}
 			delete(files, id)
-			soon = append(soon, id)
 		}
+		if pasts != nil {
+			c.Past = pasts.get(id)
+		}
+		soon = append(soon, id)
 		h.carried[id] = c
 	}
 	for _, f := range files {

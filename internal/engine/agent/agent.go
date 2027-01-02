@@ -219,6 +219,7 @@ type Agent struct {
 	vodErr       string                    // why the configured VOD did not start (reported, #71)
 	ho           handover                  // agent upgrade: viewers and state handed to the new process (handover.go)
 	kept         answers                   // the answers an upgrade leaves in the old process (kept.go)
+	past         pasts                     // what the channels held at an upgrade (past.go)
 	drain        drainState                // no new viewers before a restart (drain.go)
 	chans        atomic.Pointer[chanTable] // the channels: from the config, in LB mode Main's list (channels.go)
 	// RecordTuning is the recording's timing (StartRecording; tests shorten it).

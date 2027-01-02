@@ -271,6 +271,8 @@ type Channel struct {
 	playing  *Carried        // its source before it was taken away (KeepBuffer)
 	leave    chan struct{}   // HandOver
 	leaves   sync.Once
+	wanted   chan struct{} // closed when a reader waits (want)
+	wants    sync.Once
 
 	restart chan struct{} // Restart: the sources are read again
 	primary chan struct{} // PrimaryNow: the primary can be read again
@@ -303,7 +305,7 @@ func start(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logge
 	}
 	c := &Channel{cfg: cfg, orig: orig, t: t, rd: rd, mem: mem, log: log.With("channel", cfg.ID),
 		buf: buffer.New(t.Window, t.MaxBufferBytes), src: make([]sourceState, len(cfg.Sources)),
-		done: make(chan struct{}), started: time.Now(), restart: make(chan struct{}, 1), primary: make(chan struct{}, 1), changed: make(chan struct{}, 1), leave: make(chan struct{})}
+		done: make(chan struct{}), started: time.Now(), restart: make(chan struct{}, 1), primary: make(chan struct{}, 1), changed: make(chan struct{}, 1), leave: make(chan struct{}), wanted: make(chan struct{})}
 	c.buf.Lag(t.Behind, t.Spare)
 	c.buf.Prebuffer(cfg.StartKeep())
 	c.q = newQualityMeter(cfg.DirectSource)
@@ -348,6 +350,10 @@ func start(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logge
 	c.recall()
 	if from != nil {
 		c.buf.KeepFirst(firstFor)
+		if from.Past != nil {
+			c.buf.AwaitPast()
+			go c.fetchPast(from.Past)
+		}
 		c.goOn(from)
 	}
 	go c.run(ctx)
@@ -529,6 +535,7 @@ func (c *Channel) attach(ctx context.Context, wait time.Duration, newReader func
 			unhold := r.Hold() // a pause of its connection costs it nothing it can still get
 			return r, func() { unhold(); release() }, nil
 		}
+		c.want()
 		select {
 		case <-c.buf.Wait():
 		case <-timer.C:

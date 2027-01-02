@@ -231,6 +231,10 @@ func newLBRig(t *testing.T, m *fakeMain, more map[string]any, sources ...string)
 		"workers": map[string]any{"binary": filepath.Join(binDir, "iptv-worker"), "runtime_dir": rt},
 		"main":    map[string]any{"state_dir": state, "play_listen": l.play, "http_listen": l.web}}
 	for k, v := range more {
+		if k == "ca_file" { // the sources' certificate
+			cfg["workers"].(map[string]any)[k] = v
+			continue
+		}
 		cfg[k] = v
 	}
 	b, _ := json.Marshal(cfg)

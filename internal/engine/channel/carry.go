@@ -52,6 +52,10 @@ type Carried struct {
 	Spec    string         // and by what it is (source.SpecHash)
 	Session *norm.Session  // where the output stands inside the source's session
 	Handed  *source.Handed // the source itself; nil: it stays with its worker, or is opened again
+	// Past fetches what the channel's buffer held (buffer.History) and blocks
+	// until it is here; nil from it: there is none. Once soon is closed a
+	// viewer waits for it. nil: the channel begins without it.
+	Past func(soon <-chan struct{}) *buffer.Past
 }
 
 // Close gives up what c carries.
@@ -65,6 +69,9 @@ const (
 	// firstFor is how long the channel keeps its output from the first packet
 	// on, for the viewers the process before handed over.
 	firstFor = 5 * time.Second
+	// pastWait is how long new viewers wait for what the process before had,
+	// before they wait for the next keyframe like on a channel that starts.
+	pastWait = 3 * time.Second
 	// handWait is how long a source may take to let go of its connection.
 	handWait = 2 * time.Second
 )
@@ -138,6 +145,20 @@ func (c *Channel) goOn(from *Carried) {
 	}
 	c.from = from
 }
+
+// History is what the buffer of a halted channel holds (buffer.History).
+func (c *Channel) History() *buffer.History { return c.buf.History() }
+
+// fetchPast puts what the process before had before this channel's first
+// packet.
+func (c *Channel) fetchPast(get func(soon <-chan struct{}) *buffer.Past) {
+	late := time.AfterFunc(pastWait, func() { c.buf.Prepend(nil) })
+	defer late.Stop()
+	c.buf.Prepend(get(c.wanted))
+}
+
+// want: somebody waits for the channel's first start point.
+func (c *Channel) want() { c.wants.Do(func() { close(c.wanted) }) }
 
 // goWithin decides with the first data of a handed source: the session goes
 // on, or the source had to be opened again and is joined like any other.
