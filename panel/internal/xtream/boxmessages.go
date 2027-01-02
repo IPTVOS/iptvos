@@ -98,6 +98,18 @@ func (h *Handler) boxState(ctx context.Context, userID int64, notices []boxNotic
 	return p[0] == "1", p[1:], nil
 }
 
+// boxReads tells whether a message is still on the screen of a protocol
+// client: it names the event it shows (event_active_id), and one that names
+// none took a message less than boxOnScreen ago.
+func (h *Handler) boxReads(r *http.Request, u *store.User) bool {
+	if r.Form.Has("event_active_id") {
+		active := r.Form.Get("event_active_id")
+		return active != "" && active != "0"
+	}
+	_, shown, _ := h.c.KVGet(r.Context(), boxShownKey(u.ID))
+	return shown
+}
+
 // nextBoxMessage hands out the next message for the line's box, nil when there
 // is none.
 func (h *Handler) nextBoxMessage(r *http.Request, u *store.User) *boxText {
@@ -176,8 +188,13 @@ func (h *Handler) stalkerEvents(w http.ResponseWriter, r *http.Request, s *stalk
 		stalkerJSON(w, none)
 		return
 	}
+	h.boxSeen(r.Context(), s.u.ID, "events")
 	m := h.nextBoxMessage(r, s.u)
 	if m == nil {
+		if h.boxReads(r, s.u) {
+			stalkerJSON(w, none)
+			return
+		}
 		if c := h.nextBoxCommand(r, s.u, "events", true); c != nil {
 			if ev := h.boxCommandEvent(r, s, c); ev != nil {
 				stalkerJSON(w, ev)

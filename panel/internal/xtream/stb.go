@@ -547,10 +547,16 @@ func (h *Handler) stbPing(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// commands (boxcommands.go): after the messages, so that a viewer reads what was sent before the box restarts
+	// commands (boxcommands.go): after the messages, so that a viewer reads what was sent before the box restarts;
+	// a page that says "wait" has a message or a PIN entry open
 	if !isSTBApp(r) {
+		h.boxSeen(r.Context(), u.ID, "portal")
+		if q.Get("commands") == "wait" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		if c := h.nextBoxCommand(r, u, "portal", q.Get("commands") == "1"); c != nil {
-			httpx.JSON(w, http.StatusOK, map[string]any{"command": map[string]any{"id": c.ID, "kind": c.Kind, "stream_id": c.StreamID}})
+			httpx.JSON(w, http.StatusOK, map[string]any{"command": map[string]any{"id": c.ID, "kind": c.Kind, "stream_id": c.StreamID, "created": c.CreatedAt.Unix()}})
 			return
 		}
 	}

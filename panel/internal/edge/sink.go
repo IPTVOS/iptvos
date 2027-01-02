@@ -32,7 +32,7 @@ type Sink interface {
 	// (store.ErrNotFound: none); ConfirmBoxCommand notes the box's answer,
 	// MarkBoxCommandsOld that a box asked which knows no commands.
 	TakeBoxCommand(ctx context.Context, userID int64, by string) (*store.BoxCommand, error)
-	ConfirmBoxCommand(ctx context.Context, userID, id int64, unsupported bool) (bool, error)
+	ConfirmBoxCommand(ctx context.Context, userID, id int64, result string) (bool, error)
 	MarkBoxCommandsOld(ctx context.Context, userID int64) error
 	// SaveBoxSettings stores what the viewer chose on a box.
 	SaveBoxSettings(ctx context.Context, deviceID int64, v map[string]string) error

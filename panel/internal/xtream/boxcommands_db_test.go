@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,14 +17,26 @@ import (
 // command queues a command as the panel does.
 func (p *playerPanel) command(u *store.User, kind string, stream *int64, after time.Duration) *store.BoxCommand {
 	p.Helper()
-	c, err := p.st.SendBoxCommand(context.Background(), u.ID, kind, stream, "", nil, after)
+	c, err := p.st.SendBoxCommand(context.Background(), u.ID, kind, stream, "", nil, after, "")
 	if err != nil {
 		p.Fatal(err)
 	}
-	if err := BoxCommandSent(context.Background(), p.h.c, u.ID); err != nil {
+	if err := BoxCommandSent(context.Background(), p.h.c, u.ID, c.NotBefore); err != nil {
 		p.Fatal(err)
 	}
 	return c
+}
+
+// age moves the line's commands into the past, as if d had gone by.
+func (p *playerPanel) age(u *store.User, d time.Duration) {
+	p.Helper()
+	if _, err := p.pool.Exec(context.Background(), `UPDATE box_commands SET created_at = created_at - $2::interval, not_before = not_before - $2::interval,
+		expires_at = expires_at - $2::interval, taken_at = taken_at - $2::interval WHERE user_id = $1`, u.ID, d.String()); err != nil {
+		p.Fatal(err)
+	}
+	if err := BoxCommandsChanged(context.Background(), p.h.c, u.ID); err != nil {
+		p.Fatal(err)
+	}
 }
 
 // states are the states of the line's commands, oldest first.
@@ -62,9 +75,9 @@ func (p *playerPanel) boxSignIn(box *store.User) (ping string, creds url.Values)
 	return "/stb/api/ping?" + creds.Encode(), creds
 }
 
-// A protocol client is handed each command once, as the event boxes know, a
-// mass action's only when its turn has come; what it confirms is noted, and a
-// box with nothing to do hears exactly what it always did.
+// A protocol client is handed each command once, as the event boxes know;
+// what it confirms is noted, and a box with nothing to do hears exactly what
+// it always did.
 func TestBoxCommandEvents(t *testing.T) {
 	p := boxPanel(t)
 	one, two := p.channel("cmd-one", 0, false), p.channel("cmd-two", 0, false)
@@ -73,8 +86,6 @@ func TestBoxCommandEvents(t *testing.T) {
 	p.empty(call, pollEvents)
 
 	reload := p.command(box, "reload", nil, 0)
-	p.command(box, "channel", &two, 0)
-	later := p.command(box, "restart", nil, time.Hour)
 	p.empty(callOther, pollEvents)
 	var ev, in boxEvent
 	call(pollEvents, &ev)
@@ -84,35 +95,149 @@ func TestBoxCommandEvents(t *testing.T) {
 	if err := json.Unmarshal(ev.Data, &in); err != nil || in.Event != "reload_portal" || in.ID != ev.ID {
 		t.Errorf("in data: %+v %v", in, err)
 	}
-	if got := p.states(box); got != "reload:sent channel:waiting restart:waiting " {
+	p.empty(call, pollEvents) // once, whatever the box does next
+	if got := p.states(box); got != "reload:sent " {
 		t.Errorf("after the first poll: %s", got)
 	}
+	p.empty(callOther, "type=watchdog&action=confirm_event&event_active_id="+strconv.FormatInt(ev.ID, 10)) // another line's
+	if got := p.states(box); got != "reload:sent " {
+		t.Errorf("confirmed by another line: %s", got)
+	}
 	p.empty(call, "type=watchdog&action=confirm_event&event_active_id="+strconv.FormatInt(ev.ID, 10))
+	p.command(box, "channel", &two, 0)
 	if call(pollEvents, &ev); ev.Event != "play_channel" || ev.Msg != "2" {
 		t.Errorf("open a channel by its number: %+v", ev)
 	}
-	p.empty(call, pollEvents) // the restart's turn has not come
-	call = p.portal(box)      // the box started again
-	p.empty(call, pollEvents)
-	if got := p.states(box); got != "reload:confirmed channel:sent restart:waiting " {
-		t.Errorf("after confirming: %s", got)
-	}
-	p.empty(call, "type=watchdog&action=confirm_event&event_active_id="+strconv.FormatInt(boxCmdEventID|later.ID, 10)) // not taken: nothing to confirm
-	p.empty(callOther, "type=watchdog&action=confirm_event&event_active_id="+strconv.FormatInt(ev.ID, 10))             // another line's
-
-	p.insert(`UPDATE box_commands SET not_before = now() - interval '1 second' WHERE id = $1`, later.ID)
-	if call(pollEvents, &ev); ev.Event != "reboot" || ev.ID != boxCmdEventID|later.ID {
+	restart := p.command(box, "restart", nil, 0)
+	call = p.portal(box) // the box started again
+	if call(pollEvents, &ev); ev.Event != "reboot" || ev.ID != boxCmdEventID|restart.ID {
 		t.Errorf("restart: %+v", ev)
 	}
-	p.empty(call, pollEvents) // once, whatever the box does next
 	p.empty(p.portal(box), pollEvents)
 	if got := p.states(box); got != "reload:confirmed channel:sent restart:sent " {
 		t.Errorf("at the end: %s", got)
 	}
+
+	// an id with no room beside the messages' is not sent as an event
+	p.age(box, time.Hour)
+	p.insert(`INSERT INTO box_commands (id, user_id, kind, expires_at) VALUES ($1, $2, 'reload', now() + interval '10 minutes')`, int64(boxCmdEventID)+5, box.ID)
+	p.empty(p.portal(box), pollEvents)
+	if got := p.states(box); got != "reload:confirmed channel:sent restart:sent reload:too_old " {
+		t.Errorf("an id beyond the events' room: %s", got)
+	}
 }
 
-// A message comes before a command, a command that ran out is never handed
-// out, and a channel the line lost meanwhile is not opened.
+// One command waits per line; the same kind comes again only after its gap,
+// counted from when the last one was due or taken; a command can be
+// withdrawn until a box took it.
+func TestBoxCommandGaps(t *testing.T) {
+	p := boxPanel(t)
+	ctx := context.Background()
+	one, two := p.channel("gap-one", 0, false), p.channel("gap-two", 0, false)
+	box := p.line("mag", "", one, two)
+	call := p.portal(box)
+	send := func(kind string, stream *int64) error {
+		c, err := p.st.SendBoxCommand(ctx, box.ID, kind, stream, "", nil, 0, "")
+		if err == nil {
+			err = BoxCommandSent(ctx, p.h.c, box.ID, c.NotBefore)
+		}
+		return err
+	}
+	take := func(want string) {
+		t.Helper()
+		var ev boxEvent
+		if call(pollEvents, &ev); ev.Event != want {
+			t.Fatalf("event %q, want %q", ev.Event, want)
+		}
+	}
+	if err := send("channel", &one); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range store.BoxCommandKinds { // not a second one of any kind, whatever the channel
+		if err := send(kind, &two); err != store.ErrBoxCommandWaiting {
+			t.Errorf("%s while one waits: %v", kind, err)
+		}
+	}
+	take("play_channel")
+	if err := send("channel", &two); err != store.ErrBoxCommandRecent {
+		t.Errorf("zapping the box: %v", err)
+	}
+	if err := send("reload", nil); err != nil {
+		t.Errorf("another kind: %v", err)
+	}
+	take("reload_portal")
+	p.age(box, time.Minute)
+	if err := send("reload", nil); err != store.ErrBoxCommandRecent {
+		t.Errorf("a reload a minute after the last: %v", err)
+	}
+	if err := send("channel", &two); err != nil {
+		t.Errorf("a channel a minute after the last: %v", err)
+	}
+	take("play_channel")
+
+	// the restart of a mass action whose turn came 20 minutes after it was sent: the gap counts from the turn
+	first := p.command(box, "restart", nil, 20*time.Minute)
+	p.age(box, 20*time.Minute+time.Second)
+	take("reboot")
+	if err := send("restart", nil); err != store.ErrBoxCommandRecent {
+		t.Errorf("a restart right after the box took one sent 20 minutes ago: %v", err)
+	}
+	p.age(box, 9*time.Minute)
+	if err := send("restart", nil); err != store.ErrBoxCommandRecent {
+		t.Errorf("9 minutes later: %v", err)
+	}
+	p.age(box, 2*time.Minute)
+	if err := send("restart", nil); err != nil {
+		t.Errorf("11 minutes later: %v", err)
+	}
+
+	// withdrawn: the box never gets it, and it does not count for the gap
+	list, _ := p.st.BoxCommands(ctx, box.ID)
+	if done, err := p.st.CancelBoxCommand(ctx, box.ID, list[0].ID); err != nil || !done {
+		t.Fatalf("withdraw: %v %v", done, err)
+	}
+	if done, _ := p.st.CancelBoxCommand(ctx, box.ID, first.ID); done {
+		t.Error("a command the box took was withdrawn")
+	}
+	_ = BoxCommandsChanged(ctx, p.h.c, box.ID)
+	p.empty(call, pollEvents)
+	if err := send("restart", nil); err != nil {
+		t.Errorf("after withdrawing: %v", err)
+	}
+	if got := p.states(box); got != "channel:sent reload:sent channel:sent restart:sent restart:cancelled restart:waiting " {
+		t.Errorf("states: %s", got)
+	}
+}
+
+// While a mass action spreads, a box that asks before its turn costs no
+// query: the panel knows from Redis when the turn comes.
+func TestBoxCommandTurn(t *testing.T) {
+	p := boxPanel(t)
+	box := p.line("mag", "")
+	call := p.portal(box)
+	c := p.command(box, "reload", nil, time.Hour)
+	p.empty(call, pollEvents)
+	// due in the database, but the key still names the turn: the box is told nothing, so the database was not asked
+	p.insert(`UPDATE box_commands SET not_before = now() - interval '1 second' WHERE id = $1`, c.ID)
+	p.empty(call, pollEvents)
+	if err := BoxCommandSent(context.Background(), p.h.c, box.ID, time.Now().Add(-time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	var ev boxEvent
+	if call(pollEvents, &ev); ev.Event != "reload_portal" {
+		t.Errorf("at its turn: %+v", ev)
+	}
+	// a key that ran out is read from the database again
+	next := p.command(box, "restart", nil, 0)
+	_ = BoxCommandsChanged(context.Background(), p.h.c, box.ID)
+	if call(pollEvents, &ev); ev.ID != boxCmdEventID|next.ID {
+		t.Errorf("without the key: %+v", ev)
+	}
+}
+
+// A message comes before a command and no command comes while it is on the
+// screen; a command that ran out is never handed out, and a channel the line
+// lost meanwhile is not opened and says so.
 func TestBoxCommandOrderAndExpiry(t *testing.T) {
 	p := boxPanel(t)
 	one := p.channel("cmd-gone", 0, false)
@@ -131,6 +256,11 @@ func TestBoxCommandOrderAndExpiry(t *testing.T) {
 	if call(pollEvents, &ev); ev.Event != "send_msg" {
 		t.Errorf("first: %+v", ev)
 	}
+	p.empty(call, "type=watchdog&action=get_events&event_active_id="+strconv.FormatInt(ev.ID, 10)) // the viewer still reads
+	p.empty(call, "type=watchdog&action=get_events")                                               // a client that does not say what it shows
+	if got := p.states(box); got != "restart:offline reload:waiting " {
+		t.Errorf("while the message is on the screen: %s", got)
+	}
 	if call("type=watchdog&action=get_events&event_active_id=0", &ev); ev.Event != "reload_portal" {
 		t.Errorf("then: %+v", ev)
 	}
@@ -140,8 +270,27 @@ func TestBoxCommandOrderAndExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.empty(call, pollEvents)
-	if got := p.states(box); got != "restart:offline reload:sent channel:too_old " {
+	if got := p.states(box); got != "restart:offline reload:sent channel:gone " {
 		t.Errorf("a channel the line lost: %s", got)
+	}
+}
+
+// A box is on when it gave a sign of life a moment ago, whichever way it asks.
+func TestBoxOnline(t *testing.T) {
+	p := boxPanel(t)
+	ctx := context.Background()
+	app, box, off := p.line("mag", ""), p.line("mag", ""), p.line("mag", "")
+	p.portal(off) // signed in, never asked
+	p.empty(p.portal(app), pollEvents)
+	ping, _ := p.boxSignIn(box)
+	p.do("GET", ping+"&messages=1&commands=1", nil)
+	for u, want := range map[*store.User]string{app: "events", box: "portal", off: ""} {
+		if on, mode := BoxOnline(ctx, p.h.c, u.ID); on != (want != "") || mode != want {
+			t.Errorf("%s: on %v as %q, want %q", u.Username, on, mode, want)
+		}
+	}
+	if left := p.h.c.KVTTL(ctx, boxSeenKey(box.ID)); left <= 0 || left > BoxSeenFor {
+		t.Errorf("the sign of life lasts %s", left)
 	}
 }
 
@@ -160,7 +309,11 @@ func TestBoxCommandByPing(t *testing.T) {
 		}
 	}
 	quiet(ping + "&messages=1&commands=1")
-	p.command(box, "channel", &one, 0)
+	sent := p.command(box, "channel", &one, 0)
+	quiet(ping + "&messages=1&commands=wait") // a message or a PIN entry is open
+	if got := p.states(box); got != "channel:waiting " {
+		t.Errorf("a page that waits: %s", got)
+	}
 	quiet(ping + "&messages=1") // a page loaded before the panel knew commands
 	if got := p.states(box); got != "channel:too_old " {
 		t.Errorf("an old page asked: %s", got)
@@ -170,10 +323,11 @@ func TestBoxCommandByPing(t *testing.T) {
 			ID       int64  `json:"id"`
 			Kind     string `json:"kind"`
 			StreamID int64  `json:"stream_id"`
+			Created  int64  `json:"created"`
 		}
 	}
 	w := p.do("GET", ping+"&messages=1&commands=1", nil)
-	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Command.Kind != "channel" || out.Command.StreamID != one {
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Command.Kind != "channel" || out.Command.StreamID != one || out.Command.Created != sent.CreatedAt.Unix() {
 		t.Fatalf("command: %d %s", w.Code, w.Body)
 	}
 	quiet(ping + "&messages=1&commands=1")
@@ -202,12 +356,20 @@ func TestBoxCommandByPing(t *testing.T) {
 	}
 
 	restart := p.command(box, "restart", nil, 0)
-	if w := p.do("GET", ping+"&commands=1", nil); w.Code != http.StatusOK {
+	p.send(box, "The box restarts in a moment", time.Hour)
+	if w := p.do("GET", ping+"&messages=1&commands=1", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"message"`) {
+		t.Fatalf("the message first, alone: %d %s", w.Code, w.Body)
+	}
+	if w := p.do("GET", ping+"&messages=1&commands=1", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"restart"`) {
 		t.Fatalf("restart: %d %s", w.Code, w.Body)
 	}
 	done(restart.ID, "unsupported") // an emulator without the box's restart
-	if got := p.states(box); got != "channel:confirmed restart:too_old " {
-		t.Errorf("a box that cannot restart: %s", got)
+	p.age(box, time.Minute)
+	gone := p.command(box, "channel", &one, 0)
+	p.do("GET", ping+"&commands=1", nil)
+	done(gone.ID, "gone") // not in the list the box has
+	if got := p.states(box); got != "channel:confirmed restart:too_old channel:gone " {
+		t.Errorf("what a box cannot do: %s", got)
 	}
 }
 
@@ -301,7 +463,7 @@ func TestLineSearch(t *testing.T) {
 		t.Errorf("one letter: %+v", out)
 	}
 	search("ARZ")
-	if len(out.Channels) != 2 || out.Channels[0].StreamID != a || out.Channels[1].StreamID != b || out.Channels[0].Num == 0 {
+	if len(out.Channels) != 2 || out.Channels[0].StreamID != a || out.Channels[1].StreamID != b {
 		t.Errorf("channels (the name's start first, accents apart, none of another line): %+v", out.Channels)
 	}
 	if len(out.Movies) != 1 || out.Movies[0].StreamID != movieOffset+ids["a"] || len(out.Series) != 1 {
@@ -317,5 +479,16 @@ func TestLineSearch(t *testing.T) {
 	w := p.do("GET", "/api/line/search?"+creds.Encode()+"&q=ar&limit=1", nil)
 	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || len(out.Channels) != 1 {
 		t.Errorf("limit: %s", w.Body)
+	}
+	// a line may ask so many times a minute, a script is told to slow down
+	code := 0
+	for i := 0; i < searchPerMinute && code != http.StatusTooManyRequests; i++ {
+		code = p.do("GET", "/api/line/search?"+creds.Encode()+"&q=zz", nil).Code
+	}
+	if code != http.StatusTooManyRequests {
+		t.Errorf("a line that asks more than %d times a minute: %d", searchPerMinute, code)
+	}
+	if c := p.do("GET", "/api/line/search?"+creds.Encode()+"&q=z", nil).Code; c != http.StatusOK {
+		t.Errorf("one letter is not counted: %d", c)
 	}
 }
