@@ -39,6 +39,7 @@ package source
 //     source whose clock is behind is waited for once; the distance shrinks
 //     again by a hundredth of a segment's duration with every segment that
 //     was there at once, so one late segment does not cost reserve for good.
+//     A source that is further away than that is looked for (seek).
 //     Such a manifest is not held to the rule of two reloads without a new
 //     segment: its list is the clock's, and a source that stopped shows in
 //     its segments
