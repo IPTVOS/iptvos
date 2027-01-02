@@ -62,7 +62,7 @@ func playKind(s store.Stream) secure.PlayKind {
 // of a receiver.
 func (h *Handler) streamLink(r *http.Request, u *store.User, username, password string, s store.Stream, t secure.PlayToken) string {
 	base := panelBase(r)
-	ext := playlistExt(r)
+	ext := listExt(r, u) // getPlaylist refuses a line that may have neither
 	if s.StreamType == "vod" {
 		ext = streamContainer(&s) // a film is a file: its own type, whatever the channels' format
 	}

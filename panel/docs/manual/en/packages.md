@@ -126,6 +126,9 @@ with. All of it is optional.
 | **Allowed apps (user agent)** | One per line, part of the user agent. MAG lines take none of them: a box is not an app. |
 | **ISP lock** | A line only works from the internet provider it is first used from. |
 | **Allow VPN** | Exempt from the VPN / proxy block in the settings. |
+| **Preferred stream server** | The stream server the viewers of a line go to when it can serve them; **None: the normal choice** at first. |
+| **Output formats** | **MPEG-TS**, **HLS**, **Web player**: what the players of a line may ask for. All ticked at first. |
+| **When all connections are in use** | **Refuse the new one** at first; the other rules let another viewer in or keep a line to one home. |
 
 What the fields do on a line: chapter [Lines](./lines.md), section 7.
 
@@ -195,7 +198,9 @@ A bouquet for every package at once: **Streams › Bouquets › New bouquet** wi
 
 The panel remembers for each line which of the four values (**Allowed
 countries**, **Allowed apps (user agent)**, **ISP lock**, **Allow VPN**) it still
-has from its package and which were set on the line itself.
+has from its package and which were set on the line itself. The same goes for
+**Preferred stream server**, **Output formats** and **When all connections are
+in use**.
 
 - **Extending with the same package** changes none of them.
 - **Another package** (by extending or by **Change package…**) gives the line

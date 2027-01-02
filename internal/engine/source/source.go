@@ -197,6 +197,12 @@ func (s Spec) Validate() error {
 	if err := s.Route.Validate(); err != nil {
 		return err
 	}
+	if IsIngest(s.URL) {
+		if IngestProto(s.URL) == "" || s.Playout != nil {
+			return fmt.Errorf("an own encoder's source is %s or %s", IngestSRT, IngestRTMP)
+		}
+		return nil
+	}
 	u, err := url.Parse(s.URL)
 	if err != nil {
 		return errBadURL

@@ -14,6 +14,7 @@ import { DataSettings } from './DataSettings';
 import { NotifySettings } from './NotifySettings';
 import { MailSettings } from './MailSettings';
 import { MailTemplates } from './MailTemplates';
+import { AccessTextCard } from './AccessText';
 import { TicketMailboxCard } from './TicketMailbox';
 import { ServerSettings } from './ServerSettings';
 import { IntegrationsSettings } from './IntegrationsSettings';
@@ -297,6 +298,8 @@ export function SettingsPage() {
             </div>
           </CardBody>
         </Card>
+
+        <AccessTextCard className="col-span-full" />
 
         <Card className="col-span-full">
           <CardHeader icon={<History />} accent="slate" title={t('admin.legacy_title')} description={t('admin.legacy_sub')} />

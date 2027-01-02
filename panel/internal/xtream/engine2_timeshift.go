@@ -29,7 +29,12 @@ func (h *Handler) engine2Timeshift(w http.ResponseWriter, r *http.Request, u *st
 		httpx.Text(w, r, h.b, http.StatusServiceUnavailable, "error.archive_unavailable")
 		return
 	}
-	if headAnswer(w, r, timeshiftHLS(r)) {
+	hls, err := lineFormat(r, u, timeshiftHLS(r), timeshiftNamed(r))
+	if err != nil {
+		h.formatRefused(w, r, u)
+		return
+	}
+	if headAnswer(w, r, hls) {
 		return
 	}
 	maxConn := u.MaxConnections
@@ -37,7 +42,7 @@ func (h *Handler) engine2Timeshift(w http.ResponseWriter, r *http.Request, u *st
 		maxConn = 0
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	dest, limited, err := te.TimeshiftURL(playCtx(r, u), u.ID, maxConn, httpx.ClientIP(r), s.ID, start, minutes, timeshiftHLS(r))
+	dest, limited, err := te.TimeshiftURL(playCtx(r, u), u.ID, maxConn, httpx.ClientIP(r), s.ID, start, minutes, hls)
 	switch {
 	case limited:
 		h.limitReached(w, r, u)
@@ -65,4 +70,11 @@ func timeshiftHLS(r *http.Request) bool {
 		}
 	}
 	return false
+}
+
+// timeshiftNamed: the request names the format of its answer (a file name
+// with an extension, or format/output on timeshift.php).
+func timeshiftNamed(r *http.Request) bool {
+	q := r.URL.Query()
+	return path.Ext(path.Base(r.URL.Path)) != "" && path.Base(r.URL.Path) != "timeshift.php" || q.Get("format") != "" || q.Get("output") != "" || timeshiftHLS(r)
 }

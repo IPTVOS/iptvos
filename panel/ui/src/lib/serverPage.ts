@@ -58,11 +58,14 @@ export function parseASNs(raw: string): number[] | null {
 /** A server's link to the panel (panel/internal/streamlink/linkhealth.go). */
 export interface LinkHealth {
   flaps: number; up_since?: string; last_contact?: string; last_drop?: string; relay_rtt_ms?: number;
+  /** The ports its agent takes own encoders on, why one does not listen, how many encoders send now. */
+  ingest?: { srt_port: number; rtmp_port: number; errors?: Record<string, string>; receiving: number };
 }
 /** A channel a server carries in the plans in force: it reads the source, pulls from a parent, or reads the source
  *  because its parent cannot be reached (#188). */
 export interface CarriedChannel {
   id: number; name: string; role: 'source' | 'relay' | 'fallback'; parent?: number; parent_name?: string; timeshift?: boolean;
+  encoder?: boolean; // the channel's main source is an own encoder
 }
 export interface LoadPoint { t: string; cpu: number | null; mem: number | null; disk: number | null; net_in: number | null; net_out: number | null; viewers: number }
 

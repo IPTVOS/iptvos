@@ -956,7 +956,7 @@ faster than real time, so they are paced by their PCR (up to 1 s ahead); live in
 native readers: HTTP 404/410 dead; another status, a refused connection, a crash (a signal: "ffmpeg crashed:
 segmentation fault") or an ended input transient (the same source once more, then the next, breaker after the
 streak); no output for the stall time a stall (before the first output FFmpeg has its timeout plus 5 s to connect
-and probe). Not done: an RTMP server in the agent (push), `rtmpt`.
+and probe). Not done: `rtmpt`. A stream that is sent to the agent is an own encoder (below).
 
 **Playout lists** (24/7 channels, 2.0 plan §13): a source `{"url": "playout:", "playout": {"epoch": …, "files":
 […]}}`, at most 5,000 files, each a file id of this server's VOD library (`"vod"`, its `vod.mp4`) or a path under
@@ -1383,6 +1383,93 @@ limits), `ffsrc/route_test.go` (needs FFmpeg), `agent/sourceproxies_test.go`, `w
 `vodremote/route_test.go`, `streamlink/sourceproxies_e2e_test.go` (Main, a stream server and a group whose first
 proxy refuses the login), `admin/sourceproxies_db_test.go`. Not verified on a real server or against a real proxy
 service.
+
+## Own encoders: SRT and RTMP ingest (`internal/engine/ingest`, `agent/ingest.go`, `panel/internal/streamlink/ingest.go`)
+
+Until here the engine fetches every source. A channel whose first source is `ingest:srt` or `ingest:rtmp` is sent
+to the agent instead, by the operator's encoder (OBS, a hardware encoder, FFmpeg). The source names no address and
+carries no secret; what the encoder must show is the channel's `ingest` setting (`source.Ingest`: key, SRT
+passphrase, SRT latency, allowed addresses), so a new key is not another stream and restarts nothing.
+
+**Why its own listeners.** Both protocols are implemented in `internal/engine/ingest` on the standard library and
+the MPEG-TS writer the engine already has (`mediacommon`): no new dependency. An FFmpeg listener per channel was
+the alternative and was not taken: it needs a port and a process per channel, cannot tell channels apart by their
+stream id, cannot say who was refused and why, and would take the passphrase on its command line.
+
+**Ports.** One per protocol and server, `ingest.srt_listen` (UDP, default `:8890`) and `ingest.rtmp_listen` (TCP,
+default `:1935`) in the agent's config. A port is open only while a channel of this server takes an encoder of
+that protocol; a port that cannot be opened is tried again every 2 s and reported. The channels share the port and
+are told apart by the key: SRT's stream id (plain, or `r=` of the `#!::` form, never with `m=request`), RTMP's
+stream name (or the application, for an address without a name).
+
+**SRT** is the listener's side of the live mode, version 5 handshake: induction with a cookie that is an HMAC of
+the sender's address and the minute (no state is kept and nothing is answered to a wrong cookie), conclusion with
+the stream id and, for an encrypted stream, the key material (PBKDF2 of the passphrase, AES key wrap, AES-CTR;
+128, 192 or 256 bit as the encoder chooses; the key's refresh during the stream is followed). Data is reordered in
+a ring of 8192 packets, lost packets are asked for at once and again periodically, and a packet that has not come
+after the latency (the channel's setting or 120 ms, at least what the encoder asks for, at most 8 s) is given up.
+Acknowledgements carry the round trip, which the report shows with the packets lost and given up. The payload is
+MPEG-TS and takes the normal path: aligner, counters, probe, normaliser. Not done: the rendezvous and caller
+modes, file mode, FEC, bonding.
+
+**RTMP** is a publish server: the simple handshake, chunk streams with all header forms and extended timestamps,
+AMF0 commands (`connect`, `createStream`, `publish`), then FLV tags with H.264 and AAC, or HEVC in the enhanced
+form (`hvc1`). They are written as MPEG-TS without encoding again, starting at a keyframe. The messages since the
+last keyframe are kept (at most 4 MB and 4096 messages; a longer run is not kept), so a reader that attaches
+starts with that keyframe at once instead of waiting for the next one, however long the encoder's keyframe
+interval is; media that comes in counts as data whether it can be written yet or not, so a long interval is no
+stall. A reader that gets nothing out of it for 15 s is told so (a codec that is not taken, no keyframe at all), and
+the backups have their turn. The tracks have fixed PIDs (256 picture, 257 sound). When a track joins later (a picture after sound alone,
+sound after a picture) or the AAC settings change, the writer is opened again with the new streams and the
+reader's session is ended (`publisher.retune`): the channel reads the source again and gets a stream whose tables
+say what is in it. Not done: RTMPS, RTMPE, the digest handshake's verification, audio other than AAC, HEVC under a
+vendor's own codec id, AMF3.
+
+**Limits before the key is accepted.** Ten seconds from the connection, the first RTMP byte within 2 s; at most
+256 senders without an accepted key per protocol and 8 of one address (IPv6 by its /64). When an RTMP pool or an
+address is full, the oldest waiting connection gives way to the new one, and addresses that showed a good key in
+the last hour have 32 places of their own, so silent connections do not keep encoders out. RTMP before the key: 8
+chunk streams, 64 KB in all, buffers that grow with the bytes that came, and no media at all. SRT handshakes are
+answered beside the data path, from a queue of 256 and with token buckets (5000 inductions a second in all, 20 per
+address): packets of running sessions are always read first, and an answer is never larger than the request (no
+amplification). The address table holds 8192 entries; a full one drops the entry that matters least (none with a
+waiting connection), never the newcomer. Every refusal looks the same to the sender (SRT
+rejection 1002, RTMP `NetStream.Publish.Denied`) whatever was wrong; the agent keeps the last one per channel and
+the last one with a key that is no channel's (time, address, reason: `key`, `passphrase`, `address`, `busy`,
+`stream`) for the editor. After 20 refusals in a minute an address is not answered for the rest of it; `busy`
+(the right key while another encoder sends) does not count. The log takes at most 30 refusals a minute and then one
+line with how many it left out. The key and the passphrase are never logged. After the key: an RTMP message of at
+most 4 MB, 6 MB in assembly over 16 chunk streams, and a buffer above 256 KB is given back after its message. A
+fault in one connection (a panic) ends that connection and is logged with its stack; the agent goes on.
+
+**One encoder per channel.** While one sends, a second with the same key is refused (`busy`). One that has sent
+nothing for 2 s gives way to a new one, so an encoder whose connection broke is let in again at once. A new key,
+passphrase or address list cuts the sending encoder off with the next channel list.
+
+**The channel.** Without an encoder the source fails at once and the next source plays (`waiting for the
+encoder`); when the encoder begins, the agent forgets the channel's failures and tells a running channel
+(`channel.PrimaryNow`), which returns to its main source at the next keyframe instead of at its next look. While
+nobody reads the channel, the encoder's stream is counted, acknowledged and probed once (up to 3 MB, to know its
+streams), and nothing of it is kept: the report says `receiving` with codec, resolution, bit rate and since when
+for a channel that does not run.
+
+**Main** (`streamlink/ingest.go`, table `engine_channel_ingest`, the key and the passphrase sealed like the other
+secrets) gives the `ingest` setting to one server only: the channel's home, the source server of its list or else
+the first one, which is also pinned as the channel's source node (single source mode; the others relay). It is
+sent only to an agent whose report has `ingest` (protocol 28, additive): an older agent gets the channel without
+the encoder's source, plays its backups, and the editor says "Update the agent" instead of a channel that never
+starts. On another server than the home the source fails as dead and the backups play. The editor reads the state
+from the home server's report (`GET /api/admin/engine/channels/{id}/ingest`); the key is given out only by a POST
+(`…/ingest/secrets`, `…/ingest/new-key`), which the Viewer role cannot send. These paths go with the Channels
+right (`adminauth.channelEncoder`), not the Servers right of the rest of `/api/admin/engine`: read shows the state,
+write the key. A playlist import leaves such a channel's source and servers (`store/import.go`), and `ingest:` is
+refused for a movie whether the change names the type or not.
+
+**Firewall.** Nothing opens 8890/udp and 1935/tcp by itself: the agent runs without the rights to, and a port for
+senders from anywhere is the operator's decision. `iptvos firewall encoders on|off` (Main: `deploy/panel/iptvos`,
+stream servers: `lbinstall.sh`) adds or deletes the two ufw rules; the installers, updates and the agent's
+enrollment do not touch them (`deploy/test/cli-host.sh`, `engine-host.sh`). The card names the command while it
+waits for the encoder.
 
 ## Running it locally
 

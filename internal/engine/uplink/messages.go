@@ -416,6 +416,13 @@ type Channel struct {
 	// running stops for Main's yield. An older agent starts it on demand.
 	KeepRunning bool `json:"keep_running,omitempty"`
 
+	// Ingest (protocol 28): the channel's first source is the operator's own
+	// encoder (URL "ingest:srt" or "ingest:rtmp"), and this is what the
+	// encoder must show. Main sends it to the channel's home server only, and
+	// only to an agent whose report has Ingest; on every other server the
+	// source fails at once and the next one plays.
+	Ingest *Ingest `json:"ingest,omitempty"`
+
 	// Fingerprint (protocol 11, #108): every viewer's output carries the
 	// invisible mark of its line (signed with Fingerprint.Key).
 	Fingerprint bool `json:"fingerprint,omitempty"`
@@ -433,6 +440,54 @@ type Channel struct {
 	// automatic (the agent's value, by player). 0, and
 	// an older agent: the newest keyframe as before.
 	StartBuffer int `json:"start_buffer,omitempty"`
+}
+
+// Ingest is what a channel's own encoder must show (source.Ingest).
+type Ingest struct {
+	Key        string   `json:"key"`                  // SRT: the streamid; RTMP: the stream key
+	Passphrase string   `json:"passphrase,omitempty"` // SRT: encrypts the stream ("": not encrypted)
+	LatencyMS  int      `json:"latency_ms,omitempty"` // SRT: the receive latency (0: the server's default)
+	Allow      []string `json:"allow,omitempty"`      // only senders from these addresses or networks (empty: all)
+}
+
+// IngestReport is a server's ingest (Report.Ingest).
+type IngestReport struct {
+	SRTPort  int `json:"srt_port,omitempty"`  // UDP: where encoders send SRT to
+	RTMPPort int `json:"rtmp_port,omitempty"` // TCP: and RTMP
+	// Errors: per protocol ("srt", "rtmp") why its port does not listen
+	// though a channel needs it.
+	Errors   map[string]string `json:"errors,omitempty"`
+	Channels []IngestState     `json:"channels,omitempty"`
+	// Refused: the last attempt with a key that is no channel's.
+	Refused *IngestRefusal `json:"refused,omitempty"`
+}
+
+// IngestState is a channel's encoder as its home server sees it.
+type IngestState struct {
+	Channel   string     `json:"channel"`
+	Receiving bool       `json:"receiving,omitempty"`
+	Since     *time.Time `json:"since,omitempty"` // Receiving: since when
+	Addr      string     `json:"addr,omitempty"`  // the encoder's IP address
+	Bps       int64      `json:"bps,omitempty"`
+	Tracks    *Tracks    `json:"tracks,omitempty"` // what it sends (nil: not known yet)
+	// SRT: the round trip, the packets lost on the way and those of them
+	// that did not come again in time.
+	RTTMS   int    `json:"rtt_ms,omitempty"`
+	Lost    uint64 `json:"lost,omitempty"`
+	Dropped uint64 `json:"dropped,omitempty"`
+	// Refused: the last refused attempt with this channel's key.
+	Refused *IngestRefusal `json:"refused,omitempty"`
+}
+
+// IngestRefusal is a refused attempt of an encoder. Why: "key" (no channel
+// has it), "passphrase", "address" (not among the allowed), "busy" (the
+// channel's encoder is sending) or "stream" (not a live stream the server
+// reads). The sender was not told.
+type IngestRefusal struct {
+	At    time.Time `json:"at"`
+	Addr  string    `json:"addr"`
+	Proto string    `json:"proto"`
+	Why   string    `json:"why"`
 }
 
 // PushTarget is a place a channel is sent to.
@@ -1007,6 +1062,10 @@ type ReportSession struct {
 	// QuietMS (protocol 27): how long ago its player asked last (live HLS).
 	// Main tells by it which channel of an address was left, before Idle does.
 	QuietMS int64 `json:"quiet_ms,omitempty"`
+	// Away (protocol 28): that is longer than a player that watches pauses
+	// between two pieces of this channel (AwayAfter). An older agent does not
+	// say it; Main goes by QuietMS then.
+	Away bool `json:"away,omitempty"`
 	// Skips: how often its connection was too slow for the channel, so that it
 	// lost a piece (MPEG-TS, since the connection began). Additive.
 	Skips int `json:"skips,omitempty"`
@@ -1018,6 +1077,13 @@ type ReportSession struct {
 	// went out to it, one bit each (FileParts). Bytes counts a part read
 	// twice twice; this does not. 0 for HLS and from an older agent.
 	Parts uint64 `json:"parts,omitempty"`
+}
+
+// AwayAfter is how long a live HLS player may ask for nothing while it
+// watches a channel whose longest piece takes target seconds: it asks for the
+// playlist once a piece, and a slow connection takes as long for the piece.
+func AwayAfter(target int) time.Duration {
+	return max(12*time.Second, 2*time.Duration(target)*time.Second)
 }
 
 // FileParts is the bits of the 64 equal parts of a file of size bytes that
@@ -1104,6 +1170,9 @@ type Report struct {
 	// operator's proxies (MsgSourceProxies, Source.Via), and what it knows
 	// about them. nil: it does not, and gets neither.
 	SourceProxies *SourceProxyReport `json:"source_proxies,omitempty"`
+	// Ingest (protocol 28): the agent takes own encoders (Channel.Ingest):
+	// its ports and what the encoders do. nil: it does not know them.
+	Ingest *IngestReport `json:"ingest,omitempty"`
 }
 
 // Update states of an agent (UpdateStatus.State).

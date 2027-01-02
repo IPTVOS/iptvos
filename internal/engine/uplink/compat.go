@@ -104,9 +104,13 @@ import "time"
 // at about watching speed (an older agent sends them as fast as they are
 // read). ReportSession.Size and Parts: the size of a playlist's title and the
 // parts of a title's file that went out (an older agent sends none).
+// ReportSession.Away: a live HLS player has left (an older agent does not say
+// it, and Main waits a little longer).
 // MsgVODWatch, VODStatus.Watch and VODReady.Folder: the panel manages a
 // server's Watch Folders (an agent without VODStatus.Watch gets none of it
 // and scans its config's folders).
+// Channel.Ingest and Report.Ingest: a channel whose source is the operator's
+// own encoder (Main sends one only to an agent whose report has Ingest).
 // Channel.RecordMinutes, Channel.RecordYields and VODRecord.Partial: planned
 // recordings. Main asks only agents of 28 for these. MsgSourceProxies,
 // Source.Via and Report.SourceProxies: sources go out through the operator's
