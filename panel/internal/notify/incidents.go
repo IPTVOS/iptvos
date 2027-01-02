@@ -141,13 +141,32 @@ func (s *Service) applyIncident(ctx context.Context, ev Event) {
 	}
 }
 
+// ReminderRules says how the reminders of the alert thresholds' incidents go
+// out (events.Rules.Reminder): those have channels and quiet hours of their own.
+type ReminderRules struct {
+	Prefix string                                   // their incidents' keys begin so
+	Rule   func(key string) (only []int, hold bool) // the channels (empty: all), and whether the quiet hours hold them now
+}
+
+func (s *Service) SetReminderRules(r ReminderRules) { s.remind.Store(&r) }
+
 // remindIncidents: a critical incident nobody acknowledged is sent again every hour.
 func (s *Service) remindIncidents(ctx context.Context) {
-	list, err := s.st.OpsIncidentsToRemind(ctx, incidentRemind)
+	rules, except := s.remind.Load(), ""
+	if rules != nil {
+		if _, hold := rules.Rule(rules.Prefix); hold { // due until the quiet hours end
+			except = rules.Prefix
+		}
+	}
+	list, err := s.st.OpsIncidentsToRemind(ctx, incidentRemind, except)
 	if err != nil {
 		return
 	}
 	for _, i := range list {
+		var only []int
+		if rules != nil && strings.HasPrefix(i.Key, rules.Prefix) {
+			only, _ = rules.Rule(i.Key)
+		}
 		var args []string
 		for k, v := range i.Args {
 			args = append(args, k, v)
@@ -156,7 +175,7 @@ func (s *Service) remindIncidents(ctx context.Context) {
 		since := time.Since(i.OpenedAt).Round(time.Minute)
 		s.queue <- Event{Type: i.Type, Level: LevelCritical, Key: "notify.incident_reminder",
 			Args: map[string]string{"title": strings.TrimSpace(title), "since": since.String(), "id": strconv.FormatInt(i.ID, 10)},
-			Link: "/incidents/" + strconv.FormatInt(i.ID, 10)}
+			Link: "/incidents/" + strconv.FormatInt(i.ID, 10), Only: only}
 		_ = s.st.AddOpsIncidentNote(ctx, i.ID, "reminded", "auto", "")
 	}
 }

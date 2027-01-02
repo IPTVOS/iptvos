@@ -7,18 +7,26 @@ import (
 	"log/slog"
 	"net/url"
 	"regexp"
+	"strings"
 )
 
-var urlRe = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s'"]+`)
+// A URL ends at a blank or a double quote; a single quote may be part of a
+// password in it, and closes it only where the text goes on after it.
+var (
+	urlRe     = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s"]+`)
+	urlEndRe  = regexp.MustCompile(`(?:\\+|'[:,;.)\]}]*|[:.,;)}]+)$`)
+	urlHostRe = regexp.MustCompile(`^[\pL\pN._\-\[\]:%]+$`)
+)
 
 // URLs shortens the URLs in a text to scheme and host.
 func URLs(text string) string {
 	return urlRe.ReplaceAllStringFunc(text, func(s string) string {
-		u, err := url.Parse(s)
-		if err != nil || u.Host == "" {
-			return "(url)"
+		end := urlEndRe.FindString(s)
+		u, err := url.Parse(strings.TrimSuffix(s, end))
+		if err != nil || !urlHostRe.MatchString(u.Host) {
+			return "(url)" + end
 		}
-		return u.Scheme + "://" + u.Host
+		return u.Scheme + "://" + u.Host + end
 	})
 }
 

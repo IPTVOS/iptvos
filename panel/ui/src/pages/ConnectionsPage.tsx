@@ -6,6 +6,7 @@ import { contains } from '../lib/listState';
 import { useAuth } from '../lib/auth';
 import { StreamViewers } from './StreamViewers';
 import { LiveControl } from './ServerVitals';
+import { QualityCell, QualitySummaryCard } from './ConnectionQuality';
 import { useConnections, useKick, useStreams } from '../lib/queries';
 import { fmtBytes, fmtRelative, shortUA, dateTime } from '../lib/format';
 import { countryName, flag } from '../lib/countries';
@@ -161,23 +162,25 @@ export function ConnectionsPage() {
 
   // fixed widths: a refresh, a search or a filter never moves a column (docs/design.md › Tables)
   const columns: Column<Connection>[] = [
-    { key: 'user', header: t('admin.col_user'), width: 'w-[17%]', sortValue: (c) => c.username, cell: (c) => (
+    { key: 'user', header: t('admin.col_user'), width: 'w-[14%]', sortValue: (c) => c.username, cell: (c) => (
       <span className="flex min-w-0 items-center gap-1.5 font-medium text-text">
         {c.user_id > 0 && !filters.user ? <button type="button" className="truncate text-left hover:text-primary hover:underline" title={t('admin.conn_only_line')} onClick={() => set({ user: lineKey(c) })}>{userName(c)}</button>
           : <span className="truncate">{userName(c)}</span>}
         {c.fingerprint && <Badge tone="warning"><Fingerprint className="size-3" />{t('admin.fp_badge')}</Badge>}
       </span>
     ) },
-    { key: 'channel', header: t('admin.conn_col_watching'), width: 'w-[25%]', sortValue: (c) => `${kindOf(c)} ${watchName(c)}`, cell: (c) => { const s = kindOf(c) === 'live' ? bySlug.get(c.stream) : undefined; return <Watching c={c} link={isStaff} onChannel={s ? () => setViewersOf(s) : undefined} />; } },
+    { key: 'channel', header: t('admin.conn_col_watching'), width: 'w-[17%]', sortValue: (c) => `${kindOf(c)} ${watchName(c)}`, cell: (c) => { const s = kindOf(c) === 'live' ? bySlug.get(c.stream) : undefined; return <Watching c={c} link={isStaff} onChannel={s ? () => setViewersOf(s) : undefined} />; } },
     { key: 'server', header: t('admin.col_server'), width: 'w-[10%]', hideBelow: 'md', sortValue: (c) => c.server ?? '', cell: (c) => <><span className="block truncate text-text-2" title={serverName(c)}>{serverName(c)}</span><NotPreferred why={c.not_preferred} /></> },
-    { key: 'ip', header: t('admin.col_ip'), width: 'w-[17%]', sortValue: (c) => c.ip, cell: (c) => (
+    { key: 'ip', header: t('admin.col_ip'), width: 'w-[16%]', sortValue: (c) => c.ip, cell: (c) => (
       <div className="min-w-0">
         <div className="tabular truncate text-text-2">{c.country && <span title={countryName(c.country, lang)} className="mr-1.5">{flag(c.country)}</span>}{c.ip}</div>
         {c.isp && <div className="truncate text-xs text-muted" title={c.isp}>{c.isp}</div>}
       </div>
     ) },
-    { key: 'client', header: t('admin.col_client'), width: 'w-[11%]', hideBelow: 'lg', cell: (c) => <span className="block truncate text-text-2" title={c.user_agent}>{shortUA(c.user_agent)}</span> },
-    { key: 'since', header: t('admin.col_since'), width: 'w-[10%]', hideBelow: 'sm', sortValue: (c) => c.created, cell: (c) => <span className="block truncate text-text-2" title={dateTime(c.created)}>{fmtRelative(c.created, lang)}</span> },
+    { key: 'client', header: t('admin.col_client'), width: 'w-[9%]', hideBelow: 'lg', cell: (c) => <span className="block truncate text-text-2" title={c.user_agent}>{shortUA(c.user_agent)}</span> },
+    { key: 'since', header: t('admin.col_since'), width: 'w-[9%]', hideBelow: 'sm', sortValue: (c) => c.created, cell: (c) => <span className="block truncate text-text-2" title={dateTime(c.created)}>{fmtRelative(c.created, lang)}</span> },
+    // how well the viewer's connection keeps up, with the reason in words (poor first when sorted)
+    { key: 'quality', header: t('admin.cq_col'), width: 'w-[15%]', sortValue: (c) => (c.quality ? { poor: 0, fair: 1, good: 2 }[c.quality.verdict] : 3), cell: (c) => <QualityCell q={c.quality} /> },
     { key: 'bytes', header: t('admin.col_data'), width: 'w-[9%]', align: 'right', sortValue: (c) => c.bytes, cell: (c) => (
       <div className="min-w-0">
         <div className="tabular">{fmtBytes(c.bytes)}</div>
@@ -260,6 +263,7 @@ export function ConnectionsPage() {
           </CardBody>
         </Card>
       </div>
+      {isStaff && <QualitySummaryCard live={live} onServer={(name) => set({ server: all.some((c) => c.server === name) ? name : '-', group: '' })} onNetwork={(name) => set({ isp: name, group: '' })} />}
       <Card>
         <Toolbar>
           <span className="tabular text-sm text-muted">{t('admin.n_viewers', { n: narrowed ? rows.length : all.length })}</span>
