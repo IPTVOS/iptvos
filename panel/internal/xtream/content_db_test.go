@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -125,6 +126,19 @@ func TestLineContent(t *testing.T) {
 	}
 	if link, ok := h.LinePlayURL(req, in, "vod", film, "m3u8"); !ok || !strings.HasSuffix(link, "/m3u8") {
 		t.Fatalf("film link: %q %v", link, ok)
+	}
+
+	// the formats an app may ask for
+	if f := h.LineFormats(in); !slices.Equal(f, []string{"m3u8", "ts"}) {
+		t.Fatalf("formats of a line without a rule: %v", f)
+	}
+	hlsOnly := *in
+	hlsOnly.OutFormats = []string{store.FormatHLS}
+	if f := h.LineFormats(&hlsOnly); !slices.Equal(f, []string{"m3u8"}) {
+		t.Fatalf("formats of a line with HLS alone: %v", f)
+	}
+	if link, ok := h.LinePlayURL(req, &hlsOnly, "live", news, "ts"); !ok || !strings.HasSuffix(link, "/m3u8") {
+		t.Fatalf("live link of a line with HLS alone: %q %v", link, ok)
 	}
 
 	s, err := st.StreamForUser(ctx, in.ID, news)
