@@ -363,10 +363,21 @@ type EPGProgramme struct {
 	SubTitle    string    `json:"sub_title,omitempty"`
 	Description string    `json:"description,omitempty"`
 	Category    string    `json:"category,omitempty"`
+	// What the guide says about an episode: its season and number (0: it
+	// does not say) and whether it is new (EPGNew, EPGRepeat; 0: not said).
+	Season  int `json:"season,omitempty"`
+	Episode int `json:"episode,omitempty"`
+	Shown   int `json:"shown,omitempty"`
 	// Open: the guide does not say when it ends. It is stored until the
 	// channel's next programme (openUntil at most), without one until Stop.
 	Open bool `json:"-"`
 }
+
+// EPGProgramme.Shown.
+const (
+	EPGNew    = 1
+	EPGRepeat = 2
+)
 
 // openUntil: the longest a programme without an end lasts until the next one.
 const openUntil = 6 * time.Hour
@@ -510,15 +521,15 @@ func (s *Store) ReplaceEPGParts(ctx context.Context, sourceID int, fill func(*EP
 			}
 			progs = first
 			if _, err := in.CopyFrom(ctx, pgx.Identifier{"epg_programmes_part"},
-				[]string{"source_id", "channel_id", "start", "stop", "title", "sub_title", "description", "category"},
+				[]string{"source_id", "channel_id", "start", "stop", "title", "sub_title", "description", "category", "season", "episode", "shown"},
 				pgx.CopyFromSlice(len(progs), func(i int) ([]any, error) {
 					p := progs[i]
-					return []any{sourceID, p.ChannelID, p.Start, p.Stop, p.Title, p.SubTitle, p.Description, p.Category}, nil
+					return []any{sourceID, p.ChannelID, p.Start, p.Stop, p.Title, p.SubTitle, p.Description, p.Category, p.Season, p.Episode, p.Shown}, nil
 				})); err != nil {
 				return err
 			}
-			tag, err := in.Exec(ctx, `INSERT INTO epg_programmes (source_id, channel_id, start, stop, title, sub_title, description, category)
-				SELECT source_id, channel_id, start, stop, title, sub_title, description, category FROM epg_programmes_part
+			tag, err := in.Exec(ctx, `INSERT INTO epg_programmes (source_id, channel_id, start, stop, title, sub_title, description, category, season, episode, shown)
+				SELECT source_id, channel_id, start, stop, title, sub_title, description, category, season, episode, shown FROM epg_programmes_part
 				ON CONFLICT (source_id, channel_id, start) DO NOTHING`)
 			if err != nil {
 				return err
@@ -637,7 +648,7 @@ func (s *Store) keepEPG(ctx context.Context, tx pgx.Tx, sourceID int, keep func(
 	n := [2]int{}
 	for i, t := range []struct{ table, cols, where string }{
 		{"epg_channels", "source_id, channel_id, name, icon", ""},
-		{"epg_programmes", "source_id, channel_id, start, stop, title, sub_title, description, category", " AND stop > now() - make_interval(secs => $3)"},
+		{"epg_programmes", "source_id, channel_id, start, stop, title, sub_title, description, category, season, episode, shown", " AND stop > now() - make_interval(secs => $3)"},
 	} {
 		args := []any{sourceID, ids}
 		if t.where != "" {
@@ -732,11 +743,12 @@ func (s *Store) Programmes(ctx context.Context, channelIDs []string, from, to ti
 				WHERE c.channel_id = ANY($1)) x
 		), ranked AS (
 			SELECT p.channel_id, greatest(p.start + b.shift, b.from_) AS start, p.stop + b.shift AS stop, p.title, p.sub_title, p.description, p.category,
+			       p.season, p.episode, p.shown,
 			       row_number() OVER (PARTITION BY p.channel_id ORDER BY greatest(p.start + b.shift, b.from_)) AS n
 			FROM epg_programmes p JOIN best b ON b.source_id = p.source_id AND b.channel_id = p.channel_id
 			WHERE p.stop + b.shift > greatest($2, b.from_) AND p.start + b.shift < $3
 		)
-		SELECT channel_id, start, stop, title, sub_title, description, category FROM ranked
+		SELECT channel_id, start, stop, title, sub_title, description, category, season, episode, shown FROM ranked
 		WHERE $4 = 0 OR n <= $4 ORDER BY channel_id, start`, channelIDs, from, to, perChannel)
 	if err != nil {
 		return nil, err
@@ -745,7 +757,7 @@ func (s *Store) Programmes(ctx context.Context, channelIDs []string, from, to ti
 	var out []EPGProgramme
 	for rows.Next() {
 		var p EPGProgramme
-		if err := rows.Scan(&p.ChannelID, &p.Start, &p.Stop, &p.Title, &p.SubTitle, &p.Description, &p.Category); err != nil {
+		if err := rows.Scan(&p.ChannelID, &p.Start, &p.Stop, &p.Title, &p.SubTitle, &p.Description, &p.Category, &p.Season, &p.Episode, &p.Shown); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
