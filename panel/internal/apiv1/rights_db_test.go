@@ -367,8 +367,9 @@ func TestSeeLinePasswords(t *testing.T) {
 }
 
 // TestEditRestrictions: without the right a reseller (and the accounts below
-// it) cannot set or change a line's countries, apps, addresses, ISP lock or
-// VPN exemption, on create and on edit; everything else still saves.
+// it) cannot set or change a line's countries, apps, addresses or ISP lock,
+// on create and on edit; everything else still saves. (The exemption from
+// the VPN block is the team's to give.)
 func TestEditRestrictions(t *testing.T) {
 	e := setupPanel(t)
 	fixed, plain := e.rightsGroup("fixed", map[string]any{"edit_restrictions": false}), e.rightsGroup("plain", nil)
@@ -376,7 +377,7 @@ func TestEditRestrictions(t *testing.T) {
 	sub := e.reseller("rs-sub", &top.ID, plain, 50)
 	open := e.reseller("rs-open", nil, plain, 50)
 	pkg := e.pkg("Monthly", 30, 1, 1, false, true)
-	changes := []string{`"allowed_countries":["DE"]`, `"allowed_ips":["192.0.2.1"]`, `"allowed_uas":["Player"]`, `"isp_lock":true`, `"allow_vpn":true`, `"reset_isp":true`}
+	changes := []string{`"allowed_countries":["DE"]`, `"allowed_ips":["192.0.2.1"]`, `"allowed_uas":["Player"]`, `"isp_lock":true`, `"reset_isp":true`}
 	for _, c := range []struct {
 		a   *store.Admin
 		may bool
@@ -410,7 +411,7 @@ func TestEditRestrictions(t *testing.T) {
 			t.Fatal(err)
 		}
 		same, _ := json.Marshal(map[string]any{"notes": "kept", "allowed_countries": now.AllowedCountries, "allowed_ips": now.AllowedIPs,
-			"allowed_uas": now.AllowedUAs, "isp_lock": now.ISPLock, "allow_vpn": now.AllowVPN, "play_scheme": "https"})
+			"allowed_uas": now.AllowedUAs, "isp_lock": now.ISPLock, "play_scheme": "https"})
 		code, got, _ := e.as(ck, "", "PATCH", fmt.Sprintf("/api/admin/lines/%d", line.ID), string(same))
 		e.want(c.a.Username+" the same rules", code, got, 200, "")
 		code, got, _ = e.as(nil, key, "POST", "/api/v1/lines", fmt.Sprintf(`{"package_id":%d}`, pkg))
