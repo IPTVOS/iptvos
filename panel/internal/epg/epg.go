@@ -49,6 +49,7 @@ type Service struct {
 
 	uploads   string           // the folder of uploaded guides (upload.go)
 	autoMapOn func() bool      // map channels without EPG id after imports
+	keepLangs func() []string  // the languages texts are kept in besides the first (SetLanguages)
 	iptvos    iptvosState      // IPTV OS EPG (iptvos.go)
 	partial   map[int][]string // source id -> the countries its last pack import had to leave out (packs.go)
 	noteMu    sync.Mutex       // the note of the imports that run (settingImporting): one writer at a time
@@ -413,7 +414,7 @@ func (s *Service) fetch(ctx context.Context, url string, emit func([]store.EPGCh
 	now := time.Now()
 	body := &bodyReader{r: resp.Body}
 	var emitErr error
-	read, err = ParseEach(&capReader{r: body, left: maxGuide}, now.Add(-keepPast), now.Add(keepFuture), func(cs []store.EPGChannel, ps []store.EPGProgramme) error {
+	read, err = ParseEachIn(&capReader{r: body, left: maxGuide}, now.Add(-keepPast), now.Add(keepFuture), s.languages(), func(cs []store.EPGChannel, ps []store.EPGProgramme) error {
 		emitErr = emit(cs, ps)
 		return emitErr
 	})
@@ -537,6 +538,9 @@ type MapResult struct {
 	BySource  map[string]int `json:"by_source"`
 	Applied   bool           `json:"applied"`
 	Unmatched []string       `json:"unmatched"`
+	// Unsure: channels the matcher found a guide for without being sure
+	// (match.go). They are suggestions: nothing is linked.
+	Unsure int `json:"unsure"`
 }
 
 type MapSample struct {
@@ -555,7 +559,12 @@ type MapSample struct {
 // (AutoMapNew) a guide whose id names another country is no match, whatever the
 // name says. With apply false it only reports.
 func (s *Service) AutoMap(ctx context.Context, apply bool) (*MapResult, error) {
-	return s.autoMap(ctx, apply, false)
+	return s.autoMap(ctx, apply, false, apply)
+}
+
+// Suggest looks for suggestions again and links nothing.
+func (s *Service) Suggest(ctx context.Context) (*MapResult, error) {
+	return s.autoMap(ctx, false, false, true)
 }
 
 // AutoMapNew maps only channels without a guide (after an import): those
@@ -563,10 +572,12 @@ func (s *Service) AutoMap(ctx context.Context, apply bool) (*MapResult, error) {
 // source has. An id some source has, a disabled one too, or had until lately
 // (store.AllEPGIDs) is never changed without the admin's preview.
 func (s *Service) AutoMapNew(ctx context.Context) (*MapResult, error) {
-	return s.autoMap(ctx, true, true)
+	return s.autoMap(ctx, true, true, true)
 }
 
-func (s *Service) autoMap(ctx context.Context, apply, onlyNew bool) (*MapResult, error) {
+// autoMap: suggest = what the matcher is not sure of replaces the list of
+// suggestions.
+func (s *Service) autoMap(ctx context.Context, apply, onlyNew, suggest bool) (*MapResult, error) {
 	chans, err := s.st.AllEPGChannels(ctx) // best source first
 	if err != nil {
 		return nil, err
@@ -607,8 +618,20 @@ func (s *Service) autoMap(ctx context.Context, apply, onlyNew bool) (*MapResult,
 			return nil, err
 		}
 	}
+	decided, err := s.decided(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rules := newMatcher(chans)
+	byID := map[string]store.EPGChannel{}
+	for _, c := range chans {
+		if _, ok := byID[c.ChannelID]; !ok {
+			byID[c.ChannelID] = c
+		}
+	}
 	res := &MapResult{BySource: map[string]int{}, Applied: apply, Samples: []MapSample{}, Unmatched: []string{}}
 	changes := map[int64]string{}
+	var unsure []store.EPGSuggestion
 	for _, st := range streams {
 		if onlyNew && (anywhere[st.EPGID] || st.EPGHand) {
 			continue
@@ -629,16 +652,21 @@ func (s *Service) autoMap(ctx context.Context, apply, onlyNew bool) (*MapResult,
 			}
 			lookup = append(with, lookup...)
 		}
+		mind := decided[nameKey(st.Name)] // what a person decided for channels of this name
 		for _, k := range lookup {
-			if c, ok = byKey[k]; ok {
+			if c, ok = byKey[k]; ok && !mind.refused[c.ChannelID] {
 				match = channelKey(c)
 				break
 			}
+			ok = false
 		}
-		if same := folded[strings.ToLower(st.EPGID)]; st.EPGID != "" && !known[st.EPGID] && same.ChannelID != "" {
+		if hand, has := byID[mind.chosen]; has { // chosen by hand before: that one, whatever the names say
+			c, ok, match = hand, true, keyOf[hand.ChannelID]
+		}
+		if same := folded[strings.ToLower(st.EPGID)]; st.EPGID != "" && !known[st.EPGID] && same.ChannelID != "" && !mind.refused[same.ChannelID] {
 			c, ok, match = same, true, keyOf[same.ChannelID] // the channel's own id, written with other capitals
 		}
-		if ok && onlyNew && country != "" { // nobody looks at it: rather no guide than another country's
+		if ok && onlyNew && country != "" && c.ChannelID != mind.chosen { // nobody looks at it: rather no guide than another country's
 			if other := tvgCountry(c.ChannelID); other != "" && other != country {
 				ok = false
 			}
@@ -655,6 +683,15 @@ func (s *Service) autoMap(ctx context.Context, apply, onlyNew bool) (*MapResult,
 		if !ok && st.EPGID != "" && known[st.EPGID] {
 			res.Already++
 			continue
+		}
+		if !ok { // no guide by the exact keys: the rules (match.go)
+			if found, is := rules.match(st.Name, country, func(id string) bool { return mind.refused[id] }); is && found.Sure {
+				c, ok = found.Channel, true
+			} else if is {
+				res.Unsure++
+				unsure = append(unsure, store.EPGSuggestion{StreamID: st.ID, ChannelID: found.Channel.ChannelID, Why: found.Why, Score: found.Score})
+				continue
+			}
 		}
 		if !ok {
 			res.NoMatch++
@@ -681,7 +718,85 @@ func (s *Service) autoMap(ctx context.Context, apply, onlyNew bool) (*MapResult,
 		}
 		s.log.Info("log.epg_automapped", "count", fmt.Sprint(len(changes)))
 	}
+	if suggest {
+		if err := s.st.ReplaceEPGSuggestions(ctx, unsure); err != nil {
+			return nil, err
+		}
+	}
 	return res, nil
+}
+
+// nameKey is what a decision by hand is remembered under: the channel's
+// country and name as the exact keys compare them ("" = a name without a
+// letter: nothing is remembered).
+func nameKey(name string) string { return streamKeys(name)[0] }
+
+// mind is what a person decided for channels of one name.
+type mind struct {
+	chosen  string          // its guide ("" = none chosen)
+	refused map[string]bool // guide channels that are not it
+}
+
+func (s *Service) decided(ctx context.Context) (map[string]mind, error) {
+	list, err := s.st.EPGAliases(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]mind{}
+	for _, a := range list {
+		m := out[a.NameKey]
+		if !a.Refused {
+			m.chosen = a.ChannelID
+		} else {
+			if m.refused == nil {
+				m.refused = map[string]bool{}
+			}
+			m.refused[a.ChannelID] = true
+		}
+		out[a.NameKey] = m
+	}
+	return out, nil
+}
+
+// Suggestion is a suggestion with what its guide channel shows now.
+type Suggestion struct {
+	store.EPGSuggestion
+	Now string `json:"now"`
+}
+
+// Decide carries out what a person decided for channels with a suggestion:
+// accept (the proposed guide becomes the channel's), refuse, or choose
+// another guide channel (other; the proposed one is refused with it). Both
+// answers are remembered under the channel's name, so a playlist imported
+// again gets the same guide and is not asked again. It tells how many
+// channels were decided.
+func (s *Service) Decide(ctx context.Context, ids []int64, accept bool, other string) (int, error) {
+	list, err := s.st.EPGSuggestionsOf(ctx, ids, "")
+	if err != nil {
+		return 0, err
+	}
+	ds := make([]store.EPGDecision, 0, len(list))
+	for _, g := range list {
+		d := store.EPGDecision{StreamID: g.StreamID, NameKey: nameKey(g.Stream), Name: g.Stream}
+		switch {
+		case other != "":
+			d.Chosen, d.Refused = other, g.ChannelID
+		case accept:
+			d.Chosen = g.ChannelID
+		default:
+			d.Refused = g.ChannelID
+		}
+		ds = append(ds, d)
+	}
+	return len(ds), s.st.DecideEPG(ctx, ds)
+}
+
+// Remember notes the guide a person chose for a channel in its editor, for
+// channels of the same name that come later.
+func (s *Service) Remember(ctx context.Context, streamID int64, name, channelID string) {
+	if k := nameKey(name); k != "" && channelID != "" {
+		_ = s.st.DecideEPG(ctx, []store.EPGDecision{{StreamID: streamID, NameKey: k, Name: name, Chosen: channelID}})
+	}
 }
 
 // MapNew links channels without a guide after a guide or channel import
@@ -693,6 +808,17 @@ func (s *Service) MapNew(ctx context.Context) {
 	if res, err := s.AutoMapNew(ctx); err == nil && res.Mapped > 0 {
 		s.log.Info("log.epg_automapped_new", "count", fmt.Sprint(res.Mapped))
 	}
+}
+
+// SetLanguages tells which languages the texts of programmes are kept in
+// besides their first title (settings): what is imported from now on.
+func (s *Service) SetLanguages(keep func() []string) { s.keepLangs = keep }
+
+func (s *Service) languages() []string {
+	if s.keepLangs == nil {
+		return nil
+	}
+	return s.keepLangs()
 }
 
 // SetAutoMap switches automatic mapping of new channels on/off (settings).

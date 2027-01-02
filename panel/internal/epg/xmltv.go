@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/vodparse"
 )
 
 // zoneNames are the time zones guides name instead of a number: those of the
@@ -200,19 +201,74 @@ type xProgramme struct {
 	Start    string   `xml:"start,attr"`
 	Stop     string   `xml:"stop,attr"`
 	Channel  string   `xml:"channel,attr"`
-	Titles   []string `xml:"title"`
-	Subs     []string `xml:"sub-title"`
-	Descs    []string `xml:"desc"`
+	Titles   []xText  `xml:"title"`
+	Subs     []xText  `xml:"sub-title"`
+	Descs    []xText  `xml:"desc"`
 	Category []string `xml:"category"`
 }
 
-func first(v []string) string {
-	for _, s := range v {
+// xText is a text of a programme and the language the guide says it is in.
+type xText struct {
+	Lang  string `xml:"lang,attr"`
+	Value string `xml:",chardata"`
+}
+
+func first[T string | xText](v []T) string {
+	for _, e := range v {
+		s := ""
+		switch e := any(e).(type) {
+		case string:
+			s = e
+		case xText:
+			s = e.Value
+		}
 		if s = strings.TrimSpace(s); s != "" {
 			return s
 		}
 	}
 	return ""
+}
+
+// textIn is the first text in a language ("" = there is none).
+func textIn(v []xText, lang string) string {
+	for _, e := range v {
+		if vodparse.ShortLanguage(e.Lang) == lang {
+			if s := strings.TrimSpace(e.Value); s != "" {
+				return s
+			}
+		}
+	}
+	return ""
+}
+
+// texts are a programme's texts in the languages kept, when the guide gives
+// it in several: a programme in one language has its first title and
+// nothing else, as before.
+func (p *xProgramme) texts(keep []string) []store.EPGText {
+	if len(keep) == 0 || len(p.Titles)+len(p.Descs) < 2 {
+		return nil
+	}
+	one, several := "", false
+	for _, v := range [][]xText{p.Titles, p.Descs} {
+		for _, e := range v {
+			if l := vodparse.ShortLanguage(e.Lang); l != "" && one == "" {
+				one = l
+			} else if l != "" && l != one {
+				several = true
+			}
+		}
+	}
+	if !several {
+		return nil
+	}
+	var out []store.EPGText
+	for _, l := range keep {
+		t := store.EPGText{Lang: l, Title: clip(textIn(p.Titles, l), 500), SubTitle: clip(textIn(p.Subs, l), 500), Description: clip(textIn(p.Descs, l), 4000)}
+		if t.Title != "" || t.Description != "" {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 func clip(s string, n int) string {
@@ -286,6 +342,13 @@ func (c *capReader) Read(p []byte) (int, error) {
 // it is worth more than the guide before. An error is a document nothing was
 // read from, ErrTooLarge or emit's own.
 func ParseEach(r io.Reader, from, to time.Time, emit func([]store.EPGChannel, []store.EPGProgramme) error) (read Parsed, err error) {
+	return ParseEachIn(r, from, to, nil, emit)
+}
+
+// ParseEachIn is ParseEach that also keeps the texts of a programme in the
+// languages of keep (two letters), where the guide gives it in several
+// (EPGProgramme.Texts).
+func ParseEachIn(r io.Reader, from, to time.Time, keep []string, emit func([]store.EPGChannel, []store.EPGProgramme) error) (read Parsed, err error) {
 	br := bufio.NewReaderSize(r, 256<<10)
 	var src io.Reader = br
 	if magic, _ := br.Peek(2); len(magic) == 2 && magic[0] == 0x1f && magic[1] == 0x8b {
@@ -387,6 +450,9 @@ func ParseEach(r io.Reader, from, to time.Time, emit func([]store.EPGChannel, []
 				Description: clip(first(p.Descs), 4000), Category: clip(first(p.Category), 200),
 			})
 			some = true
+			if keep != nil {
+				progs[len(progs)-1].Texts = p.texts(keep)
+			}
 			if len(progs) >= parseBatch {
 				if err := flush(); err != nil {
 					return read, err

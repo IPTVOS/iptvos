@@ -41,6 +41,8 @@ type Service struct {
 
 	mu    sync.Mutex
 	cache map[string]cached // by slug
+
+	guideLangs func() []string // the languages guides are kept in (SetGuideLanguages)
 }
 
 type cached struct {
@@ -288,19 +290,38 @@ func SplitEPGKey(key string) (string, int) {
 func (s *Service) programmes(ctx context.Context, ids []string, from, to time.Time, perChannel int) ([]store.EPGProgramme, error) {
 	var imported, generated []string
 	for _, id := range ids {
-		if strings.HasPrefix(id, EPGPrefix) {
+		switch {
+		case strings.HasPrefix(id, EPGPrefix):
 			generated = append(generated, id)
-		} else {
+		case !strings.HasPrefix(id, store.NoGuidePrefix) && !slices.Contains(imported, id):
 			imported = append(imported, id)
 		}
 	}
 	out := []store.EPGProgramme{}
+	look := s.look(ctx)
 	if len(imported) > 0 {
 		p, err := s.st.Programmes(ctx, imported, from, to, perChannel)
 		if err != nil {
 			return nil, err
 		}
 		out = p
+		if langs, any := look.langsOf(imported); any && len(out) > 0 {
+			if err := s.st.TranslateProgrammes(ctx, out, imported, langs, from, to); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if look.viewer { // a channel without a guide: its category's placeholder
+		listed := make(map[string]bool, len(imported))
+		for i := range out {
+			listed[out[i].ChannelID] = true
+		}
+		for _, id := range ids {
+			if v := look.views[id]; v.Fill > 0 && !listed[id] && !strings.HasPrefix(id, EPGPrefix) {
+				listed[id] = true
+				out = append(out, placeholders(id, v, from, to, perChannel)...)
+			}
+		}
 	}
 	for _, id := range generated {
 		ch, entries, err := s.Load(ctx, strings.TrimPrefix(id, EPGPrefix))

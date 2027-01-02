@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/credit"
@@ -126,6 +127,12 @@ type Stream struct {
 	EngineOptions ChannelOptions `json:"engine_options"`
 	// Episode: a VOD stream that is a series episode by its name (set by the admin list).
 	Episode bool `json:"episode,omitempty"`
+	// EPGLanguage: the language its guide is shown in, of those the panel
+	// keeps ("" = its category's; guide.go).
+	EPGLanguage string `json:"epg_language"`
+	// GuideFill: its category fills the guide of channels without one with a
+	// placeholder programme (hours a block; 0 = no).
+	GuideFill int `json:"-"`
 }
 
 // StreamDelivery: a channel's own output formats ("" = the default of
@@ -147,6 +154,9 @@ type StreamDelivery struct {
 // channel shifts its guide ("das.erste.de@+60"), so channels that share a
 // guide can still differ in time.
 func (st *Stream) EPGKey() string {
+	if st.EPGChannelID == "" && st.GuideFill > 0 && st.StreamType == "live" {
+		return NoGuidePrefix + strconv.FormatInt(st.ID, 10) // a placeholder programme stands in (GuideView)
+	}
 	if st.EPGChannelID == "" || st.EPGOffset == 0 {
 		return st.EPGChannelID
 	}
@@ -158,13 +168,14 @@ type Store struct {
 	lists *listCache
 	cats  *categoryCache
 	order *orderCache
+	views *guideViews
 }
 
 // Pool: the connection pool (for services that keep their own tables).
 func (s *Store) Pool() *pgxpool.Pool { return s.pool }
 
 func New(pool *pgxpool.Pool) *Store {
-	return &Store{pool: pool, lists: newListCache(30 * time.Second), cats: &categoryCache{}, order: &orderCache{}}
+	return &Store{pool: pool, lists: newListCache(30 * time.Second), cats: &categoryCache{}, order: &orderCache{}, views: &guideViews{}}
 }
 
 func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
@@ -652,7 +663,8 @@ const streamSelect = `SELECT s.id, s.name, s.stream_slug, s.source_url, s.stream
 	s.provider_id, s.notes, s.archive_days,
 	s.epg_offset,
 	s.delivery, s.name_sync, s.restart_schedule, s.restart_last_at,
-	s.source_user_agent, s.source_referer, s.stopped_at, s.source_headers, s.source_hls_max_bandwidth, s.engine_options
+	s.source_user_agent, s.source_referer, s.stopped_at, s.source_headers, s.source_hls_max_bandwidth, s.engine_options,
+	s.epg_language, COALESCE(c.epg_fill, 0)
 	FROM streams s LEFT JOIN categories c ON c.id = s.category_id`
 
 // visibleTo restricts streams to the ones user $1 may watch (bouquet rules;
@@ -688,7 +700,8 @@ func scanStream(row pgx.Row) (*Stream, error) {
 	err := row.Scan(&st.ID, &st.Name, &st.Slug, &st.SourceURL, &st.StreamType,
 		&st.CategoryID, &st.CategoryName, &st.LogoURL, &st.EPGChannelID, &st.SortOrder, &st.Enabled, &st.CreatedAt, &cats, &st.IsAdult, &st.ProviderID, &st.Notes, &st.ArchiveDays,
 		&st.EPGOffset, &st.Delivery, &st.NameSync, &st.RestartSchedule, &st.RestartLastAt,
-		&st.SourceUserAgent, &st.SourceReferer, &st.StoppedAt, &st.SourceHeaders, &st.SourceHLSMaxBandwidth, &st.EngineOptions)
+		&st.SourceUserAgent, &st.SourceReferer, &st.StoppedAt, &st.SourceHeaders, &st.SourceHLSMaxBandwidth, &st.EngineOptions,
+		&st.EPGLanguage, &st.GuideFill)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -1105,6 +1118,8 @@ type StreamPatch struct {
 	// EngineOptionsWas: the options the caller read before it worked out
 	// EngineOptions. Another change in between: nothing is saved (ErrChangedMeanwhile).
 	EngineOptionsWas *ChannelOptions
+
+	EPGLanguage *string // the guide language ("" = the category's)
 }
 
 func (s *Store) UpdateStream(ctx context.Context, id int64, p StreamPatch) (*Stream, error) {
@@ -1182,6 +1197,11 @@ func (s *Store) UpdateStream(ctx context.Context, id int64, p StreamPatch) (*Str
 		p.EPGOffset, p.Delivery, p.NameSync, p.RestartSchedule,
 		p.SourceUserAgent, p.SourceReferer, p.SourceHeaders, p.SourceHLSMaxBandwidth, p.EngineOptions); err != nil {
 		return nil, mapErr(err)
+	}
+	if p.EPGLanguage != nil {
+		if _, err := tx.Exec(ctx, `UPDATE streams SET epg_language = $2 WHERE id = $1`, id, *p.EPGLanguage); err != nil {
+			return nil, mapErr(err)
+		}
 	}
 	switch {
 	case p.CategoryIDs != nil:

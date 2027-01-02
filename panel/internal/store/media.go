@@ -366,6 +366,15 @@ type EPGProgramme struct {
 	// Open: the guide does not say when it ends. It is stored until the
 	// channel's next programme (openUntil at most), without one until Stop.
 	Open bool `json:"-"`
+	// Texts: its texts in the languages the panel keeps, when the guide
+	// gives it in several (an import's; epg_programme_texts).
+	Texts []EPGText `json:"-"`
+}
+
+// EPGText is a programme's texts in one language (two letters); an empty
+// one: the guide has it only in the programme's first language.
+type EPGText struct {
+	Lang, Title, SubTitle, Description string
 }
 
 // openUntil: the longest a programme without an end lasts until the next one.
@@ -451,6 +460,14 @@ func (s *Store) ReplaceEPGParts(ctx context.Context, sourceID int, fill func(*EP
 				return err
 			}
 			if _, err := tx.Exec(ctx, `DELETE FROM epg_programmes WHERE source_id = $1`, sourceID); err != nil {
+				return err
+			}
+			// the texts in further languages go the same way as their programmes
+			if _, err := tx.Exec(ctx, `CREATE TEMP TABLE epg_texts_past ON COMMIT DROP AS
+				SELECT * FROM epg_programme_texts WHERE source_id = $1 AND start < now()`, sourceID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `DELETE FROM epg_programme_texts WHERE source_id = $1`, sourceID); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `DELETE FROM epg_channels WHERE source_id = $1`, sourceID); err != nil {
@@ -539,6 +556,9 @@ func (s *Store) ReplaceEPGParts(ctx context.Context, sourceID int, fill func(*EP
 					return err
 				}
 			}
+			if err := addEPGTexts(ctx, in, sourceID, progs); err != nil {
+				return err
+			}
 		}
 		return nil
 	}
@@ -597,18 +617,20 @@ func (s *Store) ReplaceEPGParts(ctx context.Context, sourceID int, fill func(*EP
 		return 0, 0, err
 	}
 	// each channel's programmes from before the new guide's first one
-	past, err := tx.Exec(ctx, `INSERT INTO epg_programmes
+	var past int
+	if err := tx.QueryRow(ctx, `WITH back AS (INSERT INTO epg_programmes
 		SELECT p.* FROM epg_programmes_past p JOIN epg_channels c USING (source_id, channel_id)
 		LEFT JOIN (SELECT channel_id, min(start) AS start FROM epg_programmes WHERE source_id = $1 GROUP BY channel_id) n USING (channel_id)
 		WHERE n.start IS NULL OR p.stop <= n.start
-		ON CONFLICT DO NOTHING`, sourceID)
-	if err != nil {
+		ON CONFLICT DO NOTHING RETURNING channel_id, start),
+		texts AS (INSERT INTO epg_programme_texts SELECT t.* FROM epg_texts_past t JOIN back USING (channel_id, start) ON CONFLICT DO NOTHING)
+		SELECT count(*) FROM back`, sourceID).Scan(&past); err != nil {
 		return 0, 0, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE epg_sources SET last_fetched_at = now(), last_ok_at = now(), last_error = '',
 		channel_count = $2, programme_count = $3,
 		guide_until = (SELECT max(stop) FROM epg_programmes WHERE source_id = $1),
-		zone_name = $4, zone_unknown = $5 WHERE id = $1`, sourceID, nc, np+int(past.RowsAffected()), parts.Zone, parts.UnknownZone); err != nil {
+		zone_name = $4, zone_unknown = $5 WHERE id = $1`, sourceID, nc, np+past, parts.Zone, parts.UnknownZone); err != nil {
 		return 0, 0, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -654,7 +676,42 @@ func (s *Store) keepEPG(ctx context.Context, tx pgx.Tx, sourceID int, keep func(
 		}
 		n[i] = int(c)
 	}
+	// and their texts in further languages
+	old, err := s.pool.Query(ctx, `SELECT source_id, channel_id, start, lang, title, sub_title, description FROM epg_programme_texts
+		WHERE source_id = $1 AND channel_id = ANY($2)`, sourceID, ids)
+	if err != nil {
+		return 0, 0, err
+	}
+	_, err = tx.CopyFrom(ctx, pgx.Identifier{"epg_programme_texts"}, []string{"source_id", "channel_id", "start", "lang", "title", "sub_title", "description"}, old)
+	old.Close()
+	if err != nil {
+		return 0, 0, err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM epg_programme_texts t WHERE t.source_id = $1 AND t.channel_id = ANY($2)
+		AND NOT EXISTS (SELECT 1 FROM epg_programmes p WHERE p.source_id = t.source_id AND p.channel_id = t.channel_id AND p.start = t.start)`, sourceID, ids); err != nil {
+		return 0, 0, err
+	}
 	return n[0], n[1], nil
+}
+
+// addEPGTexts stores the texts in further languages of the programmes of one
+// part. Nothing is sent for a guide in one language.
+func addEPGTexts(ctx context.Context, tx pgx.Tx, sourceID int, progs []EPGProgramme) error {
+	var chans, langs, titles, subs, descs []string
+	var starts []time.Time
+	for _, p := range progs {
+		for _, t := range p.Texts {
+			chans, starts, langs = append(chans, p.ChannelID), append(starts, p.Start), append(langs, t.Lang)
+			titles, subs, descs = append(titles, t.Title), append(subs, t.SubTitle), append(descs, t.Description)
+		}
+	}
+	if len(chans) == 0 {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO epg_programme_texts (source_id, channel_id, start, lang, title, sub_title, description)
+		SELECT $1, x.* FROM unnest($2::text[], $3::timestamptz[], $4::text[], $5::text[], $6::text[], $7::text[]) x
+		ON CONFLICT DO NOTHING`, sourceID, chans, starts, langs, titles, subs, descs)
+	return err
 }
 
 // missingEPGIDs keeps the ids a source had and has no more, until they are
@@ -715,6 +772,17 @@ func (s *Store) SearchEPGChannels(ctx context.Context, q string, limit int) ([]E
 	return out, rows.Err()
 }
 
+// programmesBest: the sources of the channel ids $1, as Programmes chooses
+// them (the CTE is closed by who uses it).
+const programmesBest = `
+		WITH best AS (
+			SELECT n AS channel_id, source_id, shift, ` + guideFrom + `
+			FROM (SELECT c.channel_id AS n, c.source_id, s.priority, make_interval(mins => s.time_offset) AS shift,
+					(SELECT max(stop) FROM (SELECT p.stop FROM epg_programmes p WHERE p.source_id = c.source_id AND p.channel_id = c.channel_id ORDER BY p.start DESC LIMIT 10) l)
+						+ make_interval(mins => s.time_offset) AS until
+				FROM epg_channels c JOIN epg_sources s ON s.id = c.source_id AND s.enabled
+				WHERE c.channel_id = ANY($1)) x`
+
 // Programmes returns the listings of the given channel ids between from and
 // to, each channel taken from its best (lowest priority) enabled source and,
 // after that one's last programme, from the next.
@@ -722,14 +790,7 @@ func (s *Store) Programmes(ctx context.Context, channelIDs []string, from, to ti
 	if len(channelIDs) == 0 {
 		return nil, nil
 	}
-	rows, err := s.pool.Query(ctx, `
-		WITH best AS (
-			SELECT n AS channel_id, source_id, shift, `+guideFrom+`
-			FROM (SELECT c.channel_id AS n, c.source_id, s.priority, make_interval(mins => s.time_offset) AS shift,
-					(SELECT max(stop) FROM (SELECT p.stop FROM epg_programmes p WHERE p.source_id = c.source_id AND p.channel_id = c.channel_id ORDER BY p.start DESC LIMIT 10) l)
-						+ make_interval(mins => s.time_offset) AS until
-				FROM epg_channels c JOIN epg_sources s ON s.id = c.source_id AND s.enabled
-				WHERE c.channel_id = ANY($1)) x
+	rows, err := s.pool.Query(ctx, programmesBest+`
 		), ranked AS (
 			SELECT p.channel_id, greatest(p.start + b.shift, b.from_) AS start, p.stop + b.shift AS stop, p.title, p.sub_title, p.description, p.category,
 			       row_number() OVER (PARTITION BY p.channel_id ORDER BY greatest(p.start + b.shift, b.from_)) AS n

@@ -22,6 +22,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/vodparse"
 )
 
 const (
@@ -143,7 +144,8 @@ func (h *Handler) xmltvFor(w http.ResponseWriter, r *http.Request, u *store.User
 		want = append(want, playout.Listing{Key: k, From: from, To: now.Add(guideStep + guideFuture)})
 		chans, keys = append(chans, ch{s.Name, logo(base, s.LogoURL)}), append(keys, k)
 	}
-	rev, err := h.play.Revision(r.Context(), keys)
+	viewer := func(ctx context.Context) context.Context { return h.viewer(ctx, u) }
+	rev, err := h.play.Revision(viewer(r.Context()), keys) // with the languages and placeholders the line gets
 	if err != nil {
 		h.authError(w, r, err)
 		return
@@ -174,7 +176,7 @@ func (h *Handler) xmltvFor(w http.ResponseWriter, r *http.Request, u *store.User
 			}
 		}
 		// Only channels with listings: players otherwise show empty rows.
-		err := h.play.Listings(ctx, want, func(i int) error {
+		err := h.play.Listings(viewer(ctx), want, func(i int) error {
 			bw.WriteString(`  <channel id="`)
 			esc(want[i].Key)
 			bw.WriteString(`"><display-name>`)
@@ -225,6 +227,13 @@ func (h *Handler) xmltvFor(w http.ResponseWriter, r *http.Request, u *store.User
 	httpx.Text(w, r, h.b, http.StatusServiceUnavailable, "error.guide_busy")
 }
 
+// viewer marks a request for the guide as a line's player's: the guide comes
+// in the line's content language where a programme has it, and channels
+// without a guide get their category's placeholder (playout.Viewer).
+func (h *Handler) viewer(ctx context.Context, u *store.User) context.Context {
+	return playout.Viewer(ctx, vodparse.ShortLanguage(u.VODLanguage))
+}
+
 // archiveSince is the moment from which the channel's catch-up archive can
 // be watched: the archive window.
 func (h *Handler) archiveSince(s *store.Stream, now time.Time) time.Time {
@@ -248,7 +257,7 @@ func (h *Handler) shortEPG(w http.ResponseWriter, r *http.Request, u *store.User
 	} else if l, err := strconv.Atoi(r.Form.Get("limit")); err == nil && l > 0 {
 		limit = min(l, 100)
 	}
-	progs, err := h.play.Programmes(r.Context(), []string{s.EPGKey()}, from, now.Add(guideFuture), limit)
+	progs, err := h.play.Programmes(h.viewer(r.Context(), u), []string{s.EPGKey()}, from, now.Add(guideFuture), limit)
 	if err != nil {
 		httpx.JSON(w, http.StatusOK, empty)
 		return

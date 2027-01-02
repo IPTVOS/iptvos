@@ -25,6 +25,9 @@ func fold(s string) string {
 	return out
 }
 
+// Fold is a name in lower case without accents, as names are compared.
+func Fold(s string) string { return fold(s) }
+
 // accent is a mark a name may be written without: accents and the vowel
 // points of Arabic and Hebrew. The vowel signs of Indian and Thai script and
 // the marks of Japanese (NFD splits them off) make another word.
