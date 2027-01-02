@@ -13,7 +13,7 @@ export type ChannelStatus = 'online' | 'starting' | 'down' | 'problem' | 'ready'
 export interface ChannelFacts {
   engine?: EngineChannelView; // its state on the stream servers (undefined: idle; one with catch-up that does not run is down)
   known: boolean; // the servers' states are loaded
-  run?: { state: RunState; reason?: string }; // what the panel makes of it (run_state; undefined: idle, or not told)
+  run?: { state: RunState; reason?: string }; // what the panel makes of it (ChannelMode.tsx: only what is down)
   live?: ChannelState;
   health?: HealthData;
   starting?: boolean; // told to start a moment ago
@@ -52,7 +52,7 @@ export const sourceFailing = (st: ChannelStatus) => st === 'down' || st === 'pro
 export const downReason = (x: Pick<ChannelFacts, 'engine' | 'run'>) => (x.run?.state === 'down' && x.run.reason) || x.engine?.reason || '';
 
 /** Restart can help a channel that is down: not one without a server or whose provider is disabled. */
-export const canRestartDown = (reason: string) => !['no_server', 'update_agent', 'provider_disabled'].includes(reason);
+export const canRestartDown = (reason: string) => !['no_server', 'update_agent', 'server_full', 'provider_disabled'].includes(reason);
 
 /** Quality problems of a running channel as the stream servers see them. */
 export interface QualityFlags { frozen: boolean; noAudio: boolean; loops: number; lowBitrate: boolean; slow: boolean; input?: DamagedInput }

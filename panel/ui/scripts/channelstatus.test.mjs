@@ -84,6 +84,7 @@ test('viewers and restart', () => {
   assert.equal(canRestartDown('source_failed'), true);
   assert.equal(canRestartDown(''), true);
   assert.equal(canRestartDown('no_server'), false);
+  assert.equal(canRestartDown('server_full'), false);
   assert.equal(canRestartDown('provider_disabled'), false);
 });
 

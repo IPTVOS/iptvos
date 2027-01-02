@@ -707,9 +707,11 @@ function StatusCell({ s, status, reason, live, health, names, compact, onRestart
   );
   // compact: the reason only on wide screens (it is in the tooltip anyway)
   const sub = (text: ReactNode) => <span className={cn('text-[11px] text-muted', compact && 'hidden max-w-40 truncate 2xl:inline')}>{text}</span>;
+  // what is wrong is there in every row, under the badge: nobody can point at it on a touch screen
+  const fault = (text: ReactNode) => <span className={cn('text-[11px] text-danger', compact && 'block max-w-44 truncate leading-3.5')}>{text}</span>;
   const wrap = (badge: ReactNode, line?: ReactNode, tip?: string) => (
-    <span className={cn('flex min-w-0', compact ? 'flex-row items-center gap-1.5' : 'flex-col items-start gap-0.5')} title={[tip, whyAll, lastError].filter(Boolean).join('\n') || undefined}>
-      <span className="flex items-center gap-1.5 whitespace-nowrap">{badge}</span>
+    <span className={cn('flex min-w-0', compact && !(status === 'down' || status === 'problem') ? 'flex-row items-center gap-1.5' : 'flex-col items-start gap-0.5')} title={[tip, whyAll, lastError].filter(Boolean).join('\n') || undefined}>
+      <span className={cn('flex items-center gap-1.5', compact ? 'whitespace-nowrap' : 'flex-wrap gap-y-0.5')}>{badge}</span>
       {line}
     </span>
   );
@@ -735,11 +737,11 @@ function StatusCell({ s, status, reason, live, health, names, compact, onRestart
           )}
         </>,
         // the servers' reason now, else the last start's; a Live channel no server runs has neither
-        sub(reason ? <span className="text-danger">{t(reason)}</span> : why ? <span className="text-danger">{why}</span> : h?.fail_at ? t('admin.st_failed_ago', { when: fmtRelative(h.fail_at, lang) }) : t('admin.st_down_hint')),
+        fault(reason ? t(reason) : why || (h?.fail_at ? t('admin.st_failed_ago', { when: fmtRelative(h.fail_at, lang) }) : t('admin.st_down_hint'))),
         reason ? t(reason) : why ? undefined : t('admin.ctl_idle_always'));
     case 'problem':
       return wrap(<>{badge}{dropouts}</>,
-        sub(why ? <span className="text-danger">{why}</span> : h?.fail_at ? t('admin.st_failed_ago', { when: fmtRelative(h.fail_at, lang) }) : sourceWord), why ? undefined : sourceWord);
+        fault(why || (h?.fail_at ? t('admin.st_failed_ago', { when: fmtRelative(h.fail_at, lang) }) : sourceWord)), why ? undefined : sourceWord);
     case 'stopped':
       return wrap(badge,
         s.stopped_at && sub(t('admin.st_stopped_ago', { when: fmtRelative(s.stopped_at, lang) })), t('admin.st_stopped_hint'));

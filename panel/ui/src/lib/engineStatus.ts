@@ -3,7 +3,7 @@ import { fixed } from './format.ts';
 // shapes and the pure helpers the pages share (tested in scripts/engine.test.mjs).
 
 export type EngineChannelState = 'running' | 'starting' | 'down' | 'idle' | 'unknown';
-export type EngineReason = 'source_failed' | 'breaker_open' | 'no_server' | 'update_agent' | 'provider_disabled' | 'not_running' | '';
+export type EngineReason = 'source_failed' | 'breaker_open' | 'no_server' | 'update_agent' | 'server_full' | 'provider_disabled' | 'not_running' | '';
 
 export interface EngineProblem { level: 'critical' | 'warning'; key: string; args?: Record<string, string>; link: string }
 

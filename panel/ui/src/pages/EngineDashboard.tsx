@@ -48,9 +48,11 @@ export function useProblems(enabled = true): { problems: EngineProblem[]; known:
   const stats = useStats(enabled).data;
   const runs = Object.values(useRunStates(enabled).data?.states ?? {});
   const problems = currentProblems(dash.data, health, stats?.channels);
-  // the servers' dashboard does not know the Live channels an older agent cannot keep running
-  const old = runs.filter((r) => r.state === 'down' && r.reason === 'update_agent').length;
-  if (old > 0 && !problems.some((p) => p.key === 'admin.dash_p_down_update_agent')) problems.push({ level: 'warning', key: 'admin.rm_dash_agent_old', args: { n: String(old) }, link: '/channels?state=down' });
+  // the servers' dashboard does not know the Live channels a server cannot run: its agent is too old, or it has no room
+  for (const [reason, key] of [['server_full', 'admin.rm_dash_server_full'], ['update_agent', 'admin.rm_dash_agent_old']] as const) {
+    const n = runs.filter((r) => r.reason === reason).length;
+    if (n > 0 && !problems.some((p) => p.key === `admin.dash_p_down_${reason}`)) problems.push({ level: 'warning', key, args: { n: String(n) }, link: '/channels?state=down' });
+  }
   return { problems, known: !!health && !!stats && !dash.isLoading };
 }
 
