@@ -103,6 +103,8 @@ type LB struct {
 	sent  sync.Map                // session → *atomic.Int64: bytes sent to its viewer (protocol 7)
 	ua    sync.Map                // session → string: the viewer's user agent (protocol 7)
 	skips sync.Map                // session → int: how often its MPEG-TS connection was too slow and lost a piece
+	size  sync.Map                // session → int64: the size of the playlist's title it plays (protocol 28)
+	parts sync.Map                // session → *atomic.Uint64: the parts of its title's file that went out (protocol 28)
 	gone  map[string]bool         // sessions missing from the last report's snapshot (their entries go at the next)
 
 	load       hostMeter   // the server's load in the report (protocol 17, hostload.go)
@@ -316,6 +318,9 @@ func (l *LB) onMessage(m uplink.Message) {
 		if releaseVersion.MatchString(m.MainVersion) {
 			l.mainVersion.Store(m.MainVersion)
 		}
+		if m.VODPace != nil {
+			l.a.vodPace.apply(*m.VODPace)
+		}
 	case uplink.MsgClose:
 		for _, c := range m.Close {
 			if c.Session == "" {
@@ -355,6 +360,8 @@ func (l *LB) onMessage(m uplink.Message) {
 		l.vodMessage(m)
 	case uplink.MsgVODImport:
 		l.vodImportMessage(m)
+	case uplink.MsgVODWatch:
+		l.vodWatchMessage(m)
 	case uplink.MsgChannels:
 		n := l.a.ApplyChannels(fromUplink(m.Channels))
 		l.log.Info("channel list from Main applied", "channels", n)
@@ -607,6 +614,12 @@ func (l *LB) report() uplink.Report {
 		if n, ok := l.skips.Load(s.ID); ok {
 			rs.Skips = n.(int)
 		}
+		if n, ok := l.size.Load(s.ID); ok {
+			rs.Size = n.(int64)
+		}
+		if n, ok := l.parts.Load(s.ID); ok {
+			rs.Parts = n.(*atomic.Uint64).Load()
+		}
 		if ua, ok := l.ua.Load(s.ID); ok {
 			rs.UserAgent = ua.(string)
 		}
@@ -621,7 +634,7 @@ func (l *LB) report() uplink.Report {
 	// entries of sessions that ended go once two reports missed them (one
 	// admitted after the snapshot has its entries already)
 	gone := map[string]bool{}
-	for _, m := range []*sync.Map{&l.sent, &l.ua, &l.skips} {
+	for _, m := range []*sync.Map{&l.sent, &l.ua, &l.skips, &l.size, &l.parts} {
 		m.Range(func(k, _ any) bool {
 			sid := k.(string)
 			if !live[sid] {

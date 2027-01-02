@@ -83,6 +83,8 @@ export interface Stream {
   notes: string;
   archive_days: number;
   epg_offset: number; // minutes
+  epg_language: string; // the language its guide is shown in ('' = its category's)
+  radio?: boolean; // a live channel that is a radio station
   delivery: StreamDelivery; // own output formats ({} = settings)
   name_sync: boolean; // the name follows the provider (title sync)
   restart_schedule: RestartSchedule; // automatic restarts ({mode: 'off'} = none)
@@ -326,6 +328,12 @@ export interface Category {
   number_start: number | null; // first channel number in the apps (null: count on)
   /** movies / series: the TMDB language of its titles' metadata ('' = the library's) */
   content_language: string;
+  /** live: the language its channels' guide is shown in ('' = the guide's first title) */
+  epg_language: string;
+  /** live: a placeholder programme for its channels without a guide, in blocks of this many hours (0 = none) */
+  epg_fill: number;
+  /** its title ('' = the channel's name; {channel} stands for it) */
+  epg_fill_text: string;
   /** an automatic category of a library: the rule that fills it */
   auto?: { library: number; type: 'genre' | 'years' | 'smart'; genre?: number; from?: number; to?: number; smart?: string };
 }
@@ -764,6 +772,7 @@ export interface SettingsValues {
   reseller_path: string;
   playlist_enabled: boolean;
   playlist_library: boolean; // the M3U also lists the library's movies and episodes
+  radio_type: boolean; // radio stations are told to apps as radio_streams
   playlist_links: 'play' | 'legacy' | 'token';
   playlist_url_style: 'xui' | 'legacy';
   token_ttl_hours: number;
@@ -787,6 +796,7 @@ export interface SettingsValues {
   epg_auto_map: boolean;
   default_adult_mode: 'allow' | 'pin' | 'hide';
   default_content_language: string; // '' = the library's language
+  epg_languages: string; // the languages guides are kept in besides their first title ("de,en"; '' = none)
   vod_listing: 'each' | 'work'; // a film in several languages: every language its own entry, or one per title
   portal_name: string;
   portal_logo: string;
@@ -897,7 +907,20 @@ export interface EPGMapResult {
   by_source: Record<string, number>;
   samples: { stream: string; old_id?: string; channel_id: string; epg_name: string; source: string }[];
   unmatched: string[];
+  /** channels with a guide channel the matcher is not sure of: suggestions, nothing is linked */
+  unsure: number;
 }
+
+/** A guide channel the matcher proposes for a channel without being sure; `why` names the rule. */
+export interface EPGSuggestion {
+  stream_id: number; stream: string; category: string; channel_id: string; epg_name: string; source: string;
+  why: 'feed' | 'uhd' | 'sign' | 'country' | 'number'; score: number;
+  /** what the proposed guide channel shows now ('' = nothing listed) */
+  now: string;
+}
+
+/** A remembered decision for channels of one name: the guide chosen for them, or one refused. */
+export interface EPGDecision { name_key: string; channel_id: string; refused: boolean; name: string; created_at: string }
 
 export interface LogoAssignResult {
   checked: number;

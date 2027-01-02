@@ -37,6 +37,38 @@ func TestLive(t *testing.T) {
 	}
 }
 
+// A radio station: named by its codec; behind a .pls list; and sound that
+// cannot be passed on says so.
+func TestRadioStation(t *testing.T) {
+	frame := append([]byte{0xFF, 0xFB, 0x90, 0x00}, make([]byte, 413)...) // MPEG-1 Layer III, 128 kbit/s, 44.1 kHz
+	mux := http.NewServeMux()
+	mux.HandleFunc("/live", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "audio/mpeg")
+		for range 40 {
+			_, _ = w.Write(frame)
+		}
+	})
+	mux.HandleFunc("/station.pls", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "audio/x-scpls")
+		_, _ = w.Write([]byte("[playlist]\nFile1=http://" + r.Host + "/live\n"))
+	})
+	mux.HandleFunc("/ogg", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "audio/ogg")
+		_, _ = w.Write(append([]byte("OggS"), make([]byte, 4000)...))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	for _, p := range []string{"/live", "/station.pls"} {
+		res := Probe(context.Background(), srv.URL+p, Options{})
+		if !res.OK || res.Format != "radio" || len(res.Audio) != 1 || res.Audio[0] != "mp3" || res.Video != "" {
+			t.Fatalf("%s: %+v", p, res)
+		}
+	}
+	if res := Probe(context.Background(), srv.URL+"/ogg", Options{}); res.OK || !strings.Contains(res.Error, "only MP3 and AAC") {
+		t.Fatalf("ogg: %+v", res)
+	}
+}
+
 // A DASH manifest is read as the stream servers read it: what would play,
 // one segment asked for, and a reason with a text of its own when not.
 func TestDASH(t *testing.T) {

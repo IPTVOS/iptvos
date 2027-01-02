@@ -133,6 +133,8 @@ In the toolbar:
 - **All / Online / Waiting / Down / Problems / Stopped / Disabled**,
 - **All categories** or one category,
 - **All providers**, **Own sources (no provider)** or one provider,
+- **Television and radio**, **Television only** or **Radio only**, once the list
+  has a radio station,
 - the issue filter: **Any issue**, **Frozen picture**, **No audio**,
   **Looping**, **Damaged input**, **Low bitrate**, **Source failing**, **No EPG**
   or **No server**. **Any issue** finds failing sources, frozen pictures, missing
@@ -387,6 +389,7 @@ The block at the top. A click on the logo opens **Choose or upload a logo**.
 | **Channel name** | What viewers see in the app. |
 | **Categories**, **Bouquets** | Right next to the name (section 5.3). The (i) beside each explains it. |
 | **Enabled** | Off = hidden from every user. Shows after the channel is created. |
+| **Radio station** | The channel is sound without a picture (section 5.9). |
 | **More** | Unfolds "Slug, sort order, notes". Open by itself on a new channel. |
 | **Slug (URL id)** | Under **More**. Letters, digits, `-` and `_`. Suggested from the name; cannot be changed after creation. |
 | **Type** | Under **More**. **Live** or **Movie (VOD)**. Only when you create the channel. |
@@ -506,6 +509,128 @@ rather than keep half a programme. Every kept film is a title of its own, even
 with the same name. The original recording stays until it expires. If the button is greyed out, the line
 below says why. Make sure you may keep the programme and offer it again: a right
 to catch-up is often limited to a few days.
+
+#### Plan a recording
+
+**Keep a programme** works on what is recorded already. A programme that has not
+begun yet is planned under **Streams → Recordings**: the channel is started and
+recorded for that time, also without viewers and also when it has no catch-up,
+and the part becomes a title of your library. Afterwards the channel is what it
+was before. **Plan a recording** in the channel's **Catch-up** card opens the
+same form for that channel.
+
+1. Click **Plan a recording** and choose the **Channel**.
+2. Under **Programme** choose one from the channel's guide, or leave **Choose
+   the time yourself** and enter **From** and **To** (at most 12 hours together
+   with the minutes before and after).
+3. **Minutes before** and **Minutes after** are 2 and 10: programmes often start
+   early or run over.
+4. Choose the **Library** and check the **Title**; in a library of series enter
+   **Season** and **Episode** too. They are filled in when the guide names them.
+5. **This recording keeps its connection** is off: a viewer's channel comes
+   first. When the provider's connections run out, the recording pauses for it,
+   and what it misses is missing in the title. Switched on, the recording keeps
+   its provider connection, and a viewer's channel does not start until one is
+   free.
+6. Click **Plan**.
+
+What you should know:
+
+- **The guide moves the programme**: below the times the form says **Follows
+  the guide** or **Fixed times**. A plan whose times are those of a programme
+  in the guide follows it, up to 6 hours, until the recording begins; while it
+  records, a later end is taken over. As soon as you change **From** or **To**
+  by hand the plan has fixed times and the guide no longer moves it; choose the
+  programme again to follow the guide. Times are moments, so a clock change
+  (summer time) shifts nothing.
+- **A channel without catch-up** is recorded only for the plan. The server
+  deletes that recording again about two hours after the recording's end, and
+  viewers get no catch-up from it. A channel with catch-up is recorded anyway; nothing
+  changes for it.
+- **Where**: the channel's timeshift server records; without one, the panel
+  takes a server that runs the channel. That server needs a library for films
+  and series and room for the recording and for the title.
+- **Two plans on one channel** at the same time share the recording; each title
+  is whole.
+- **What may go wrong** stands in the form before you save and in the list
+  under the plan's status:
+
+| Message | What it means |
+|---|---|
+| "{server} is not connected. While it is away, nothing is recorded." | The stream server is away. If it comes back during the time, the recording goes on from then. |
+| "Update this stream server: the agent on {server} is too old for planned recordings (Servers → Update agent)." | Update the agent before the time; until then the plan does not record. |
+| "The disk may not be enough: the recording needs about {need} GB, {free} GB are free." | Estimated from the channel's bitrate, or 8 Mbit/s while it does not run. |
+| "The provider allows {n} connections, and more channels of it are to be recorded at this time." | One of them may not get a connection. |
+| "The server records {n} channels for plans at this time already, which is the limit." | The plan beyond the limit does not begin. The limit is **Recordings at once per server** at the bottom of the page (10). |
+| "The channel is disabled or stopped: it is not recorded while it is." | Enable the channel before the time. |
+
+The list shows **Coming**, **Running**, **Done** and **Failed** recordings,
+each with its channel and the server that records it.
+
+- A **Planned** or **Recording** one can be edited (while it records, only its end
+  and the **Minutes after**) and cancelled with **Cancel the recording**. A
+  cancelled recording keeps nothing.
+- **Done**: the title is in the library; its name opens it. When the source
+  failed, the server restarted or the recording paused for a viewer, the part is
+  missing in the title and the list says "About {n} min are missing in the
+  title."
+- **Failed**: the line says why, for example "Nothing of this time was recorded."
+  A notification goes out: "The planned recording “{title}” on {channel} failed.
+  Recordings shows why."; when several fail within ten minutes, one for all:
+  "{n} planned recordings failed. Recordings shows why." While the server still
+  has the recording (as long as the channel's catch-up, or about two hours
+  without), **Try again** makes the title from it.
+- A plan that cannot begin (the channel is disabled, the limit is reached) is
+  not given up: it stays **Planned**, says why, and begins as soon as it can,
+  until its end. It then records what is left.
+- When the panel restarts during a recording, the stream server records on and
+  the plan goes on where it was. If the panel did not run during the whole
+  time, the title is made from what the server has of it: all of it on a
+  channel with catch-up. When the stream server restarts, the time it was away
+  is missing.
+- When the server does not report at the end of a recording, the plan waits
+  for it for up to 110 minutes: "Its time is over; waiting for {server} to
+  report, which has the recording." Only then it fails.
+- If somebody else changed a recording or a rule while you had its form open,
+  saving answers "Somebody changed this in the meantime. Reload the list and
+  try again."
+- Finished, failed and cancelled recordings leave the list after 30 days. The
+  titles stay in their library.
+
+**Every episode.** **Record every episode** makes a rule: every programme with
+this **Title in the guide** on the channel is recorded.
+
+1. Choose the **Channel** and the **Title in the guide**.
+2. Optional: **Days**, and **Starts from** and **Starts until** by the panel's
+   clock. A window over midnight belongs to the evening it begins: Monday,
+   23:00 to 01:00, takes what starts at 00:30 in the night to Tuesday.
+3. **Only new episodes** leaves out repeats the guide marks, and an episode the
+   rule has already recorded. When the guide of the channel marks no repeats,
+   the form says so.
+4. Choose the **Library**. In a library of series the episodes get the guide's
+   season and number, or the **Season** of the form and the next free number;
+   an episode number the rule already has is left out. In a film library every
+   recording is a title of its own, named with the episode's title or its day
+   and time.
+5. **Keep**: **For ever**, **A number of days** or **The last episodes**. Only
+   what this rule records after you set this is deleted by it, and only while
+   the title is still in this library as the rule saved it. Everything else
+   stays until you delete it yourself: what was recorded before, and what you
+   moved, renamed or edited. When you change **Keep** and older episodes would
+   fall under it, the form asks "{n} older episodes would be deleted": choose
+   **Keep them** or **Delete these {n}**. Every deletion is in the audit log
+   with the title.
+6. The list **In the next 7 days** shows what the rule takes, and what may go
+   wrong with each, before you click **Save**.
+
+The rule reads the guide every minute and plans what it lists for the next 7
+days. An episode you cancel stays cancelled, and one you changed by hand stays
+as you set it when you change the rule; the rule goes on with the next ones. Deleting the rule removes its recordings that have not begun; what it
+recorded stays.
+
+Planned recordings belong to the right **Servers**, like **Keep a programme**.
+Resellers and customers cannot plan recordings. Every change is in the audit
+log. Make sure you may record the programme and offer it again.
 
 #### Minute Delay
 
@@ -734,6 +859,39 @@ HTTPS page, so the preview does not try. Click **Set a play domain**: under
 **Settings › Streaming**, enter a **Play domain** in the **Play certificate**
 card (chapter [Settings](./settings.md), section 6.3). The stream servers then get a
 certificate and play over HTTPS. Players and apps are not affected.
+
+### 5.9 Radio stations
+
+A live channel can be an internet radio station. Enter the station's address as
+the source, like any other:
+
+- MP3 and AAC streams over HTTP or HTTPS, as Icecast and Shoutcast servers send
+  them, also from older servers that answer in their own way, and through
+  redirects.
+- The address of a `.m3u` or `.pls` file that names the stream.
+- HLS with sound only.
+
+The stream server passes the sound on as it is, as MPEG-TS and HLS without a
+picture. Titles that a station puts between the sound are taken out. The rules
+that judge a picture (**Frozen picture**, waiting for a first picture) do not
+apply to a channel without one.
+
+Ogg (Vorbis, Opus), FLAC and WAV cannot be passed on as they are. **Check** says
+so for such an address, and the channel does not play.
+
+Turn on **Radio station** in the channel's details so that players know what it
+is:
+
+- Apps with an Xtream Codes login get the channel in the live list like every
+  other. With **Announce radio stations to apps as radio** under
+  **Settings › Playlist & API** (off by default) they get it with the type
+  `radio_streams` instead: apps with a radio section show it there, apps without
+  one then no longer list it.
+- M3U playlists mark it with `radio="true"`.
+- The web player shows the station's logo where the picture would be.
+
+When you import a playlist, entries with `radio="true"` or `tvg-type="radio"`
+become radio stations by themselves. The title a station is playing is not shown.
 
 ---
 

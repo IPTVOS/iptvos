@@ -272,7 +272,7 @@ export function LiveView({ xc, onReport, adult, intent, onIntent }: { xc: XC; on
               <div className="truncate text-sm text-white/80">{typed ? clean(typed.name) : t('ui.no_such_channel')}</div>
             </div>
           )}
-          src={catchup ?? (current ? { url: xc.liveURL(current.stream_id), live: true, title: clean(current.name), image: current.stream_icon, subtitle: cats.data?.find((c) => c.category_id === current.category_id)?.category_name } : null)} />
+          src={catchup ?? (current ? { url: xc.liveURL(current.stream_id), live: true, title: clean(current.name), image: current.stream_icon, radio: current.radio === 1, subtitle: cats.data?.find((c) => c.category_id === current.category_id)?.category_name } : null)} />
         {current && (
           <div className="rounded-lg border border-border bg-surface p-4">
             <div className="mb-3 flex items-center gap-3">

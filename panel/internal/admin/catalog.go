@@ -141,9 +141,17 @@ func (h *Handler) updateCategory(w http.ResponseWriter, r *http.Request) {
 		SortOrder *int    `json:"sort_order"`
 		IsAdult   *bool   `json:"is_adult"`
 		Language  *string `json:"content_language"`
+		// Live categories: how their channels' guide is shown (store.Category).
+		EPGLanguage *string `json:"epg_language"`
+		EPGFill     *int    `json:"epg_fill"`
+		EPGFillText *string `json:"epg_fill_text"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		h.badRequest(w, r, err.Error())
+		return
+	}
+	if msg := h.guideLook(in.EPGLanguage, in.EPGFill, in.EPGFillText); msg != "" {
+		h.badRequest(w, r, msg)
 		return
 	}
 	if in.Name != nil {
@@ -163,6 +171,20 @@ func (h *Handler) updateCategory(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	if in.EPGLanguage != nil || in.EPGFill != nil || in.EPGFillText != nil {
+		if err := h.st.SetCategoryGuide(r.Context(), id, in.EPGLanguage, in.EPGFill, in.EPGFillText); err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		c.EPGLanguage, c.EPGFill, c.EPGFillText = "", 0, "" // as stored:
+		if list, err := h.st.ListCategories(r.Context()); err == nil {
+			for _, o := range list {
+				if o.ID == id {
+					c.EPGLanguage, c.EPGFill, c.EPGFillText = o.EPGLanguage, o.EPGFill, o.EPGFillText
+				}
+			}
+		}
+	}
 	if requeued > 0 && h.vod != nil {
 		h.vod.Wake() // its titles' metadata again, in the new language
 	}
@@ -170,6 +192,21 @@ func (h *Handler) updateCategory(w http.ResponseWriter, r *http.Request) {
 		h.c.FlushAccessCache(r.Context()) // adult flag decides visibility for hide-mode lines
 	}
 	httpx.JSON(w, http.StatusOK, c)
+}
+
+// guideLook checks how a guide is to be shown ("" = fine): a language of two
+// letters or none (one the panel does not keep, or no longer, changes
+// nothing); the placeholder has blocks of up to 6 hours and a short text.
+func (h *Handler) guideLook(lang *string, fill *int, text *string) string {
+	switch {
+	case lang != nil && *lang != "" && (len(*lang) != 2 || vodparse.ShortLanguage(*lang) != *lang):
+		return "epg_language must be empty or a language of two letters"
+	case fill != nil && (*fill < 0 || *fill > 6):
+		return "epg_fill must be 0-6 hours"
+	case text != nil && (utf8.RuneCountInString(*text) > 100 || strings.ContainsAny(*text, "\r\n")):
+		return "epg_fill_text: one line of at most 100 characters"
+	}
+	return ""
 }
 
 func (h *Handler) deleteCategory(w http.ResponseWriter, r *http.Request) {

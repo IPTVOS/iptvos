@@ -67,6 +67,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/statusclip"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"github.com/IPTVOS/iptvos/panel/internal/streamhealth"
+	"github.com/IPTVOS/iptvos/panel/internal/subtitles"
 	"github.com/IPTVOS/iptvos/panel/internal/sysmon"
 	"github.com/IPTVOS/iptvos/panel/internal/tickets"
 	"github.com/IPTVOS/iptvos/panel/internal/titlesync"
@@ -114,6 +115,8 @@ type Handler struct {
 	ng             *netguard.Service  // VPN / proxy detection
 	streamHealth   *streamhealth.Service
 	engine2        StreamEngine       // the stream engine's admin views (engine2.go); nil: off
+	subs           *subtitles.Service // subtitles added to titles (subtitles.go)
+	subsNeedUpdate func(itemID, episodeID int64) string
 	titleSync      *titlesync.Service // provider names (see titlesync.go)
 	restream       *restream.Service  // restream suspects (see restream.go)
 	ledger         *ledger.Service    // daily credit ledger check (see ledger.go)
@@ -199,6 +202,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	h.registerNewsletters(mux)
 	h.registerMailTemplates(mux)
 	h.registerIntegrations(mux)
+	if h.subs != nil {
+		h.registerSubtitles(mux)
+	}
 	h.registerUpdates(mux)
 	h.registerHQLink(mux)  // Settings › IPTV OS account (hqlink.go)
 	h.registerStore(mux)   // Settings › IPTV OS store (store.go)
@@ -329,6 +335,7 @@ func (h *Handler) createStream(w http.ResponseWriter, r *http.Request) {
 		SortOrder    int    `json:"sort_order"`
 		ProviderID   int64  `json:"provider_id"` // 0 = none
 		Notes        string `json:"notes"`
+		Radio        bool   `json:"radio"` // a radio station (live channels)
 		// RestartSchedule: automatic restarts of the ingest (nil / off = none).
 		RestartSchedule *store.RestartSchedule `json:"restart_schedule"`
 		// What the editor sets with the rest: catch-up, VOD delivery and
@@ -406,7 +413,7 @@ func (h *Handler) createStream(w http.ResponseWriter, r *http.Request) {
 	s, err := h.st.CreateStream(r.Context(), store.NewStream{
 		Name: in.Name, Slug: in.Slug, SourceURL: in.SourceURL, StreamType: in.StreamType,
 		Category: in.Category, CategoryID: categoryID, CategoryIDs: in.CategoryIDs, LogoURL: in.LogoURL, EPGChannelID: in.EPGChannelID, EPGByHand: in.EPGChannelID != "", SortOrder: in.SortOrder,
-		ProviderID: providerID, Notes: strings.TrimSpace(in.Notes), RestartSchedule: in.RestartSchedule,
+		ProviderID: providerID, Notes: strings.TrimSpace(in.Notes), RestartSchedule: in.RestartSchedule, Radio: in.Radio,
 	})
 	if err != nil {
 		h.fail(w, r, err)

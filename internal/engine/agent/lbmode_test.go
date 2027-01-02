@@ -162,7 +162,7 @@ func newLBRig(t *testing.T, m *testMain, lbID uint32, p uplink.Policy, before ..
 
 func waitUntil(t *testing.T, what string, d time.Duration, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(d)
+	deadline := time.Now().Add(slack * d)
 	for !cond() {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out: %s", what)
@@ -230,11 +230,16 @@ func play(t *testing.T, u string) *viewer {
 	return v
 }
 
+// slack is how much longer than on an idle machine the tests of this package
+// wait for something to happen before they give up: the full CI runs beside
+// other work, with the race detector.
+const slack = 4
+
 func (v *viewer) waitEnded(t *testing.T, within time.Duration) {
 	t.Helper()
 	select {
 	case <-v.ended:
-	case <-time.After(within):
+	case <-time.After(slack * within):
 		t.Fatalf("viewer %s still playing", v.sid)
 	}
 }
