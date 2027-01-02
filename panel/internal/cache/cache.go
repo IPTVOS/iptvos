@@ -105,6 +105,25 @@ func (c *Cache) DropUser(ctx context.Context, u *store.User) error {
 	return c.rdb.Del(ctx, userNameKey(u.Username), userIDKey(u.ID)).Err()
 }
 
+// DropUsers removes the cached profiles of many lines, a batch per request
+// to Redis. It goes on after a batch failed and returns the first error.
+func (c *Cache) DropUsers(ctx context.Context, users []store.User) error {
+	const batch = 500
+	var first error
+	for len(users) > 0 {
+		n := min(batch, len(users))
+		keys := make([]string, 0, 2*n)
+		for i := range users[:n] {
+			keys = append(keys, userNameKey(users[i].Username), userIDKey(users[i].ID))
+		}
+		if err := c.rdb.Del(ctx, keys...).Err(); err != nil && first == nil {
+			first = err
+		}
+		users = users[n:]
+	}
+	return first
+}
+
 // InvalidateUser drops the cached profile and connection state.
 func (c *Cache) InvalidateUser(ctx context.Context, u *store.User) error {
 	return c.rdb.Del(ctx, userNameKey(u.Username), userIDKey(u.ID), connKey(u.ID)).Err()

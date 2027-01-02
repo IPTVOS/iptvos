@@ -43,6 +43,8 @@ export interface User {
   macs: string[]; // set-top boxes of a MAG line
   customer_id: number | null; // customer account (customer area)
   customer_email: string;
+  /** the access rules the line has from its package, not set on the line itself: countries | apps | isp_lock | vpn */
+  package_rules?: string[];
 }
 
 export interface LineIP { ip: string; country: string; user_agent: string; first_seen: string; last_seen: string; hits: number }
@@ -113,6 +115,16 @@ export interface ChannelState {
   loops?: number; // timestamp resets in the last 10 min
   low_bitrate?: boolean;
   transcode_slow?: boolean; // its server converts it more slowly than it plays
+  input?: DamagedInput; // the source's packets were damaged in the last minute
+}
+
+/** What a stream server counted wrong in the packets of a channel's source in the last 60 seconds. */
+export interface DamagedInput {
+  seconds: number; // seconds of them in which a packet was missing or broken
+  lost: number;
+  dropped: number;
+  flagged: number;
+  realigned: number;
 }
 
 /** A running channel's quality problem (stream_quality; only channels with a problem have one). */
@@ -413,6 +425,10 @@ export interface Package {
   trial_hours?: number | null; // trial packages: runtime in hours
   prices?: Record<string, number>; // exact price per further currency (cents); missing = converted from price_cents
   min_prices?: Record<string, number>; // lowest price a reseller may ask in its storefronts, per currency (incl. the base)
+  /** what a line made with the package starts with (its access rules) */
+  allowed_countries?: string[]; allowed_uas?: string[]; isp_lock?: boolean; allow_vpn?: boolean;
+  /** the kinds of line the package is for */
+  line_kinds?: 'all' | 'line' | 'mag';
 }
 
 /** Texts in the additional languages: lang -> field -> text (English is the main text). */

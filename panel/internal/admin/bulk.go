@@ -22,7 +22,7 @@ import (
 // and cache updates are exactly those of a single edit.
 //
 //	POST /api/admin/lines/bulk    {ids, action, …}   enable | disable | delete | extend | max_connections | expiry |
-//	                                                 bouquets_add | bouquets_remove | bouquets_set | owner |
+//	                                                 bouquets_add | bouquets_remove | bouquets_set | owner | rules (linerules.go) |
 //	                                                 message (on the lines' set-top boxes; linemessages.go)
 //	POST /api/admin/streams/bulk  {ids, action, …}   enable | disable | delete | name_sync_on | name_sync_off | provider | restart_schedule |
 //	                                                 archive_days | user_agent | referer (live channels with a source) |
@@ -154,6 +154,8 @@ type bulkIn struct {
 	ProviderID     *int64  `json:"provider_id"`
 	EPGOffset      *int    `json:"epg_offset"`   // streams: minutes
 	ArchiveDays    *int    `json:"archive_days"` // streams: catch-up days, 0 = off
+	// lines: the access rules to set (action rules; linerules.go)
+	Rules *Restrictions `json:"rules"`
 	// streams: the main source's request headers ("" = the provider's / none)
 	SourceUserAgent *string `json:"source_user_agent"`
 	SourceReferer   *string `json:"source_referer"`
@@ -278,6 +280,10 @@ func (h *Handler) bulkLines(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res = patch(map[string]any{"owner_id": *in.OwnerID})
+	case "rules":
+		if res, ok = h.bulkRules(w, r, in); !ok {
+			return
+		}
 	case "adult_mode":
 		if in.AdultMode == "" {
 			h.badRequest(w, r, "adult_mode is required")

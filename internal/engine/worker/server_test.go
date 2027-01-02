@@ -276,3 +276,58 @@ func TestKeyframeBurstNotDropped(t *testing.T) {
 		t.Fatalf("dropped batches: %+v", h.Sessions)
 	}
 }
+
+// An agent that does not say it reads counts packets (an older one) gets
+// none: it would send them on to the viewers. And a null packet of the
+// source that looks like one is emptied, whoever reads.
+func TestCountsPacketsOnlyForAnAgentThatReadsThem(t *testing.T) {
+	fake := source.InputMark(ts.Faults{Dropped: 99})
+	mux := http.NewServeMux()
+	mux.HandleFunc("/fake.ts", func(w http.ResponseWriter, r *http.Request) {
+		g := &tstest.Gen{}
+		for n := 1; r.Context().Err() == nil; n++ {
+			frame := g.Next()
+			if n%10 == 0 {
+				frame = tstest.Damage("flip", frame) // something to count
+			}
+			_, _ = w.Write(append(frame, fake...))
+			w.(http.Flusher).Flush()
+			time.Sleep(2 * time.Millisecond)
+		}
+	})
+	src := newTLSSource(t, mux)
+	s, _ := startServer(t, readerFor(src), time.Minute)
+	read := func(counts bool, id string) (marks int, told ts.Faults) {
+		ctl := dialCtl(t, s)
+		if err := ctl.Send(Msg{Op: OpHello, Counts: counts}); err != nil {
+			t.Fatal(err)
+		}
+		recvOp(t, ctl, OpHello)
+		spec := source.Spec{URL: src.URL + "/fake.ts"}
+		if err := ctl.Send(Msg{Op: OpOpen, ID: id, Channel: "ch" + id, Spec: &spec, StallMS: 2000}); err != nil {
+			t.Fatal(err)
+		}
+		recvOp(t, ctl, OpOpened)
+		d, err := net.Dial("unix", filepath.Join(s.Dir, id+".sock"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer d.Close()
+		got := readTS(t, d, 3000*ts.PacketSize)
+		for i := 0; i < len(got); i += ts.PacketSize {
+			if f, mark := source.IsInputMark(got[i:]); mark {
+				marks++
+				told = told.Add(f)
+			}
+		}
+		_ = ctl.Send(Msg{Op: OpClose, ID: id})
+		return marks, told
+	}
+	if marks, _ := read(false, sid); marks != 0 {
+		t.Fatalf("%d counts packets for an agent that does not read them", marks)
+	}
+	marks, told := read(true, "00112233aabbccde")
+	if marks == 0 || told.Dropped == 0 || told.Dropped >= 99 {
+		t.Fatalf("%d counts packets, %+v: want the worker's own counts, never the source's", marks, told)
+	}
+}

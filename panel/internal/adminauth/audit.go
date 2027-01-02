@@ -24,6 +24,7 @@ const maxAuditBody = 64 << 10
 var auditSkip = map[string]bool{
 	"streams.preview": true, "lists.preview": true, "providers.check": true, "import.preview": true, "lines.quote": true, "playout.check": true, "streams.bulk_preview": true,
 	"titles.bulk_preview": true,
+	"lines.bulk_preview":  true,
 	"auth.touch":          true, // activity ping of the panel
 	// the Cloudflare check changes nothing; a change it offers is recorded by
 	// its handler, with the zone and the old and new value

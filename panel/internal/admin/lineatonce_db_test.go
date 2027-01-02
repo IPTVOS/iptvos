@@ -16,10 +16,10 @@ func TestLineMadeAtOnce(t *testing.T) {
 	res := e.account("ares", store.RoleReseller, 10)
 	pkg := e.pkg("a-pkg", 1, 3)
 	body := func(name string) string {
-		return fmt.Sprintf(`{"username":%q,"password":"demo-pass-1","package_id":%d,"adult_pin":"2468","isp_lock":true,"allow_vpn":true,"play_scheme":"https"}`, name+e.sfx, pkg)
+		return fmt.Sprintf(`{"username":%q,"password":"demo-pass-1","package_id":%d,"adult_pin":"2468","isp_lock":true,"play_scheme":"https"}`, name+e.sfx, pkg)
 	}
 	var v lineView
-	if c := e.call(e.h.createLine, res, "POST", 0, body("aok"), &v); c != 201 || !v.ISPLock || !v.AllowVPN || v.PlayScheme != "https" {
+	if c := e.call(e.h.createLine, res, "POST", 0, body("aok"), &v); c != 201 || !v.ISPLock || v.PlayScheme != "https" { // the VPN exemption is the team's to give (linerules_db_test.go)
 		t.Fatalf("created: %d %+v", c, v)
 	}
 	if u, err := e.st.UserByID(e.ctx, v.ID); err != nil || u.AdultPinHash == "" {
