@@ -127,7 +127,7 @@ function FolderModal({ data, folder, takeOver, onClose }: { data: WatchList; fol
       {fixed ? <KeyValueList items={[
         { label: t('admin.wf_server'), value: fixed.server_name },
         { label: t('admin.wf_path'), value: fixed.path, mono: true },
-        { label: t('admin.wf_kind'), value: t(fixed.kind === 'series' ? 'admin.evod_kind_series' : 'admin.evod_kind_movie') },
+        { label: t('admin.wf_kind'), value: t(fixed.kind === 'series' ? 'admin.kind_series' : 'admin.kind_movie') },
       ]} /> : <>
         <Field label={t('admin.wf_server')} hint={t('admin.wf_server_hint')}>
           {(id) => <Select id={id} value={server} onChange={(e) => { setServer(e.target.value); setPath(''); }}>
@@ -141,7 +141,7 @@ function FolderModal({ data, folder, takeOver, onClose }: { data: WatchList; fol
         {srv && <DirPicker server={srv.id} roots={srv.roots} onPick={setPath} />}
         <Field label={t('admin.wf_kind')}>
           {() => <Segmented<Kind> value={kind} onChange={setKind} options={[
-            { value: 'movie', label: t('admin.evod_kind_movie') }, { value: 'series', label: t('admin.evod_kind_series') }]} />}
+            { value: 'movie', label: t('admin.kind_movie') }, { value: 'series', label: t('admin.kind_series') }]} />}
         </Field>
       </>}
       <Field label={t('admin.evod_library')} hint={t(libs.length ? 'admin.wf_library_hint' : 'admin.wf_no_library')}>
