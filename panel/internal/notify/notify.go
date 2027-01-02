@@ -97,8 +97,9 @@ type Service struct {
 	burst map[int][]time.Time  // channel -> recent sends
 	held  map[int]int          // channel -> messages held back by the rate limit
 
-	inc *incidents // incidents.go
-	dg  *digest    // digest.go: the channel report
+	inc    *incidents // incidents.go
+	remind atomic.Pointer[ReminderRules]
+	dg     *digest // digest.go: the channel report
 }
 
 // SetPanelPaths gives the panel access codes for links in messages.
