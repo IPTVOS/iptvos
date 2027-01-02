@@ -278,6 +278,7 @@ func run() error {
 	library.SetLimits(func() (int, int) { v := set.Get(); return v.TMDBRate, v.MetadataRefreshDays }) // TMDB rate, periodic refresh
 	workers.Go("auto categories", library.RunAutoCategories)                                          // the libraries' automatic categories
 	workers.Go("metadata", library.RunMetadata)                                                       // TMDB metadata for new titles
+	workers.Go("title works", library.RunWorks)                                                       // versions of one film: open runs of the tool, languages of the files' tracks
 	cleanup := retention.New(st, set, log)
 	cleanup.SetSweep(logoLib.SweepTitlePictures) // uploaded title pictures nothing shows any more
 	workers.Go("retention", cleanup.Run)         // keeps audit and credit history within the retention

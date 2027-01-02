@@ -1,6 +1,6 @@
 import { isResellerRole } from '../lib/types';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Antenna, Network, RefreshCcw, CalendarClock, Clock, CirclePause, ShieldAlert, CirclePlay, Eye, EyeOff, FolderTree, MoreHorizontal, Package as PackageIcon, RotateCcw, TimerReset, Trash2, UserCog, Users, Power, Square, History, Link2, MessageSquare, MonitorSmartphone, SlidersHorizontal } from 'lucide-react';
+import { Antenna, Network, RefreshCcw, CalendarClock, Clock, CirclePause, ShieldAlert, CirclePlay, Eye, EyeOff, FolderTree, Languages, MoreHorizontal, Package as PackageIcon, RotateCcw, TimerReset, Trash2, UserCog, Users, Power, Square, History, Link2, MessageSquare, MonitorSmartphone, SlidersHorizontal } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { BULK_SYNC_MAX, OWN_PACKAGE, startBulkJob, useAccounts, useBouquets, useBulk, useBulkJobs, useCategories, useInvalidateBulk, useLineQuote, usePackages, useProviders, type BulkJob, type BulkResult, type StartPassState } from '../lib/queries';
@@ -15,9 +15,12 @@ import { BulkAdvancedDialog } from './BulkAdvanced';
 import { OffsetSelect } from './EPGPicker';
 import { RESTART_OFF, RestartScheduleFields } from './StreamRestart';
 import type { Package, RestartSchedule } from '../lib/types';
+import { Lock } from 'lucide-react';
+import { BulkRulesDialog } from './BulkRules';
 import { LinePrice, packageLabel, quoteReady } from './LinePrice';
 import { bouquetHint } from '../lib/bouquets';
 import { endOfPickedDay } from '../lib/linePatch';
+import { LANGUAGES } from '../lib/languages';
 import { Alert, BulkBar, Button, Menu, Modal, Field, Input, NumberInput, CheckList, Segmented, Select, errorMessage, toDateInput, useConfirm, useToast, type CheckOption } from '../components/ui';
 
 type Kind = 'lines' | 'streams';
@@ -117,6 +120,7 @@ export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selecti
   const [advanced, setAdvanced] = useState(false); // the Advanced options window (BulkAdvanced.tsx)
   const ownJob = useRef(''); // the job started here with the selection of now
   const startedHere = useRef('');
+  const [rules, setRules] = useState(false); // the Restrict access window of lines (BulkRules.tsx)
   const cats = useCategories();
   const bouquets = useBouquets();
   const providers = useProviders();
@@ -356,7 +360,9 @@ export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selecti
             {isStaff && <Act icon={<Users />} onClick={() => valueDialog(t('admin.f_max_connections'), (set) => <NumberBody set={set} field="max_connections" label={t('admin.f_max_connections')} hint={t('admin.zero_unlimited')} />, 'max_connections')}>{t('admin.bulk_connections')}</Act>}
             {isStaff && <Act icon={<CalendarClock />} onClick={() => valueDialog(t('admin.bulk_expiry'), (set) => <DateBody set={set} onBlocked={setBlocked} />, 'expiry')}>{t('admin.bulk_expiry')}</Act>}
             {isStaff && <Act icon={<PackageIcon />} onClick={() => listDialog(t('admin.nav_bouquets'), 'bouquets', bqs, true)}>{t('admin.nav_bouquets')}</Act>}
+            <Act icon={<Lock />} onClick={() => setRules(true)} title={t('admin.bulk_rules_hint')}>{t('admin.restrict_section')}</Act>
             <Act icon={<ShieldAlert />} onClick={() => valueDialog(t('admin.adult_mode'), (set) => <AdultBody set={set} />, 'adult_mode')}>{t('admin.adult_short')}</Act>
+            {isStaff && <Act icon={<Languages />} onClick={() => valueDialog(t('admin.vod_language'), (set) => <VodLanguageBody set={set} />, 'vod_language')}>{t('admin.vod_language')}</Act>}
             <Act icon={<MessageSquare />} onClick={() => valueDialog(t('admin.box_message'), (set) => <MessageBody set={set} onBlocked={setBlocked} />, 'message')}>{t('admin.box_message')}</Act>
             {isStaff && <Act icon={<UserCog />} onClick={() => valueDialog(t('admin.col_owner'), (set) => <OwnerBody set={set} accounts={(accounts.data ?? []).filter((a) => isResellerRole(a.role))} />, 'owner')}>{t('admin.col_owner')}</Act>}
           </>
@@ -367,6 +373,8 @@ export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selecti
       {advanced && <BulkAdvancedDialog ids={ids} busy={bulk.isPending || starting} onClose={() => setAdvanced(false)}
         onApply={(extra) => run('advanced', extra).then(() => setAdvanced(false), failedRun)} />}
       {failed && <FailedDrawer r={failed} kind={kind} kept={failedKept} onClose={() => setFailed(null)} />}
+      {rules && <BulkRulesDialog ids={ids} busy={bulk.isPending || starting} onClose={() => setRules(false)}
+        onApply={(extra) => run('rules', extra).then(() => setRules(false), failedRun)} />}
       {job && <BulkJobModal kind={kind} id={job} kept={startedHere.current === job} onFinished={jobFinished} onClose={() => {
         // a job that goes on has taken the selection with it: a second click must not do it all again
         if (ownJob.current === job) { ownJob.current = ''; onClear(); }
@@ -517,6 +525,20 @@ function AdultBody({ set }: { set: (v: Record<string, unknown>) => void }) {
     <Field label={t('admin.adult_mode')} hint={t(`admin.adult_mode_${v}_hint`)}>
       {(id) => <Select id={id} value={v} onChange={(e) => { setV(e.target.value); set({ adult_mode: e.target.value }); }}>
         {['allow', 'pin', 'hide'].map((m) => <option key={m} value={m}>{t(`admin.adult_mode_${m}`)}</option>)}
+      </Select>}
+    </Field>
+  );
+}
+
+function VodLanguageBody({ set }: { set: (v: Record<string, unknown>) => void }) {
+  const { t } = useI18n();
+  const [v, setV] = useState('');
+  set({ vod_language: v });
+  return (
+    <Field label={t('admin.vod_language')} hint={t('admin.line_vod_language_hint')}>
+      {(id) => <Select id={id} value={v} onChange={(e) => { setV(e.target.value); set({ vod_language: e.target.value }); }}>
+        <option value="">{t('admin.line_vod_language_inherit')}</option>
+        {LANGUAGES.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
       </Select>}
     </Field>
   );

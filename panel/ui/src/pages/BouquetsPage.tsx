@@ -10,8 +10,9 @@ import { useSelection } from '../lib/listState';
 import { BulkDeleteBar } from './BulkDeleteBar';
 import type { Bouquet } from '../lib/types';
 import {
-  Alert, Button, Card, Checkbox, CheckList, DataTable, actionsColumn, FormModal, EmptyState, Field, Input, Menu, PageHeader, Skeleton, useDeleteAction, useToastError, type Column,
+  Alert, Button, Card, Checkbox, CheckList, DataTable, actionsColumn, FormModal, EmptyState, Field, Input, Menu, PageHeader, Select, Skeleton, useDeleteAction, useToastError, type Column,
 } from '../components/ui';
+import { LANGUAGES } from '../lib/languages';
 import { useNewParam } from '../lib/useNewParam';
 
 export function BouquetsPage() {
@@ -109,6 +110,7 @@ function BouquetDrawer({ bouquet, onClose }: { bouquet?: Bouquet; onClose: () =>
   const [ids, setIds] = useState<number[] | null>(bouquet ? null : []);
   const [catIds, setCatIds] = useState<number[] | null>(bouquet ? null : []);
   const [libIds, setLibIds] = useState<number[] | null>(bouquet ? null : []);
+  const [vodLang, setVodLang] = useState(bouquet?.vod_language ?? '');
   const libs = useAllLibraries();
   // a new bouquet: into every package at once (a package is made of bouquets; the lines that exist keep theirs)
   const [allPackages, setAllPackages] = useState(false);
@@ -143,7 +145,7 @@ function BouquetDrawer({ bouquet, onClose }: { bouquet?: Bouquet; onClose: () =>
   const submit = async () => {
     if (!name.trim()) throw new Error(t('admin.required'));
     if (ids === null || catIds === null || libIds === null) return false; // the bouquet is still loading
-    await save.mutateAsync({ id: bouquet?.id, body: { name: name.trim(), stream_ids: ids, category_ids: catIds, library_ids: libIds, ...(!bouquet && allPackages ? { all_packages: true } : {}) } });
+    await save.mutateAsync({ id: bouquet?.id, body: { name: name.trim(), stream_ids: ids, category_ids: catIds, library_ids: libIds, vod_language: vodLang, ...(!bouquet && allPackages ? { all_packages: true } : {}) } });
   };
 
   return (
@@ -159,6 +161,12 @@ function BouquetDrawer({ bouquet, onClose }: { bouquet?: Bouquet; onClose: () =>
             icon: l.kind === 'series' ? <Clapperboard className="size-3.5 text-muted" /> : <Film className="size-3.5 text-muted" /> }))}
             value={libIds} onChange={setLibIds} allLabel={t('admin.select_all')} searchPlaceholder={t('admin.search')} emptyLabel={t('admin.no_results')} maxHeight={200} />
         )}
+      </Field>
+      <Field label={t('admin.vod_language')} hint={t('admin.bq_vod_language_hint')}>
+        {(id) => <Select id={id} value={vodLang} onChange={(e) => setVodLang(e.target.value)}>
+          <option value="">{t('admin.vod_language_none')}</option>
+          {LANGUAGES.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+        </Select>}
       </Field>
       <Field label={t('admin.bouquet_categories')} hint={t('admin.bouquet_categories_hint')}>
         {() => catIds === null || cats.isLoading ? <Skeleton className="h-40 w-full" /> : (

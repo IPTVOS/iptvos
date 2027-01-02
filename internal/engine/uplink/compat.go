@@ -97,6 +97,8 @@ import "time"
 // asks only agents of 28 for these. VODFile.SubsRev, SubsURL and SubsAsk,
 // Report.VODSubs: subtitles Main adds to a ready file (an older agent leaves
 // the file as it is and reports none, and Main names no set to its mirrors).
+// ChannelState.Input: damaged packets of the playing source (an agent that
+// does not count them sends none).
 const ProtocolVersion = 28
 
 // SetLastContact carries the last contact with Main over an agent upgrade,

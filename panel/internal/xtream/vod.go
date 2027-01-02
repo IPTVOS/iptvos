@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -92,6 +93,11 @@ type libraryView struct {
 	lc      *libCats         // never nil
 	catType string           // vod | series
 	memo    map[int64][]int  // item → its categories (worked out once per view)
+	// shown: the titles the line's lists hold when they name every work once
+	// (onePerWork, versions.go); nil: every visible title.
+	shown *[]store.VODItem
+	// others: for a title listed for its work, the other versions the line may see.
+	others map[int64][]int64
 }
 
 func catTypeOf(kind string) string {
@@ -109,7 +115,11 @@ func (h *Handler) libraries(ctx context.Context, u *store.User, kind string) []l
 	if err != nil {
 		return nil
 	}
-	return libraryViews(ctx, h.st, h.vod, libs, h.libCats(ctx, u), kind)
+	views := libraryViews(ctx, h.st, h.vod, libs, h.libCats(ctx, u), kind)
+	if h.perWork(u) {
+		onePerWork(views, h.versionPref(ctx, u))
+	}
+	return views
 }
 
 // libraryViews: the libraries of kind a line sees whole (libs) and those
@@ -230,6 +240,9 @@ func (v libraryView) visible(it *store.VODItem) bool {
 
 // items returns the titles the line may see.
 func (v libraryView) items() []store.VODItem {
+	if v.shown != nil {
+		return *v.shown
+	}
 	all := v.cat.Items()
 	out := make([]store.VODItem, 0, len(all))
 	for i := range all {
@@ -429,7 +442,13 @@ func (h *Handler) libraryVODInfo(w http.ResponseWriter, r *http.Request, u *stor
 		return
 	}
 	poster := logo(panelBase(r), it.Poster)
+	vs, def := h.lineVersions(r.Context(), u, it, v, h.categoryLang(r.Context(), r.Form.Get("category_id")))
+	versions := make([]map[string]any, len(vs))
+	for i, x := range vs {
+		versions[i] = versionEntry(x, def, it.ID)
+	}
 	httpx.JSON(w, http.StatusOK, map[string]any{
+		"work_key": workKey(it), "versions": versions,
 		"info": map[string]any{
 			"tmdb_id": tmdbStr(it), "name": it.Title, "o_name": it.OriginalTitle, "cover_big": poster, "movie_image": poster,
 			"releasedate": dateStr(it), "youtube_trailer": it.Trailer, "director": it.Director, "actors": it.Actors, "cast": it.Actors,
@@ -477,6 +496,15 @@ func (h *Handler) seriesList(ctx context.Context, base string, u *store.User, ca
 	return out
 }
 
+// seriesInfo answers get_series_info: the series with the seasons and
+// episodes this title has, and "versions" (versionEntry).
+//
+// Versions of a series do not hold the same episodes. A line whose lists name
+// every work once sees only one of them, so for such a line the episodes the
+// asked version lacks are filled in from the other versions it may see (the
+// default one first): they are ordinary entries with that version's episode
+// id, marked with "version" (its series_id), and play like any other. A line
+// that lists every language gets each version as it is, as before.
 func (h *Handler) seriesInfo(w http.ResponseWriter, r *http.Request, u *store.User, id int64) {
 	empty := map[string]any{"seasons": []any{}, "info": map[string]any{}, "episodes": map[string]any{}}
 	it, v, ok := h.findLibraryItem(r.Context(), u, "series", id)
@@ -495,15 +523,15 @@ func (h *Handler) seriesInfo(w http.ResponseWriter, r *http.Request, u *store.Us
 	}
 	episodes := map[string][]map[string]any{}
 	count := map[int]int{}
+	type slot struct{ season, episode int }
+	have := map[slot]bool{}
 	var seasonOrder []int
-	for _, e := range eps {
-		if e.Files == 0 || e.Reused {
-			continue
-		}
+	add := func(e store.VODEpisode, from int64) {
 		if count[e.Season] == 0 {
 			seasonOrder = append(seasonOrder, e.Season)
 		}
 		count[e.Season]++
+		have[slot{e.Season, e.Episode}] = true
 		title := e.Title
 		if title == "" {
 			title = fmt.Sprintf("%s %d", "Episode", e.Episode)
@@ -517,13 +545,56 @@ func (h *Handler) seriesInfo(w http.ResponseWriter, r *http.Request, u *store.Us
 			air = e.AirDate.Format("2006-01-02")
 		}
 		key := strconv.Itoa(e.Season)
-		episodes[key] = append(episodes[key], map[string]any{
+		entry := map[string]any{
 			"id": strconv.FormatInt(episodeOffset+e.ID, 10), "episode_num": e.Episode,
 			"title": display, "container_extension": containerExt(e.Container),
 			"info": map[string]any{"movie_image": logo(panelBase(r), e.Still), "plot": e.Overview, "releasedate": air, "rating": 0, "name": title,
 				"duration_secs": e.Runtime * 60, "duration": durationStr(e.Runtime)},
 			"custom_sid": "", "added": strconv.FormatInt(e.AddedAt.Unix(), 10), "season": e.Season, "direct_source": "",
-		})
+		}
+		if from != 0 {
+			entry["version"] = from
+		}
+		episodes[key] = append(episodes[key], entry)
+	}
+	for _, e := range eps {
+		if e.Files == 0 || e.Reused {
+			continue
+		}
+		add(e, 0)
+	}
+	vs, def := h.lineVersions(r.Context(), u, it, v, h.categoryLang(r.Context(), r.Form.Get("category_id")))
+	versions := make([]map[string]any, len(vs))
+	fill := h.perWork(u)
+	filled := false
+	for i, x := range vs {
+		xe := eps
+		if x.it.ID != it.ID {
+			if xe, err = h.st.ItemEpisodes(r.Context(), x.it.ID); err != nil {
+				xe = nil
+			}
+		}
+		held := map[string][]map[string]any{}
+		for _, e := range xe {
+			if e.Files == 0 || e.Reused {
+				continue
+			}
+			key := strconv.Itoa(e.Season)
+			held[key] = append(held[key], map[string]any{"episode_num": e.Episode, "id": strconv.FormatInt(episodeOffset+e.ID, 10),
+				"container_extension": containerExt(e.Container)})
+			if fill && !have[slot{e.Season, e.Episode}] {
+				add(e, x.it.ID)
+				filled = true
+			}
+		}
+		versions[i] = versionEntry(x, def, it.ID)
+		versions[i]["episodes"] = held
+	}
+	if filled {
+		sort.Ints(seasonOrder)
+		for _, list := range episodes {
+			sort.SliceStable(list, func(i, j int) bool { return list[i]["episode_num"].(int) < list[j]["episode_num"].(int) })
+		}
 	}
 	poster := logo(panelBase(r), it.Poster)
 	own, _ := h.st.ItemSeasonDetails(r.Context(), it.ID) // a season's name, text and picture typed by hand
@@ -548,7 +619,7 @@ func (h *Handler) seriesInfo(w http.ResponseWriter, r *http.Request, u *store.Us
 	}
 	info := h.seriesEntry(panelBase(r), 1, v, it, v.itemCat(it))
 	delete(info, "num")
-	httpx.JSON(w, http.StatusOK, map[string]any{"seasons": seasons, "info": info, "episodes": episodes})
+	httpx.JSON(w, http.StatusOK, map[string]any{"seasons": seasons, "info": info, "episodes": episodes, "work_key": workKey(it), "versions": versions})
 }
 
 // ---- playback -------------------------------------------------------------------------

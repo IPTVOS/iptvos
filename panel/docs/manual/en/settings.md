@@ -148,6 +148,7 @@ can set its own.
 |---|---|---|
 | **Link new channels to the guide automatically** | on | After every EPG import and channel import, channels without a guide get one. Chapter [EPG & logos](./epg-and-logos.md). |
 | **Default content language** | **The library's language** | The TMDB language of a new movie or series category whose name has no language tag (`DE …`). Each category can have its own (**Streams › Categories**). |
+| **A title in several languages** | **Each language** | **Each language**: "Players list every language of a film or series as an entry of its own, as before." **One per title**: "Players list a film or series once, in the language of the line. The other languages stay playable and are offered as versions by players that show them." A line can have its own setting. Chapter [Library](./library.md), section 5.5. |
 
 ---
 
@@ -397,7 +398,7 @@ The cards **Stream servers** and **Play certificate** only appear while the
 | **Viewer distribution** | **By free capacity** or **In turn** (chapter [Servers](./servers.md), section 7). Applies to every channel that has none of its own. |
 | **Viewers without the panel** | **End at once (0)** or 1 to 10 minutes, default **5 min**. "A load balancer that loses the panel lets nobody new in. Viewers who are watching keep playing this long, so a restart or an update of the panel does not drop them; then they end. 0 ends them at once." |
 | **Open the backup early** | Switch, on. "When a channel starts and its main source sends nothing for 1.2 seconds, the first backup is opened beside it; whichever has a picture first plays. Only when the provider has a free connection for it." |
-| **Change source when the picture freezes** | Switch, on. "When the picture of a running channel stands still or its sound is gone for about half a minute, the next source is opened beside it. It takes over only when its picture moves and it has sound. Only when the provider has a free connection for it." |
+| **Change source when the picture freezes** | Switch, on. "When the picture of a running channel stands still or its sound is gone for about half a minute, the next source is opened beside it. It takes over only when its picture moves and it has sound. Only when the provider has a free connection for it. The same goes for a source that delivers damaged data all the time (in 10 of 60 seconds): the next one takes over only when its data is clearly cleaner." |
 | **Live pictures** | Switch, on. "Shows a small still picture of every running channel in the live streams list and the channel editor, renewed about every 45 seconds, less often on a server with many channels. It is made from what the server is already playing: no provider connection is opened and no channel is started for it. Adult channels and channels delivered as Direct stream have none." More in chapter [Live Streams](./live-streams.md), section 3. |
 
 **Save** asks "Change the viewer distribution?": "New viewers follow the new

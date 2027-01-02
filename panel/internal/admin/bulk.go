@@ -22,7 +22,7 @@ import (
 // and cache updates are exactly those of a single edit.
 //
 //	POST /api/admin/lines/bulk    {ids, action, …}   enable | disable | delete | extend | max_connections | expiry |
-//	                                                 bouquets_add | bouquets_remove | bouquets_set | owner |
+//	                                                 bouquets_add | bouquets_remove | bouquets_set | owner | rules (linerules.go) |
 //	                                                 message (on the lines' set-top boxes; linemessages.go)
 //	POST /api/admin/streams/bulk  {ids, action, …}   enable | disable | delete | name_sync_on | name_sync_off | provider | restart_schedule |
 //	                                                 archive_days | user_agent | referer (live channels with a source) |
@@ -148,12 +148,15 @@ type bulkIn struct {
 	Days           int     `json:"days"`
 	MaxConnections *int    `json:"max_connections"`
 	AdultMode      string  `json:"adult_mode"`
+	VODLanguage    *string `json:"vod_language"` // lines: the content language ("" = none of its own)
 	ExpDate        *string `json:"exp_date"`
 	IDsParam       []int   `json:"values"` // bouquet / category ids
 	OwnerID        *int64  `json:"owner_id"`
 	ProviderID     *int64  `json:"provider_id"`
 	EPGOffset      *int    `json:"epg_offset"`   // streams: minutes
 	ArchiveDays    *int    `json:"archive_days"` // streams: catch-up days, 0 = off
+	// lines: the access rules to set (action rules; linerules.go)
+	Rules *Restrictions `json:"rules"`
 	// streams: the main source's request headers ("" = the provider's / none)
 	SourceUserAgent *string `json:"source_user_agent"`
 	SourceReferer   *string `json:"source_referer"`
@@ -278,12 +281,22 @@ func (h *Handler) bulkLines(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res = patch(map[string]any{"owner_id": *in.OwnerID})
+	case "rules":
+		if res, ok = h.bulkRules(w, r, in); !ok {
+			return
+		}
 	case "adult_mode":
 		if in.AdultMode == "" {
 			h.badRequest(w, r, "adult_mode is required")
 			return
 		}
 		res = patch(map[string]any{"adult_mode": in.AdultMode})
+	case "vod_language":
+		if in.VODLanguage == nil {
+			h.badRequest(w, r, "vod_language is required")
+			return
+		}
+		res = patch(map[string]any{"vod_language": *in.VODLanguage})
 	case "bouquets_add", "bouquets_remove", "bouquets_set":
 		mode := in.Action[len("bouquets_"):]
 		res = h.each(r, in.IDs, http.MethodPatch, h.updateLine, func(id int64) (any, error) {

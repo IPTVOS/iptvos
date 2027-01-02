@@ -25,6 +25,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/listformat"
 	"github.com/IPTVOS/iptvos/panel/internal/playscheme"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/vodparse"
 	"github.com/IPTVOS/iptvos/panel/internal/webhooks"
 	"github.com/IPTVOS/iptvos/panel/internal/words"
 	"github.com/IPTVOS/iptvos/panel/internal/xtream"
@@ -128,8 +129,10 @@ type lineView struct {
 	ISPASN            int64      `json:"isp_asn"`
 	ISPName           string     `json:"isp_name"`
 	AllowVPN          bool       `json:"allow_vpn"`
-	PlayScheme        string     `json:"play_scheme"` // #192: auto | https | http
-	ParentPin         *string    `json:"parent_pin"`  // MAG lines: the box's parental PIN ("" = 0000); null for who may not change it (seesPins)
+	PlayScheme        string     `json:"play_scheme"`  // #192: auto | https | http
+	VODLanguage       string     `json:"vod_language"` // content language ("" = its bouquets', then the player's)
+	VODListing        string     `json:"vod_listing"`  // "" (the panel's setting) | each | work
+	ParentPin         *string    `json:"parent_pin"`   // MAG lines: the box's parental PIN ("" = 0000); null for who may not change it (seesPins)
 	ParentPinSet      bool       `json:"parent_pin_set"`
 	ExternalRef       string     `json:"external_ref"` // the billing system's id (WHMCS service id)
 	// Paused: the line does not play because an account above paused its
@@ -138,6 +141,9 @@ type lineView struct {
 	// StartHours: an activation code nobody has played yet: its time, which
 	// starts then; exp_date is the last day for that.
 	StartHours *int `json:"start_hours,omitempty"`
+	// PackageRules: the access rules the line has from its package, not set
+	// on the line itself (countries, apps, isp_lock, vpn; store/linerules.go).
+	PackageRules []string `json:"package_rules"`
 }
 
 // view shows a line with its bouquets and open connections.
@@ -154,7 +160,8 @@ func (h *Handler) view(u *store.User, ids []int, active int) lineView {
 		AllowedIPs: nonNil(u.AllowedIPs), AllowedCountries: nonNil(u.AllowedCountries), AllowedUAs: nonNil(u.AllowedUAs),
 		Kind: u.Kind, MACs: []string{}, CustomerID: u.CustomerID,
 		ISPLock: u.ISPLock, ISPASN: u.ISPASN, ISPName: u.ISPName, AllowVPN: u.AllowVPN, PlayScheme: u.PlayScheme, ParentPinSet: u.ParentPin != "",
-		ExternalRef: u.ExternalRef, StartHours: u.StartHours,
+		VODLanguage: u.VODLanguage, VODListing: u.VODListing,
+		ExternalRef: u.ExternalRef, StartHours: u.StartHours, PackageRules: nonNil(u.PackageRules),
 		Paused: u.OwnerID != nil && auth.SuspendedOwner != nil && auth.SuspendedOwner(*u.OwnerID),
 	}
 }
@@ -601,6 +608,10 @@ func (h *Handler) createLine(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if pkg != nil && !pkg.AllowsKind(in.Kind) { // a package for the other kind of line only
+		httpx.Error(w, r, h.b, http.StatusConflict, "error.package_line_kind")
+		return
+	}
 	// Unlimited plan: free, of any length, up to the plan's line limit.
 	var plan *store.AccountPlan
 	if !p.IsStaff() {
@@ -614,7 +625,8 @@ func (h *Handler) createLine(w http.ResponseWriter, r *http.Request) {
 		PasswordEnc: h.guard.SealPassword(in.Password), MaxConnections: 1, AdultMode: h.set.Get().DefaultAdultMode,
 		Kind: in.Kind, MACs: macs, ExternalRef: strings.TrimSpace(in.ExternalRef), AdminNotes: strings.TrimSpace(in.AdminNotes),
 	}
-	if (nu.AdminNotes != "" || in.VODMode != "") && !p.IsStaff() {
+	// admin notes, the VOD mode and the exemption from the VPN block are the team's
+	if (nu.AdminNotes != "" || in.VODMode != "" || in.AllowVPN != nil) && !p.IsStaff() {
 		httpx.Error(w, r, h.b, http.StatusForbidden, "error.reseller_line_fields")
 		return
 	}
@@ -651,7 +663,7 @@ func (h *Handler) createLine(w http.ResponseWriter, r *http.Request) {
 	if in.AllowedCountries != nil {
 		nu.AllowedCountries = *in.AllowedCountries
 	}
-	if in.AllowedUAs != nil {
+	if in.AllowedUAs != nil && in.Kind != "mag" { // a box is no app: its user agent is in no list of apps
 		nu.AllowedUAs = *in.AllowedUAs
 	}
 	if pkg != nil && pkg.IsTrial && !p.IsStaff() && !h.trialAllowed(w, r, p.ID()) {
@@ -744,8 +756,8 @@ func (h *Handler) createLine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nu.PasswordHash = hash
-	if in.AdultPin != "" || in.ISPLock != nil || in.AllowVPN != nil || in.VODMode != "" || in.PlayScheme != nil || in.ParentPin != "" {
-		also := store.UserPatch{ISPLock: in.ISPLock, AllowVPN: in.AllowVPN, PlayScheme: in.PlayScheme}
+	if in.AdultPin != "" || in.ISPLock != nil || in.AllowVPN != nil || in.VODMode != "" || in.PlayScheme != nil || in.ParentPin != "" || in.VODLanguage != nil || in.VODListing != nil {
+		also := store.UserPatch{ISPLock: in.ISPLock, AllowVPN: in.AllowVPN, PlayScheme: in.PlayScheme, VODLanguage: in.VODLanguage, VODListing: in.VODListing}
 		if in.AdultPin != "" {
 			ph, err := auth.HashPassword(in.AdultPin)
 			if err != nil {
@@ -826,7 +838,7 @@ func (h *Handler) updateLine(w http.ResponseWriter, r *http.Request) {
 	}
 	if !p.IsStaff() {
 		_, expSet := raw["exp_date"]
-		if expSet || in.AdminNotes != nil || in.VODMode != nil || in.ExpDays != nil || in.MaxConnections != nil || in.IsTrial != nil || in.OwnerID != nil || in.CustomerID != nil ||
+		if expSet || in.AdminNotes != nil || in.VODMode != nil || in.AllowVPN != nil || in.ExpDays != nil || in.MaxConnections != nil || in.IsTrial != nil || in.OwnerID != nil || in.CustomerID != nil ||
 			(in.Status != nil && (*in.Status == "banned" || u0.Status == "banned")) { // a ban is the staff's to lift
 			httpx.Error(w, r, h.b, http.StatusForbidden, "error.reseller_line_fields")
 			return
@@ -979,6 +991,7 @@ func (h *Handler) updateLine(w http.ResponseWriter, r *http.Request) {
 	}
 	patch.AllowedIPs, patch.AllowedCountries, patch.AllowedUAs = in.AllowedIPs, in.AllowedCountries, in.AllowedUAs
 	patch.ISPLock, patch.ResetISP, patch.AllowVPN, patch.PlayScheme = in.ISPLock, in.ResetISP, in.AllowVPN, in.PlayScheme
+	patch.VODLanguage, patch.VODListing = in.VODLanguage, in.VODListing
 	patch.IsTrial = in.IsTrial
 	// Owner: a reseller account (owner_id), a customer account (customer_id) or
 	// nobody = the operator. 0 clears; the two are exclusive when one is set.
@@ -1105,6 +1118,11 @@ func (h *Handler) extendLine(w http.ResponseWriter, r *http.Request) {
 	}
 	days := in.Days
 	if pkg != nil {
+		// another package has to be for the line's kind; its own always renews it
+		if (u0.PackageID == nil || *u0.PackageID != pkg.ID) && !pkg.AllowsKind(u0.Kind) {
+			httpx.Error(w, r, h.b, http.StatusConflict, "error.package_line_kind")
+			return
+		}
 		if pkg.IsTrial && !p.IsStaff() {
 			h.badRequest(w, r, "trial packages cannot be used to extend a line")
 			return
@@ -1263,8 +1281,23 @@ func (h *Handler) lineBase(r *http.Request, u *store.User) (string, error) {
 // packageView is a package with the names of its bouquets: a reseller (who
 // cannot list the bouquets) chooses among them on a line.
 type packageView struct {
-	store.Package
+	packageRules
 	Bouquets []packageBouquet `json:"bouquets"`
+}
+
+// packageRules is a package with the defaults of its lines' access rules
+// (store/linerules.go), which the package's own JSON leaves out.
+type packageRules struct {
+	store.Package
+	AllowedCountries []string `json:"allowed_countries"`
+	AllowedUAs       []string `json:"allowed_uas"`
+	ISPLock          bool     `json:"isp_lock"`
+	AllowVPN         bool     `json:"allow_vpn"`
+}
+
+func withRules(p store.Package) packageRules {
+	return packageRules{Package: p, AllowedCountries: nonNil(p.Rules.AllowedCountries),
+		AllowedUAs: nonNil(p.Rules.AllowedUAs), ISPLock: p.Rules.ISPLock, AllowVPN: p.Rules.AllowVPN}
 }
 
 type packageBouquet struct {
@@ -1294,7 +1327,7 @@ func (h *Handler) listPackages(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]packageView, len(list))
 	for i, p := range list {
-		out[i] = packageView{Package: p, Bouquets: []packageBouquet{}}
+		out[i] = packageView{packageRules: withRules(p), Bouquets: []packageBouquet{}}
 		for _, id := range p.BouquetIDs {
 			if name, ok := names[id]; ok {
 				out[i].Bouquets = append(out[i].Bouquets, packageBouquet{ID: id, Name: name})
@@ -1333,6 +1366,13 @@ type packageInput struct {
 	CompareCents *int    `json:"compare_cents"`
 	FirstOnly    *bool   `json:"first_only"`
 	RenewOnly    *bool   `json:"renew_only"`
+	// The defaults of its lines' access rules and the kinds of line it is
+	// for (all | line | mag).
+	AllowedCountries *[]string `json:"allowed_countries"`
+	AllowedUAs       *[]string `json:"allowed_uas"`
+	ISPLock          *bool     `json:"isp_lock"`
+	AllowVPN         *bool     `json:"allow_vpn"`
+	LineKinds        *string   `json:"line_kinds"`
 }
 
 func (h *Handler) savePackage(w http.ResponseWriter, r *http.Request, id int) {
@@ -1389,6 +1429,15 @@ func (h *Handler) savePackage(w http.ResponseWriter, r *http.Request, id int) {
 		h.badRequest(w, r, "trial_hours must be 0-720")
 		return
 	}
+	rules := Restrictions{AllowedCountries: in.AllowedCountries, AllowedUAs: in.AllowedUAs}
+	if msg := rules.normalize(); msg != "" {
+		h.badRequest(w, r, msg)
+		return
+	}
+	if in.LineKinds != nil && !slices.Contains(store.PackageLineKinds, *in.LineKinds) {
+		h.badRequest(w, r, "line_kinds must be all, line or mag")
+		return
+	}
 	// A package is one kind or the other: a trial package has no shop sale and
 	// no shop-only options, an official package has no runtime in hours.
 	if in.IsTrial != nil {
@@ -1431,6 +1480,7 @@ func (h *Handler) savePackage(w http.ResponseWriter, r *http.Request, id int) {
 		ShopCategoryID: in.ShopCategoryID, Featured: in.Featured, Features: in.Features,
 		ExtraConnCents: in.ExtraConnCents, ExtraConnMax: in.ExtraConnMax, Translations: in.Translations, TrialHours: in.TrialHours,
 		Badge: in.Badge, Tagline: in.Tagline, CompareCents: in.CompareCents, FirstOnly: in.FirstOnly, RenewOnly: in.RenewOnly,
+		AllowedCountries: in.AllowedCountries, AllowedUAs: in.AllowedUAs, ISPLock: in.ISPLock, AllowVPN: in.AllowVPN, LineKinds: in.LineKinds,
 	})
 	if err != nil {
 		h.fail(w, r, err)
@@ -1443,7 +1493,7 @@ func (h *Handler) savePackage(w http.ResponseWriter, r *http.Request, id int) {
 	if id == 0 {
 		status = http.StatusCreated
 	}
-	httpx.JSON(w, status, pkg)
+	httpx.JSON(w, status, withRules(*pkg))
 }
 
 func (h *Handler) createPackage(w http.ResponseWriter, r *http.Request) { h.savePackage(w, r, 0) }
@@ -1567,6 +1617,11 @@ type Restrictions struct {
 	// PlayScheme (#192): the playback address its players get – auto,
 	// https or http (package playscheme).
 	PlayScheme *string `json:"play_scheme"`
+	// One film in several languages (store/titleworks.go): the line's content
+	// language ("" = its bouquets', then the player's) and how its players
+	// list such films ("" = the panel's setting, each, work).
+	VODLanguage *string `json:"vod_language"`
+	VODListing  *string `json:"vod_listing"`
 }
 
 const maxRules = 50
@@ -1616,6 +1671,12 @@ func (rs *Restrictions) normalize() string {
 	}
 	if rs.PlayScheme != nil && !playscheme.Valid(*rs.PlayScheme) {
 		return "play_scheme must be auto, https or http"
+	}
+	if rs.VODLanguage != nil && !vodparse.ValidLanguage(*rs.VODLanguage) {
+		return "vod_language must be empty or a content language"
+	}
+	if rs.VODListing != nil && !slices.Contains(store.VODListings, *rs.VODListing) {
+		return "vod_listing must be empty, each or work"
 	}
 	return clean(rs.AllowedUAs, func(v string) (string, bool) { return v, len(v) <= 100 }, "user agent")
 }

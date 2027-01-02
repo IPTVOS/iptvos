@@ -199,7 +199,9 @@ erneut aus.
 | **Verbindungen** | Setzt **Max. Verbindungen** (0 = unbegrenzt). |
 | **Ablaufdatum** | „Jede ausgewählte Line läuft am Ende dieses Tages ab.“ |
 | **Bouquets** | **Hinzufügen**, **Entfernen** oder **Ersetzen**. |
+| **Zugriff einschränken** | Länder, Adressen, Apps, ISP-Sperre und VPN der Lines. Siehe unten. |
 | **18+** | **Anzeigen**, **Mit PIN sperren** oder **Komplett ausblenden**. |
+| **Inhaltssprache** | Für das Team: die Sprache, die die Lines zuerst bekommen, wenn es einen Film oder eine Serie in mehreren gibt; **Aus den Bouquets** nimmt einer Line ihre eigene weg. |
 | **Nachricht senden** | Eine Nachricht auf den Bildschirm der Set-Top-Boxen. Lines ohne Box werden übersprungen und gezählt. |
 | **Besitzer** | Verschiebt die Lines zu einem Reseller. |
 | **Löschen** | Entfernt Lines und Verbindungen endgültig. Credits, die innerhalb der Erstattungsfrist berechnet wurden, gehen zurück auf das Konto. |
@@ -207,6 +209,25 @@ erneut aus.
 Die Lines-Aktionen gleichen denen in **Kunden & Verkauf › Lines** (Kapitel
 [Lines](./lines.md)). **Verbindungen**, **Ablaufdatum**, **Bouquets** und
 **Besitzer** gibt es nur für das Team.
+
+### Zugriff einschränken
+
+Jedes Feld des Fensters steht auf **Unverändert lassen**; gesetzt wird nur, was
+du änderst.
+
+| Feld | Auswahl |
+|---|---|
+| **Erlaubte Länder** | **Setzen auf…** mit den Ländern oder **Alle Länder**. |
+| **Erlaubte IPs / Netze** | **Setzen auf…** mit einer Adresse oder einem Netz pro Zeile oder **Jede Adresse**. |
+| **Erlaubte Apps (User-Agent)** | **Setzen auf…** mit einem pro Zeile oder **Jede App**. MAG-Lines in der Auswahl bleiben ohne Apps. |
+| **ISP-Sperre** | **An**, **Aus** oder **Anbieter zurücksetzen**: Gesperrte Lines vergessen ihren Anbieter, die nächste Nutzung sperrt sie neu. |
+| **VPN erlauben** (nur Team) | **An** oder **Aus**. |
+
+Unter den Feldern zählt das Fenster: „{n} von {total} ändern sich.“ und wie
+viele das alles schon haben. Der Knopf **Auf {n} anwenden** trägt dieselbe Zahl.
+Was hier gesetzt wird, gilt als an der Line selbst gesetzt: Eine spätere
+Änderung ihres Pakets lässt es unberührt (Kapitel [Pakete](./pakete.md),
+Abschnitt 5). Reseller ändern so ihre eigenen Lines.
 
 ### Beispiel: Bouquet „Österreich“ für ein Paket
 
@@ -399,6 +420,43 @@ Eine Line, die inzwischen verlängert wurde, wird nicht gelöscht.
 | Werkzeug | Was es tut |
 |---|---|
 | **Temporäre IP-Sperren aufheben** | IPs, die wegen Fehlversuchen oder zu vieler Anfragen gesperrt sind, können sich sofort wieder verbinden, auch auf den Load Balancern. |
+
+### Ein Titel pro Film
+
+Die Karte unter den Werkzeugen gruppiert die Titel, die derselbe Film oder
+dieselbe Serie sind, nach ihrer TMDB-Nummer, damit die Player sie einmal mit
+ihren Sprachen listen können (Kapitel [Bibliothek](./bibliothek.md),
+Abschnitt 5.5). „Kein Titel wird zusammengeführt, verschoben oder gelöscht, und
+ein Lauf lässt sich rückgängig machen.“
+
+Die Karte zeigt, was ein Lauf tun würde:
+
+| Zeile | Bedeutung |
+|---|---|
+| **Filme und Serien mit mehr als einem Titel** | Wie viele Filme und Serien es in mehreren Titeln gibt. |
+| **Deren Titel** | Die Titel davon. |
+| **Titel, die ein Lauf gruppieren würde** | Was noch zu tun ist. Bei 0 ist **Ausführen** gesperrt. |
+| **Filme und Serien mit derselben Sprache doppelt** | „Zwei Titel derselben Sprache sind meist Kopien in anderer Qualität oder Schnittfassung. Apps, die einen Film einmal listen, zeigen eine davon: die Hauptversion, sonst die ältere. Um beide zu listen, nutze bei einer davon Trennen.“ |
+| **Davon Titel mit unbekannter Sprache** | Weder der Titel noch seine Kategorie noch seine Datei nennt eine Sprache. Eine solche Version wird nach Sprache nur über ihre Bibliothek gewählt. |
+| **Titel ohne TMDB-ID (bleiben allein)** | Sie werden nicht gruppiert. Ordne sie mit **Zuordnung korrigieren…** zu oder nutze **Gleicher Titel wie…** auf der Seite des Titels. |
+
+**Ausführen** zeigt die Zahlen noch einmal und startet mit **Für {n}
+ausführen**. Die Titel werden im Hintergrund schrittweise gruppiert; die Karte
+zeigt **Läuft**, dann **Fertig** mit der Zahl der Titel und der Filme und
+Serien. Was du mit **Gleicher Titel wie…** oder **Trennen** von Hand entschieden
+hast, bleibt unberührt. Titel aus Erwachsenenbibliotheken werden nicht
+gruppiert.
+
+**Rückgängig** neben einem fertigen Lauf nimmt ihn zurück: „Die {n} Titel, die
+dieser Lauf gruppiert hat, werden wieder einzeln gelistet. Was seitdem von Hand
+entschieden wurde, bleibt. Erst ein neuer Lauf gruppiert die Titel wieder.“
+Titel, die schon vor dem Lauf Versionen waren, bleiben Versionen.
+
+Das Gruppieren allein ändert nichts, was ein Zuschauer sieht: Listen, IDs,
+Positionen und Verbindungen bleiben, wie sie sind. Die Player listen einen Film
+erst dann einmal, wenn **Einstellungen › Allgemein › Titel in mehreren
+Sprachen** oder die Line **Einmal pro Titel** sagt; was sich dann ändert, steht
+im Kapitel [Bibliothek](./bibliothek.md), Abschnitt 5.5.
 
 Jeder Lauf steht im Protokoll, mit Werkzeug, Anzahl und wer es ausgeführt hat.
 Bei den Werkzeugen, die Lines löschen, nennt ein Protokolleintrag „Werkzeuge ·

@@ -33,3 +33,15 @@ func TestMovieName(t *testing.T) {
 		}
 	}
 }
+
+func TestShortLanguage(t *testing.T) {
+	for in, want := range map[string]string{"de-DE": "de", "ger": "de", "deu": "de", "EN": "en", "en_GB": "en", " tur ": "tr", "fre": "fr",
+		"und": "", "mul": "", "": "", "x": "", "12": "", "german": ""} {
+		if got := ShortLanguage(in); got != want {
+			t.Errorf("ShortLanguage(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if got := ShortLanguages([]string{"ger", "eng", "deu", "und", "en"}); len(got) != 2 || got[0] != "de" || got[1] != "en" {
+		t.Errorf("ShortLanguages: %v", got)
+	}
+}

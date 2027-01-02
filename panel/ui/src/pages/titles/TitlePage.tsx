@@ -20,6 +20,7 @@ import { EditLinkModal, LibraryModal, ServersModal, SplitModal } from './TitleDi
 import { EditDetailsModal, EditEpisodeModal, EditSeasonModal } from './TitleEdit';
 import { EpisodeSubtitlesModal, SubtitlesCard } from './Subtitles';
 import { Languages, PlayModal, streamLine } from './TitlePlaces';
+import { TitleVersions } from './TitleVersions';
 
 function FixMatchDrawer({ item, language, onClose }: { item: VODItem; language: string; onClose: () => void }) {
   const { t } = useI18n();
@@ -414,6 +415,7 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
           <div className="min-w-0 space-y-5">
             {files.length > 0 && <PlaysFrom files={files} onChange={canWrite ? () => setDialog('servers') : undefined} />}
             {files.length > 0 && <SubtitlesCard itemId={id} series={series} episodes={episodes} />}
+            {!lib?.adult && <TitleVersions item={item} canWrite={canWrite} onChanged={changed} />}
             {detail.data && <InApps item={item} categoryId={categoryId ?? null} place={detail.data.place ?? {}} />}
           </div>
         </div>

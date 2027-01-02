@@ -77,6 +77,7 @@ import (
 )
 
 type Handler struct {
+	worksSeen      worksPreview        // what One title per film would do, counted now and then (titleworks.go)
 	toolCounts     toolCounts          // the counts of the tools that delete lines (tools.go)
 	brands         *branding.Service   // the panel's logo upload
 	clips          *statusclip.Service // videos instead of playback errors
@@ -167,6 +168,8 @@ func New(cfg *config.Config, b *i18n.Bundle, log *i18n.Logger, a *auth.Service, 
 
 func (h *Handler) Register(mux *http.ServeMux) {
 	h.registerLines(mux)
+	h.registerLineRules(mux)
+	h.registerLineConvert(mux)
 	h.registerCustomers(mux)
 	h.registerFingerprint(mux)
 	h.registerStreamControl(mux)

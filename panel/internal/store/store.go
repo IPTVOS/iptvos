@@ -75,6 +75,14 @@ type User struct {
 	StartHours *int `json:"start_hours"`
 	// StartedAt is when the time of such a line began (nil: an ordinary line).
 	StartedAt *time.Time `json:"started_at"`
+	// VODLanguage: the content language of the line ("" = its bouquets',
+	// then the player's). VODListing: how its players list films and series
+	// ("" = the panel's setting, VODListings).
+	VODLanguage string `json:"vod_language"`
+	VODListing  string `json:"vod_listing"`
+	// PackageRules: the access rules the line has no value of its own for
+	// (RuleKeys); they follow its package (linerules.go).
+	PackageRules []string `json:"package_rules"`
 }
 
 type Stream struct {
@@ -192,7 +200,7 @@ const userCols = `id, username, password, status, exp_date, max_connections,
 	active_connections, lang_preference, is_trial, created_at, owner_id, password_enc, package_id, notes,
 	adult_mode, adult_pin_hash, allowed_ips, allowed_countries, allowed_uas, kind, customer_id,
 	isp_lock, isp_asn, isp_name, allow_vpn, restream_package_id, extra_connections, COALESCE(portal_token, ''), external_ref, COALESCE(updated_at, created_at),
-	play_scheme, parent_pin, start_hours, started_at`
+	play_scheme, parent_pin, start_hours, started_at, vod_language, vod_listing, package_rules`
 
 func scanUser(row pgx.Row) (*User, error) {
 	var u User
@@ -200,7 +208,7 @@ func scanUser(row pgx.Row) (*User, error) {
 		&u.MaxConnections, &u.ActiveConnections, &u.LangPreference, &u.IsTrial, &u.CreatedAt,
 		&u.OwnerID, &u.PasswordEnc, &u.PackageID, &u.Notes, &u.AdultMode, &u.AdultPinHash, &u.AllowedIPs, &u.AllowedCountries, &u.AllowedUAs, &u.Kind, &u.CustomerID,
 		&u.ISPLock, &u.ISPASN, &u.ISPName, &u.AllowVPN, &u.RestreamPackageID, &u.ExtraConnections, &u.PortalToken, &u.ExternalRef, &u.UpdatedAt,
-		&u.PlayScheme, &u.ParentPin, &u.StartHours, &u.StartedAt)
+		&u.PlayScheme, &u.ParentPin, &u.StartHours, &u.StartedAt, &u.VODLanguage, &u.VODListing, &u.PackageRules)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -365,6 +373,9 @@ type NewUser struct {
 	// Also: what else the line is made with (network rules, PINs, VOD mode …),
 	// written in the same transaction (nil = nothing).
 	Also *UserPatch
+	// OwnRules: the line keeps the access rules it comes with and takes none
+	// of its package's defaults (an import).
+	OwnRules bool
 }
 
 // LineCharge bills a line action to a reseller (nil = free, staff action).
@@ -431,6 +442,9 @@ func createUserTx(ctx context.Context, tx pgx.Tx, in NewUser, charge *LineCharge
 		if u, err = updateUser(ctx, tx, u.ID, *in.Also); err != nil {
 			return nil, err
 		}
+	}
+	if u, err = startLineRules(ctx, tx, u, in); err != nil { // its package's defaults
+		return nil, err
 	}
 	if err := insertDevices(ctx, tx, u.ID, in.MACs); err != nil {
 		return nil, err
@@ -499,6 +513,11 @@ func extendUserTx(ctx context.Context, tx pgx.Tx, id int64, days int, pkg *Packa
 			   AND EXISTS (SELECT 1 FROM user_bouquets x WHERE x.user_id = u.id)
 			   AND NOT EXISTS (SELECT 1 FROM user_bouquets x WHERE x.user_id = u.id AND x.bouquet_id <> ALL($3::int[]))
 			  FROM users u WHERE u.id = $1`, id, pkg.ID, pkgBouquets).Scan(&keepBouquets); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
+		}
+	}
+	if pkg != nil { // another package: its defaults for the rules the line has none of its own for
+		if err := followPackageRules(ctx, tx, id, pkg.ID); err != nil {
 			return nil, err
 		}
 	}
@@ -572,6 +591,9 @@ func (s *Store) ChangeUserPackage(ctx context.Context, id int64, pkg *Package, b
 				return err
 			}
 			bill.Credits = t.change(pkg, price)
+		}
+		if err := followPackageRules(ctx, tx, id, pkg.ID); err != nil {
+			return err
 		}
 		var err error
 		if u, err = scanUser(tx.QueryRow(ctx, `
@@ -928,6 +950,8 @@ type UserPatch struct {
 	VODMode          *string // auto | direct | variant (staff only; LineVODMode)
 	PlayScheme       *string // auto | https | http (#192)
 	ParentPin        *string // MAG lines: the box's parental PIN ("" = 0000)
+	VODLanguage      *string // the content language ("" = its bouquets', then the player's)
+	VODListing       *string // "" | each | work (VODListings)
 	BouquetIDs       *[]int  // the line's bouquets, saved together with the rest
 }
 
@@ -982,13 +1006,21 @@ func updateUser(ctx context.Context, q interface {
 			vod_mode        = COALESCE($26, vod_mode),
 			play_scheme     = COALESCE($27, play_scheme),
 			parent_pin      = COALESCE($28, parent_pin),
+			vod_language    = COALESCE($29, vod_language),
+			vod_listing     = COALESCE($30, vod_listing),
+			-- a rule given another value is the line's own from now on (linerules.go)
+			package_rules   = ARRAY(SELECT x FROM unnest(package_rules) x WHERE NOT (
+				(x = 'countries' AND $15::text[] IS NOT NULL AND NOT ($15::text[] <@ allowed_countries AND $15::text[] @> allowed_countries))
+				OR (x = 'apps' AND $16::text[] IS NOT NULL AND NOT ($16::text[] <@ allowed_uas AND $16::text[] @> allowed_uas))
+				OR (x = 'isp_lock' AND $17::boolean IS NOT NULL AND $17 <> isp_lock)
+				OR (x = 'vpn' AND $19::boolean IS NOT NULL AND $19 <> allow_vpn))),
 			updated_at      = now()
 		WHERE id = $1
 		RETURNING `+userCols,
 		id, p.PasswordHash, p.Status, p.SetExpDate, p.ExpDate, p.MaxConnections, p.LangPreference, p.IsTrial,
 		p.PasswordEnc, p.Notes, p.OwnerID, p.AdultMode, p.AdultPinHash, p.AllowedIPs, p.AllowedCountries, p.AllowedUAs,
 		p.ISPLock, p.ResetISP, p.AllowVPN, p.SetOwner, p.SetCustomer, p.CustomerID, p.Username, p.ExternalRef, p.AdminNotes, p.VODMode,
-		p.PlayScheme, p.ParentPin))
+		p.PlayScheme, p.ParentPin, p.VODLanguage, p.VODListing))
 }
 
 // VODModes: how a line's devices get movies and series on the 2.0 stream
