@@ -860,6 +860,7 @@ Endpunkte:
 | `lines` | `lines:read` / `lines:write` | Lines suchen (über `external_ref` oder `username`), eine Line anlegen. |
 | `lines/{id}` | `lines:read` / `lines:write` | Lesen, löschen. |
 | `lines/{id}/suspend`, `/unsuspend`, `/renew`, `/change-package`, `/password` | `lines:write` | Wie in Abschnitt 6. `renew` antwortet mit der Line und `charged`, den abgebuchten Credits; eine Line, die nie abläuft, wird mit `line_never_expires` abgelehnt. |
+| `addons`, `lines/{id}/addons`, `lines/{id}/addons/{addon}` | `packages:read`, `lines:read` / `lines:write` | Die Zusatzpakete, die das Konto des Schlüssels verkaufen darf; was eine Line hat und bekommen kann, mit dem Preis für die Tage, die sie noch läuft; hinzufügen (`addon_ids`) und entfernen. Die Zusatzpakete einer Line werden mit ihr verlängert: `renew` nennt ihren Preis getrennt als `addons_charged`, zusätzlich zu `charged`. Ohne sie verlängerst du mit `addon_ids: []` oder mit den Ids, die verlängert werden sollen. Kapitel [Pakete](./pakete.md), Abschnitt 7. |
 | `lines/{id}/extend` | `lines:write` | Verlängert um `days` (1–3660), ohne Paket und ohne Buchung: für das Team und für Reseller mit einem Unlimited-Plan. Alle anderen verlängern mit einem Paket. |
 | `lines/{id}/access` | `lines:read` | Die Zugangsdaten. |
 | `lines/{id}/external-ref` | `lines:write` | Verknüpft eine Line mit einem anderen Service, ohne zu buchen. |

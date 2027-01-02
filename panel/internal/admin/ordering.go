@@ -95,7 +95,7 @@ func (h *Handler) lineBouquetOrder(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ids, err := h.st.LineBouquetOrder(r.Context(), u.ID)
+	ids, err := h.st.LineOwnBouquetOrder(r.Context(), u.ID)
 	if err != nil {
 		h.fail(w, r, err)
 		return

@@ -1167,12 +1167,12 @@ type Report struct {
 	// Cards: the agent knows MsgCards; what it made of the shows it was asked
 	// for (nil: an agent before it). Additive.
 	Cards *CardReport `json:"cards,omitempty"`
-	// Transcode (protocol 28): what the server can convert with and what its
-	// conversions take (nil: an agent before it).
-	Transcode *TranscodeReport `json:"transcode,omitempty"`
 	// Ingest (protocol 28): the agent takes own encoders (Channel.Ingest):
 	// its ports and what the encoders do. nil: it does not know them.
 	Ingest *IngestReport `json:"ingest,omitempty"`
+	// Transcode (protocol 28): what the server can convert with and what its
+	// conversions take (nil: an agent before it).
+	Transcode *TranscodeReport `json:"transcode,omitempty"`
 }
 
 // Cards is what Main asks of one server now (MsgCards): each show once. The

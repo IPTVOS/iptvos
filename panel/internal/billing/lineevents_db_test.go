@@ -41,7 +41,7 @@ func TestOrdersEmitLineEvents(t *testing.T) {
 		t.Errorf("bought: %v", d)
 	}
 	renewed := e.confirm(e.renew(e.user(*bought.UserID), CheckoutRequest{PackageID: pkg}))
-	if d := last("line.extended"); d["order"] != renewed.Ref || int64(d["id"].(float64)) != *bought.UserID {
+	if d := last("line.extended"); d["order"] != renewed.Ref || int64(d["id"].(float64)) != *bought.UserID || d["addon_ids"] == nil {
 		t.Errorf("renewed: %v", d)
 	}
 	if n := e.num(`SELECT count(*) FROM webhook_outbox WHERE webhook_id = $1`, hook); n != 2 {

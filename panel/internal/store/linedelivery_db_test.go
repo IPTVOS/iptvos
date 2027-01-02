@@ -117,7 +117,7 @@ func TestLineDeliveryFollowsPackage(t *testing.T) {
 	wantDelivery(t, "applied, its own rule stays", lineOf(t, ctx, st, b), two, nil, store.ConnNewest, store.RuleServer, store.RuleFormats)
 
 	// another package: its defaults for what the line has none of its own for
-	if _, err = st.ChangeUserPackage(ctx, b, plainPkg, nil); err != nil {
+	if _, _, err = st.ChangeUserPackage(ctx, b, plainPkg, nil, 0, nil); err != nil {
 		t.Fatal(err)
 	}
 	wantDelivery(t, "moved", lineOf(t, ctx, st, b), 0, nil, store.ConnNewest, store.RuleServer, store.RuleFormats)

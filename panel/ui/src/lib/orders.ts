@@ -12,8 +12,8 @@ export const deliveryNotes = (note: string) => note.split(',').filter(Boolean).m
 
 type SellerOrder = { kind: string; method: string; status: string; user_id: number | null; invoice_id: string };
 
-/** A renewal whose line was deleted: there is nothing left to deliver it to. */
-export const lineGone = (o: Pick<SellerOrder, 'kind' | 'user_id'>) => o.kind === 'renew' && !o.user_id;
+/** A renewal, or an order of add-ons for a line, whose line was deleted: there is nothing left to deliver it to. */
+export const lineGone = (o: Pick<SellerOrder, 'kind' | 'user_id'>) => (o.kind === 'renew' || o.kind === 'line_addons') && !o.user_id;
 
 /**
  * What the seller can do with an order: confirm a payment by hand (manual ones, also closed ones for a

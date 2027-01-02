@@ -95,7 +95,7 @@ export function PermissionInput<K extends PermissionKey>({ k, value, onChange, g
         <Checkbox checked={all} label={t('admin.all_packages')}
           onChange={(v) => set(v ? [] : packages.slice(0, 1).map((p) => p.id))} />
         {!all && (
-          <MultiSelect options={packages.map((p) => ({ id: p.id, label: p.name }))} value={ids} onChange={(v) => set(v)}
+          <MultiSelect options={packages.map((p) => ({ id: p.id, label: p.addon ? `${p.name} · ${t('admin.addon')}` : p.name }))} value={ids} onChange={(v) => set(v)}
             placeholder={t('admin.rp_pick_packages')} emptyLabel={t('admin.no_results')} removeLabel={t('admin.remove')} />
         )}
       </div>

@@ -32,15 +32,22 @@ type CheckoutRequest struct {
 	AddonID    int    `json:"addon_package_id"`  // live restream: a VOD restream package with it
 	Coupon     string `json:"coupon"`            // line packages
 	UseRewards bool   `json:"use_rewards"`       // pay part from the reward balance
+	// LineAddons (renewals of a line): the add-ons of the line to renew with
+	// it (nil = all it has; those left out end with the old term). Not
+	// AddonID: that is a second, restream line.
+	LineAddons *[]int `json:"line_addon_ids"`
 	// AB: the variants of the storefront's A/B tests the buyer saw ({"<section>": "a"}).
 	AB map[string]string `json:"ab,omitempty"`
+
+	quote bool // the price only (Quote), no order
 }
 
 // PriceItem is a row of the checkout summary; the page words it by type.
 type PriceItem struct {
-	Type  string `json:"type"` // plan | extra | upgrade (a bigger package for the time left) | period_discount | addon | addon_discount | coupon | rewards
+	Type  string `json:"type"`         // plan | extra | upgrade (a bigger package for the time left) | period_discount | addon (a VOD restream line) | addon_discount | line_addon (an add-on of the line) | coupon | rewards
+	ID    int    `json:"id,omitempty"` // line_addon: the add-on
 	Name  string `json:"name,omitempty"`
-	N     int    `json:"n,omitempty"` // months, connections or percent
+	N     int    `json:"n,omitempty"` // months, connections, percent or (line_addon) days
 	Cents int    `json:"cents"`       // negative for discounts
 }
 
@@ -52,6 +59,8 @@ type CheckoutPrice struct {
 	CouponValid bool        `json:"coupon_valid"`
 	Months      int         `json:"months,omitempty"`
 	Days        int         `json:"days,omitempty"`
+	// LineAddons (renewals): the add-ons the line has, renewed or ending.
+	LineAddons []LineAddonPrice `json:"line_addons,omitempty"`
 }
 
 // draft builds the order a checkout makes for a customer (new line) or a line
@@ -286,6 +295,10 @@ func (s *Service) draft(ctx context.Context, c *store.Customer, u *store.User, r
 				return nil, nil, ErrNotOffered
 			}
 		}
+		// last: what the seller's credits leave beside the line decides which it can renew
+		if err := s.renewLineAddons(ctx, o, p, u, f, pkg.ID, store.AddonTermDays(per.Days, per.Months), req.LineAddons, !req.quote); err != nil {
+			return nil, nil, err
+		}
 		o.Description += " – " + u.Username
 	}
 	o.AmountCents = p.Total
@@ -365,6 +378,7 @@ func periodName(months int) string {
 
 // Quote prices a checkout (with the coupon, for line packages).
 func (s *Service) Quote(ctx context.Context, c *store.Customer, u *store.User, req CheckoutRequest) (*CheckoutPrice, error) {
+	req.quote = true
 	o, p, err := s.draft(ctx, c, u, req)
 	if err != nil {
 		return nil, err

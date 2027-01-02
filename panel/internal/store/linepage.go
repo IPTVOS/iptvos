@@ -197,13 +197,15 @@ type LineExtras struct {
 	Email    string
 	VODMode  string
 	Notes    string // the team's
+	Addons   []int  // the add-ons it has now
 }
 
 // LineExtras reads them for the lines ids.
 func (s *Store) LineExtras(ctx context.Context, ids []int64) (map[int64]LineExtras, error) {
 	rows, err := s.pool.Query(ctx, `SELECT u.id, COALESCE(c.email, ''), u.vod_mode, u.admin_notes,
 			ARRAY(SELECT b.bouquet_id::int FROM user_bouquets b WHERE b.user_id = u.id ORDER BY b.bouquet_id),
-			ARRAY(SELECT d.mac FROM stb_devices d WHERE d.user_id = u.id ORDER BY d.id)
+			ARRAY(SELECT d.mac FROM stb_devices d WHERE d.user_id = u.id ORDER BY d.id),
+			ARRAY(SELECT a.addon_id FROM line_addons a WHERE a.user_id = u.id AND (a.ends_at IS NULL OR a.ends_at > now()) ORDER BY a.addon_id)
 		FROM users u LEFT JOIN customers c ON c.id = u.customer_id WHERE u.id = ANY($1)`, ids)
 	if err != nil {
 		return nil, err
@@ -213,7 +215,7 @@ func (s *Store) LineExtras(ctx context.Context, ids []int64) (map[int64]LineExtr
 	for rows.Next() {
 		var id int64
 		var x LineExtras
-		if err := rows.Scan(&id, &x.Email, &x.VODMode, &x.Notes, &x.Bouquets, &x.MACs); err != nil {
+		if err := rows.Scan(&id, &x.Email, &x.VODMode, &x.Notes, &x.Bouquets, &x.MACs, &x.Addons); err != nil {
 			return nil, err
 		}
 		out[id] = x

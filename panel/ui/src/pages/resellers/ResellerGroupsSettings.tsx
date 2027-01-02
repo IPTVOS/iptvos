@@ -3,6 +3,7 @@ import { Pencil, Plus, Trash2, UsersRound } from 'lucide-react';
 import { useI18n } from '../../lib/i18n';
 import { useAuth } from '../../lib/auth';
 import { usePackages } from '../../lib/queries';
+import { useAddons } from '../../lib/addons';
 import type { ResellerGroup } from '../../lib/types';
 import { fromLocalInput, toLocalInput } from '../../lib/statuspage';
 import {
@@ -22,6 +23,7 @@ export function ResellerGroupsSettings() {
   const { canWrite } = useAuth();
   const groups = useResellerGroups();
   const pkgs = usePackages();
+  const addons = useAddons();
   const save = useSaveGroup();
   const del = useDeleteGroup();
   const remove = useDeleteAction();
@@ -31,7 +33,8 @@ export function ResellerGroupsSettings() {
 
   const list = groups.data ?? [];
   const named: Named[] = list.map((g) => ({ id: g.id, name: g.name }));
-  const packages: Named[] = (pkgs.data ?? []).filter((p) => !p.is_trial).map((p) => ({ id: p.id, name: p.name }));
+  const packages: Named[] = [...(pkgs.data ?? []).filter((p) => !p.is_trial).map((p) => ({ id: p.id, name: p.name })),
+    ...(addons.data ?? []).map((a) => ({ id: a.id, name: a.name, addon: true }))]; // add-ons are handed on with the same permission
   const ctx = { groups: named, packages };
 
   const reorder = async (keys: (string | number)[]) => {
