@@ -8,7 +8,8 @@ import { api, ApiError } from '../lib/api';
 import { webLink } from '../lib/weblink';
 import { withVisitTags } from '../lib/track';
 import { useI18n } from '../lib/i18n';
-import { itemLabel, type CheckoutPrice } from './Checkout';
+import { itemLabel, type CheckoutPrice, type LineAddonPrice } from './Checkout';
+import { LineAddonsCard, RenewLineAddons } from './LineAddons';
 import { ManualPayment, PayOptions, type PayChoice } from './PayOptions';
 import { fmtDate, fmtRelative } from '../lib/format';
 import { fmtMoney } from '../lib/money';
@@ -255,6 +256,7 @@ function LineView({ s }: { s: Session }) {
                 {me.renew_url && <CardBody><a href={withVisitTags(me.renew_url)} rel="noopener" className={buttonClass({ variant: 'primary' })}><ExternalLink />{t('account.billed_ext_go')}</a></CardBody>}
               </Card></div>
             )}
+            {me.kind !== 'restream' && <LineAddonsCard base={base} line={me} offer={s.offer} rewards={s.rewards} viewOnly={!!s.viewed_by} />}
             {me.kind === 'restream' && <RestreamIPs base={base} ips={me.allowed_ips ?? []} />}
             <AccessCard base={base} me={me} />
             {me.status === 'active' && <SelfService base={base} me={me} />}
@@ -299,7 +301,7 @@ function OrderReturn({ refId, onDone }: { refId: string; onDone: () => void }) {
     queryKey: ['account-order', refId],
     queryFn: async () => {
       const o = await api<CustomerOrder>('GET', `/api/account/orders/${refId}`);
-      if (o.status === 'paid') qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('account-line') });
+      if (o.status === 'paid') qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('account-line') || q.queryKey[0] === 'account-renew-quote' });
       return o;
     },
     refetchInterval: (q) => (q.state.data && q.state.data.status !== 'pending' ? false : 5000),
@@ -356,6 +358,9 @@ function Renew({ base, line, offer, rewards, viewOnly }: { base: string; line: L
   const [picked, setExtra] = useState<number | null>(null); // extra connections; null: as many as the line has
   const [pay, setPay] = useState<PayChoice>({ method: methods.pay11 ? '11pay' : 'manual', coupon: '' });
   const [useRw, setUseRw] = useState(false);
+  // the line's add-ons: all are renewed with it unless one is unticked (the last answer's list stays while the next is priced)
+  const [dropped, setDropped] = useState<number[]>([]);
+  const [addons, setAddons] = useState<LineAddonPrice[]>([]);
   const renew = useMutation({
     mutationFn: () => api<CustomerOrder>('POST', `${base}/renew`, { ...req, coupon: price?.coupon_valid ? pay.coupon : undefined, method: pay.method }),
     onSuccess: (o) => { const url = webLink(o.checkout_url); if (url) window.location.href = url; else setParams({ order: o.ref }); },
@@ -373,12 +378,15 @@ function Renew({ base, line, offer, rewards, viewOnly }: { base: string; line: L
   const req = cp && {
     package_id: cp.id, use_rewards: useRw || undefined,
     ...(restream ? { months: rsMonths } : { ...(cp.months ? { months: cp.months } : {}), ...(extra > 0 ? { extra_connections: extra } : {}) }),
+    ...(dropped.length > 0 ? { line_addon_ids: addons.filter((a) => a.sold && !dropped.includes(a.id)).map((a) => a.id) } : {}),
   };
   // The server prices the renewal as it will charge it: the period, the difference of a bigger
   // package for the time left, extra connections, coupon and reward balance.
   const quoteOf = (coupon: string) => api<CheckoutPrice>('POST', `${base}/renew?quote=1`, { ...req, coupon: coupon || undefined });
   const quote = useQuery({ queryKey: ['account-renew-quote', base, req, pay.coupon], queryFn: () => quoteOf(pay.coupon), enabled: !!req && !viewOnly, retry: false, gcTime: 0 });
   const price = quote.isFetching ? undefined : quote.data;
+  const listed = quote.data?.line_addons;
+  if (quote.data && !quote.isFetching && JSON.stringify(listed ?? []) !== JSON.stringify(addons)) setAddons(listed ?? []);
   if (packages.isLoading) return <Skeleton className="h-48" />;
   if (packages.isLoadingError) return <Alert tone="danger">{(packages.error as Error).message}</Alert>;
   if (!cp) return null;
@@ -417,6 +425,8 @@ function Renew({ base, line, offer, rewards, viewOnly }: { base: string; line: L
             )}
           </Field>
         )}
+        {!restream && <RenewLineAddons rows={addons.map((a) => ({ ...a, picked: a.sold && !dropped.includes(a.id) }))} currency={currency} disabled={viewOnly}
+          onToggle={(id, on) => setDropped(on ? dropped.filter((x) => x !== id) : [...dropped, id])} />}
         {fewer && cp && <Alert tone="warning">{t('account.renew_fewer', { now: line.max_connections || '∞', n: cp.max_connections + extra })}</Alert>}
         <UseRewards rewards={methods.rewards ? rewards : undefined} currency={currency} value={useRw} onChange={setUseRw} />
         <PayOptions pay11={methods.pay11} manual={methods.manual} coupons={methods.coupons} scope="renew" packageId={cp.id} currency={currency}
