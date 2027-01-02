@@ -127,7 +127,7 @@ export function VodView({ xc, kind, adult, onReport, onRequest }: { xc: XC; kind
   const begun = useMemo(() => (cat === 'all' && !q.trim() ? begunTitles(kind, shown, resume) : []), [cat, q, kind, shown, open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const title = open.at(-1);
-  const pinForTitle = askTitle && <PinDialog xc={xc} pinSet onClose={() => setAskTitle(null)} onUnlock={() => { adult.unlock(); setOpen([...askTitle.from, askTitle.c]); }} />;
+  const pinForTitle = askTitle && <PinDialog xc={xc} pinSet title onClose={() => setAskTitle(null)} onUnlock={() => { adult.unlock(); setOpen([...askTitle.from, askTitle.c]); }} />;
   if (title) {
     return <>
       <Detail key={title.id} xc={xc} kind={kind} card={title} titles={shown} favs={favs} held={held} onOpen={(c) => openTitle(c, open)} onBack={() => setOpen((o) => o.slice(0, -1))}

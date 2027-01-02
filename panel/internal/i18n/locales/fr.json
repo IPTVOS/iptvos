@@ -1965,6 +1965,7 @@
   "ui.pin_repeat": "Répéter le PIN",
   "ui.pin_title": "Saisir le PIN",
   "ui.pin_desc": "Cette catégorie est protégée.",
+  "ui.pin_desc_age": "Ce titre est protégé par la limite d’âge.",
   "ui.pin_create_title": "Choisissez un PIN",
   "ui.pin_create_desc": "Protège les catégories pour adultes sur ce compte. 4 à 8 chiffres.",
   "ui.pin_unlock": "Déverrouiller",

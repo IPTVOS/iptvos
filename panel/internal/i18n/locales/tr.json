@@ -1965,6 +1965,7 @@
   "ui.pin_repeat": "PIN tekrar",
   "ui.pin_title": "PIN girin",
   "ui.pin_desc": "Bu kategori korumalı.",
+  "ui.pin_desc_age": "Bu başlık yaş kilidiyle korunuyor.",
   "ui.pin_create_title": "PIN belirleyin",
   "ui.pin_create_desc": "Bu hesaptaki yetişkin kategorileri korur. 4–8 rakam.",
   "ui.pin_unlock": "Kilidi aç",
