@@ -70,7 +70,7 @@ func TestCardsOverTheLink(t *testing.T) {
 	watch := func(line int64, ch uint64) uplink.ReportSession {
 		return uplink.ReportSession{Line: uint64(line), Channel: ch, Started: now.Add(-time.Hour)}
 	}
-	e := &Engine{servers: map[uint32]Server{}, live: map[uint32]*lbLive{}}
+	e := &Engine{servers: map[uint32]Server{}, live: map[uint32]*lbLive{}, hub: &uplink.Hub{}}
 	e.cardsM = cardMain{svc: svc, seq: 100, pending: map[uint64]cardSent{}}
 	for id, l := range map[uint32]*lbLive{
 		1: {rep: uplink.Report{Cards: &uplink.CardReport{Can: true}, Sessions: []uplink.ReportSession{watch(lines[0], 10), watch(lines[1], 10)}}},
