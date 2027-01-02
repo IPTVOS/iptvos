@@ -277,6 +277,7 @@ func (src Source) learn(ctx context.Context, san *Sanitizer) error {
 		{`SELECT DISTINCT playlist_url FROM vod_files WHERE playlist_url LIKE '%://%'`, []func(string){source}},
 		{`SELECT url FROM epg_sources`, []func(string){source}},
 		{`SELECT url, stream_key_enc FROM engine_channel_pushes`, []func(string){func(v string) { san.AddURL("push", v) }, func(v string) { san.Add("push", open(v)) }}},
+		{`SELECT key_enc, passphrase_enc FROM engine_channel_ingest`, []func(string){func(v string) { san.Add("encoder", open(v)) }, func(v string) { san.Add("encoder", open(v)) }}},
 		{`SELECT device_id, mac, serial FROM stb_devices`, []func(string){func(v string) { san.Add("box", v) }, func(v string) { san.Add("box", v) }, func(v string) { san.Add("box", v) }}},
 		// the panel's own servers and addresses
 		{`SELECT play_url, ssh_host, relay_addr FROM engine_servers`, []func(string){san.AddHost, san.AddHost, san.AddHost}},

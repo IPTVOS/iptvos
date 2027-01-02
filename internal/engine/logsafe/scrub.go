@@ -18,7 +18,7 @@ const MaxLine = 600
 
 // secretName is a name that says its value is access data: a word that holds
 // one of the long ones, or one of the short ones as a word of its own.
-const secretName = `[a-z0-9_.-]*(?:pass(?:word|wd|phrase)?|pwd|secret|token|key|auth(?:orization)?|cookie|signature|credential|private|user(?:_?name)?|login|session|nonce|mac)[a-z0-9_.-]*` +
+const secretName = `[a-z0-9_.-]*(?:pass(?:word|wd|phrase)?|pwd|secret|token|key|auth(?:orization)?|cookie|signature|credential|private|user(?:_?name)?|login|session|nonce|mac|streamid|playpath)[a-z0-9_.-]*` +
 	`|(?:[a-z0-9_.-]*[_.-])?(?:pw|pin|otp|sid|sig|sn|csrf|jwt)(?:[_.-][a-z0-9_.-]*)?`
 
 var (

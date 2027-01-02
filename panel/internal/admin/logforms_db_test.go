@@ -122,7 +122,7 @@ func TestNoAccessDataInLogsAndBundle(t *testing.T) {
 		t.Fatalf("only %d paths found in the source: %v", len(paths), paths)
 	}
 	paths = append(paths, "/s/zqTokn/c/", "/s/zqTokn/portal.php", "/s/zqTokn/server/load.php", // read by hand, not by the mux
-		"/timeshift/zqUzer/zqPazz/60/2026-01-01:10-00/12.ts", "/zqPazz/zqUzer/123456.m3u8", "/live/zqPazz")
+		"/timeshift/zqUzer/zqPazz/60/2026-01-01:10-00/12.ts", "/zqPazz/zqUzer/123456.m3u8", "/live/zqPazz", "?streamid=zqTokn&passphrase=zqPazz&latency=200000") // an encoder's address
 	var lines []logring.Line
 	note := func(log func(*slog.Logger)) {
 		ring := logring.New(4)
@@ -143,7 +143,7 @@ func TestNoAccessDataInLogsAndBundle(t *testing.T) {
 
 	// what the panel's tables know, in prose no rule can read
 	known := map[string]string{"portal token": "Zqportal71Token", "line": "zqline name", "line pw": "zq&line;pw 9", "src user": "zqsrcuser5", "src pw": "zqsrcpw6", "src host": "zqfeed.example",
-		"backup user": "zqbakuser5", "backup pw": "zqbakpw6", "film pw": "zqfilmpw7", "guide pw": "zqguidepw8", "own host": "zqpanelhost.example", "admin path": "zq-door-77"}
+		"backup user": "zqbakuser5", "backup pw": "zqbakpw6", "film pw": "zqfilmpw7", "guide pw": "zqguidepw8", "encoder key": "zqenckey3", "encoder pw": "zqencpass4", "own host": "zqpanelhost.example", "admin path": "zq-door-77"}
 	box := h.secretBox
 	sfx := words.Digits(6)
 	exec := func(q string, args ...any) {
@@ -165,6 +165,7 @@ func TestNoAccessDataInLogsAndBundle(t *testing.T) {
 	exec(`INSERT INTO streams (name, stream_slug, source_url) VALUES ('Zq', 'zqforms', $1)`, "http://"+known["src host"]+":8080/live/"+known["src user"]+"/"+known["src pw"]+"/5.ts")
 	exec(`INSERT INTO stream_sources (stream_id, source_url, sort_order) SELECT id, $1, 1 FROM streams WHERE stream_slug = 'zqforms'`,
 		"http://"+known["src host"]+"/"+known["backup user"]+"/"+known["backup pw"]+"/6.ts")
+	exec(`INSERT INTO engine_channel_ingest (stream_id, key_enc, passphrase_enc) SELECT id, $1, $2 FROM streams WHERE stream_slug = 'zqforms'`, box.Seal(known["encoder key"]), box.Seal(known["encoder pw"]))
 	exec(`INSERT INTO epg_sources (name, url) VALUES ('zqforms', $1)`, "http://"+known["src host"]+"/xmltv.php?username=g&password="+known["guide pw"])
 	exec(`INSERT INTO settings (key, value) VALUES ('panel_url', $1), ('admin_path', $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, "https://"+known["own host"], known["admin path"])
 	delete(known, "film pw") // needs a title; the same step as the backup sources
