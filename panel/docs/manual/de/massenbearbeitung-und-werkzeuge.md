@@ -362,7 +362,7 @@ Die Karte zeigt, was ein Lauf tun würde:
 | **Filme und Serien mit mehr als einem Titel** | Wie viele Filme und Serien es in mehreren Titeln gibt. |
 | **Deren Titel** | Die Titel davon. |
 | **Titel, die ein Lauf gruppieren würde** | Was noch zu tun ist. Bei 0 ist **Ausführen** gesperrt. |
-| **Filme und Serien mit derselben Sprache doppelt** | Meist Kopien in anderer Qualität. „Eine Line bekommt die Hauptversion, sonst die schärfere.“ |
+| **Filme und Serien mit derselben Sprache doppelt** | „Zwei Titel derselben Sprache sind meist Kopien in anderer Qualität oder Schnittfassung. Apps, die einen Film einmal listen, zeigen eine davon: die Hauptversion, sonst die ältere. Um beide zu listen, nutze bei einer davon Trennen.“ |
 | **Davon Titel mit unbekannter Sprache** | Weder der Titel noch seine Kategorie noch seine Datei nennt eine Sprache. Eine solche Version wird nach Sprache nur über ihre Bibliothek gewählt. |
 | **Titel ohne TMDB-ID (bleiben allein)** | Sie werden nicht gruppiert. Ordne sie mit **Zuordnung korrigieren…** zu oder nutze **Gleicher Titel wie…** auf der Seite des Titels. |
 
@@ -378,9 +378,11 @@ dieser Lauf gruppiert hat, werden wieder einzeln gelistet. Was seitdem von Hand
 entschieden wurde, bleibt. Erst ein neuer Lauf gruppiert die Titel wieder.“
 Titel, die schon vor dem Lauf Versionen waren, bleiben Versionen.
 
-Das Gruppieren allein ändert in den Apps nichts. Die Player listen einen Film
+Das Gruppieren allein ändert nichts, was ein Zuschauer sieht: Listen, IDs,
+Positionen und Verbindungen bleiben, wie sie sind. Die Player listen einen Film
 erst dann einmal, wenn **Einstellungen › Allgemein › Titel in mehreren
-Sprachen** oder die Line **Einmal pro Titel** sagt.
+Sprachen** oder die Line **Einmal pro Titel** sagt; was sich dann ändert, steht
+im Kapitel [Bibliothek](./bibliothek.md), Abschnitt 5.5.
 
 Jeder Lauf steht im Protokoll, mit Werkzeug, Anzahl und wer es ausgeführt hat.
 

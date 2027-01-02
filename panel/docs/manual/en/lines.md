@@ -20,7 +20,7 @@ In the menu you find everything under **Customers & sales › Lines**.
 | **Line** | A customer account with username and password. Works in every app that supports M3U or Xtream Codes. |
 | **Test line** | A line from a trial package, with a short runtime. Player apps show it as a trial account. |
 | **MAG line** | A line for exactly one MAG box (or a Smart STB device). Instead of username and password, the MAC address counts. Emulators and apps: [Settings › Emulators and older boxes](./settings.md). |
-| **Connection** | One stream playing at the same time. **Max connections** limits how many streams a line plays at once. Changing channels is not a second stream: with 1 connection the new channel ends the last one at once, also when a second device in the same home opens it. Changing the language of a movie is not a second stream either. |
+| **Connection** | One stream playing at the same time. **Max connections** limits how many streams a line plays at once. Changing channels is not a second stream: with 1 connection the new channel ends the last one at once, also when a second device in the same home opens it. Another language of a movie counts like the next movie (chapter [Library](./library.md), section 5.5). |
 | **Package** | The template for new lines: duration, connections, bouquets, price (see the chapter [Packages](./packages.md)). |
 
 ---

@@ -353,7 +353,7 @@ The card shows what a run would do:
 | **Films and series with more than one title** | How many movies and series are there in several titles. |
 | **Their titles** | The titles of those. |
 | **Titles a run would group** | What is still to do. At 0 **Run** is locked. |
-| **Films and series with the same language twice** | Usually copies in another quality. "A line gets the main version, else the sharper one." |
+| **Films and series with the same language twice** | "Two titles of one language are usually copies in another quality or cut. Apps that list a film once show one of them: the main version, else the older one. To list both, use Separate on one of them." |
 | **Of their titles, language unknown** | Neither the title, its category nor its file names a language. Such a version is chosen by language only through its library. |
 | **Titles without a TMDB id (stay alone)** | They are not grouped. Match them with **Fix match…** or use **Same title as…** on the title's page. |
 
@@ -368,9 +368,11 @@ are listed on their own again. What was decided by hand since stays. The titles
 are grouped again only by a new run." Titles that were versions before the run
 stay versions.
 
-Grouping alone changes nothing in the apps. The players list a movie once only
-when **Settings › General › A title in several languages** or the line says
-**One per title**.
+Grouping alone changes nothing a viewer sees: lists, ids, watch positions and
+connections stay as they are. The players list a movie once only when
+**Settings › General › A title in several languages** or the line says **One
+per title**; what changes then is described in chapter
+[Library](./library.md), section 5.5.
 
 Every run is written to the log, with the tool, the number and who ran it.
 

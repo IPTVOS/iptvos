@@ -567,8 +567,9 @@ dahin. Dasselbe gilt für Titel und Handlung einer Folge.
 **Versionen.** Die Karte **Versionen** listet die anderen Titel, die derselbe
 Film oder dieselbe Serie sind, jeweils mit Bibliothek, Sprache und Qualität
 (Abschnitt 5.5). **Gleicher Titel wie…** macht diesen Titel zu einer Version
-eines anderen, den du suchst, **Trennen** nimmt ihn wieder heraus, und **Zur
-Hauptversion machen** im Menü einer Version bestimmt die, die eine Line
+eines anderen, den du suchst, **Trennen** nimmt ihn wieder heraus,
+**Automatisch gruppieren** nimmt zurück, was du von Hand entschieden hast, und
+**Zur Hauptversion machen** im Menü einer Version bestimmt die, die eine Line
 bekommt, wenn nichts sagt, welche Sprache sie möchte.
 
 **Details von Hand.** Für eigene Aufnahmen, Sport oder Titel, die TMDB nicht
@@ -678,8 +679,16 @@ jeder Favorit, der vorher ging, geht weiter.
   Film** (Kapitel [Massenbearbeitung & Werkzeuge](./massenbearbeitung-und-werkzeuge.md),
   Abschnitt 9).
 - **Von Hand** auf der Karte **Versionen** eines Titels: **Gleicher Titel wie…**
-  und **Trennen**. Was du von Hand entscheidest, bleibt: Kein späteres Holen und
-  kein Lauf des Werkzeugs ändert es.
+  und **Trennen**. Was du von Hand entscheidest, bleibt: Kein späteres Holen,
+  kein **Zuordnung korrigieren…** und kein Lauf des Werkzeugs ändert es. Nur
+  **Automatisch gruppieren** auf derselben Karte nimmt es zurück: „Was für
+  diesen Titel von Hand entschieden wurde, wird zurückgenommen. Er gehört zu
+  den anderen Titeln mit seiner TMDB-ID; ohne TMDB-ID steht er allein.“
+
+Dass Titel Versionen werden, ändert nichts, was ein Zuschauer sieht. Solange
+die Einstellung unten **Jede Sprache** ist, bleiben Listen, IDs, Positionen und
+Verbindungen, wie sie waren; nur die Details eines Titels nennen auch seine
+Versionen, und Apps, die sie nicht kennen, übergehen das.
 
 **Nach Sprache trennen…** lässt die neuen Titel Versionen desselben Films
 bleiben. Legt das Panel eine zweite Kopie eines Titels mit der ersten zusammen,
@@ -697,38 +706,76 @@ alle Lines; eine Line kann ihre eigene Einstellung haben (Kapitel
 | **Einmal pro Titel** | „Player listen einen Film oder eine Serie einmal, in der Sprache der Line. Die anderen Sprachen bleiben abspielbar und werden von Playern, die sie anzeigen, als Versionen angeboten.“ |
 
 Mit **Einmal pro Titel** listen die Apps, die Playlist und das Portal einer Box
-jeden Film und jede Serie einmal, unter der ID der Version, die für die Line
-gewählt wurde. Die anderen Versionen stehen nicht in der Liste, spielen aber
-weiter, alte Favoriten gehen also weiter. Eine Serie zeigt die Folgen der
-gewählten Version; eine Folge, die nur eine andere Version hat, steht an ihrem
-Platz in der Staffel und spielt in der Sprache jener Version.
+jeden Film und jede Serie einmal, unter der ID einer Version. Die anderen
+Versionen stehen nicht in der Liste, spielen aber weiter und liefern weiter
+ihre Details. Eine Serie zeigt die Folgen der gelisteten Version; eine Folge
+oder Staffel, die nur eine andere Version hat, steht an ihrem Platz und spielt
+in der Sprache jener Version.
 
-**Welche Version eine Line bekommt**, der erste Treffer gilt:
+**Unter welcher ID ein Film gelistet wird**, der erste Treffer gilt:
 
-1. die Version, die der Zuschauer zuletzt gesehen hat,
-2. die **Inhaltssprache** der Line,
-3. die **Inhaltssprache** ihrer Bouquets, in der Reihenfolge der Bouquets,
-4. die Sprache des Players oder Geräts, wenn es sie nennt,
-5. die Sprache der Kategorie, aus der der Titel geöffnet wurde,
-6. die **Hauptversion**, und wenn die Line sie nicht sehen darf, die älteste
+1. die **Inhaltssprache** der Line,
+2. die **Inhaltssprache** ihrer Bouquets, in der Reihenfolge der Bouquets,
+3. die **Hauptversion**, und wenn die Line sie nicht sehen darf, die älteste
    Version, die sie sehen darf.
 
-Zwei Versionen derselben Sprache sind meist Kopien in anderer Qualität: Die Line
-bekommt die Hauptversion, sonst die schärfere. Eine Datei mit mehreren Tonspuren
-zählt für jede ihrer Sprachen. Das Panel liest die Sprachen der Ton- und
-Untertitelspuren aus den Dateien, die es geprüft hat; für die Dateien, die du
-schon hast, läuft das nach dem Update im Hintergrund.
+Was ein Zuschauer ansieht und die Sprache eines Geräts ändern diese ID nicht,
+und eine später importierte Version nimmt nie den Platz einer ein, die ebenso
+gut passt. Die ID bleibt, bis du eines der drei für die Line änderst oder die
+Line die Version verliert.
+
+**Favoriten und die Einstellung.** Jede ID spielt und antwortet weiter, in
+beiden Einstellungen. Ändern kann sich die Liste: Stellst du eine Line auf
+**Einmal pro Titel** oder änderst ihre Inhaltssprache, die ihrer Bouquets oder
+die Hauptversion, kann ein Film unter einer anderen ID gelistet sein als
+vorher. Ein Favorit, den eine App unter der alten ID gespeichert hat, spielt
+weiter. Eine App, die nur Favoriten zeigt, die sie in ihrer Liste findet, kann
+ihn aus den Favoriten verlieren, bis der Zuschauer den Film wieder hinzufügt.
+Zurück auf **Jede Sprache** ist jede ID wieder gelistet.
+
+**Versionen zur Auswahl.** Apps, die Versionen kennen, zeigen jede Version, die
+eine Line sehen darf, mit Sprache, Qualität und Untertiteln und öffnen eine
+davon zuerst, der erste Treffer gilt: die Version, die der Zuschauer zuletzt
+gesehen hat, die Inhaltssprache der Line, die ihrer Bouquets, die Sprache des
+Players oder Geräts, wenn es sie nennt, die Sprache der Kategorie, aus der der
+Titel geöffnet wurde, die Hauptversion.
+
+**Dieselbe Sprache doppelt.** Zwei Versionen in einer Sprache sind meist
+derselbe Film in anderer Qualität (1080p und 4K) oder einer anderen
+Schnittfassung. Apps, die Versionen kennen, bieten beide an, unterscheidbar an
+Qualität und Name. Alle anderen Apps zeigen mit **Einmal pro Titel** eine
+davon: die Hauptversion, sonst die ältere. Damit jede App beide listet, nutze
+bei einer davon **Trennen**: Sie ist wieder ein eigener Film. **Details
+bearbeiten…** gibt ihr einen Namen, an dem man sie erkennt.
+
+Eine Datei mit mehreren Tonspuren zählt für jede ihrer Sprachen. Das Panel
+liest die Sprachen der Ton- und Untertitelspuren aus den Dateien, die es
+geprüft hat; für die Dateien, die du schon hast, läuft das nach dem Update im
+Hintergrund.
 
 **Rechte.** Eine Line sieht, bekommt angeboten und bekommt als Standard nur die
 Versionen, die ihre Bouquets enthalten; die Regeln für Erwachseneninhalte gelten
 für jede Version. Eine Line nur mit der englischen Bibliothek sieht die deutsche
 Version nie, auch nicht als Auswahl.
 
-**Ansehen.** Eine Position gilt für den Film, nicht für eine Sprache: Wer in
-einer anderen Version weiterschaut, bekommt die neueste Position angeboten, und
-**Weiterschauen** zeigt den Film einmal. Die Sprache beim Ansehen zu wechseln
-ist keine zweite Verbindung. Zwei Zuschauer einer Line, die denselben Film
-gleichzeitig sehen, zählen als zwei, in derselben Sprache oder nicht.
+**Ansehen.** Mit **Jede Sprache** hat jede Version ihre eigene Position, wie
+bisher, und aus **Weiterschauen** entfernen entfernt diese eine. Mit **Einmal
+pro Titel** gilt eine Position für den Film, nicht für eine Sprache: Wer in
+einer anderen Version weiterschaut, bekommt die neueste Position angeboten,
+**Weiterschauen** zeigt den Film einmal, und entfernen entfernt den Film. Die
+Einstellung umzustellen löscht keine Position; beide lesen, was gespeichert
+ist.
+
+**Verbindungen.** Eine andere Sprache ist ein anderer Titel; wer die Sprache
+wechselt, wird also behandelt wie jemand, der den nächsten Film startet. Sind
+alle Verbindungen einer Line belegt, nimmt die neue Version den Platz dessen
+ein, was dieselbe Adresse vorher gespielt hat. Hat die Line noch Platz, kann
+die verlassene Version noch kurze Zeit als Verbindung zählen, bis das Panel
+sieht, dass niemand sie liest; mit **Einmal pro Titel** beendet es diese
+Version wenige Sekunden nach dem Wechsel, wo es den Film selbst durchreicht.
+Nichts, was jemand ansieht, wird dafür beendet: Zwei Zuschauer einer Line, die
+denselben Film gleichzeitig sehen, zählen als zwei, in derselben Sprache oder
+nicht.
 
 ---
 
