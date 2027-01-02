@@ -1,6 +1,6 @@
 import { useCallback, type ReactNode } from 'react';
 import {
-  Activity, ArrowUpDown, Boxes, Briefcase, Cable, CalendarClock, CalendarPlus, ChartLine, Clapperboard, Coins, Store, Contact, Flag, FolderTree, HardDrive, History, Inbox,
+  Activity, ArrowUpDown, BellRing, Boxes, Captions, Briefcase, Cable, CalendarClock, CalendarPlus, ChartLine, Clapperboard, Coins, Store, Contact, Flag, FolderTree, HardDrive, History, Inbox,
   ArrowRightLeft, BarChart3, DatabaseBackup, PackageCheck, Puzzle, Eye, LayoutTemplate, FileBarChart, LayoutDashboard, Layers, Megaphone, Library, LifeBuoy, MonitorPlay, Package, Receipt, Server, Settings, ShieldX, ShoppingBag, Siren, Sparkles, Truck, Tv, UserCog, Users, Wrench } from 'lucide-react';
 import type { Accent } from '../ui';
 import { useAuth } from '../../lib/auth';
@@ -18,8 +18,8 @@ export interface NavEntry {
   also?: string[];
   // owner: the owner only; admin: an admin or the owner; subs: a reseller account with a tier below it;
   // buyer: a reseller account (buys its credits from the account above it or the operator);
-  // leaf: a reseller account without a tier below it (sub reseller).
-  only?: 'owner' | 'admin' | 'subs' | 'buyer' | 'leaf';
+  // leaf: a reseller account without a tier below it (sub reseller); cards: a reseller that may write its own reminder.
+  only?: 'owner' | 'admin' | 'subs' | 'buyer' | 'leaf' | 'cards';
   /**
    * A group: one menu entry for related pages; the page shows tabs to switch
    * between them (AppShell). `to` is the first page.
@@ -82,6 +82,8 @@ export const staffNav: NavSection[] = [
           { to: '/reseller-reports', icon: <FileBarChart />, label: 'admin.nav_reseller_reports' },
         ],
       },
+      // announcements and the renewal reminder over the picture
+      { to: '/cards', icon: <Captions />, label: 'admin.nav_cards' },
       { to: '/mass-edit', icon: <Layers />, label: 'admin.nav_mass_edit' },
     ],
   },
@@ -161,6 +163,8 @@ export const resellerNav: NavSection[] = [
       { to: '/tickets', icon: <LifeBuoy />, label: 'admin.nav_tickets', count: 'tickets' },
       { to: '/requests', icon: <Inbox />, label: 'admin.nav_requests' },
       { to: '/reports', icon: <Flag />, label: 'admin.nav_reports' },
+      // the renewal reminder its lines see on the screen, in its own words (the right "cards")
+      { to: '/cards', icon: <BellRing />, label: 'admin.osm_own_title', only: 'cards' },
     ],
   },
   {
@@ -176,7 +180,7 @@ resellerNav.splice(resellerNav.length - 1, 0, ...moduleResellerNavSections());
 /** Entries this account may see: role (`only`) and staff rights. */
 export function useVisible() {
   const { admin, canSee, hasSubs } = useAuth();
-  return useCallback((e: NavEntry) => (!e.only || (e.only === 'owner' ? admin?.role === 'owner' : e.only === 'admin' ? admin?.role === 'owner' || admin?.role === 'admin' : e.only === 'subs' ? hasSubs : e.only === 'leaf' ? isResellerRole(admin?.role) && !hasSubs : isResellerRole(admin?.role)))
+  return useCallback((e: NavEntry) => (!e.only || (e.only === 'owner' ? admin?.role === 'owner' : e.only === 'admin' ? admin?.role === 'owner' || admin?.role === 'admin' : e.only === 'subs' ? hasSubs : e.only === 'cards' ? !!admin?.reseller_permissions?.cards : e.only === 'leaf' ? isResellerRole(admin?.role) && !hasSubs : isResellerRole(admin?.role)))
     && (e.children ? true : canSee(e.to)), [admin, canSee, hasSubs]);
 }
 

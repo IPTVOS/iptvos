@@ -10,7 +10,7 @@ export type Area = (typeof AREAS)[number];
 
 const routeArea: Record<string, Area | 'monitor' | 'self'> = {
   '': 'monitor', statistics: 'monitor', 'whats-new': 'monitor',
-  lines: 'lines', packages: 'lines', customers: 'lines', restream: 'lines', newsletter: 'lines',
+  lines: 'lines', packages: 'lines', customers: 'lines', restream: 'lines', newsletter: 'lines', cards: 'lines',
   channels: 'channels', 'vod-streams': 'channels', import: 'channels', providers: 'channels', epg: 'channels', categories: 'channels', bouquets: 'channels', order: 'channels',
   adult: 'vod', vod: 'vod', movies: 'vod', series: 'vod', libraries: 'vod', playout: 'vod',
   requests: 'support', reports: 'support', tickets: 'support',

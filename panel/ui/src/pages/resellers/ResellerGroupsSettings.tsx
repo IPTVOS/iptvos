@@ -156,6 +156,7 @@ function GroupDialog({ group, nextSort, groups, packages, onClose }: { group: Re
         {row('delete_lines')}
         {row('see_passwords')}
         {row('edit_restrictions')}
+        {row('cards')}
         {row('require_2fa')}
       </div>
       <div className="space-y-4 border-t border-border pt-4">

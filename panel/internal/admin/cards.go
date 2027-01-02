@@ -16,14 +16,15 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
-// Cards over the picture (Manage › Cards): announcements and the renewal
+// Cards over the picture (Manage › On-screen messages): announcements and the renewal
 // reminder that viewers see for a few seconds on top of a live channel.
 //
-//	GET    /api/admin/cards            {cards, settings, off, reminder: {viewers, shows}, servers: {can, cannot}}
+//	GET    /api/admin/cards            {cards, settings, off, reminder: {viewers, shows}, servers: {can, cannot}, names}
 //	POST   /api/admin/cards            an announcement
 //	PUT    /api/admin/cards/{id}
 //	DELETE /api/admin/cards/{id}
 //	PUT    /api/admin/cards/settings   {settings, off: {lines: [username], packages: [id], resellers: [id]}}
+//	GET    /api/admin/cards/channels   ?q= live channels by name, for an audience
 //	GET    /api/admin/cards/preview    ?text=&address=&position= → a picture (PNG) of a channel with the card
 //	POST   /api/admin/cards/show       {card (0: the reminder), line: username}: the line sees it at its next chance
 //	GET    /api/admin/cards/own        a reseller's own reminder text and address {allowed, texts, url}
@@ -48,6 +49,7 @@ func (h *Handler) registerCards(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/admin/cards/{id}", admin(h.saveCard))
 	mux.HandleFunc("DELETE /api/admin/cards/{id}", admin(h.deleteCard))
 	mux.HandleFunc("PUT /api/admin/cards/settings", admin(h.saveCardSettings))
+	mux.HandleFunc("GET /api/admin/cards/channels", staff(h.cardChannels))
 	mux.HandleFunc("GET /api/admin/cards/preview", h.guard.ProtectAny(h.previewCard))
 	mux.HandleFunc("POST /api/admin/cards/show", admin(h.showCard))
 	mux.HandleFunc("GET /api/admin/cards/own", h.guard.ProtectAny(h.ownCardReminder))
@@ -55,14 +57,9 @@ func (h *Handler) registerCards(mux *http.ServeMux) {
 }
 
 type cardOffView struct {
-	Lines     []cardOffLine `json:"lines"`
+	Lines     []store.Named `json:"lines"`
 	Packages  []int64       `json:"packages"`
 	Resellers []int64       `json:"resellers"`
-}
-
-type cardOffLine struct {
-	ID       int64  `json:"id"`
-	Username string `json:"username"`
 }
 
 type cardsView struct {
@@ -78,6 +75,12 @@ type cardsView struct {
 		Cannot int `json:"cannot"`
 	} `json:"servers"`
 	Max int `json:"max"` // announcements at most
+	// Names for the pickers: every server and reseller, and the channels the announcements name.
+	Names struct {
+		Servers   []store.Named `json:"servers"`
+		Resellers []store.Named `json:"resellers"`
+		Channels  []store.Named `json:"channels"`
+	} `json:"names"`
 }
 
 func (h *Handler) cardsView(ctx context.Context) (*cardsView, error) {
@@ -93,16 +96,27 @@ func (h *Handler) cardsView(ctx context.Context) (*cardsView, error) {
 	if err != nil {
 		return nil, err
 	}
-	v.Off = cardOffView{Lines: []cardOffLine{}, Packages: off.Packages, Resellers: off.Resellers}
-	names, err := h.st.LineNames(ctx, off.Lines)
-	if err != nil {
+	v.Off = cardOffView{Packages: off.Packages, Resellers: off.Resellers}
+	if v.Off.Lines, err = h.st.LineNames(ctx, off.Lines); err != nil {
 		return nil, err
 	}
-	for _, id := range off.Lines {
-		if n, ok := names[id]; ok {
-			v.Off.Lines = append(v.Off.Lines, cardOffLine{id, n})
+	if v.Names.Resellers, err = h.st.CardResellers(ctx); err != nil {
+		return nil, err
+	}
+	channels := []int64{}
+	for _, c := range v.Cards {
+		channels = append(channels, c.Audience.Channels...)
+	}
+	if v.Names.Channels, err = h.st.CardChannels(ctx, "", channels); err != nil {
+		return nil, err
+	}
+	v.Names.Servers = []store.Named{}
+	for id, name := range h.fpServerNames(ctx) {
+		if n, err := strconv.ParseInt(id, 10, 64); err == nil {
+			v.Names.Servers = append(v.Names.Servers, store.Named{ID: n, Name: name})
 		}
 	}
+	slices.SortFunc(v.Names.Servers, func(a, b store.Named) int { return strings.Compare(a.Name, b.Name) })
 	if v.Reminder.Viewers, v.Reminder.Shows, err = h.st.CardCount(ctx, cards.ReminderCard); err != nil {
 		return nil, err
 	}
@@ -124,6 +138,15 @@ func (h *Handler) listCards(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, v)
+}
+
+func (h *Handler) cardChannels(w http.ResponseWriter, r *http.Request) {
+	list, err := h.st.CardChannels(r.Context(), strings.TrimSpace(r.URL.Query().Get("q")), nil)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, list)
 }
 
 // cardTexts checks the texts of a card: known languages, plain text of a

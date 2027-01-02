@@ -258,6 +258,8 @@ export interface ResellerPermissions {
   require_2fa: boolean;
   see_passwords: boolean;
   edit_restrictions: boolean;
+  /** Its own text and address in the renewal reminder on the screen. */
+  cards: boolean;
   /** The balance a test line needs (0 = none). */
   trial_min_credits: number;
   /** What creating a sub-reseller costs the account (0 = nothing). */

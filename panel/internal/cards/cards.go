@@ -496,9 +496,9 @@ func (s *Service) reminderItem(l *store.CardLine, days int) *item {
 	text := s.pick(texts, l.Lang)
 	if text == "" {
 		lang := s.language(l.Lang)
-		key := "cards.reminder_days"
+		key := "admin.osm_reminder_days"
 		if days == 1 {
-			key = "cards.reminder_day"
+			key = "admin.osm_reminder_day"
 		}
 		text = s.tr.T(lang, key, "days", strconv.Itoa(days))
 	}

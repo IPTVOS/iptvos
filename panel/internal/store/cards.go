@@ -349,24 +349,45 @@ func (s *Store) SetCardOwnReminder(ctx context.Context, admin int64, o CardOwnRe
 	return err
 }
 
-// LineNames returns the usernames of the lines ids (missing: gone).
-func (s *Store) LineNames(ctx context.Context, ids []int64) (map[int64]string, error) {
-	out := map[int64]string{}
-	if len(ids) == 0 {
-		return out, nil
-	}
-	rows, err := s.pool.Query(ctx, `SELECT id, username FROM users WHERE id = ANY($1)`, ids)
+// Named is an id with its name, for the page's pickers.
+type Named struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+func (s *Store) cardNamed(ctx context.Context, sql string, args ...any) ([]Named, error) {
+	rows, err := s.pool.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	out := []Named{}
 	for rows.Next() {
-		var id int64
-		var name string
-		if err := rows.Scan(&id, &name); err != nil {
+		var n Named
+		if err := rows.Scan(&n.ID, &n.Name); err != nil {
 			return nil, err
 		}
-		out[id] = name
+		out = append(out, n)
 	}
 	return out, rows.Err()
+}
+
+// LineNames returns the usernames of the lines ids (missing: gone).
+func (s *Store) LineNames(ctx context.Context, ids []int64) ([]Named, error) {
+	return s.cardNamed(ctx, `SELECT id, username FROM users WHERE id = ANY($1) ORDER BY username`, ids)
+}
+
+// CardResellers are the accounts that sell lines.
+func (s *Store) CardResellers(ctx context.Context) ([]Named, error) {
+	return s.cardNamed(ctx, `SELECT id, username FROM admins WHERE role IN ('reseller', 'sub_reseller') ORDER BY username`)
+}
+
+// CardChannels returns the live channels of a name (q, 30 at most) or the
+// ones with the ids.
+func (s *Store) CardChannels(ctx context.Context, q string, ids []int64) ([]Named, error) {
+	if ids != nil {
+		return s.cardNamed(ctx, `SELECT id, name FROM streams WHERE id = ANY($1) ORDER BY name, id`, ids)
+	}
+	return s.cardNamed(ctx, `SELECT id, name FROM streams WHERE stream_type = 'live' AND ($1 = '' OR position(lower($1) in lower(name)) > 0)
+		ORDER BY position(lower($1) in lower(name)), name, id LIMIT 30`, q)
 }
