@@ -169,12 +169,13 @@ führt, wo du ihn einrichtest:
 | **E-Mail-Versand** | **E-Mail** (Abschnitt 8) |
 | **Ticket-Postfach** | **E-Mail**, Kapitel [Tickets & Problemmeldungen](./tickets-und-meldungen.md) |
 | **TMDB** | direkt auf der Karte (unten) |
+| **OpenSubtitles** | direkt auf der Karte (unten) |
 | **Cloudflare** | **Domains** (Abschnitt 5.2) |
 | **proxycheck.io** | **Sicherheit › Schutz**, Kapitel [Sicherheit](./sicherheit.md) |
 | **11Pay-Zahlungen (Beta)** | **Shop**, Kapitel [Shop, Zahlungen & Newsletter](./shop-und-zahlungen.md) |
 | **Benachrichtigungskanäle** | **Benachrichtigungen** (Abschnitt 9) |
 
-Bei E-Mail, TMDB, Cloudflare und proxycheck.io steht auf der Karte auch, wann der
+Bei E-Mail, TMDB, OpenSubtitles, Cloudflare und proxycheck.io steht auf der Karte auch, wann der
 Dienst zuletzt funktioniert hat oder, wenn der letzte Aufruf fehlschlug, der Fehler
 und seit wann. Bei Cloudflare nennt sie, was dem Token fehlt, zum Beispiel die
 Berechtigung Zone › DNS › Edit; bei E-Mail, ob der Server nicht erreichbar ist,
@@ -208,6 +209,86 @@ klick **Regel hinzufügen**. Ein Name, in dem kein Titel steht, wird abgelehnt.
 Eine Regel wirkt, wenn ein neuer Titel zugeordnet wird; bereits zugeordnete
 Titel bleiben, wie sie sind.
 
+**OpenSubtitles** liefert Untertitel für Filme und Episoden (Kapitel
+[Bibliothek](./bibliothek.md), Abschnitt 5.2). Das Panel benutzt dein eigenes
+Konto bei opensubtitles.com; ohne eines bleibt die Karte **Nicht konfiguriert**
+und der Dienst wird nie angefragt.
+
+So bekommst du Schlüssel und Konto:
+
+1. Leg bei opensubtitles.com ein Konto an und bestätige seine E-Mail-Adresse.
+2. Öffne dort angemeldet im Profilmenü **API consumers** und leg einen Consumer
+   an. Er zeigt einen API-Schlüssel.
+3. Klick im Panel auf der Karte **Einrichten** und trag den **API-Schlüssel**,
+   den **Benutzername** und das **Passwort** dieses Kontos ein. **Speichern**
+   meldet sich einmal an, um sie zu prüfen.
+
+Schlüssel und Passwort werden verschlüsselt gespeichert und nie wieder
+angezeigt; um eines zu ersetzen, füll nur dieses Feld aus. **Testen** liest,
+was das Konto laden darf, mit der Anmeldung, die das Panel hat; neu meldet es
+sich nur an, wenn der Dienst diese nicht mehr annimmt. **Entfernen** im Fenster
+vergisst Schlüssel und Konto; vorhandene Untertitel bleiben.
+
+Die Karte zeigt das **Konto**, unter **Downloads**, wie viele der Downloads des
+Kontos in 24 Stunden übrig sind und wann es wieder voll ist, die **Gewünschte
+Sprachen** und was das Panel **Von selbst** holt. Wie viele Downloads ein Konto
+hat, legt OpenSubtitles fest (ein kostenloses Konto hat wenige, ein VIP-Konto
+viele); das Panel liest die Zahl aus dem Konto und geht nie darüber. Suchen
+kostet keinen Download. Jeder Untertitel wird einmal geladen und auf deinem
+Server gespeichert; Zuschauer lösen nie einen Download aus.
+
+Ein Fehler verbraucht die Downloads des Kontos nie:
+
+- **Jede Datei wird einmal angefragt.** OpenSubtitles zählt einen Download,
+  wenn es den Download-Link herausgibt, nicht wenn die Datei ankommt. Kommt die
+  Datei dann nicht, behält das Panel den Link (er gilt drei Stunden) und liest
+  denselben Link erneut, nach 10 Minuten und dann in wachsenden Abständen; das
+  kostet nichts. Von selbst fragt es dieselbe Datei nie ein zweites Mal an; das
+  tut nur **Nehmen** auf der Seite des Titels.
+- **Drei Fehler in Folge halten es an.** Was immer der Fehler ist (Dateien, die
+  nicht ankommen, Dateien, die keine Untertitel sind, Fehler des Dienstes): Nach
+  drei in Folge holt das Panel sechs Stunden lang nichts von selbst, und die
+  Karte sagt es: „Das Holen von selbst ist nach mehreren Fehlern in Folge bis …
+  angehalten: …“. Mit **Testen** versucht es das Panel sofort wieder; ist der
+  Fehler noch da, hält der nächste es erneut an.
+- **Anmeldungen werden gezählt.** Nimmt OpenSubtitles die Anmeldung an, lehnt
+  aber ihr Token ab, fragt das Panel den Dienst eine Stunde lang nicht. Von Hand
+  und von selbst zusammen meldet es sich höchstens zehnmal pro Stunde an (der
+  Dienst erlaubt 30).
+- **Es gelten die Zahlen des Dienstes.** Was übrig ist und wann das Konto wieder
+  voll ist, kommt aus den Antworten von OpenSubtitles, auch wenn die Uhr deines
+  Servers falsch geht. Solange das Panel nicht weiß, was übrig ist, fragt es
+  (das ist kostenlos), bevor es etwas nimmt. Nur Downloads, die der Dienst
+  gezählt hat, zählen für **Downloads pro Tag von selbst**.
+- **Zwei Panel-Prozesse** an einer Datenbank erledigen die Arbeit einmal.
+
+Untertitel liegen komprimiert in der Datenbank des Panels und gehören zu ihrem
+Backup. Ein Untertitel eines ganzen Films (etwa 100 KB Text) belegt dort etwa
+40 KB; 1.000 Untertitel vergrößern Datenbank und Backup also um etwa 40 MB,
+50.000 um etwa 2 GB.
+
+Im Fenster:
+
+| Feld | Vorgabe | Wirkung |
+|---|---|---|
+| **Gewünschte Sprachen** | keine | Höchstens 8, in Reihenfolge: Die erste wird zuerst geholt. **Sprache hinzufügen …** fügt eine hinzu, die Pfeile ändern die Reihenfolge. |
+| **Fehlende Untertitel von selbst holen** | aus | „Neue Filme und Episoden auf deinen Stream-Servern bekommen die Untertitel, die ihnen in den gewünschten Sprachen fehlen. Vorhandene Titel bleiben, wie sie sind; Zuschauer lösen nie einen Download aus.“ |
+| **Bibliotheken** | keine | „Nur neue Titel dieser Bibliotheken.“ |
+| **Downloads pro Tag von selbst** | 0 | „0 = die Hälfte dessen, was das Konto in 24 Stunden laden darf.“ |
+| **Für Handarbeit aufgehoben** | 0 | „Das Panel holt von selbst nichts mehr, wenn nur noch so viele Downloads übrig sind. 0 = ein Zehntel der Downloads des Kontos, mindestens 5.“ |
+| **Auch maschinelle Übersetzungen** | aus | „Aus: Als maschinell übersetzt markierte Untertitel werden nie von selbst geholt.“ |
+
+Von selbst sucht das Panel nach der TMDB- oder IMDb-Nummer des Titels und nimmt
+die beste Datei, die es für eine Sprache findet: zuerst Uploads
+vertrauenswürdiger Uploader, dann die am häufigsten geladene. Es nimmt nur den
+ganzen Text einer Sprache: Ein Untertitel mit **Erzwungen** (nur die
+fremdsprachigen Stellen), in der Datei oder hinzugefügt, gilt nicht als
+vorhandene Sprache, und eine solche Datei wird dafür nicht geholt. Ein Titel
+ohne solche Nummer wird nicht gesucht. Hat das Konto keine Downloads mehr,
+wartet es, bis das Limit wieder da ist. Nach einem Titel, zu dem nichts
+gefunden wurde, fragt es nach einem Tag wieder, dann nach 3, 7, 14 und alle 30
+Tage. Titel aus Erwachsenen-Bibliotheken werden nie an den Dienst geschickt.
+
 ---
 
 ## 5. Domains
@@ -230,8 +311,13 @@ Minuten.
 | **Ein anderer Dienst antwortet** | Es antwortet etwas, aber nicht dieses Panel, zum Beispiel ein anderer Webserver oder nach einem Umzug der alte Server. |
 | **Noch nicht geprüft** | Die erste Prüfung steht noch aus. |
 
-Über **Aktionen** pro Zeile: **Jetzt prüfen**, **DNS-Eintrag aktualisieren** (nur
-mit Cloudflare DNS), **Bearbeiten** und **Löschen**.
+Über **Aktionen** pro Zeile: **Jetzt prüfen**, **Cloudflare prüfen** (was der
+Proxy von Cloudflare vor dieser Domain für Kunden bedeutet;
+[Sicherheit](./sicherheit.md), Abschnitt 4.1), **DNS-Eintrag aktualisieren** (nur
+mit Cloudflare DNS), **Bearbeiten** und **Löschen**. Bei der Domain eines Streamservers
+und bei einer ausgeschalteten Domain heißt der Eintrag **Prüfen: über
+Cloudflare-Proxy?**: Unter so einem Namen antwortet das Panel nicht, deshalb
+sagt er nur, ob Cloudflare ihn als Proxy bedient.
 
 **Domain hinzufügen** (nur Inhaber):
 
@@ -267,6 +353,11 @@ dabei.“ Nur der Inhaber richtet das ein:
 1. Bei Cloudflare unter My Profile › API Tokens einen Token mit der Berechtigung
    Zone › DNS › Edit für deine Zonen anlegen. Wenn du dort **Client IP Address
    Filtering** ausfüllst, erlaube die Adresse des Hauptservers.
+   Optional, für die Cloudflare-Prüfung ([Sicherheit](./sicherheit.md),
+   Abschnitt 4.1): Zone Settings und Bot Management mit Edit, damit das Panel die
+   Einstellungen der Zone lesen und einen Fehler mit einem Klick beheben kann,
+   und Cache Rules und Zone WAF mit Read. Ohne sie reicht der Token weiterhin
+   für die DNS-Einträge; die Prüfung nennt dann, was sie nicht lesen konnte.
 2. Ihn unter **API-Token** eintragen und **Verbinden** klicken. Das Panel prüft, ob
    der Token deine Zonen und die DNS-Einträge mindestens einer davon sieht. Die
    Karte zeigt **Verbunden** und die gefundenen Zonen. Sie nennt die Zonen (von den
@@ -331,13 +422,16 @@ solange die Stream-Engine 2.0 auf deinem Panel läuft (Kapitel
 | **Quelle wechseln, wenn das Bild steht** | Schalter, an. „Steht bei einem laufenden Kanal etwa eine halbe Minute lang das Bild oder fehlt der Ton, wird die nächste Quelle daneben geöffnet. Sie übernimmt nur, wenn sich ihr Bild bewegt und sie Ton hat. Nur wenn beim Anbieter dafür eine Verbindung frei ist. Dasselbe gilt für eine Quelle, die dauernd beschädigte Daten liefert (in 10 von 60 Sekunden): Die nächste übernimmt nur, wenn ihre Daten deutlich sauberer sind.“ |
 | **Startpuffer** | **Automatisch** (Vorgabe), **Aus** oder **2**, **3**, **5** oder **8 Sekunden**. „Ein neuer Zuschauer eines laufenden Kanals bekommt so viele Sekunden auf einmal. Ein Player, der vor dem Abspielen erst seinen Puffer füllt, zeigt das Bild dadurch sofort und behält diese Reserve. Der Zuschauer bleibt etwa so weit hinter dem Live-Bild. Automatisch: 3 Sekunden, 5 für Player auf FFmpeg-Basis, keine für VLC. Aus: Ein Zuschauer startet beim neuesten Keyframe. Ein Kanal kann in seinen erweiterten Optionen einen eigenen Wert haben. Aktualisiere dafür deine Stream-Server.“ Mehr in Kapitel [Live-Streams](./live-streams.md), Abschnitt 5.6. |
 | **Live-Bilder** | Schalter, an. „Zeigt in der Liste der Live-Streams und im Kanal-Editor ein kleines Standbild jedes laufenden Kanals, etwa alle 45 Sekunden neu, auf einem Server mit vielen Kanälen seltener. Es entsteht aus dem, was der Server ohnehin gerade abspielt: Dafür wird keine Provider-Verbindung geöffnet und kein Kanal gestartet. Erwachsenenkanäle und Kanäle mit der Auslieferung ‚Direkter Stream‘ haben keins.“ Mehr dazu in Kapitel [Live-Streams](./live-streams.md), Abschnitt 3. |
+| **Auslieferungstempo von Filmen und Folgen** | **So schnell, wie der Player liest** (die Vorgabe auf jedem Panel), **3 × Bitrate**, **5 × Bitrate** oder **8 × Bitrate**. „Verhindert, dass ein Programm, das ganze Dateien herunterlädt, die Netzwerkleitung deiner Server füllt, und macht das Kopieren der Bibliothek langsam. Mit einem Vielfachen startet ein Film weiterhin sofort, und ein Sprung ist so schnell wie bisher: Seine ersten drei Minuten gehen so schnell raus, wie der Player liest, danach wird er mit diesem Vielfachen seiner eigenen Bitrate gesendet, pro Zuschauer. Gebremst werden nur Dateien, die in deine Bibliothek importiert wurden, weil das Panel ihre Bitrate gemessen hat; Titel, die von einem Provider durchgereicht werden, nicht. Nie gebremst werden: Vorschauen im Panel, Restream-Lines und Kopien zwischen deinen eigenen Servern.“ Mehr in Kapitel [Bibliothek](./bibliothek.md), Abschnitt 4.2. |
 
 **Speichern** fragt „Zuschauerverteilung ändern?“: „Neue Zuschauer
 folgen sofort der neuen Einstellung; laufende Zuschauer werden nicht
-verschoben.“ Hast du nur **Live-Bilder** oder den **Startpuffer** geändert, kommt keine
-Frage; der Startpuffer gilt ab dem nächsten Zuschauer. Ein neuer
-Wert für **Zuschauer ohne das Panel** erreicht die Load Balancer innerhalb einer
-Sekunde. Standardserver gibt es nicht: Jeder Live-Kanal nennt seine eigenen
+verschoben.“ Hast du nur **Live-Bilder**, den **Startpuffer** oder das
+**Auslieferungstempo von Filmen und Folgen** geändert, kommt keine Frage; der
+Startpuffer gilt ab dem nächsten Zuschauer. Ein neuer Wert für **Zuschauer
+ohne das Panel** oder für das Auslieferungstempo erreicht die Load Balancer
+innerhalb einer Sekunde; das Tempo gilt auch für Filme, die in diesem Moment
+gesendet werden. Standardserver gibt es nicht: Jeder Live-Kanal nennt seine eigenen
 (Kapitel [Live-Streams](./live-streams.md), Abschnitt 5.7).
 
 ### 6.2 Ausgabeformate
@@ -445,6 +539,7 @@ Schalter aus ist.
 |---|---|---|
 | **M3U-Download erlauben (/playlist/… und get.php)** | an | Aus: Lines melden sich nur über die Xtream-Codes-API an. „Komplette M3U-Dateien lassen sich am einfachsten teilen und weiterverkaufen.“ |
 | **Filme und Serien in der M3U-Playlist** | an | Die Playlist enthält nach den Kanälen und VOD-Streams auch die Filme der Bibliothek und jede Folge ihrer Serien, jeweils unter ihrer Kategorie. Aus: nur Kanäle und VOD-Streams; die Xtream-Codes-API listet die Bibliothek in jedem Fall. |
+| **Radiosender den Apps als Radio melden** | aus | Die Player-API gibt Kanälen, die als **Radiosender** markiert sind, den Typ `radio_streams` statt `live`. Apps mit einem Radio-Bereich zeigen sie dort; Apps ohne einen führen sie dann nicht mehr auf. |
 | **Stream-Links in Playlists** | **Verschlüsselt (empfohlen)** | siehe unten |
 | **Format der Playlist-Links** | **Neues Format (Standard)** | Wie die ausgegebenen Links aussehen. „Der Server beantwortet beide Formate, egal was du wählst.“ |
 | **M3U-Downloads** | 30 pro Line / Stunde | Gilt auch für EPG-Downloads. 0 = aus. |
@@ -645,6 +740,35 @@ Portal-URL**; die Adresse für eine Box findest du dann an ihrer Line (Kapitel
 | **Eigenes Design (CSS)** | eigenes CSS für das Portal |
 
 Logo und Farbe nutzen auch die E-Mail-Vorlagen und der Newsletter.
+
+#### Suche, Einstellungen und Tonspuren im Portal
+
+Die Startseite des Portals hat neben Live-TV, Filmen, Serien und Favoriten
+**Suche** und **Einstellungen**.
+
+- **Suche** findet Kanäle, Filme und Serien nach dem Namen. Der Zuschauer tippt
+  auf einer Tastatur auf dem Bildschirm (die Ziffern der Fernbedienung tippen
+  auch, die rote Taste löscht); ab zwei Zeichen kommen die Ergebnisse beim
+  Tippen, bis zu 8 je Art. Erwachseneninhalte erscheinen nur bei Lines, die sie
+  ohne PIN sehen.
+- **Einstellungen** gehören zur Box und liegen auf deinem Panel, sie sind also
+  nach einem Neustart noch da: **Sprache**, **Bevorzugte Tonsprache**,
+  **Bevorzugte Untertitel**, **Kanalliste** (**Normal** oder **Groß**), **Uhr**
+  (**24 Stunden** oder **12 Stunden**), **Zeitzone** (**Der Box** oder **Des
+  Anbieters**, das ist die deines Panels), **Bild** (**Einpassen**, **Zoom**,
+  **Optimal**, **Strecken**) und, bei Lines mit PIN-geschützten
+  Erwachseneninhalten, **PIN für Inhalte ab 18** zum Ändern. Eine erste PIN
+  setzt du im Panel, nicht an der Box.
+- Während etwas läuft, öffnet die blaue Taste **Ton, Untertitel, Bild**: die
+  Tonspur und die Untertitel unter denen, die der Stream hat, und das Bild.
+- Ein Film, den es in mehreren Sprachen gibt, hat eine Zeile **Sprache** auf
+  seiner Seite und als erste Zeile hinter der blauen Taste. Änderst du sie,
+  während der Film läuft, geht er in der anderen Sprache an derselben Stelle
+  weiter. Serien haben diese Zeile noch nicht.
+
+Die Wahl von Ton und Untertiteln und **Bild** nutzen den Player einer
+MAG-kompatiblen Box; in einem Emulator oder Browser hängen sie davon ab, was er
+anbietet.
 
 #### Emulatoren und ältere Boxen
 

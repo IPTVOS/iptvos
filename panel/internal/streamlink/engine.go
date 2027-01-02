@@ -58,6 +58,7 @@ const (
 	settingRace   = "engine_early_backup"   // "off": a channel's sources are always tried one after the other
 	settingPics   = "engine_live_pictures"  // "off": no live pictures of the channels (pictures.go)
 	settingStart  = "engine_start_buffer"   // one of store.StartBuffers: what a new viewer gets at once (default "auto")
+	settingPace   = "engine_vod_pace"       // films go out at this multiple of their bitrate (vodpace.go); "0": as fast as they are read
 )
 
 // Options configure the engine.
@@ -237,6 +238,9 @@ type Engine struct {
 	noPoor      bool                 // settingPoor is off
 	startBuf    string               // settingStart
 	pics        picMain              // live pictures (pictures.go)
+	vodPace     atomic.Int32         // settingPace
+	vodFree     []uint64             // the lines that are never paced, sorted (vodpace.go)
+	vodFetch    VODFetch             // what the lines fetch of the titles (vodfetch.go)
 	provOff     []ChannelRef         // live channels whose sources are all of disabled providers: they do not run (sources.go), but on agents before backupsProtocol
 	noServer    []int64              // live channels with no server in their list: they do not run (#188, plan.go)
 	snapshot    map[int64]lineInfo   // the lines of the last build
@@ -269,6 +273,7 @@ type Engine struct {
 	planView      map[string]*seed.Plan // the plans in force
 	fellBack      map[string][]uint32   // per channel: servers cut off from the tree that read the provider (#188)
 	vod           vodMain               // VOD on the stream servers (vod.go); its own lock
+	plan          planState             // planned recordings (planned.go)
 	recAl         recAlarms             // recording alarms (recording.go)
 	alarmsRead    bool                  // those open from before the restart are known (Start, then the main loop)
 	remoteTitles  RemoteTitles          // the library's titles of playlists (vodremote.go); set before Start
@@ -523,6 +528,7 @@ func (e *Engine) linkHandler() http.Handler {
 	mux.Handle("POST /lb/v1/enroll", e.enroll)
 	mux.HandleFunc("POST "+moveClaimPath, e.moveClaimHandler)      // a new Main claims a move of Main (move.go, #147)
 	mux.HandleFunc("GET /lb/v1/vod-upload/{id}", e.serveVODUpload) // an uploaded VOD file for its home node
+	mux.HandleFunc("GET /lb/v1/vod-subs/{id}", e.serveVODSubs)     // the subtitles added to a file's title, for its home node
 	e.registerRelease(mux)                                         // the release for the load balancers, from Main only (releaseserve.go)
 	mux.Handle("/lb/v1/", e.notePeer(e.hub.Handler()))
 	return e.movedLink(mux) // a panel that moved away only says where it went
@@ -612,6 +618,10 @@ func (e *Engine) refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	pace, err := e.d.vodPace(ctx)
+	if err != nil {
+		return err
+	}
 	if err := e.d.ensureFirstAddresses(ctx); err != nil {
 		return err
 	}
@@ -691,6 +701,10 @@ func (e *Engine) refresh(ctx context.Context) error {
 		e.bridge = bridge
 		e.policyChanged = true
 	}
+	if int(e.vodPace.Load()) != pace {
+		e.vodPace.Store(int32(pace))
+		e.policyChanged = true
+	}
 	return nil
 }
 
@@ -766,6 +780,7 @@ func (e *Engine) tick(ctx context.Context) {
 	e.pictureTick(now)
 	e.fingerprintTick(ctx, now)
 	e.vodTick(ctx, now)
+	e.planTick(ctx, now)
 	if e.alarmsRead {
 		e.recordTick(now)
 	}
@@ -805,14 +820,15 @@ func (e *Engine) hello(id uint32) []uplink.Message {
 	return append(out, e.policyMsg())
 }
 
-// policyMsg is the bridge as servers get it (e.mu held).
+// policyMsg is the bridge and the films' pace as servers get them (e.mu held).
 func (e *Engine) policyMsg() uplink.Message {
 	unit := cmp.Or(e.o.BridgeUnit, time.Minute)
 	sec := int(time.Duration(e.bridge) * unit / time.Second)
-	return uplink.Message{Type: uplink.MsgPolicy, BridgeSeconds: &sec, MainVersion: e.releaseTarget()}
+	return uplink.Message{Type: uplink.MsgPolicy, BridgeSeconds: &sec, MainVersion: e.releaseTarget(),
+		VODPace: &uplink.VODPace{Multiple: int(e.vodPace.Load()), Free: e.vodFree}}
 }
 
-// sendPolicy sends a changed bridge to every connected server (the main
+// sendPolicy sends a changed bridge or pace to every connected server (the main
 // loop; a new stream gets it with hello).
 func (e *Engine) sendPolicy() {
 	e.mu.Lock()
@@ -894,6 +910,14 @@ func (e *Engine) onReport(rep uplink.Report) {
 			return
 		}
 	}
+	if len(rep.VODSubs) > 32768 {
+		return
+	}
+	for _, r := range rep.VODSubs {
+		if len(r.ID) > 128 || len(r.Rev) > 64 {
+			return
+		}
+	}
 	for _, r := range rep.VODReady {
 		if len(r.ID) > 128 || len(r.Name) > 1024 || len(r.ETag) > 256 || len(r.Kind) > 16 {
 			return
@@ -953,6 +977,7 @@ func (e *Engine) onReport(rep uplink.Report) {
 	e.slotReport(rep.LB, rep, now)
 	e.hopReport(rep.LB, rep.Relays)
 	e.trackReport(rep.LB, l, rep, now)
+	e.fetchReport(rep.LB, rep.Sessions)
 	for _, o := range rep.Overshares { // an agent before protocol 21 (K-251) that admitted by share
 		key := strconv.FormatUint(o.Outage, 10) + "/" + o.Session
 		if _, seen := l.overshares[key]; seen {
@@ -1012,6 +1037,17 @@ func (e *Engine) Build(ctx context.Context) error {
 	chans, stopped, err := e.d.channels(ctx)
 	if err != nil {
 		return err
+	}
+	recording, err := e.d.recordingPlans(ctx)
+	if err != nil {
+		return err
+	}
+	if planned := plannedOf(recording); len(planned) > 0 {
+		for i := range chans {
+			if chans[i].Opts.Recorded() && !isPlayout(chans[i].Source) {
+				chans[i].Plan = planned[chans[i].ID]
+			}
+		}
 	}
 	confs, err := e.d.channelConfs(ctx)
 	if err != nil {
@@ -1154,6 +1190,7 @@ func (e *Engine) Build(ctx context.Context) error {
 	e.markChannels(list) // the fingerprint option (fingerprint.go)
 
 	e.vodModes(lines) // the lines on "variant" (vod.go)
+	e.vodFreeLines(lines)
 
 	e.mu.Lock()
 	e.applyPools(pools, provMax)
@@ -2237,6 +2274,9 @@ type Settings struct {
 	// StartBuffer: what a new viewer of a running channel gets at once (one
 	// of store.StartBuffers), for the channels that have no setting of their own.
 	StartBuffer string `json:"start_buffer"`
+	// VODPace: films and episodes go out at this multiple of their own
+	// bitrate (vodpace.go); 0: as fast as the player reads.
+	VODPace int `json:"vod_pace"`
 }
 
 // startBuffer is a channel's start buffer as the stream servers take it
@@ -2263,6 +2303,7 @@ type SettingsIn struct {
 	LeavePoor     *bool   `json:"leave_poor"`
 	LivePictures  *bool   `json:"live_pictures"`
 	StartBuffer   *string `json:"start_buffer"`
+	VODPace       *int    `json:"vod_pace"`
 }
 
 // GetSettings returns the settings.
@@ -2270,7 +2311,7 @@ func (e *Engine) GetSettings() Settings {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return Settings{Distribution: e.dist, LinkURL: e.mainURL, BridgeMinutes: e.bridge, EarlyBackup: !e.noRace, LeavePoor: !e.noPoor,
-		LivePictures: !e.pics.off, StartBuffer: e.startBuf}
+		LivePictures: !e.pics.off, StartBuffer: e.startBuf, VODPace: int(e.vodPace.Load())}
 }
 
 // SetSettings changes the settings; a new bridge reaches every connected
@@ -2288,6 +2329,14 @@ func (e *Engine) SetSettings(ctx context.Context, in SettingsIn) error {
 	}
 	if in.StartBuffer != nil && !slices.Contains(store.StartBuffers, *in.StartBuffer) {
 		return errBadSetting
+	}
+	if p := in.VODPace; p != nil && !validVODPace(*p) {
+		return errBadSetting
+	}
+	if in.VODPace != nil {
+		if err := e.d.setSetting(ctx, settingPace, strconv.Itoa(*in.VODPace)); err != nil {
+			return err
+		}
 	}
 	if in.Distribution != nil {
 		if err := e.d.setSetting(ctx, settingDist, *in.Distribution); err != nil {

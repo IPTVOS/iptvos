@@ -432,7 +432,11 @@ func (v *vodImporter) keep(ctx context.Context, im *vodImp, dst string) error {
 		return err
 	}
 	first, _, _ := arch.Span() // after Range: deletions go on
-	if err := wholePart(first, recs, im.Record.From, im.Record.To); err != nil {
+	if im.Record.Partial {     // a planned recording: what there is of it
+		if len(recs) == 0 {
+			return errNothingRecorded
+		}
+	} else if err := wholePart(first, recs, im.Record.From, im.Record.To); err != nil {
 		return err
 	}
 	var size int64
@@ -775,6 +779,16 @@ func (l *LB) vodImportMessage(m uplink.Message) {
 	a.vod.imp.handle(m.VODImports)
 }
 
+// vodWatchMessage applies what Main asks of the Watch Folders (protocol 28).
+func (l *LB) vodWatchMessage(m uplink.Message) {
+	if m.VODWatch == nil || l.a.vod == nil {
+		return
+	}
+	if w := l.a.vod.node.Watch(); w != nil {
+		w.Order(*m.VODWatch)
+	}
+}
+
 // vodStatus is the VOD part of the report beyond alarms and ready files.
 func (a *Agent) vodStatus() *uplink.VODStatus {
 	n := a.vod.node
@@ -792,6 +806,9 @@ func (a *Agent) vodStatus() *uplink.VODStatus {
 	}
 	if a.vod.imp != nil {
 		out.Imports = a.vod.imp.states()
+	}
+	if w := n.Watch(); w != nil {
+		out.Watch = w.Report()
 	}
 	return out
 }

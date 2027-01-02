@@ -215,7 +215,7 @@ func fromUplink(list []uplink.Channel) []channel.Config {
 	out := make([]channel.Config, 0, len(list))
 	for _, c := range list {
 		cfg := channel.Config{ID: c.ID, Num: c.Num, AllStreams: c.AllStreams, Fingerprint: c.Fingerprint, KeepRunning: c.KeepRunning, Race: c.Race, LeavePoor: c.LeavePoor, Settings: record.Settings{Record: c.Record,
-			TimeshiftDays: c.TimeshiftDays, MinuteDelay: c.MinuteDelay, DelayFallback: c.DelayFallback},
+			TimeshiftDays: c.TimeshiftDays, MinuteDelay: c.MinuteDelay, DelayFallback: c.DelayFallback, RecordMinutes: c.RecordMinutes, Yields: c.RecordYields},
 			Options: channel.Options{GenPTS: c.GenPTS, NativeFrames: c.NativeFrames, Probesize: c.Probesize, LLOD: c.LLOD,
 				DirectSource: c.DirectSource, DirectStream: c.DirectStream, FPSRestart: c.FPSRestart, FPSThreshold: c.FPSThreshold,
 				AutoRestart: c.AutoRestart, RestartOnEdit: c.RestartOnEdit, Transcode: c.Transcode, StartBuffer: c.StartBuffer}}

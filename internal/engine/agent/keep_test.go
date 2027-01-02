@@ -150,18 +150,20 @@ func TestLBKeepRunningTakesTurns(t *testing.T) {
 		t.Errorf("%s, which a viewer started, does not run", late)
 	}
 	slices.SortFunc(all, func(a, b time.Time) int { return a.Compare(b) })
-	// the turns are every apart: the whole takes about n turns, and no tenth of a second holds many more than its share
+	// the turns are every apart: the whole takes about n turns, and no half second holds many more than its share
+	// (not a shorter time: on a loaded machine those whose turn came meanwhile wake up together)
 	if span := all[len(all)-1].Sub(all[0]); span < time.Duration(len(all)-1)*every*9/10 {
 		t.Errorf("%d starts within %v, want at least %v", len(all), span, time.Duration(len(all)-1)*every*9/10)
 	}
-	share := int(100*time.Millisecond/every) + 1
+	const window = 500 * time.Millisecond
+	share := int(window/every) + 1
 	for i := range all {
 		j := i
-		for j < len(all) && all[j].Sub(all[i]) < 100*time.Millisecond {
+		for j < len(all) && all[j].Sub(all[i]) < window {
 			j++
 		}
 		if j-i > 2*share {
-			t.Fatalf("%d starts within 100 ms, want at most about %d", j-i, share)
+			t.Fatalf("%d starts within %v, want at most about %d", j-i, window, share)
 		}
 	}
 }

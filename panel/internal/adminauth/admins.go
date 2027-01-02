@@ -141,9 +141,21 @@ func (s *Service) addAccount(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusBadRequest, "error.email_disabled")
 		return
 	}
+	// A reseller pays its group's fee for a sub-reseller: booked with the
+	// account, both or neither. The team and the API token pay nothing, and
+	// neither does the account a team member is signed in as.
+	var fee credit.Amount
+	if !p.IsStaff() && !p.ByTeam() && store.IsResellerRole(in.Role) {
+		rights, err := s.Rights(r.Context(), p)
+		if err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		fee = rights.SubFee
+	}
 	a, ok := s.createAdmin(w, r, accountInput{
 		Username: in.Username, Email: in.Email, Password: in.Password, Role: in.Role,
-		ParentID: in.ParentID, GroupID: in.GroupID, Company: in.Company, DNS: in.DNS, Verified: true,
+		ParentID: in.ParentID, GroupID: in.GroupID, Company: in.Company, DNS: in.DNS, Verified: true, Fee: fee,
 	})
 	if !ok {
 		return
@@ -168,7 +180,7 @@ func (s *Service) addAccount(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.log.Info("log.admin_created", "user", a.Username, "role", a.Role)
-	httpx.JSON(w, http.StatusCreated, map[string]any{"admin": view(p, a), "invited": invited})
+	httpx.JSON(w, http.StatusCreated, map[string]any{"admin": view(p, a), "invited": invited, "charged": fee})
 }
 
 // target loads the account in the path and checks the caller may manage it.

@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/source"
 )
 
 type Options struct {
@@ -41,7 +43,7 @@ type Result struct {
 	OK          bool      `json:"ok"`
 	Error       string    `json:"error,omitempty"`
 	HTTPStatus  int       `json:"http_status,omitempty"`
-	Format      string    `json:"format,omitempty"` // mpegts | hls | mp4 | mkv | unknown
+	Format      string    `json:"format,omitempty"` // mpegts | hls | mp4 | mkv | radio | unknown
 	LatencyMS   int       `json:"latency_ms"`
 	BitrateKbps int       `json:"bitrate_kbps,omitempty"`
 	Video       string    `json:"video,omitempty"`
@@ -80,9 +82,11 @@ func Probe(ctx context.Context, raw string, o Options) Result {
 		TLSHandshakeTimeout:   10 * time.Second,
 		MaxConnsPerHost:       1,
 	}
-	if o.Dial != nil {
-		tr.DialContext = o.Dial
+	dial := o.Dial
+	if dial == nil {
+		dial = (&net.Dialer{Timeout: 10 * time.Second}).DialContext
 	}
+	tr.DialContext = source.ICYDial(dial) // older radio servers answer "ICY 200 OK"
 	if o.Proxy != nil {
 		tr.Proxy = http.ProxyURL(o.Proxy)
 	}
@@ -108,6 +112,27 @@ func Probe(ctx context.Context, raw string, o Options) Result {
 
 	br := bufio.NewReaderSize(resp.Body, 64<<10)
 	head, _ := br.Peek(1024)
+	// A radio station's .m3u or .pls list names the stream's address: the
+	// check goes on there, after this connection ended.
+	for hop := 0; hop < 2 && source.MayBeStationList(resp.Header.Get("Content-Type"), resp.Request.URL); hop++ {
+		list, _ := br.Peek(16 << 10)
+		next, ok := source.StationAddress(list, resp.Request.URL)
+		if !ok {
+			break
+		}
+		resp.Body.Close()
+		if resp, err = p.get(ctx, next); err != nil {
+			res.Error = cleanErr(err)
+			return res
+		}
+		defer resp.Body.Close()
+		if res.HTTPStatus = resp.StatusCode; resp.StatusCode != http.StatusOK {
+			res.Error = "HTTP " + resp.Status
+			return res
+		}
+		br = bufio.NewReaderSize(resp.Body, 64<<10)
+		head, _ = br.Peek(1024)
+	}
 	switch {
 	case bytes.Contains(head, []byte("#EXTM3U")):
 		res.Format = "hls"
@@ -119,11 +144,27 @@ func Probe(ctx context.Context, raw string, o Options) Result {
 		res.Format, res.OK = "mp4", true
 	case len(head) >= 4 && bytes.Equal(head[:4], []byte{0x1A, 0x45, 0xDF, 0xA3}):
 		res.Format, res.OK = "mkv", true
+	case p.radio(br, resp.Header.Get("Content-Type"), &res):
 	default:
 		res.Format = "unknown"
 		res.Error = "no playable data (content type " + resp.Header.Get("Content-Type") + ")"
 	}
 	return res
+}
+
+// radio checks an answer that is a radio station's sound (MP3 or AAC
+// frames, not MPEG-TS); false: it is none.
+func (p *prober) radio(br *bufio.Reader, contentType string, res *Result) bool {
+	head, _ := br.Peek(3000)
+	switch codec := source.Station(contentType, head); codec {
+	case "":
+		return false
+	case "other":
+		res.Format, res.Error = "radio", source.ErrNoTS.Error()
+	default:
+		res.Format, res.Audio, res.OK = "radio", []string{codec}, true
+	}
+	return true
 }
 
 func (p *prober) get(ctx context.Context, u string) (*http.Response, error) {

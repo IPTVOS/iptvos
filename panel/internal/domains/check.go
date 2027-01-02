@@ -120,6 +120,9 @@ func (s *Service) answer(ask string) string {
 // Middleware adds this panel's code to the answer of a domain check.
 func (s *Service) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.probe(w, r) { // a Cloudflare check's question (cloudflare.go)
+			return
+		}
 		if ask := r.Header.Get(askHeader); ask != "" && r.URL.Path == "/healthz" && askRe.MatchString(ask) {
 			w.Header().Set(answerHeader, s.answer(ask))
 			w.Header().Set("Cache-Control", "no-store")

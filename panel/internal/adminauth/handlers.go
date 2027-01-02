@@ -55,6 +55,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/auth/2fa/recovery-codes", s.protectSelf(s.selfOnly(s.recoveryCodes)))
 	mux.HandleFunc("POST /api/auth/sessions/revoke-others", s.protectSelf(s.selfOnly(s.revokeOthers)))
 	s.registerPasskeys(mux)
+	s.registerNotice(mux)
 }
 
 // selfOnly rejects the API token on account endpoints (they need a real admin).
@@ -182,6 +183,8 @@ type accountInput struct {
 	GroupID                         *int // reseller accounts
 	Company, DNS                    string
 	Verified                        bool
+	// Fee: what the account above pays for the new sub-reseller (0 = nothing).
+	Fee credit.Amount
 }
 
 // createAdmin validates input and inserts an account; writes the error itself.
@@ -218,11 +221,15 @@ func (s *Service) createAdmin(w http.ResponseWriter, r *http.Request, in account
 		s.internal(w, r, err)
 		return nil, false
 	}
-	a, err := s.st.CreateAdmin(r.Context(), store.NewAdmin{
+	a, err := s.st.CreateAdminFor(r.Context(), store.NewAdmin{
 		Username: username, Email: email, PasswordHash: h, Role: role, Lang: i18n.LangFrom(r.Context()),
 		ParentID: in.ParentID, Company: strings.TrimSpace(in.Company), DNS: strings.TrimRight(strings.TrimSpace(in.DNS), "/"),
 		EmailVerified: in.Verified, GroupID: in.GroupID,
-	})
+	}, in.Fee)
+	if errors.Is(err, store.ErrInsufficientCredits) { // the fee for a sub-reseller: no account was made
+		s.fail(w, r, http.StatusConflict, "error.sub_fee_credits", "n", in.Fee.String())
+		return nil, false
+	}
 	if errors.Is(err, store.ErrConflict) {
 		s.fail(w, r, http.StatusConflict, "error.admin_exists")
 		return nil, false
@@ -575,9 +582,16 @@ func (s *Service) me(w http.ResponseWriter, r *http.Request) {
 		if rights, err := s.Rights(r.Context(), p); err == nil {
 			body["reseller_permissions"] = rights // what the reseller account may do
 		}
+		// its group requires a second factor it does not have yet: the panel
+		// shows the setup and nothing else (resellergates.go)
+		if p.KeyID == 0 && p.Impersonator == nil {
+			if need, err := s.needsSecondFactor(r.Context(), p.Admin); err == nil && need {
+				body["two_factor_setup"] = true
+			}
+		}
 	}
 	if p.Impersonator != nil {
-		body["impersonator"] = map[string]any{"id": p.Impersonator.ID, "username": p.Impersonator.Username}
+		body["impersonator"] = map[string]any{"id": p.Impersonator.ID, "username": p.Impersonator.Username, "team": p.ByTeam()}
 	}
 	if p.SSOKeyID != 0 {
 		body["sso_key"] = map[string]any{"id": p.SSOKeyID, "name": p.SSOKeyName} // signed in by a billing system
@@ -842,6 +856,15 @@ func (s *Service) totpDisable(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.internal(w, r, err)
 		return
+	}
+	if n == 0 { // the last second factor of an account whose group requires one stays
+		if rights, err := s.Rights(r.Context(), p); err != nil {
+			s.internal(w, r, err)
+			return
+		} else if rights.Require2FA {
+			s.fail(w, r, http.StatusConflict, "error.2fa_required_by_group")
+			return
+		}
 	}
 	if n > 0 {
 		keep = p.Admin.RecoveryCodes

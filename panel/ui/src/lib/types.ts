@@ -83,6 +83,8 @@ export interface Stream {
   notes: string;
   archive_days: number;
   epg_offset: number; // minutes
+  epg_language: string; // the language its guide is shown in ('' = its category's)
+  radio?: boolean; // a live channel that is a radio station
   delivery: StreamDelivery; // own output formats ({} = settings)
   name_sync: boolean; // the name follows the provider (title sync)
   restart_schedule: RestartSchedule; // automatic restarts ({mode: 'off'} = none)
@@ -231,7 +233,14 @@ export interface ResellerGroup {
   color: string;
   permissions?: Record<string, unknown>;
   accounts?: number;
+  /** The notice its accounts read in their panel ('' = none), until a time (null: until it is taken away). */
+  notice?: string;
+  notice_until?: string | null;
+  notice_dismissable?: boolean;
 }
+
+/** The notice of the signed-in reseller's group (GET /api/auth/notice). */
+export interface GroupNotice { text: string; until: string | null; dismissable: boolean }
 
 /** What a reseller account may do: its override, else its group, never more than the account above. */
 export interface ResellerPermissions {
@@ -244,6 +253,14 @@ export interface ResellerPermissions {
   brand: boolean;
   api: boolean;
   delete_lines: boolean;
+  /** A second factor is required (it or an account above). */
+  require_2fa: boolean;
+  see_passwords: boolean;
+  edit_restrictions: boolean;
+  /** The balance a test line needs (0 = none). */
+  trial_min_credits: number;
+  /** What creating a sub-reseller costs the account (0 = nothing). */
+  sub_fee: number;
 }
 
 export interface Admin {
@@ -284,6 +301,10 @@ export interface Admin {
   group_name?: string;
   /** The signed-in reseller's own permissions (me). */
   reseller_permissions?: ResellerPermissions;
+  /** Its group requires a second factor it has not set up yet (me): the panel shows only the setup. */
+  two_factor_setup?: boolean;
+  /** The session was opened by a billing system's sign-in link: it cannot change the account's own sign-in. */
+  sso_session?: boolean;
 }
 
 export interface AuthStatus {
@@ -307,6 +328,12 @@ export interface Category {
   number_start: number | null; // first channel number in the apps (null: count on)
   /** movies / series: the TMDB language of its titles' metadata ('' = the library's) */
   content_language: string;
+  /** live: the language its channels' guide is shown in ('' = the guide's first title) */
+  epg_language: string;
+  /** live: a placeholder programme for its channels without a guide, in blocks of this many hours (0 = none) */
+  epg_fill: number;
+  /** its title ('' = the channel's name; {channel} stands for it) */
+  epg_fill_text: string;
   /** an automatic category of a library: the rule that fills it */
   auto?: { library: number; type: 'genre' | 'years' | 'smart'; genre?: number; from?: number; to?: number; smart?: string };
 }
@@ -543,7 +570,7 @@ export interface Order {
 }
 
 export type CreditReason = 'topup' | 'adjust' | 'transfer_in' | 'transfer_out' | 'line_create' | 'line_extend' | 'line_package' | 'line_refund'
-  | 'purchase' | 'sale' | 'plan_fee' | 'account_closed' | 'opening';
+  | 'purchase' | 'sale' | 'plan_fee' | 'sub_fee' | 'account_closed' | 'opening';
 
 export interface CreditEntry {
   id: number;
@@ -597,6 +624,8 @@ export interface LineAccess {
   portal_shared?: string; // MAG line: the shared /c/ portal while it still signs boxes in
   username?: string;
   password?: string | null;
+  /** The reseller's permissions hide line passwords and the links that carry them. */
+  password_hidden?: boolean;
   m3u_plus?: string;
   m3u?: string;
   player_api?: string;
@@ -742,6 +771,7 @@ export interface SettingsValues {
   reseller_path: string;
   playlist_enabled: boolean;
   playlist_library: boolean; // the M3U also lists the library's movies and episodes
+  radio_type: boolean; // radio stations are told to apps as radio_streams
   playlist_links: 'play' | 'legacy' | 'token';
   playlist_url_style: 'xui' | 'legacy';
   token_ttl_hours: number;
@@ -765,6 +795,7 @@ export interface SettingsValues {
   epg_auto_map: boolean;
   default_adult_mode: 'allow' | 'pin' | 'hide';
   default_content_language: string; // '' = the library's language
+  epg_languages: string; // the languages guides are kept in besides their first title ("de,en"; '' = none)
   vod_listing: 'each' | 'work'; // a film in several languages: every language its own entry, or one per title
   portal_name: string;
   portal_logo: string;
@@ -875,7 +906,20 @@ export interface EPGMapResult {
   by_source: Record<string, number>;
   samples: { stream: string; old_id?: string; channel_id: string; epg_name: string; source: string }[];
   unmatched: string[];
+  /** channels with a guide channel the matcher is not sure of: suggestions, nothing is linked */
+  unsure: number;
 }
+
+/** A guide channel the matcher proposes for a channel without being sure; `why` names the rule. */
+export interface EPGSuggestion {
+  stream_id: number; stream: string; category: string; channel_id: string; epg_name: string; source: string;
+  why: 'feed' | 'uhd' | 'sign' | 'country' | 'number'; score: number;
+  /** what the proposed guide channel shows now ('' = nothing listed) */
+  now: string;
+}
+
+/** A remembered decision for channels of one name: the guide chosen for them, or one refused. */
+export interface EPGDecision { name_key: string; channel_id: string; refused: boolean; name: string; created_at: string }
 
 export interface LogoAssignResult {
   checked: number;

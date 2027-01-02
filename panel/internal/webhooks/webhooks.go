@@ -177,6 +177,56 @@ func (s *Service) Publish(ctx context.Context, name string, owner *int64, data a
 	s.publish(ctx, name, hooks, err, data)
 }
 
+// PublishFor is Publish for an event whose payload holds something that
+// opens a line's login: data(true) goes to the panel's own hooks, the team's
+// and those of accounts that may read line passwords, data(false) to the
+// hooks of the other accounts.
+func (s *Service) PublishFor(ctx context.Context, name string, owner *int64, data func(full bool) any) {
+	if s == nil {
+		return
+	}
+	hooks, err := s.st.WebhooksFor(context.WithoutCancel(ctx), name, owner)
+	if err != nil || len(hooks) == 0 {
+		s.publish(ctx, name, hooks, err, nil)
+		return
+	}
+	sees := map[int64]bool{}
+	var full, rest []store.Webhook
+	for _, h := range hooks {
+		ok := h.AccountID == nil
+		if !ok {
+			var known bool
+			if ok, known = sees[*h.AccountID]; !known {
+				ok = s.seesPasswords(ctx, *h.AccountID)
+				sees[*h.AccountID] = ok
+			}
+		}
+		if ok {
+			full = append(full, h)
+		} else {
+			rest = append(rest, h)
+		}
+	}
+	if len(full) > 0 {
+		s.publish(ctx, name, full, nil, data(true))
+	}
+	if len(rest) > 0 {
+		s.publish(ctx, name, rest, nil, data(false))
+	}
+}
+
+// seesPasswords: the account may read line passwords (the team; a reseller
+// by its permissions). What cannot be looked up counts as no.
+func (s *Service) seesPasswords(ctx context.Context, account int64) bool {
+	ctx = context.WithoutCancel(ctx)
+	a, err := s.st.AdminByID(ctx, account)
+	if err != nil {
+		return false
+	}
+	rights, err := s.st.EffectiveRights(ctx, a, store.TrialDefaults{})
+	return err == nil && rights.SeePasswords
+}
+
 // publish queues the event for hooks (err: they could not be looked up).
 func (s *Service) publish(ctx context.Context, name string, hooks []store.Webhook, err error, data any) {
 	if err != nil {

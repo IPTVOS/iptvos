@@ -13,6 +13,12 @@ type Settings struct {
 	MinuteDelay   int    `json:"minute_delay,omitempty"`   // live plays this many minutes behind, from the recording
 	DelayFallback string `json:"delay_fallback,omitempty"` // "live" (default) or "stop": what viewers get when the recording cannot serve the delay
 	RecordNode    string `json:"record_node,omitempty"`    // the node that records ("": every agent that has the channel; LB mode: the LB id)
+	// RecordMinutes: the recording is kept this long instead of
+	// TimeshiftDays (a planned recording on a channel without catch-up).
+	// Yields: the recording pauses when Main asks for the channel's provider
+	// connection.
+	RecordMinutes int  `json:"record_minutes,omitempty"`
+	Yields        bool `json:"record_yields,omitempty"`
 }
 
 // Fallbacks of a delayed channel.
@@ -40,6 +46,10 @@ func (s Settings) Validate() error {
 		return fmt.Errorf("delay_fallback %q: live or stop", s.DelayFallback)
 	case s.RecordNode != "" && !s.Record:
 		return errors.New("record_node needs record")
+	case s.RecordMinutes < 0:
+		return errors.New("record_minutes is negative")
+	case (s.RecordMinutes > 0 || s.Yields) && !s.Record:
+		return errors.New("record_minutes and record_yields need record")
 	}
 	return nil
 }

@@ -118,3 +118,48 @@ func (s *Store) MarkRestreamNotified(ctx context.Context, userID int64, score in
 	_, err := s.pool.Exec(ctx, `UPDATE restream_suspects SET notified_score = $2 WHERE user_id = $1`, userID, score)
 	return err
 }
+
+// LineScreens returns the connections each of the lines may use at once
+// (0: no limit).
+func (s *Store) LineScreens(ctx context.Context, lines []int64) (map[int64]int, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id, max_connections FROM users WHERE id = ANY($1)`, lines)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]int{}
+	for rows.Next() {
+		var id int64
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
+}
+
+// TitleDurations returns the length in milliseconds of the movies (by item)
+// and of the episodes whose files have one.
+func (s *Store) TitleDurations(ctx context.Context, movies, episodes []int64) (map[int64]int64, map[int64]int64, error) {
+	rows, err := s.pool.Query(ctx, `SELECT COALESCE(episode_id, 0), item_id, max(duration_ms) FROM vod_files
+		WHERE duration_ms > 0 AND ((episode_id IS NULL AND item_id = ANY($1)) OR episode_id = ANY($2))
+		GROUP BY 1, 2`, movies, episodes)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	m, e := map[int64]int64{}, map[int64]int64{}
+	for rows.Next() {
+		var ep, item, ms int64
+		if err := rows.Scan(&ep, &item, &ms); err != nil {
+			return nil, nil, err
+		}
+		if ep > 0 {
+			e[ep] = ms
+		} else {
+			m[item] = ms
+		}
+	}
+	return m, e, rows.Err()
+}

@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleStop, EyeOff, FileSearch, Fingerprint, Link2, Tv, Upload, Users } from 'lucide-react';
 import { api } from '../lib/api';
+import { fitsProxy } from '../lib/upload';
 import { useI18n } from '../lib/i18n';
 import { contains } from '../lib/listState';
 import { useConnections, useStreams } from '../lib/queries';
@@ -251,7 +252,8 @@ interface Found { line_id: number; username: string; stream_id: number; stream_n
 interface Detected { source: string; bytes: number; mpegts: boolean; found: Found[]; invalid: number }
 
 /** Sends a recording to the detector (multipart: the file is not read into memory first). */
-function uploadRecording(file: File, lang: string): Promise<Detected> {
+async function uploadRecording(file: File, lang: string): Promise<Detected> {
+  await fitsProxy(file.size);
   const fd = new FormData();
   fd.append('file', file, file.name);
   return fetch(`/api/admin/fingerprint/detect?lang=${encodeURIComponent(lang)}`, {

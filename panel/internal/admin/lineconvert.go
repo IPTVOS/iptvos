@@ -83,6 +83,17 @@ func (h *Handler) planConvert(r *http.Request, u *store.User, to string) (*conve
 	case pkg != nil && !pkg.AllowsKind(to):
 		plan.ConfirmPackage = true
 	}
+	// the way to MAG ends the line's allowed apps: a change of its
+	// restrictions, which the caller's permissions may not allow
+	if plan.Refused == "" && to == "mag" && len(u.AllowedUAs) > 0 && !p.IsStaff() {
+		rights, err := h.guard.Rights(r.Context(), p)
+		if err != nil {
+			return nil, err
+		}
+		if !rights.EditRestrictions {
+			plan.Refused = "error.restrictions_off"
+		}
+	}
 	if to == "mag" {
 		plan.Stops = append(plan.Stops, "login")
 		plan.Connections[1] = 1
@@ -163,7 +174,7 @@ func (h *Handler) convertLine(w http.ResponseWriter, r *http.Request) {
 	}
 	if plan.Refused != "" {
 		status := http.StatusConflict
-		if plan.Refused == "error.convert_package_kind" {
+		if plan.Refused == "error.convert_package_kind" || plan.Refused == "error.restrictions_off" {
 			status = http.StatusForbidden
 		}
 		httpx.Error(w, r, h.b, status, plan.Refused)
