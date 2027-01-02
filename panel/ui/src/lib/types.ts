@@ -694,7 +694,9 @@ export interface SourceProxy {
   used_by: { id: number; name: string }[]; // providers that use it alone
   groups: number[];
 }
-export interface SourceProxyOn { server_id: number; server_name: string; open: number; aside: boolean; since?: string; why?: string; last_ok?: string }
+export interface SourceProxyOn { server_id: number; server_name: string; open: number; aside: boolean; since?: string; why?: string; last_ok?: string; refused?: number }
+/** The answer of a proxy's check. */
+export interface ProxyCheck { ok: boolean; ms: number; why?: string; exit_ip?: string; exit_country?: string }
 export interface ProxyGroup { id: number; name: string; mode: 'ordered' | 'shared'; direct: boolean; proxies: number[]; used_by: { id: number; name: string }[] }
 export interface SourceProxyList { proxies: SourceProxy[]; groups: ProxyGroup[] }
 export interface ProviderAutoResult {

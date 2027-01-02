@@ -6,7 +6,7 @@ import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { fmtRelative } from '../lib/format';
 import { countryName } from '../lib/countries';
-import type { ProxyGroup, SourceProxy, SourceProxyList } from '../lib/types';
+import type { ProxyCheck, ProxyGroup, SourceProxy, SourceProxyList, SourceProxyOn } from '../lib/types';
 import {
   Alert, Badge, Button, Card, CardHeader, DataTable, actionsColumn, EmptyState, Field, FormModal, Input, NumberInput, PasswordInput, Select, Switch, Textarea,
   useDeleteAction, useToast, type Column,
@@ -24,7 +24,7 @@ function useWhy() {
   const { t } = useI18n();
   const text: Record<string, string> = {
     unreachable: t('admin.sproxy_why_unreachable'), silent: t('admin.sproxy_why_silent'), tls: t('admin.sproxy_why_tls'), login: t('admin.sproxy_why_login'),
-    refused: t('admin.sproxy_why_refused'), protocol: t('admin.sproxy_why_protocol'), no_answer: t('admin.sproxy_why_no_answer'),
+    private: t('admin.sproxy_why_private'), protocol: t('admin.sproxy_why_protocol'),
     exit_unknown: t('admin.sproxy_why_exit_unknown'),
   };
   return (why: string) => text[why] ?? why;
@@ -35,34 +35,44 @@ function State({ p }: { p: SourceProxy }) {
   const why = useWhy();
   if (!p.enabled) return <Badge>{t('admin.sproxy_off')}</Badge>;
   const aside = p.on.filter((o) => o.aside);
-  if (aside.length === 0) {
-    return p.on.some((o) => o.last_ok) ? <Badge tone="success" dot>{t('admin.sproxy_works')}</Badge> : <Badge>{t('admin.sproxy_unused')}</Badge>;
-  }
+  const notes = p.on.filter((o) => o.aside || o.refused);
+  const server = (o: SourceProxyOn) => o.server_id ? o.server_name : t('admin.sproxy_this_panel');
   return (
     <div className="min-w-0">
-      <Badge tone="warning" dot>{t('admin.sproxy_aside')}</Badge>
-      {aside.map((o) => (
+      {aside.length > 0 ? <Badge tone="warning" dot>{t('admin.sproxy_aside')}</Badge>
+        : p.on.some((o) => o.last_ok) ? <Badge tone="success" dot>{t('admin.sproxy_works')}</Badge> : <Badge>{t('admin.sproxy_unused')}</Badge>}
+      {notes.map((o) => (
         <div key={o.server_id} className="mt-0.5 max-w-64 text-xs whitespace-normal text-muted">
-          {t('admin.sproxy_aside_on', { server: o.server_id ? o.server_name : t('admin.sproxy_this_panel'), since: o.since ? fmtRelative(o.since, lang) : '–', why: why(o.why ?? '') })}
+          {o.aside ? t('admin.sproxy_aside_on', { server: server(o), since: o.since ? fmtRelative(o.since, lang) : '–', why: why(o.why ?? '') })
+            : t('admin.sproxy_skips', { server: server(o), n: o.refused ?? 0 })}
         </div>
       ))}
     </div>
   );
 }
 
-function LastCheck({ p }: { p: SourceProxy }) {
+/** The outcome of a check in one line, and the address it goes out from. */
+function useCheckText() {
   const { t, lang } = useI18n();
   const why = useWhy();
+  return (c: ProxyCheck) => {
+    const exit = [c.exit_country && countryName(c.exit_country, lang), c.exit_ip].filter(Boolean).join(' · ');
+    return {
+      result: c.ok ? t('admin.sproxy_check_ok', { ms: c.ms }) : t('admin.sproxy_check_failed', { why: why(c.why ?? '') }),
+      exit: c.ok ? (exit ? t('admin.sproxy_exit', { exit }) : why(c.why || 'exit_unknown')) : '',
+    };
+  };
+}
+
+function LastCheck({ p }: { p: SourceProxy }) {
+  const { t, lang } = useI18n();
+  const text = useCheckText();
   if (!p.checked_at || p.check_ok === null) return <span className="text-muted">{t('admin.sproxy_never_checked')}</span>;
-  const exit = [p.exit_country && countryName(p.exit_country, lang), p.exit_ip].filter(Boolean).join(' · ');
+  const { result, exit } = text({ ok: p.check_ok, ms: p.check_ms, why: p.check_error, exit_ip: p.exit_ip, exit_country: p.exit_country });
   return (
     <div className="min-w-0">
-      <div className={p.check_ok ? 'text-text-2' : 'text-danger'}>
-        {p.check_ok ? t('admin.sproxy_check_ok', { ms: p.check_ms }) : t('admin.sproxy_check_failed', { why: why(p.check_error) })}
-      </div>
-      <div className="max-w-56 truncate text-xs text-muted" title={exit || undefined}>
-        {p.check_ok && (exit ? t('admin.sproxy_exit', { exit }) : why(p.check_error || 'exit_unknown'))}{p.check_ok && ' · '}{fmtRelative(p.checked_at, lang)}
-      </div>
+      <div className={p.check_ok ? 'text-text-2' : 'max-w-64 whitespace-normal text-danger'}>{result}</div>
+      <div className="max-w-56 truncate text-xs text-muted" title={exit || undefined}>{exit}{exit && ' · '}{fmtRelative(p.checked_at, lang)}</div>
     </div>
   );
 }
@@ -78,8 +88,10 @@ export function ProxiesTab() {
   const [paste, setPaste] = useState(false);
   const [group, setGroup] = useState<ProxyGroup | 'new' | null>(null);
   const done = () => { qc.invalidateQueries({ queryKey: ['source-proxies'] }); qc.invalidateQueries({ queryKey: ['providers'] }); };
+  const checkText = useCheckText();
   const check = useMutation({
-    mutationFn: (id: number) => api('POST', `/api/admin/providers/proxies/${id}/check`),
+    mutationFn: (id: number) => api<ProxyCheck>('POST', `/api/admin/providers/proxies/${id}/check`),
+    onSuccess: (c, id) => { const { result, exit } = checkText(c); toast([`${nameOf(id)}: ${result}`, exit].filter(Boolean).join(' · '), c.ok ? 'success' : 'error'); },
     onSettled: done,
     onError: (e) => toast((e as Error).message, 'error'),
   });
@@ -88,19 +100,21 @@ export function ProxiesTab() {
   const nameOf = (id: number) => proxies.find((p) => p.id === id)?.name ?? `#${id}`;
 
   /** The providers that lose a way out when the proxy goes: those that use it alone, and those of its groups. */
-  const usersOf = (p: SourceProxy) => [...p.used_by, ...groups.filter((g) => g.proxies.includes(p.id)).flatMap((g) => g.used_by)].map((u) => u.name);
+  const usersOf = (p: SourceProxy) => [...new Map([...p.used_by, ...groups.filter((g) => g.proxies.includes(p.id)).flatMap((g) => g.used_by)].map((u) => [u.id, u])).values()];
+  /** Goes on only for the providers named here: one that uses it since then is reported instead. */
+  const force = (users: { id: number }[]) => users.length ? `?force=1&seen=${users.map((u) => u.id).join(',')}` : '';
   const removeProxy = (p: SourceProxy) => {
-    const users = [...new Set(usersOf(p))];
+    const users = usersOf(p);
     return deleteWith({
       title: t('admin.sproxy_delete_title', { name: p.name }),
-      description: users.length ? t('admin.sproxy_delete_used', { providers: users.join(', ') }) : t('admin.sproxy_delete_desc'),
-      action: async () => { await api('DELETE', `/api/admin/providers/proxies/${p.id}${users.length ? '?force=1' : ''}`); done(); },
+      description: users.length ? t('admin.sproxy_delete_used', { providers: users.map((u) => u.name).join(', ') }) : t('admin.sproxy_delete_desc'),
+      action: async () => { try { await api('DELETE', `/api/admin/providers/proxies/${p.id}${force(users)}`); } finally { done(); } },
     });
   };
   const removeGroup = (g: ProxyGroup) => deleteWith({
     title: t('admin.sproxy_group_delete_title', { name: g.name }),
     description: g.used_by.length ? t('admin.sproxy_group_delete_used', { providers: g.used_by.map((u) => u.name).join(', ') }) : t('admin.sproxy_group_delete_desc'),
-    action: async () => { await api('DELETE', `/api/admin/providers/proxy-groups/${g.id}${g.used_by.length ? '?force=1' : ''}`); done(); },
+    action: async () => { try { await api('DELETE', `/api/admin/providers/proxy-groups/${g.id}${force(g.used_by)}`); } finally { done(); } },
   });
 
   const columns: Column<SourceProxy>[] = [
@@ -117,7 +131,7 @@ export function ProxiesTab() {
         </div>
       ),
     },
-    { key: 'state', header: t('admin.sproxy_col_state'), cell: (p) => <State p={p} /> },
+    { key: 'state', header: t('admin.sproxy_col_state'), cell: (p) => <><State p={p} /><div className="mt-1 text-xs md:hidden"><LastCheck p={p} /></div></> },
     { key: 'check', header: t('admin.sproxy_col_check'), hideBelow: 'md', cell: (p) => <LastCheck p={p} /> },
     {
       key: 'conns', header: t('admin.col_connections'), align: 'right', hideBelow: 'sm', sortValue: (p) => p.open,
@@ -214,6 +228,8 @@ function ProxyModal({ proxy, onClose, onDone }: { proxy?: SourceProxy; onClose: 
   const [country, setCountry] = useState(proxy?.country ?? '');
   const [max, setMax] = useState(proxy?.max_connections ?? 0);
   const [enabled, setEnabled] = useState(proxy?.enabled ?? true);
+  // the stored password belongs to the proxy at the stored address
+  const moved = !!proxy?.has_password && (host.trim().toLowerCase() !== proxy.host.toLowerCase() || port !== proxy.port);
 
   const submit = async () => {
     if (!host.trim() || (proxy && !name.trim())) throw new Error(t('admin.required'));
@@ -228,12 +244,12 @@ function ProxyModal({ proxy, onClose, onDone }: { proxy?: SourceProxy; onClose: 
       <Field label={t('admin.col_name')} required={!!proxy} hint={proxy ? undefined : t('admin.sproxy_name_hint')}>{(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />}</Field>
       <Field label={t('admin.sproxy_f_kind')}>{(id) => <KindSelect id={id} value={kind} onChange={setKind} />}</Field>
       <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
-        <Field label={t('admin.sproxy_f_host')} required>{(id) => <Input id={id} value={host} onChange={(e) => setHost(e.target.value)} placeholder="proxy.example.com" autoComplete="off" className="font-mono text-[13px]" />}</Field>
+        <Field label={t('admin.sproxy_f_host')} required hint={t('admin.sproxy_f_host_hint')}>{(id) => <Input id={id} value={host} onChange={(e) => setHost(e.target.value)} placeholder="proxy.example.com" autoComplete="off" className="font-mono text-[13px]" />}</Field>
         <Field label={t('admin.sproxy_f_port')} required>{(id) => <NumberInput id={id} value={port} onChange={setPort} min={1} max={65535} integer />}</Field>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label={t('admin.sproxy_f_user')}>{(id) => <Input id={id} value={user} onChange={(e) => setUser(e.target.value)} autoComplete="off" />}</Field>
-        <Field label={t('admin.sproxy_f_pass')}>{(id) => <PasswordInput id={id} value={pass} onChange={setPass} autoComplete="new-password" showLabel={t('admin.show')} hideLabel={t('admin.hide')} placeholder={proxy?.has_password ? t('admin.sproxy_pass_keep') : undefined} />}</Field>
+        <Field label={t('admin.sproxy_f_pass')} required={moved && !removePass} hint={moved && !removePass ? t('admin.sproxy_pass_again') : undefined}>{(id) => <PasswordInput id={id} value={pass} onChange={setPass} autoComplete="new-password" showLabel={t('admin.show')} hideLabel={t('admin.hide')} placeholder={proxy?.has_password && !moved ? t('admin.sproxy_pass_keep') : undefined} />}</Field>
       </div>
       {proxy?.has_password && !pass && <Switch checked={removePass} onChange={setRemovePass} label={t('admin.sproxy_pass_remove')} />}
       <div className="grid gap-4 sm:grid-cols-2">
