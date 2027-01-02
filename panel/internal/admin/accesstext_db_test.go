@@ -7,8 +7,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
+	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
@@ -159,5 +161,65 @@ func TestAccessText(t *testing.T) {
 	viewer := &adminauth.Principal{Admin: &store.Admin{ID: e.owner.ID(), Role: "viewer"}, Role: "viewer"}
 	if _, has, all := e.accessText(viewer, line.ID); has || strings.Contains(all, "pass1234") {
 		t.Errorf("the viewer role: %s", all)
+	}
+}
+
+// TestAccessTextRights: who the routes admit. The team needs the Settings
+// right to write the panel's text, the viewer role only reads, a reseller
+// writes its own.
+func TestAccessTextRights(t *testing.T) {
+	e := newRulesEnv(t)
+	t.Cleanup(func() { _, _ = e.h.st.Pool().Exec(e.ctx, `DELETE FROM access_texts WHERE account_id IS NULL`) })
+	mux := http.NewServeMux()
+	e.h.registerAccessText(mux)
+	session := func(name, role string, perms map[string]string) string {
+		a, err := e.h.st.CreateAdmin(e.ctx, store.NewAdmin{Username: name + e.sfx, Email: name + e.sfx + "@example.com", PasswordHash: "x", Role: role, Lang: "en"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.h.st.SetAdminPermissions(e.ctx, a.ID, perms); err != nil {
+			t.Fatal(err)
+		}
+		tok := name + e.sfx
+		if err := e.h.c.KVSet(e.ctx, "as:"+secure.HashToken(tok), strconv.FormatInt(a.ID, 10), time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		return tok
+	}
+	for _, c := range []struct {
+		name, role  string
+		perms       map[string]string
+		read, write bool
+	}{
+		{"atadmin", "admin", nil, true, true},
+		{"atviewer", "viewer", nil, true, false},
+		{"atset", "staff", map[string]string{"settings": "write"}, true, true},
+		{"atsetro", "staff", map[string]string{"settings": "read"}, true, false},
+		{"atlines", "staff", map[string]string{"lines": "write"}, false, false},
+		{"atres", store.RoleReseller, nil, true, true},
+	} {
+		tok := session(c.name, c.role, c.perms)
+		do := func(method, path, body string) int {
+			r := httptest.NewRequest(method, path, strings.NewReader(body))
+			r.AddCookie(&http.Cookie{Name: "iptvos_session", Value: tok})
+			r.Header.Set("X-Requested-With", "iptvos")
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, r)
+			return w.Code
+		}
+		if got := do("GET", "/api/admin/access-text", "") == http.StatusOK; got != c.read {
+			t.Errorf("%s reads: %v", c.name, got)
+		}
+		if got := do("PUT", "/api/admin/access-text/en", `{"body":"Hello {username}"}`) == http.StatusNoContent; got != c.write {
+			t.Errorf("%s writes: %v", c.name, got)
+		}
+		if got := do("POST", "/api/admin/access-text/en/preview", `{"body":"Hello {username}"}`) == http.StatusOK; got != c.write {
+			t.Errorf("%s previews: %v", c.name, got)
+		}
+	}
+	// the reseller wrote its own, not the panel's
+	var n int
+	if err := e.h.st.Pool().QueryRow(e.ctx, `SELECT count(*) FROM access_texts t JOIN admins a ON a.id = t.account_id WHERE a.username = $1`, "atres"+e.sfx).Scan(&n); err != nil || n != 1 {
+		t.Errorf("the reseller's own text: %d (%v)", n, err)
 	}
 }
