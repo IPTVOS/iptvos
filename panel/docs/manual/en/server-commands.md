@@ -86,7 +86,8 @@ Maintenance** (chapter [Status page & maintenance](./status-page.md)).
 | Command | What it does |
 |---|---|
 | `iptvos doctor` | every check in one run, each with the step to take: the services, the data disk, memory, the clock, the domain's DNS, the panel's certificate, the firewall, the release channel, the stream engine, then the panel's own health page and its open incidents. Exit 1 when something failed. |
-| `iptvos firewall status` | whether ufw is on and lets in the panel's ports: 80 (HTTP, certificates), 443 (HTTPS), 8444 (the stream servers' link), 8445 (relays to Main's agent) |
+| `iptvos firewall status` | whether ufw is on and lets in the panel's ports: 80 (HTTP, certificates), 443 (HTTPS), 8444 (the stream servers' link), 8445 (relays to Main's agent), and whether it lets own encoders in |
+| `iptvos firewall encoders on` (or `off`) | lets own encoders in through ufw: 8890/udp (SRT) and 1935/tcp (RTMP), or closes them again. Nothing else opens these ports (chapter **Own encoder**) |
 | `iptvos ports [--json]` | what listens on this server, which service it is and whether it is reachable from outside |
 | `iptvos support-bundle` | one file `/root/iptvos-support-<time>.tar.gz` (only root may read it) with the version, status, doctor, ports, firewall, the names of the settings in `.env` (no values), the agent's config and the services' last log lines. Passwords, keys, tokens and line logins in stream addresses are removed; the logs still name viewers' IP addresses – send it only to someone you trust. |
 
@@ -109,7 +110,8 @@ command changes none of that.
 | `iptvos cert status` | the play certificate (names, end) and the link certificate |
 | `iptvos cert renew` | says where: the certificates come from the panel (`sudo iptvos cert renew` on Main) |
 | `iptvos enroll <code> [--url https://<panel>:8444]` | connects to the panel again with a new code (**Servers** › the server › new code); the address is taken from the last enrollment when there was one |
-| `iptvos firewall status` | ufw and ports 80, 443 |
+| `iptvos firewall status` | ufw and ports 80, 443, and whether own encoders are let in |
+| `iptvos firewall encoders on` (or `off`) | lets own encoders in through ufw (8890/udp, 1935/tcp), or closes them again |
 | `iptvos ports` | what listens on this server |
 | `iptvos test <channel>` | the channel's state on this server (`c12` or `12`): running, viewers, its sources; and whether ports 80 and 443 answer. Playing needs the panel's token: test a line's link in the panel. |
 | `iptvos support-bundle` | `/root/iptvos-lb-support-<time>.tar.gz`, without keys or tokens |

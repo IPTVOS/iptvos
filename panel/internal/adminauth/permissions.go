@@ -80,6 +80,9 @@ func AreasOf(path string) []string {
 	if titleFile(rest) {
 		return []string{"servers", "vod"}
 	}
+	if channelEncoder(rest) {
+		return []string{"channels"}
+	}
 	prefix, rest, _ := strings.Cut(rest, "/")
 	part, _, _ := strings.Cut(rest, "/")
 	if areas, ok := areaOfPart[prefix+"/"+part]; ok {
@@ -98,6 +101,19 @@ func titleFile(path string) bool {
 	}
 	id, action, _ := strings.Cut(id, "/")
 	return id != "" && strings.Trim(id, "0123456789") == "" && (action == "" || action == "check" || action == "use")
+}
+
+// channelEncoder: a channel's own encoder (engine/channels/<id>/ingest and
+// below): its state, its settings and its key are the channel's, like its
+// sources, and not the stream servers'.
+func channelEncoder(path string) bool {
+	id, ok := strings.CutPrefix(path, "engine/channels/")
+	if !ok {
+		return false
+	}
+	id, rest, _ := strings.Cut(id, "/")
+	action, _, _ := strings.Cut(rest, "/")
+	return id != "" && strings.Trim(id, "0123456789") == "" && action == "ingest"
 }
 
 // ValidPermission reports whether a permission value is known.

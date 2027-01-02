@@ -24,6 +24,7 @@ import type { ChannelOptions, ProbeResult, RestartSchedule, Stream, StreamDelive
 import { DEFAULT_CHANNEL_OPTIONS } from '../lib/types';
 import { ARCHIVE_DAYS, ChannelAdvanced, recordable } from './ChannelAdvanced';
 import { ChannelPushes } from './ChannelPushes';
+import { ChannelIngest, ingestProtocol } from './ChannelIngest';
 import {
   Alert, Badge, Button, buttonClass, InfoTip, Card, CardBody, CardHeader, EmptyState, Field, Input, NumberInput, MultiSelect, Segmented, Select, Skeleton, Switch, Textarea, cn,
   useConfirm, useDeleteAction, useToast, type MultiOption, FormBar, useLeaveGuard, PageTopBar,
@@ -119,6 +120,9 @@ const fromStream = (s?: Stream, defType: 'live' | 'vod' = 'live'): Form => ({
 });
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** The main source's kind: an address the servers fetch, or the operator's own encoder over SRT or RTMP. */
+type SourceKind = 'url' | 'srt' | 'rtmp';
+
 const URL_RE = /^(https?|rtsps?|rtmps?|srt|udp|rtp):\/\/\S+$/i;
 const STARTING_MS = 60_000;
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -204,6 +208,8 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
 
   // ---- the sources table: row 0 = main source, rows 1…n = backups ----
   const isPlayout = f.source.startsWith('playout:');
+  // the operator's own encoder sends the main source (ChannelIngest)
+  const isIngest = ingestProtocol(f.source) !== null;
   const playoutCh = usePlayout(isPlayout && stream ? stream.id : null).data?.channel;
   const rows = useMemo<SourceRow[]>(() => [{ url: f.source, providerId: f.providerId, hlsMax: f.hlsMax }, ...f.backups], [f.source, f.providerId, f.hlsMax, f.backups]);
   const setRows = (list: SourceRow[]) => setF((s) => ({ ...s, source: list[0]?.url ?? '', providerId: list[0]?.providerId ?? 0, hlsMax: list[0]?.hlsMax ?? 0, backups: list.slice(1) }));
@@ -217,6 +223,12 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
     set('headers', headersFor(u, { url: old, headers: f.headers }, known ?? headersOf.current.get(u)));
   };
   const orderRows = (list: SourceRow[]) => { newMain(list[0].url); setRows(list); };
+  // the main source's kind: an address the servers fetch, or the operator's own encoder
+  const setKind = (kind: SourceKind) => {
+    const url = kind === 'url' ? '' : `ingest:${kind}`;
+    newMain(url);
+    setF((s) => ({ ...s, source: url, providerId: 0, hlsMax: 0 }));
+  };
   const setRow = (i: number, patch: Partial<SourceRow>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const moveRow = (i: number, d: number) => {
     const l = [...rows];
@@ -320,7 +332,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
   };
   // Only stored sources can be scanned (the server never probes arbitrary URLs through a channel).
   const savedUrls = useMemo(() => new Set([initial.source.trim(), ...initial.backups.map((b) => b.url.trim())].filter(Boolean)), [initial.source, initial.backups]);
-  const scannable = (r: SourceRow) => edit && !isPlayout && savedUrls.has(r.url.trim());
+  const scannable = (r: SourceRow) => edit && !isPlayout && !ingestProtocol(r.url) && savedUrls.has(r.url.trim());
   const scanOne = async (url: string) => {
     const u = url.trim();
     setScanningUrl(u);
@@ -343,7 +355,8 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
   // Working first, then by resolution and bitrate; the best row becomes the main source.
   const sortByQuality = () => {
     const score = (r: SourceRow) => { const p = resultOf(r.url); return !p ? -2 : !p.ok ? -1 : (p.height ?? 0) * 1e6 + (p.bitrate_kbps ?? 0); };
-    orderRows(rows.map((r, i) => ({ r, i, s: score(r) })).sort((a, b) => b.s - a.s || a.i - b.i).map((x) => x.r));
+    const sorted = (isIngest ? rows.slice(1) : rows).map((r, i) => ({ r, i, s: score(r) })).sort((a, b) => b.s - a.s || a.i - b.i).map((x) => x.r);
+    orderRows(isIngest ? [rows[0], ...sorted] : sorted); // an own encoder stays the main source
   };
 
   const provider = providers.data?.find((p) => p.id === f.providerId);
@@ -406,6 +419,10 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
     if (edit && restarts && watching > 0 && !(await confirm({
       title: t('admin.adv_restart_confirm_title', { name: stream!.name }), description: t('admin.adv_restart_confirm_desc', { n: watching }),
       confirmLabel: t('admin.adv_restart_confirm'), cancelLabel: t('admin.cancel'), danger: true }))) return;
+
+    // an own encoder sends to the channel's source server: another one is another address for it
+    if (edit && isIngest && ingestProtocol(initial.source) && serversRef.current?.homeChanged() && !(await confirm({
+      title: t('admin.ingest_move_title'), description: t('admin.ingest_move_desc'), confirmLabel: t('admin.save'), cancelLabel: t('admin.cancel') }))) return;
 
     const body: StreamInput = {
       name: f.name.trim(), source_url: f.source.trim(), stream_type: f.type, category_ids: f.categoryIds,
@@ -550,7 +567,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
               <Button size="icon-sm" icon={<RotateCw />} loading={control.isPending && control.variables === 'restart'} onClick={restartStream} aria-label={t('admin.ctl_restart')} title={t('admin.ctl_restart')} />
             )}
             {edit && stream!.stream_type === 'live' && <Button size="sm" icon={<Play />} onClick={() => setPreviewOpen(true)}>{t('admin.preview')}</Button>}
-            {edit && !isPlayout && canWrite && (
+            {edit && !isPlayout && !isIngest && canWrite && (
               <Button size="sm" icon={<Radar />} loading={scanningUrl !== null && scanningUrl === f.source.trim()} disabled={mainChanged || scanningUrl !== null} onClick={() => scanOne(f.source)}
                 title={mainChanged ? t('admin.save_to_check') : t('admin.check_source')}>{t('admin.check')}</Button>
             )}
@@ -678,7 +695,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
                 {live?.online && live.source > 0 && <div className="px-5 pt-4"><Alert tone="warning">{t('admin.backup_running', { n: live.source })}</Alert></div>}
                 <SourcesTable rows={rows} canWrite={canWrite} providers={(providers.data ?? []).map((p) => ({ id: p.id, name: p.name }))}
                   activeIndex={live?.online ? live.source : -1} liveData={liveData.data} resultOf={resultOf} scannable={scannable}
-                  scanningUrl={scanningUrl} rowErrors={rowErrors}
+                  scanningUrl={scanningUrl} rowErrors={rowErrors} onKind={f.type === 'live' ? setKind : undefined}
                   onChange={setRow} onMove={moveRow} onPrimary={makePrimary} onRemove={removeRow} onScan={(i) => scanOne(rows[i].url)} onPick={(i) => setPicker(i === 0 ? 'main' : i - 1)} />
                 <div className="flex flex-wrap items-center gap-2 border-t border-border px-5 py-3">
                   {canWrite && <Button size="sm" icon={<Plus />} disabled={rows.length >= 11} onClick={addRow}>{t('admin.ed_add_row')}</Button>}
@@ -691,8 +708,8 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
                   {canWrite && rows.length > 1 && <Button size="sm" variant="ghost" icon={<ArrowUpToLine />} disabled={!anyResult} onClick={sortByQuality}>{t('admin.ed_sort_quality')}</Button>}
                   <span className="ml-auto basis-full text-xs text-muted sm:basis-auto">{t(edit ? 'admin.ed_scan_hint' : 'admin.ed_scan_after_create')}</span>
                 </div>
-                {/* request headers some sources need (usually from the playlist) */}
-                <div className="grid gap-4 border-t border-border p-5 sm:grid-cols-2">
+                {/* request headers some sources need (usually from the playlist); an own encoder is not fetched */}
+                <div className={cn('grid gap-4 border-t border-border p-5 sm:grid-cols-2', isIngest && 'hidden')}>
                   <Field label={t('admin.source_user_agent')} hint={t('admin.source_user_agent_hint')}>
                     {(id) => <Input id={id} value={f.headers.ua} maxLength={512} disabled={!canWrite} className="font-mono text-[13px]"
                       onChange={(e) => set('headers', { ...f.headers, ua: e.target.value })} />}
@@ -711,6 +728,10 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
               </>
             )}
           </Card>
+          {/* Own encoder: where it sends to, its key, what the server sees of it */}
+          {f.type === 'live' && isIngest && (edit && ingestProtocol(stream!.source_url) === ingestProtocol(f.source)
+            ? <ChannelIngest key={stream!.id} streamId={stream!.id} disabled={!canWrite} />
+            : <Alert tone="info" className="mt-4">{t('admin.ingest_save_first')}</Alert>)}
         </Section>
         </div>
 
@@ -719,7 +740,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
           {/* Servers: a live channel's stream servers (#106) */}
           {f.type === 'live' && !isPlayout && (
             <Section id="servers">
-              {edit ? <ChannelEngineServers key={stream!.id} streamId={stream!.id} canWrite={canWrite} handle={serversRef} onDirty={setServersDirty} />
+              {edit ? <ChannelEngineServers key={stream!.id} streamId={stream!.id} canWrite={canWrite} handle={serversRef} onDirty={setServersDirty} encoder={ingestProtocol(initial.source) !== null} />
                 : <Card><CardHeader icon={<Server />} title={t('admin.ed_servers')} /><CardBody>
                   <ServerPicker value={newServers} onChange={(ids) => { setNewServers(ids); if (ids.length) setServersMissing(false); }} error={serversMissing} disabled={!canWrite} />
                 </CardBody></Card>}
@@ -890,15 +911,18 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
 
 // ---- sources table ------------------------------------------------------------------------
 
-function SourcesTable({ rows, canWrite, providers, activeIndex, liveData, resultOf, scannable, scanningUrl, rowErrors, onChange, onMove, onPrimary, onRemove, onScan, onPick }: {
+function SourcesTable({ rows, canWrite, providers, activeIndex, liveData, resultOf, scannable, scanningUrl, rowErrors, onKind, onChange, onMove, onPrimary, onRemove, onScan, onPick }: {
   rows: SourceRow[]; canWrite: boolean; providers: { id: number; name: string }[];
   /** Row the running channel reads from (0 = main, n = backup n), -1 when not running. */
   activeIndex: number; liveData?: StreamLive;
   resultOf: (url: string) => ProbeResult | undefined; scannable: (r: SourceRow) => boolean; scanningUrl: string | null; rowErrors: number[];
+  /** Sets the main source's kind (a live channel: an address, or the operator's own encoder). */
+  onKind?: (kind: SourceKind) => void;
   onChange: (i: number, patch: Partial<SourceRow>) => void; onMove: (i: number, d: number) => void; onPrimary: (i: number) => void; onRemove: (i: number) => void; onScan: (i: number) => void; onPick: (i: number) => void;
 }) {
   const { t } = useI18n();
   const cols = '@3xl:grid-cols-[2rem_1.5rem_minmax(0,1fr)_9rem_11rem_auto]';
+  const encoder = ingestProtocol(rows[0]?.url ?? ''); // it stays the main source: no row takes its place
   return (
     <div aria-label={t('admin.ed_sources')} className="@container text-[13px]">
       <div className={cn('hidden gap-x-2 border-b border-border bg-surface-2 px-5 py-1.5 text-[11px] font-semibold tracking-wide text-muted uppercase @3xl:grid', cols)}>
@@ -914,22 +938,23 @@ function SourcesTable({ rows, canWrite, providers, activeIndex, liveData, result
           const res = resultOf(r.url);
           const invalid = rowErrors.includes(i);
           const canScan = scannable(r);
+          const own = i === 0 && encoder !== null;
           const label = i === 0 ? t('admin.ed_main_source') : t('admin.backup_badge', { n: i });
           const num = (
             <span className={cn('inline-flex size-6 shrink-0 items-center justify-center rounded-md text-xs font-semibold tabular', i === 0 ? 'bg-primary-soft text-primary' : 'bg-surface-3 text-text-2')} title={label}>{i + 1}</span>
           );
           const arrows = canWrite && (
             <span className="flex items-center @3xl:flex-col">
-              <button type="button" disabled={i === 0} onClick={() => onMove(i, -1)} aria-label={t('admin.move_up')} className="rounded p-0.5 text-muted hover:bg-surface-3 hover:text-text disabled:opacity-30"><ArrowUp className="size-3.5" /></button>
-              <button type="button" disabled={i === rows.length - 1} onClick={() => onMove(i, 1)} aria-label={t('admin.move_down')} className="rounded p-0.5 text-muted hover:bg-surface-3 hover:text-text disabled:opacity-30"><ArrowDown className="size-3.5" /></button>
+              <button type="button" disabled={i === 0 || (encoder !== null && i === 1)} onClick={() => onMove(i, -1)} aria-label={t('admin.move_up')} className="rounded p-0.5 text-muted hover:bg-surface-3 hover:text-text disabled:opacity-30"><ArrowUp className="size-3.5" /></button>
+              <button type="button" disabled={i === rows.length - 1 || own} onClick={() => onMove(i, 1)} aria-label={t('admin.move_down')} className="rounded p-0.5 text-muted hover:bg-surface-3 hover:text-text disabled:opacity-30"><ArrowDown className="size-3.5" /></button>
             </span>
           );
           const actions = (
             <span className="flex items-center justify-end gap-0.5">
               <Button size="icon-sm" variant="ghost" icon={<Radar />} loading={scanningUrl !== null && scanningUrl === r.url.trim()} disabled={!canScan || scanningUrl !== null} onClick={() => onScan(i)}
                 aria-label={t('admin.ed_scan')} title={canScan ? t('admin.ed_scan') : t('admin.ed_scan_save_first')} />
-              {canWrite && <Button size="icon-sm" variant="ghost" icon={<Antenna />} onClick={() => onPick(i)} aria-label={t('admin.pick_from_providers')} title={t('admin.pick_from_providers')} />}
-              {canWrite && i > 0 && <Button size="icon-sm" variant="ghost" icon={<ArrowUpToLine />} onClick={() => onPrimary(i)} aria-label={t('admin.make_primary')} title={t('admin.make_primary')} />}
+              {canWrite && !own && <Button size="icon-sm" variant="ghost" icon={<Antenna />} onClick={() => onPick(i)} aria-label={t('admin.pick_from_providers')} title={t('admin.pick_from_providers')} />}
+              {canWrite && i > 0 && encoder === null && <Button size="icon-sm" variant="ghost" icon={<ArrowUpToLine />} onClick={() => onPrimary(i)} aria-label={t('admin.make_primary')} title={t('admin.make_primary')} />}
               {canWrite && <Button size="icon-sm" variant="ghost" icon={<X />} disabled={rows.length === 1 && !r.url} onClick={() => onRemove(i)} aria-label={t('admin.ed_remove_row')} title={t('admin.ed_remove_row')} />}
             </span>
           );
@@ -945,8 +970,19 @@ function SourcesTable({ rows, canWrite, providers, activeIndex, liveData, result
                 <span className="ml-auto flex items-center gap-1">{arrows}{actions}</span>
               </div>
               <div className="min-w-0 space-y-1">
-                <Input value={r.url} disabled={!canWrite} onChange={(e) => onChange(i, { url: e.target.value })} placeholder="https://…" aria-invalid={invalid || undefined}
-                  className="font-mono text-[13px]" aria-label={i === 0 ? t('admin.f_source') : t('admin.backup_url', { n: i })} />
+                <div className="flex flex-col gap-1.5 sm:flex-row">
+                  {i === 0 && onKind && (
+                    <Select value={encoder ?? 'url'} disabled={!canWrite} onChange={(e) => onKind(e.target.value as SourceKind)} className="text-[13px] sm:w-52 sm:shrink-0" aria-label={t('admin.src_kind')}>
+                      <option value="url">{t('admin.src_kind_url')}</option>
+                      <option value="srt">{t('admin.src_kind_srt')}</option>
+                      <option value="rtmp">{t('admin.src_kind_rtmp')}</option>
+                    </Select>
+                  )}
+                  {own ? <p className="min-w-0 flex-1 self-center text-xs text-muted">{t('admin.src_kind_own_hint')}</p> : (
+                    <Input value={r.url} disabled={!canWrite} onChange={(e) => onChange(i, { url: e.target.value })} placeholder="https://…" aria-invalid={invalid || undefined}
+                      className="font-mono text-[13px]" aria-label={i === 0 ? t('admin.f_source') : t('admin.backup_url', { n: i })} />
+                  )}
+                </div>
                 {(isHLSURL(r.url) || r.hlsMax > 0) && (
                   <label className="flex items-center gap-1.5 text-xs text-muted" title={t('admin.ed_hls_max_hint')}>
                     <span className="whitespace-nowrap">{t('admin.ed_hls_max')}</span>
@@ -958,13 +994,13 @@ function SourcesTable({ rows, canWrite, providers, activeIndex, liveData, result
                 )}
               </div>
               <div className="min-w-0">
-                <Select value={r.providerId} disabled={!canWrite} onChange={(e) => onChange(i, { providerId: Number(e.target.value) })} className="text-[13px]" aria-label={t('admin.provider')}>
+                <Select value={r.providerId} disabled={!canWrite || own} onChange={(e) => onChange(i, { providerId: Number(e.target.value) })} className="text-[13px]" aria-label={t('admin.provider')}>
                   <option value={0}>{t('admin.no_provider')}</option>
                   {providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </Select>
               </div>
               <div className="min-w-0">
-                <StreamInfo res={res} live={isActive ? liveData : undefined} scanning={scanningUrl !== null && scanningUrl === r.url.trim()} active={isActive} />
+                {(!own || isActive) && <StreamInfo res={own ? undefined : res} live={isActive ? liveData : undefined} scanning={scanningUrl !== null && scanningUrl === r.url.trim()} active={isActive} />}
               </div>
               <span className="hidden @3xl:flex @3xl:justify-end">{actions}</span>
             </div>

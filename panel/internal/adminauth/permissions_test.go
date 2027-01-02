@@ -141,6 +141,15 @@ func TestStaffPagesReachTheirRoutes(t *testing.T) {
 		{"vod", "/api/admin/engine/vod/12/retry", false, false},
 		{"vod", "/api/admin/engine/vod/12/check/x", false, false},
 		{"vod", "/api/admin/engine/servers/12", false, false},
+		// a channel's own encoder: by the channels' right (reading shows the state, changing the key), not the servers'
+		{"channels", "/api/admin/engine/channels/12/ingest", true, true},
+		{"channels", "/api/admin/engine/channels/12/ingest/secrets", true, true},
+		{"channels", "/api/admin/engine/channels/12/ingest/new-key", true, true},
+		{"servers", "/api/admin/engine/channels/12/ingest", false, false},
+		{"servers", "/api/admin/engine/channels/12/ingest/secrets", false, false},
+		{"channels", "/api/admin/engine/channels/12", false, false},
+		{"channels", "/api/admin/engine/channels/x/ingest", false, false},
+		{"channels", "/api/admin/engine/channels/ingest", false, false},
 		// the Watch Folders of the stream servers: by the library's right only
 		{"vod", "/api/admin/vod/watch-folders", true, true},
 		{"vod", "/api/admin/vod/watch-folders/3", true, true},
