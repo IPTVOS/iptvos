@@ -1112,8 +1112,9 @@ Auf einer Line mit **Mit PIN sperren** bleiben eine Version, die als
 Erwachseneninhalt gilt, und eine, die es nicht tut, zwei Einträge, auch mit
 **Einmal pro Titel**: Keine nennt die andere, die Erwachsenenversion ist nie
 der Standard der anderen, und ihre Position ist nicht die der anderen. Im
-Web-Player steht die Erwachsenenversion nicht zur Auswahl, weder auf der Seite
-noch während der Titel läuft, bis die PIN eingegeben ist. Jede Version in den
+Web-Player und im Portal einer Box steht die Erwachsenenversion nicht zur
+Auswahl, weder auf der Seite noch während der Titel läuft, bis die PIN
+eingegeben ist. Jede Version in den
 Details eines Titels sagt, ob sie Erwachseneninhalt ist (`is_adult`), für Apps
 mit eigener Kindersicherung.
 

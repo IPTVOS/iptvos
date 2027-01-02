@@ -1039,8 +1039,9 @@ choice.
 On a line with **Lock with PIN**, a version that counts as adult content and
 one that does not stay two entries, also with **One per title**: neither names
 the other, the adult one is never the default of the other, and its watch
-position is not the other's. In the web player the adult version is no language
-to choose, on the page or while the title plays, until the PIN is entered. Every
+position is not the other's. In the web player and in the portal of a box the adult
+version is no language to choose, on the page or while the title plays, until
+the PIN is entered. Every
 version in a title's details says whether it is an adult one (`is_adult`), for
 apps with their own parental lock.
 
