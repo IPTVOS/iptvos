@@ -239,16 +239,16 @@ func TestPlayoutMixedFiftyJoints(t *testing.T) {
 			t.Fatalf("video DTS step %.3f s at packet %d (%.3f → %.3f)", step, i, dts[i-1], dts[i])
 		}
 	}
-	audio := packets(t, out, "a:0", "pts_time,duration_time", false)
+	audio := packets(t, out, "a:0", "pts_time", false)
 	for i := 1; i < len(audio); i++ {
 		if step := audio[i][0] - audio[i-1][0]; step <= 0 || step > 0.25 {
 			t.Fatalf("audio PTS step %.3f s at packet %d (%.3f → %.3f)", step, i, audio[i-1][0], audio[i][0])
 		}
 	}
-	// where each file begins: the picture by its width, the sound by the
-	// length of its frames (1024 samples at 48 or 44.1 kHz)
+	// where each file begins: the picture by its width, the sound by its
+	// channels (two, one, two, one)
 	vStart, widths := runs(packets(t, out, "v:0", "pts_time,width", true), 1)
-	aStart, _ := runs(audio, 0.0005)
+	aStart, _ := runs(packets(t, out, "a:0", "pts_time,channels", true), 1)
 	if len(vStart) < 50 || len(aStart) < 50 {
 		t.Fatalf("%d pictures' and %d sounds' beginnings found, want 50 each", len(vStart), len(aStart))
 	}
