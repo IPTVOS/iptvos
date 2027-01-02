@@ -30,6 +30,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"reflect"
 	"slices"
 	"sync"
@@ -678,17 +679,18 @@ func (c *Channel) run(ctx context.Context) {
 	if len(c.cfg.Sources) == 0 {
 		return
 	}
-	quick := 0          // failed sessions in a row without data
-	round := time.Now() // when every source was last free to be tried, or one played
+	quick := 0                          // failed sessions in a row without data
+	round := time.Now()                 // when every source was last free to be tried, or one played
+	rest := c.spread(c.t.RecorderRetry) // and how long a held channel waits from then on
 	backoff := []time.Duration{c.t.Backoff, 2 * c.t.Backoff, 5 * c.t.Backoff, 10 * c.t.Backoff}
 	for ctx.Err() == nil {
 		// a channel that is held (it is recorded or kept running) has to come
 		// back by itself, for ever: while none plays, no source rests for
 		// longer than RecorderRetry, also when another one still fails its way
 		// to its breaker
-		if c.holds.Load() > 0 && time.Since(round) >= c.t.RecorderRetry {
+		if c.holds.Load() > 0 && time.Since(round) >= rest {
 			c.closeBreakers()
-			round = time.Now()
+			round, rest = time.Now(), c.spread(c.t.RecorderRetry)
 		}
 		if ok, until := c.pick(); !ok {
 			// every breaker is open. Without viewers the channel waits (and
@@ -700,6 +702,9 @@ func (c *Channel) run(ctx context.Context) {
 			d, probe := time.Until(until), false
 			if step := min(c.t.ViewerRetry, c.t.RecorderRetry); d > step {
 				d, probe = step, true
+			}
+			if c.holds.Load() > 0 {
+				d = min(d, max(time.Until(round.Add(rest)), 0))
 			}
 			ok, again := c.sleep(ctx, d)
 			if !ok {
@@ -802,7 +807,7 @@ func (c *Channel) run(ctx context.Context) {
 		if res.played < time.Second {
 			quick++
 			if quick >= n+1 { // a whole round without data: slow down
-				ok, again := c.sleep(ctx, backoff[min(quick-n-1, len(backoff)-1)])
+				ok, again := c.sleep(ctx, c.spread(backoff[min(quick-n-1, len(backoff)-1)]))
 				if !ok {
 					return
 				}
@@ -812,6 +817,15 @@ func (c *Channel) run(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// spread is d, for a held channel up to a fifth longer: hundreds of them that
+// one provider refuses must not all come back at the same moment.
+func (c *Channel) spread(d time.Duration) time.Duration {
+	if c.holds.Load() == 0 {
+		return d
+	}
+	return d + rand.N(d/5+1)
 }
 
 // sleep waits d, ending early (false) when the channel stops or goes idle;

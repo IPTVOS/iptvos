@@ -286,19 +286,16 @@ type Engine struct {
 	pushAt        map[string]uint32   // and the server that sends it
 	orders        map[string][]uint32 // per channel: its servers in priority order
 	dists         map[string]seed.Distribution
-	sources       map[string]uint32       // per channel: its source node
-	kept          map[string]bool         // the channels to keep running now (keeprun.go)
-	keepWait      map[string]bool         // Live channels that wait for a provider connection
-	unwatched     map[channelAt]time.Time // while some wait: since when nobody watches a channel on demand
-	wanted        map[string]int          // channels viewers wait for a provider connection for (untilProvider)
-	stoppedNow    []int64                 // the channels stopped from the panel (Build)
-	planView      map[string]*seed.Plan   // the plans in force
-	fellBack      map[string][]uint32     // per channel: servers cut off from the tree that read the provider (#188)
-	vod           vodMain                 // VOD on the stream servers (vod.go); its own lock
-	plan          planState               // planned recordings (planned.go)
-	recAl         recAlarms               // recording alarms (recording.go)
-	alarmsRead    bool                    // those open from before the restart are known (Start, then the main loop)
-	remoteTitles  RemoteTitles            // the library's titles of playlists (vodremote.go); set before Start
+	sources       map[string]uint32     // per channel: its source node
+	kept          map[string]bool       // the channels to keep running now (keeprun.go)
+	stoppedNow    []int64               // the channels stopped from the panel (Build)
+	planView      map[string]*seed.Plan // the plans in force
+	fellBack      map[string][]uint32   // per channel: servers cut off from the tree that read the provider (#188)
+	vod           vodMain               // VOD on the stream servers (vod.go); its own lock
+	plan          planState             // planned recordings (planned.go)
+	recAl         recAlarms             // recording alarms (recording.go)
+	alarmsRead    bool                  // those open from before the restart are known (Start, then the main loop)
+	remoteTitles  RemoteTitles          // the library's titles of playlists (vodremote.go); set before Start
 	panelConns    func(ctx context.Context, line int64, ip string) int
 	remoteItems   map[uint64]int64 // per title number of a playlist: its movie or series
 	provMax       map[int64]int    // providers with a connection limit (providers.go)

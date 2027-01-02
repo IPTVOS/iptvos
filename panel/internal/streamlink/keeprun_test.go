@@ -1,6 +1,7 @@
 package streamlink
 
 import (
+	"errors"
 	"maps"
 	"slices"
 	"testing"
@@ -11,9 +12,7 @@ import (
 )
 
 // TestKeptNow: which channels the servers keep running. The window follows
-// the panel's clock; a channel of a provider that hands out its connections
-// needs a free one of any of its sources, in the channels' order, and waits
-// without one; one that has its connection keeps it, and nobody gets it.
+// the panel's clock; the provider's connections do not matter.
 func TestKeptNow(t *testing.T) {
 	loc, err := time.LoadLocation("Europe/Berlin")
 	if err != nil {
@@ -26,28 +25,21 @@ func TestKeptNow(t *testing.T) {
 		o.KeepRunning, o.KeepFrom, o.KeepTo = true, from, to
 		return liveChannel{Opts: o}
 	}
-	e.chanInfo = map[string]liveChannel{"c1": keep("", ""), "c2": keep("18:00", "02:00"), "c3": {Opts: store.DefaultChannelOptions()}}
+	loose := keep("", "") // its provider's limit is not handed out
+	loose.MaxConn = 1
+	e.chanInfo = map[string]liveChannel{"c1": loose, "c2": keep("18:00", "02:00"), "c3": {Opts: store.DefaultChannelOptions()}}
 	var list []uplink.Channel
 	for _, ch := range []string{"c1", "c2", "c3"} {
 		list = append(list, uplink.Channel{ID: ch, Sources: e.chanSrc[ch]})
 	}
-	at := func(s string) time.Time {
-		v, err := time.ParseInLocation("2006-01-02 15:04", s, loc)
+	want := func(when string, ids ...string) {
+		t.Helper()
+		at, err := time.ParseInLocation("2006-01-02 15:04", when, loc)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return v.UTC() // the engine's clock is not the panel's
-	}
-	var waits map[string]bool
-	old := "" // a channel whose server has an older agent
-	kept := func(s string) []string {
-		var on map[string]bool
-		on, waits = e.keptNow(list, e.chanInfo, func(ch string) bool { return ch != old }, at(s))
-		return slices.Sorted(maps.Keys(on))
-	}
-	want := func(when string, ids ...string) {
-		t.Helper()
-		if got := kept(when); !slices.Equal(got, ids) {
+		// the engine's clock is not the panel's
+		if got := slices.Sorted(maps.Keys(e.keptNow(list, e.chanInfo, at.UTC()))); !slices.Equal(got, ids) {
 			t.Errorf("%s: kept %v, want %v", when, got, ids)
 		}
 	}
@@ -55,53 +47,9 @@ func TestKeptNow(t *testing.T) {
 	want("2027-01-15 18:00", "c1", "c2")
 	want("2027-01-16 01:59", "c1", "c2")
 	want("2027-01-16 02:00", "c1")
-
-	// a viewer's channel has one of the provider's two connections: one is
-	// left, and the first channel gets it
-	now := time.Now()
-	e.slots[slotKey{5, "c3/1"}] = &poolSlot{ch: "c3", prov: 1, at: now}
-	want("2027-01-15 19:00", "c1")
-	old = "c1" // its server cannot keep it running: it is in nobody's way
-	want("2027-01-15 19:00", "c2")
-	if len(waits) != 0 {
-		t.Errorf("waiting: %v", waits)
-	}
-	old = ""
-	// it runs: it keeps its connection, and there is none for the next
-	e.slots[slotKey{5, "c1/1"}] = &poolSlot{ch: "c1", prov: 1, acct: 7, at: now}
-	want("2027-01-15 19:00", "c1")
-	// the viewer's channel is gone: the next one starts
-	delete(e.slots, slotKey{5, "c3/1"})
-	want("2027-01-15 19:00", "c1", "c2")
-	// both connections with viewers' channels: none is started
-	delete(e.slots, slotKey{5, "c1/1"})
+	now := time.Now() // both connections of the provider with other channels
 	e.slots[slotKey{5, "c3/1"}] = &poolSlot{ch: "c3", prov: 1, at: now}
 	e.slots[slotKey{5, "c9/1"}] = &poolSlot{ch: "c9", prov: 1, acct: 7, at: now}
-	want("2027-01-15 19:00")
-	if !waits["c1"] || !waits["c2"] || len(waits) != 2 {
-		t.Errorf("waiting: %v", waits)
-	}
-	// a backup of a provider without a pool: it starts, the agent finds it
-	list[1].Sources = append(slices.Clone(list[1].Sources), uplink.Source{URL: "http://b.example/2.ts", Provider: 2})
-	want("2027-01-15 19:00", "c2")
-	list[1].Sources = list[1].Sources[:1]
-	// one is free again, but a viewer is on the way to a channel that needs it
-	delete(e.slots, slotKey{5, "c9/1"})
-	e.wanted = map[string]int{"c2": 1}
-	want("2027-01-15 12:00")
-	e.wanted = nil
-	want("2027-01-15 12:00", "c1")
-	// what the servers hold is not known yet: nothing is let go
-	e.poolSince = time.Now().Add(time.Hour)
-	want("2027-01-15 19:00", "c1", "c2")
-	e.poolSince = time.Time{}
-	// a provider without a limit refuses nothing
-	e.pools = map[int64]*provPool{}
-	want("2027-01-15 19:00", "c1", "c2")
-	// nor does one whose limit the panel does not hand out
-	loose := keep("", "")
-	loose.MaxConn = 2
-	e.chanInfo["c1"] = loose
 	want("2027-01-15 19:00", "c1", "c2")
 
 	// only a connected server whose agent knows the order keeps a channel: on an older one
@@ -142,85 +90,49 @@ func TestKeptNow(t *testing.T) {
 	}
 }
 
-// TestIdleForLive: a Live channel that waits for a connection gets that of a
-// channel on demand nobody has watched for a while: one each, never a watched
-// one and never the one a viewer left just now.
-func TestIdleForLive(t *testing.T) {
+// TestLiveOverTheLimit: a Live channel gets a connection with every account
+// full, and before Main knows what the servers hold; it counts, so a channel
+// on demand is refused. Only its return to the main source beside a playing
+// backup waits for a free one.
+func TestLiveOverTheLimit(t *testing.T) {
 	e, now := poolEngine(), time.Now()
-	opts := store.DefaultChannelOptions()
-	live := opts
+	demand := store.DefaultChannelOptions()
+	live := demand
 	live.KeepRunning = true
-	e.chanInfo = map[string]liveChannel{"c1": {ID: 1, Opts: live}, "c2": {ID: 2, Opts: opts}, "c3": {ID: 3, Opts: opts}}
-	rep := &e.live[5].rep
-	*rep = uplink.Report{Protocol: uplink.ProtocolVersion, ChannelStates: []uplink.ChannelState{{ID: "c2", State: uplink.ChannelRunning}, {ID: "c3", State: uplink.ChannelRunning, Viewers: 1}}}
+	e.chanInfo = map[string]liveChannel{"c1": {ID: 1, Opts: live}, "c2": {ID: 2, Opts: demand}, "c3": {ID: 3, Opts: demand}}
 	e.slots[slotKey{5, "c2/1"}] = &poolSlot{ch: "c2", prov: 1, at: now}
-	e.slots[slotKey{5, "c3/1"}] = &poolSlot{ch: "c3", prov: 1, acct: 7, at: now}
-	waits := map[string]bool{"c1": true}
-	at := func(d time.Duration) (out []string) {
-		for _, c := range e.idleForLive(waits, now.Add(d)) {
-			out = append(out, c.ch)
-		}
-		return out
+	e.slots[slotKey{5, "c9/1"}] = &poolSlot{ch: "c9", prov: 1, acct: 7, at: now}
+	e.slotAcct["c1/1"] = 7
+	if e.poolFull(1, now) || !e.poolFull(3, now) {
+		t.Fatal("a viewer of a Live channel is refused, or one of another is not")
 	}
-	if got := at(0); len(got) != 0 {
-		t.Fatalf("just left: %v", got)
+	back := slotReq("c1")
+	back.Holder += "/return"
+	if _, err := e.onSlot(5, back); !errors.Is(err, uplink.ErrSlotFull) {
+		t.Fatalf("the return beside a backup: %v", err)
 	}
-	if got := at(liveTakes); !slices.Equal(got, []string{"c2"}) {
-		t.Fatalf("after a while: %v", got)
+	if g, err := e.onSlot(5, slotReq("c1")); err != nil || g.Account != 7 {
+		t.Fatalf("with every account full: %+v, %v", g, err)
 	}
-	rep.ChannelStates[0].Viewers = 1 // watched again, and left again
-	if got := at(liveTakes + time.Second); len(got) != 0 {
-		t.Fatalf("watched: %v", got)
+	if n := e.slotsOn(1, 7); n != 2 || e.poolRoom(1) != 0 {
+		t.Fatalf("in use: %d, free: %d", n, e.poolRoom(1))
 	}
-	rep.ChannelStates[0].Viewers, rep.ChannelStates[1].Viewers = 0, 0
-	if got := at(liveTakes + 2*time.Second); len(got) != 0 {
-		t.Fatalf("left again: %v", got)
+	if _, err := e.onSlot(5, slotReq("c3")); !errors.Is(err, uplink.ErrSlotFull) {
+		t.Fatalf("a channel on demand: %v", err)
 	}
-	if got := at(2*liveTakes + 2*time.Second); len(got) != 1 {
-		t.Fatalf("one channel waits, stopped for it: %v", got)
+	clear(e.slots)
+	e.poolSince = now.Add(time.Hour) // the servers have not reported yet
+	if _, err := e.onSlot(5, slotReq("c3")); !errors.Is(err, errPoolNotReady) {
+		t.Fatalf("a channel on demand, just after the start: %v", err)
 	}
-	waits = nil
-	if got := at(3 * liveTakes); len(got) != 0 || e.unwatched != nil {
-		t.Fatalf("nobody waits: %v", got)
+	if _, err := e.onSlot(5, slotReq("c1")); err != nil {
+		t.Fatalf("just after the start: %v", err)
 	}
-}
-
-// TestSlotFollowsTheSource: the connection of a channel that runs all the
-// time goes with its source to another server, with every account full: when
-// the old one is away for slotGrace, and at once when it is a relay now.
-func TestSlotFollowsTheSource(t *testing.T) {
-	for _, c := range []struct {
-		name string
-		old  func(l *lbLive, now time.Time)
-		live bool
-		want bool
-	}{
-		{"away", func(l *lbLive, now time.Time) { l.connected, l.lostAt = false, now.Add(-slotGrace) }, true, true},
-		{"away for a moment", func(l *lbLive, now time.Time) { l.connected, l.lostAt = false, now }, true, false},
-		{"away, on demand", func(l *lbLive, now time.Time) { l.connected, l.lostAt = false, now.Add(-slotGrace) }, false, false},
-		{"a relay now", func(l *lbLive, _ time.Time) {
-			l.routes = map[string]uplink.Route{"c1": {Channel: "c1", Role: uplink.RoleRelay, ParentLB: 6}}
-		}, false, true},
-		{"a relay that may read the provider", func(l *lbLive, _ time.Time) {
-			l.routes = map[string]uplink.Route{"c1": {Channel: "c1", Role: uplink.RoleRelay, ParentLB: 6, Fallback: true}}
-		}, true, false},
-		{"still a source", func(*lbLive, time.Time) {}, true, false},
-	} {
-		e, now := poolEngine(), time.Now()
-		o := store.DefaultChannelOptions()
-		o.KeepRunning = c.live
-		e.chanInfo["c1"] = liveChannel{ID: 1, Opts: o}
-		e.servers[6] = Server{Status: StatusActive}
-		e.live[6] = &lbLive{carry: map[string]bool{"c1": true}, connected: true, repAt: now, rep: uplink.Report{Protocol: uplink.ProtocolVersion}}
-		e.sources = map[string]uint32{"c1": 6}
-		e.slots[slotKey{5, "c1/1"}] = &poolSlot{ch: "c1", prov: 1, acct: 7, at: now.Add(-time.Minute)}
-		e.slots[slotKey{5, "c2/1"}] = &poolSlot{ch: "c2", prov: 1, at: now.Add(-time.Minute)}
-		c.old(e.live[5], now)
-		if _, err := e.onSlot(6, slotReq("c1")); (err == nil) != c.want {
-			t.Errorf("%s: %v", c.name, err)
-		}
-		if moved := e.slots[slotKey{5, "c1/1"}] == nil; moved != c.want || e.slots[slotKey{5, "c2/1"}] == nil {
-			t.Errorf("%s: slots %v", c.name, e.slots)
-		}
+	clear(e.slots) // it runs, and the panel does not know of it
+	if !e.adoptLive(slotKey{5, "c1/1"}, "c1", uplink.SlotHeld{Holder: "c1/1", Provider: 1, Account: 7}, now) || e.slotsOn(1, 7) != 1 {
+		t.Fatal("a running Live channel's connection is not taken over")
+	}
+	if e.adoptLive(slotKey{5, "c2/1"}, "c2", uplink.SlotHeld{Holder: "c2/1", Provider: 1}, now) {
+		t.Fatal("an unknown connection of a channel on demand is taken over")
 	}
 }
