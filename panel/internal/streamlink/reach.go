@@ -115,17 +115,24 @@ type reachReps struct{ last, broke time.Time }
 // (three report intervals).
 const reachGrace = 15 * time.Second
 
-// reachState is the watch (its own lock: taken under e.mu, never e.mu
-// under it).
+// reachTokens are the viewer tokens whose fate is not known yet (under e.mu).
+type reachTokens struct {
+	at   time.Time // the last viewer count
+	toks map[reachTokID]*reachTok
+	came map[reachTokID]reachCame  // the tokens the servers reported lately (reachSeen)
+	here map[reachViewer]time.Time // who arrived lately: when that token was issued
+	reps map[uint32]reachReps
+}
+
+// reachState is the watch. What it counts has a lock of its own, which a
+// check or a page may hold for some tens of milliseconds. It is never taken
+// under e.mu (nor e.mu under it): a channel start, which needs e.mu, waits
+// for none of this.
 type reachState struct {
-	mu         sync.Mutex
-	at         time.Time // the last viewer count
-	checked    int64     // the last minute checked
+	reachTokens
+	mu         sync.Mutex // everything below
+	checked    int64      // the last minute checked
 	srv        map[uint32]*reachSrv
-	toks       map[reachTokID]*reachTok
-	came       map[reachTokID]reachCame  // the tokens the servers reported lately (reachSeen)
-	here       map[reachViewer]time.Time // who arrived lately: when that token was issued
-	reps       map[uint32]reachReps
 	conf       *ReachSettings // nil: read it again
 	geo        reachGeo
 	reachStats // the arrivals per network and the findings (reachstats.go, reachfinding.go)
@@ -223,8 +230,6 @@ func (e *Engine) groupsOf(ip string) (country, network, name string) {
 // held; onReport).
 func (e *Engine) reachSeen(lb uint32, rep uplink.Report, behind time.Duration, now time.Time) {
 	r := &e.reach
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	if r.reps == nil {
 		r.reps, r.came = map[uint32]reachReps{}, map[reachTokID]reachCame{}
 	}
@@ -253,6 +258,7 @@ type reachSnap struct {
 	now     time.Time
 	ended   []reachEnded
 	viewers map[uint32]map[string]int // server → address → sessions
+	servers map[uint32]bool           // those there are
 }
 
 type reachEnded struct {
@@ -264,12 +270,8 @@ type reachEnded struct {
 	delay  time.Duration // from the token to its arrival
 }
 
-// forget drops a token that is no start any more.
-func (r *reachState) forget(lb uint32, nonce uint64) {
-	r.mu.Lock()
-	delete(r.toks, reachTokID{lb, nonce})
-	r.mu.Unlock()
-}
+// forget drops a token that is no start any more (e.mu held).
+func (r *reachState) forget(lb uint32, nonce uint64) { delete(r.toks, reachTokID{lb, nonce}) }
 
 // reachSample follows the viewer tokens and takes the viewers of every
 // server that reports (e.mu held; the watch's loop, at most every
@@ -277,8 +279,6 @@ func (r *reachState) forget(lb uint32, nonce uint64) {
 // (reachRecord).
 func (e *Engine) reachSample(now time.Time) *reachSnap {
 	r := &e.reach
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	if !r.at.IsZero() && now.Sub(r.at) < reachEvery && !now.Before(r.at) {
 		return nil
 	}
@@ -300,7 +300,10 @@ func (e *Engine) reachSample(now time.Time) *reachSnap {
 			r.here[rt.viewer] = rt.at
 		}
 	}
-	snap := &reachSnap{now: now, viewers: map[uint32]map[string]int{}}
+	snap := &reachSnap{now: now, viewers: map[uint32]map[string]int{}, servers: make(map[uint32]bool, len(e.servers))}
+	for id := range e.servers {
+		snap.servers[id] = true
+	}
 	// A token's life is over: its viewer arrived when the server said that it
 	// was shown to it. Nobody can tell of a server that did not report all
 	// the while, or whose agent does not name the arrivals: its tokens are
@@ -358,28 +361,6 @@ func (e *Engine) reachSample(now time.Time) *reachSnap {
 			delete(r.reps, id)
 		}
 	}
-	m := now.Unix() / 60
-	for id, s := range r.srv {
-		if _, ok := e.servers[id]; !ok {
-			delete(r.srv, id)
-			continue
-		}
-		for mm := range s.samples {
-			if mm < m-reachKeep {
-				delete(s.samples, mm)
-			}
-		}
-		for g, mins := range s.groups {
-			for mm := range mins {
-				if mm < m-reachKeep {
-					delete(mins, mm)
-				}
-			}
-			if len(mins) == 0 {
-				delete(s.groups, g)
-			}
-		}
-	}
 	return snap
 }
 
@@ -418,6 +399,27 @@ func (e *Engine) reachRecord(snap *reachSnap) {
 		r.count(t.lb, netKey{asn, g.c}, g.name, t)
 	}
 	m := snap.now.Unix() / 60
+	for id, s := range r.srv {
+		if !snap.servers[id] {
+			delete(r.srv, id)
+			continue
+		}
+		for mm := range s.samples {
+			if mm < m-reachKeep {
+				delete(s.samples, mm)
+			}
+		}
+		for g, mins := range s.groups {
+			for mm := range mins {
+				if mm < m-reachKeep {
+					delete(mins, mm)
+				}
+			}
+			if len(mins) == 0 {
+				delete(s.groups, g)
+			}
+		}
+	}
 	for id, v := range snap.viewers {
 		s := r.server(id)
 		s.samples[m]++

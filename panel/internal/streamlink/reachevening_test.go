@@ -485,3 +485,27 @@ func TestEveningManyNetworks(t *testing.T) {
 	ev.run(6 * time.Hour)
 	ev.want("sixty networks")
 }
+
+// A check of many networks, or somebody's page, holds the watch's lock for a
+// while: a server's report, the sample and a channel start go on.
+func TestReachLockHoldsNoStart(t *testing.T) {
+	ev := newEvening(t, usualNets()...)
+	ev.run(10 * time.Minute)
+	e := ev.e
+	e.reach.mu.Lock()
+	defer e.reach.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		e.onReport(uplink.Report{LB: 1, At: time.Now(), Protocol: uplink.ProtocolVersion, TellsArrivals: true, Arrivals: []uplink.Arrival{{Nonce: 1, MS: 100}}, Host: &uplink.HostLoad{}})
+		e.mu.Lock()
+		e.reachSample(ev.now.Add(time.Minute))
+		e.reach.forget(1, 1)
+		e.mu.Unlock()
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the engine waits for the watch's lock")
+	}
+}
