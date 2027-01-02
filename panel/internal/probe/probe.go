@@ -30,6 +30,9 @@ type Options struct {
 	Proxy     *url.URL      // optional HTTP(S)/SOCKS5 proxy
 	Timeout   time.Duration // whole check (default 20s)
 	Sample    time.Duration // MPEG-TS sample length (default 3s)
+	// MaxBandwidth is the source row's highest bandwidth (bits/s, 0: none):
+	// the check of a DASH source reads what the channel would play.
+	MaxBandwidth int64
 	// Dial replaces the plain dialer (nil: net.Dialer), e.g. to keep a check
 	// run for the panel off this machine's own services.
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
@@ -138,9 +141,9 @@ func Probe(ctx context.Context, raw string, o Options) Result {
 	case bytes.Contains(head, []byte("#EXTM3U")):
 		res.Format = "hls"
 		p.hls(ctx, br, resp.Request.URL, &res)
-	case bytes.Contains(head, []byte("<MPD")):
+	case isMPD(br, head):
 		res.Format = "dash"
-		p.dash(ctx, br, resp, &res)
+		p.dash(ctx, br, resp, o.MaxBandwidth, &res)
 	case syncOffset(head) >= 0:
 		res.Format = "mpegts"
 		p.mpegts(ctx, br, o.Sample, &res)
@@ -223,16 +226,30 @@ func (p *prober) mpegts(ctx context.Context, r io.Reader, d time.Duration, res *
 	}
 }
 
+// isMPD tells whether the answer is a DASH manifest: its root element may
+// come after a declaration and comments that fill more than the first
+// kilobyte, so a text that begins like XML is read on for it (64 KB).
+func isMPD(br *bufio.Reader, head []byte) bool {
+	if bytes.Contains(head, []byte("<MPD")) {
+		return true
+	}
+	if !bytes.HasPrefix(bytes.TrimLeft(bytes.TrimPrefix(head, []byte("\xEF\xBB\xBF")), " \t\r\n"), []byte("<")) || len(head) < 1024 {
+		return false
+	}
+	more, _ := br.Peek(64 << 10)
+	return bytes.Contains(more, []byte("<MPD"))
+}
+
 // dash reads a manifest as the stream servers do (source.DescribeDASH): what
 // would play comes from the manifest, and one segment of it is asked for to
 // see that it is there. The bitrate is the one the manifest names.
-func (p *prober) dash(ctx context.Context, r io.Reader, resp *http.Response, res *Result) {
+func (p *prober) dash(ctx context.Context, r io.Reader, resp *http.Response, maxBandwidth int64, res *Result) {
 	body, _ := io.ReadAll(io.LimitReader(r, 8<<20+1))
 	now := time.Now()
 	if at, err := http.ParseTime(resp.Header.Get("Date")); err == nil {
 		now = at // a live manifest counts by its server's clock
 	}
-	info, err := source.DescribeDASH(body, resp.Request.URL, 0, now)
+	info, err := source.DescribeDASH(body, resp.Request.URL, maxBandwidth, now)
 	res.Video, res.Width, res.Height, res.Variants = info.Video, info.Width, info.Height, info.Representations
 	res.BitrateKbps = int(info.Bandwidth / 1000)
 	if info.Audio != "" {

@@ -187,7 +187,13 @@ func (s *Service) Forget(id int64) {
 // source's own request headers ("" = the provider's user agent / none).
 // timeout is the longest the check may take (0 = the probe default).
 func (s *Service) Check(ctx context.Context, p *store.Provider, rawURL, ua, referer string, timeout time.Duration) (probe.Result, error) {
-	opts := probe.Options{Timeout: timeout, Referer: referer}
+	return s.CheckSource(ctx, p, rawURL, ua, referer, timeout, 0)
+}
+
+// CheckSource is Check for a channel's source row with a highest bandwidth
+// (bits/s, 0: none): a DASH source is checked as the channel would play it.
+func (s *Service) CheckSource(ctx context.Context, p *store.Provider, rawURL, ua, referer string, timeout time.Duration, maxBandwidth int64) (probe.Result, error) {
+	opts := probe.Options{Timeout: timeout, Referer: referer, MaxBandwidth: maxBandwidth}
 	if timeout > 0 {
 		// The whole check – the pause between two checks included – ends in time.
 		var cancel context.CancelFunc

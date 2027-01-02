@@ -91,8 +91,33 @@ func TestDASH(t *testing.T) {
 			t.Errorf("%s: %+v after %d segments", mode, r, segments.Load())
 		}
 	}
+	// the row's highest bandwidth: what the channel would play
+	if r := Probe(context.Background(), srv.URL+"/dash/number/1/manifest.mpd", Options{MaxBandwidth: 1_000_000}); !r.OK || r.Width != 640 || r.Height != 360 {
+		t.Errorf("with a highest bandwidth: %+v", r)
+	}
 	if r := Probe(context.Background(), srv.URL+"/dash/drm/1/manifest.mpd", Options{}); r.OK || r.ErrorKey != "admin.chk_err_dash_encrypted" || r.Error == "" {
 		t.Errorf("encrypted: %+v", r)
+	}
+	long := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/comment.mpd": // the root element after more than the first kilobyte
+			_, _ = w.Write([]byte(`<?xml version="1.0"?><!--` + strings.Repeat("x", 3000) + `--><MPD type="static"><Period/></MPD>`))
+		case "/file.mpd": // a live stream that names one file: the reason, without the engine's word for its kind
+			_, _ = w.Write([]byte(`<MPD type="dynamic" availabilityStartTime="2027-01-01T00:00:00Z"><Period start="PT0S"><AdaptationSet mimeType="video/mp4"><Representation id="v" bandwidth="1"><SegmentBase/></Representation></AdaptationSet></Period></MPD>`))
+		case "/name.mpd":
+			_, _ = w.Write([]byte(`<MPD type="static"><Period><AdaptationSet mimeType="video/mp4"><Representation id="v" bandwidth="1" codecs="` + strings.Repeat("B", 1<<20) + `"><SegmentTemplate media="$Number$.m4s" duration="2"/></Representation></AdaptationSet></Period></MPD>`))
+		}
+	}))
+	defer long.Close()
+	if r := Probe(context.Background(), long.URL+"/comment.mpd", Options{}); r.Format != "dash" || r.ErrorKey != "admin.chk_err_dash_empty" {
+		t.Errorf("a manifest after a long comment: %+v", r)
+	}
+	for _, path := range []string{"/file.mpd", "/name.mpd"} {
+		r := Probe(context.Background(), long.URL+path, Options{})
+		if r.OK || r.ErrorKey != "admin.chk_err_dash_unsupported" || r.Error == "" || len(r.Error) > 300 ||
+			strings.HasPrefix(r.Error, "dead") || strings.HasPrefix(r.Error, "transient") {
+			t.Errorf("%s: %q (%d bytes), key %q", path, r.Error[:min(len(r.Error), 120)], len(r.Error), r.ErrorKey)
+		}
 	}
 	for body, key := range map[string]string{
 		`<MPD type="static"><Period><AdaptationSet contentType="video" mimeType="video/webm" codecs="vp09.00.40.08"><Representation id="v" bandwidth="1"/></AdaptationSet></Period></MPD>`: "admin.chk_err_dash_unsupported",
