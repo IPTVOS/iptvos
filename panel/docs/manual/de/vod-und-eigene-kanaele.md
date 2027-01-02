@@ -173,8 +173,32 @@ Oben steht, wie viele Titel es sind und wie lang eine Schleife dauert.
 - **Mischen** ordnet die Einträge zufällig neu. Folgen einer Serie bleiben
   dabei zusammen und in ihrer Reihenfolge.
 - Änderst du das Programm eines vorhandenen Kanals, erscheint **Schleife neu
-  starten** (Vorgabe: an): Der erste Titel startet sofort. Aus = die Position in
-  der Schleife bleibt, das laufende Programm kann aber springen.
+  starten** (Vorgabe: an): Der erste Titel startet sofort. Aus = der laufende
+  Titel läuft weiter, die neue Liste folgt danach. Mit festen Sendezeiten bleibt
+  stattdessen die Position in der Schleife, und das laufende Programm kann
+  springen.
+
+#### Ganze Ordner, Serien und Kategorien
+
+**Titel hinzufügen** hat drei Reiter. **Titel** fügt Filme und Folgen einzeln
+hinzu. Die beiden anderen fügen einen Teil der Liste hinzu, der sich selbst
+füllt:
+
+- **Ordner**: alle Titel eines **Watch Folder** eines Stream-Servers (Kapitel
+  [Bibliothek](./bibliothek.md)) oder eines **Verzeichnisses** darin, mit oder
+  ohne **Mit den Unterverzeichnissen**. Eine neue Datei kommt dazu, sobald ihr
+  Titel in der Bibliothek steht, eine verschwundene fällt weg.
+- **Kategorie**: alle Filme und Serien einer VOD-Kategorie.
+- **Ganze Serie** (unter **Titel**, nach **Episoden**): alle Folgen in ihrer
+  Reihenfolge; neue Folgen kommen von selbst dazu. **Alle Episoden hinzufügen**
+  fügt die Folgen hinzu, die es jetzt gibt, und später nichts mehr.
+
+**Reihenfolge** ist **Nach Name**, **Zufällig** oder **Neueste zuerst**; eine
+Serie in einer Kategorie bleibt zusammen und in ihrer Reihenfolge. Das Panel
+gleicht einmal pro Minute ab. Ändert sich die Liste, wird der laufende Titel
+nie abgeschnitten, und der TV-Guide zieht nach. Ein solcher Eintrag wird als
+Ganzes verschoben und entfernt. Eine Liste fasst höchstens 5000 Einträge; was
+nicht mehr passt, wird am Eintrag gezählt.
 
 #### Titel mit fester Sendezeit
 
@@ -201,22 +225,53 @@ Die Stream-Server des Kanals brauchen dafür den aktuellen Agenten (**Server →
 Agent aktualisieren**); bis dahin speichert das Panel keine feste Sendezeit. Änderst du die Zeitzone des
 Panels, ziehen die Zeiten mit, sobald du die Liste wieder speicherst.
 
-Gespeichert wird mit **Speichern**. Läuft der Kanal gerade, startet er mit dem
-neuen Programm neu.
+Gespeichert wird mit **Speichern**. Ein laufender Kanal macht nach dem
+laufenden Titel mit dem neuen Programm weiter; mit **Schleife neu starten**
+startet er neu.
 
 ### 3.3 Welche Titel laufen
 
-Die Stream-Server spielen die Dateien unverändert ab; nichts wird umgewandelt.
-Ein Titel läuft, wenn
+Die Stream-Server spielen die Dateien unverändert ab; während ein Kanal läuft,
+wird nichts umgewandelt. Ein Titel braucht eine fertige Kopie seiner Datei auf
+dem Stream-Server, der den Kanal abspielt. Was er sonst braucht, bestimmt
+**Format** in der Karte **Wiedergabe**:
 
-- eine fertige Kopie seiner Datei auf dem Stream-Server liegt, der den Kanal
-  abspielt, und
-- die Datei denselben Video-Codec und denselben ersten Ton-Codec hat wie der
-  erste Titel, der läuft.
+- **Das des ersten Titels, andere weglassen** (Kanäle aus der Zeit vor dieser
+  Einstellung): Die Datei braucht denselben Video-Codec und denselben Ton-Codec
+  wie der erste Titel, der läuft. Ist der in HEVC, laufen danach nur Titel in
+  HEVC.
+- **Das häufigste, andere vorbereiten** oder ein Format aus der Liste wie
+  „H.264 / AAC“: Ein Titel in einem anderen Format bekommt eine **vorbereitete
+  Kopie** im Format des Kanals. Sein Server erstellt sie einmalig, im
+  Hintergrund und eine nach der anderen, nach Importen und anderen
+  Umwandlungen. Bis sie fertig ist, fällt der Titel weg und zeigt **Wird
+  vorbereitet** mit dem Fortschritt in Prozent; danach kommt er von selbst
+  dazu. Bei **Das häufigste** legt das Panel das Format fest, sobald es die
+  Dateien kennt; Titel, die du später hinzufügst, ändern es also nie.
 
-Es läuft die erste Tonspur jeder Datei. Titel, die nicht laufen, fehlen im Kanal
-und im TV-Guide. Der erste Titel entscheidet also: Ist er in HEVC, laufen danach
-nur Titel in HEVC.
+Unter dem Feld steht vor dem Speichern, wie viele Titel eine Kopie bekommen
+und wie viel Platz sie auf dem Server etwa brauchen. Bildgröße, Bildrate,
+Bitrate und die Zahl der Tonkanäle dürfen von Titel zu Titel verschieden sein;
+dafür entsteht keine Kopie. Eine Kopie entsteht für einen anderen Video-Codec
+(immer nach H.264) oder einen anderen Ton-Codec (nach AAC, AC-3 oder E-AC-3).
+Kanäle mit demselben Format teilen sich eine Kopie; sie wird gelöscht, wenn
+kein Kanal sie mehr braucht, und ist kein Titel deiner Bibliothek. Der Server
+braucht den aktuellen Agenten (**Server → Agent aktualisieren**); mit einem
+älteren fallen Titel in einem anderen Format weiterhin weg.
+
+**Tonsprache**: Es läuft die Spur in dieser Sprache. Ein Titel ohne eine
+solche spielt seine erste Spur und hat einen Hinweis in der Liste. **Zweite
+Sprache** läuft als zweite Tonspur mit, wenn jeder Titel, der läuft, sie hat;
+sonst fällt sie weg, und die Karte nennt, wie vielen Titeln sie fehlt, denn die
+Spuren eines Kanals müssen bei jedem Titel gleich sein. Erzwungene Untertitel
+werden nicht gezeigt: Sie müssten in das Bild jedes Titels eingebrannt werden.
+
+**Jede Runde neu mischen** spielt jede Runde in einer anderen Reihenfolge. Kein
+Titel kommt wieder, bevor alle anderen dran waren, die Reihenfolge ist nach
+einem Neustart dieselbe, und der TV-Guide zeigt sie exakt. Titel mit fester
+Sendezeit behalten sie.
+
+Titel, die nicht laufen, fehlen im Kanal und im TV-Guide.
 
 ### 3.4 Dateiprüfung
 
@@ -227,7 +282,11 @@ Ein Titel, der nicht läuft, nennt den Grund direkt in der Liste:
 |---|---|
 | **Keine fertige Kopie auf einem Stream-Server** | Warte, bis die Datei fertig ist, oder füge eine hinzu (Kapitel [Bibliothek](./bibliothek.md), Abschnitt 4.6). |
 | **Die einzige Kopie liegt auf einem anderen Server als dem, der den Kanal abspielt** | Wähle den Server mit den Dateien als Quellserver des Kanals, oder kopiere die Datei auf diesen Server. |
-| **Andere Codecs als der erste Titel** | Entferne den Titel, oder nimm nur Titel mit einem Codec in den Kanal. |
+| **Andere Codecs als der erste Titel** | Wähle ein **Format** in der Karte **Wiedergabe**, entferne den Titel, oder nimm nur Titel mit einem Codec in den Kanal. |
+| **Wird im Format des Kanals vorbereitet** | Warte: Der Titel kommt dazu, sobald seine Kopie fertig ist. |
+| **Die Kopie im Format des Kanals konnte nicht erstellt werden; der Server versucht es erneut** | Sieh auf dem Server nach: Ist die Platte voll, ist die Datei beschädigt? |
+| **Die Codecs lassen sich nicht in das Format des Kanals umwandeln** | Wähle H.264 als Format des Kanals, oder entferne den Titel. |
+| **Anderes Format als der Kanal, und der Agent des Servers ist zu alt, um eine Kopie vorzubereiten** | Aktualisiere den Agenten unter **Server → Agent aktualisieren**. |
 | **Keine Videospur** | Die Datei hat kein Bild. Entferne den Titel. |
 
 Über der Liste steht, wie viele Titel nicht laufen. Die Karte **Dateiprüfung**

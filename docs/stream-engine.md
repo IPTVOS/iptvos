@@ -945,6 +945,28 @@ seed is skipped there; the guide is still computed from the library files' durat
 (`playout.Schedule`), so a 2.0 list whose files are shorter or longer drifts from it until the next start; the
 editor's "transcode" mode and audio language are not used (copy only, the first audio track).
 
+**Mixed lists** (protocol 28, `panel/internal/store/playoutmix.go`, `internal/engine/vod/prepared`): a list joins
+its files by copying them into one MPEG-TS, each file with one constant timestamp offset. At a joint the picture
+size, the frame rate, the bit rate, the H.264/HEVC profile and level and the audio sample rate and channel count may
+change (parameter sets and ADTS headers are in the stream); the video codec, the audio codec and the number of audio
+tracks may not (the PMT stays). A channel with a format (`playout_channels.format`, e.g. `h264/aac`) therefore plays a
+title with other codecs as a **prepared copy**: `vod_copies` names every copy a server should keep (the whole list;
+what is not on it is deleted), the server makes them one at a time in the slot class `prepare` (below every other
+conversion) as `<library>/<id>/playout.<key>.mp4`, and reports queued, building with percent, ready with length and
+size, or failed in `vod.copies`. Video is copied or encoded to H.264 (size and frame rate untouched, a key frame every
+2 s), audio copied or encoded to AAC, AC-3 or E-AC-3; no audio filter runs. `PlayoutFile.copy` plays a copy,
+`PlayoutFile.audio` names the audio tracks of the file that play (the channel's language; a second one only when every
+title has it). Both go only to agents of protocol 28; an older agent gets the titles that have the format as they
+are and the others are left out. A channel without a format is sent exactly the list it was sent before. The panel
+keeps the title on air when a list changes (`store.AnchorPlayout` moves the loop's epoch, not with fixed times), and an
+agent of protocol 28 takes a changed list of the same channel (`Playout.key`) at the next joint instead of restarting.
+A shuffled channel is sent several rounds of its list in orders that follow from its seed; sets (a Watch Folder, a
+series, a category) are rows of the list the panel refreshes once a minute. Verified in CI's image with FFmpeg 7.1
+(`TestPlayoutMixedFiftyJoints`): four files that differ in size, frame rate, sample rate and channels, one of them a
+prepared copy, through 58 joints: no decode error, video DTS and audio PTS always forward and no step over 0.25 s,
+sound minus picture at each file's start within 0.1 s and the same from round to round within 5 ms. Not measured:
+players other than FFmpeg's decoder.
+
 **Verified** (`go test ./internal/engine/ffsrc/ ./internal/engine/source/`, Linux with FFmpeg 7.1 in Docker and on
 CI): UDP unicast plain and in RTP from a Go sender, multicast on Linux; RTMP from an FFmpeg RTMP listener; SRT from
 an FFmpeg SRT listener; an MP4 over HTTP paced to real time and a missing one dead; a loop of three 2 s files
