@@ -9,18 +9,26 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/mediainfo"
+	"github.com/jackc/pgx/v5"
 )
 
 // PlayoutChannel is a 24/7 channel: a stream whose source is a looping list of VOD files.
 type PlayoutChannel struct {
-	StreamID   int64     `json:"stream_id"`
-	Name       string    `json:"name"`
-	Slug       string    `json:"stream_slug"`
-	LogoURL    string    `json:"logo_url"`
-	Enabled    bool      `json:"enabled"`
-	Mode       string    `json:"mode"`       // before 2.0.4: auto | copy | transcode; nothing reads it
-	Height     int       `json:"height"`     // the same
-	AudioLang  string    `json:"audio_lang"` // the same
+	StreamID int64  `json:"stream_id"`
+	Name     string `json:"name"`
+	Slug     string `json:"stream_slug"`
+	LogoURL  string `json:"logo_url"`
+	Enabled  bool   `json:"enabled"`
+	Mode     string `json:"mode"`   // before 2.0.4: auto | copy | transcode; nothing reads it
+	Height   int    `json:"height"` // the same
+	// What its titles play as (PlayoutOptions): the format ("": the first
+	// title's, others are left out), the sound languages, the shuffle.
+	Format     string    `json:"format"`
+	AudioLang  string    `json:"audio_lang"`
+	AudioLang2 string    `json:"audio_lang2"`
+	Shuffle    bool      `json:"shuffle"`
+	Seed       int64     `json:"-"`
+	Order      []int     `json:"-"` // a shuffled channel: the places of its titles as they play (playout.Entries)
 	Epoch      time.Time `json:"epoch"`
 	Zone       string    `json:"zone"` // of the fixed times ("": saved before they came)
 	UpdatedAt  time.Time `json:"updated_at"`
@@ -56,10 +64,19 @@ type PlayoutEntry struct {
 	// Folder: the entry is a file of this folder (the editor keeps the folder as one programme).
 	Folder *PlayoutFolder `json:"folder,omitempty"`
 	// At is its fixed time of day ("20:15", "": none), Days the days of the week (bit 0: Monday; 0: every day).
-	At      string `json:"at"`
-	Days    int    `json:"days"`
-	RelPath string `json:"-"`
-	Skip    string `json:"-"` // why it does not play (PlayoutFile.Reason)
+	At   string `json:"at"`
+	Days int    `json:"days"`
+	// Set: the entry is a title of this set (the editor keeps the set as one programme).
+	Set     *PlayoutSet `json:"set,omitempty"`
+	RelPath string      `json:"-"`
+	Skip    string      `json:"-"` // why it does not play (PlayoutFile.Reason)
+	// Pos is its place in the saved list (-1: a file of a 1.x folder), as the
+	// plan's order names it. Percent, Notes, Copy and Audio: PlayoutFile.
+	Pos     int      `json:"-"`
+	Percent int      `json:"-"`
+	Notes   []string `json:"-"`
+	Copy    bool     `json:"-"`
+	Audio   []int    `json:"-"`
 }
 
 // PlayoutItem is what the editor saves: a movie, one episode of a series, a
@@ -69,6 +86,7 @@ type PlayoutItem struct {
 	EpisodeID *int64         `json:"episode_id"`
 	FileID    *int64         `json:"file_id"`
 	Folder    *PlayoutFolder `json:"folder"`
+	Set       *PlayoutSet    `json:"set"`
 	At        string         `json:"at"` // its fixed time and days (PlayoutEntry)
 	Days      int            `json:"days"`
 }
@@ -81,13 +99,20 @@ type PlayoutFolder struct {
 }
 
 // Items and DurationMS are filled in by the playout service.
-const playoutCols = `SELECT s.id, s.name, s.stream_slug, s.logo_url, s.enabled, p.mode, p.height, p.audio_lang, p.epoch, p.zone, p.updated_at
+const playoutCols = `SELECT s.id, s.name, s.stream_slug, s.logo_url, s.enabled, p.mode, p.height, p.audio_lang, p.epoch, p.zone, p.updated_at,
+		p.format, p.audio_lang2, p.shuffle, p.seed
 	FROM playout_channels p JOIN streams s ON s.id = p.stream_id`
 
 func scanPlayout(row interface{ Scan(...any) error }) (*PlayoutChannel, error) {
 	var c PlayoutChannel
-	err := row.Scan(&c.StreamID, &c.Name, &c.Slug, &c.LogoURL, &c.Enabled, &c.Mode, &c.Height, &c.AudioLang, &c.Epoch, &c.Zone, &c.UpdatedAt)
+	err := row.Scan(&c.StreamID, &c.Name, &c.Slug, &c.LogoURL, &c.Enabled, &c.Mode, &c.Height, &c.AudioLang, &c.Epoch, &c.Zone, &c.UpdatedAt,
+		&c.Format, &c.AudioLang2, &c.Shuffle, &c.Seed)
 	return &c, err
+}
+
+// Options are the channel's settings for what its titles play as.
+func (c *PlayoutChannel) Options() PlayoutOptions {
+	return PlayoutOptions{Format: c.Format, Lang: c.AudioLang, Lang2: c.AudioLang2, Shuffle: c.Shuffle, Seed: c.Seed}
 }
 
 func (s *Store) ListPlayout(ctx context.Context) ([]PlayoutChannel, error) {
@@ -134,12 +159,21 @@ func (s *Store) PlayoutEntries(ctx context.Context, streamID int64, plan *Playou
 	rows, err := s.pool.Query(ctx, `SELECT i.position, COALESCE(i.item_id, 0), i.episode_id, COALESCE(v.kind, 'file'), COALESCE(v.title, ''), v.year,
 			COALESCE(e.season, 0), COALESCE(e.episode, 0), COALESCE(e.title, ''), COALESCE(NULLIF(e.overview, ''), v.overview, ''),
 			COALESCE(v.genres, '{}'), COALESCE(v.poster, ''), COALESCE(NULLIF(e.runtime, 0), v.runtime, 0),
-			i.file_id, COALESCE(f.rel_path, ''), i.folder_root_id, COALESCE(i.folder_prefix, ''), i.folder_recursive, i.at_time, i.days
+			i.file_id, COALESCE(f.rel_path, ''), i.folder_root_id, COALESCE(i.folder_prefix, ''), i.folder_recursive, i.at_time, i.days, i.set_id
 		FROM playout_items i LEFT JOIN vod_items v ON v.id = i.item_id LEFT JOIN vod_episodes e ON e.id = i.episode_id
 		LEFT JOIN vod_files f ON f.id = i.file_id
 		WHERE i.stream_id = $1 ORDER BY i.position`, streamID)
 	if err != nil {
 		return nil, err
+	}
+	sets, err := s.PlayoutSets(ctx, streamID)
+	if err != nil {
+		rows.Close()
+		return nil, err
+	}
+	setOf := map[int64]*PlayoutSet{}
+	for i := range sets {
+		setOf[sets[i].ID] = &sets[i]
 	}
 	type folder struct {
 		at        int // index in out where its files go
@@ -154,10 +188,15 @@ func (s *Store) PlayoutEntries(ctx context.Context, streamID int64, plan *Playou
 		var froot *int
 		var fprefix string
 		var frec bool
+		var set *int64
 		if err := rows.Scan(&e.Position, &e.ItemID, &e.EpisodeID, &e.Kind, &e.Title, &e.Year, &e.Season, &e.Episode, &e.EpisodeTitle, &e.Overview,
-			&e.Genres, &e.Poster, &e.RuntimeMin, &e.FileID, &e.RelPath, &froot, &fprefix, &frec, &e.At, &e.Days); err != nil {
+			&e.Genres, &e.Poster, &e.RuntimeMin, &e.FileID, &e.RelPath, &froot, &fprefix, &frec, &e.At, &e.Days, &set); err != nil {
 			rows.Close()
 			return nil, err
+		}
+		e.Pos = e.Position
+		if set != nil {
+			e.Set = setOf[*set]
 		}
 		if froot != nil {
 			folders = append(folders, folder{len(out), *froot, fprefix, frec})
@@ -182,7 +221,7 @@ func (s *Store) PlayoutEntries(ctx context.Context, streamID int64, plan *Playou
 		f := folders[k]
 		files, err := s.folderEntries(ctx, f.root, f.prefix, f.recursive)
 		for i := range files {
-			files[i].Folder = &PlayoutFolder{RootID: f.root, Prefix: f.prefix, Recursive: f.recursive}
+			files[i].Folder, files[i].Pos = &PlayoutFolder{RootID: f.root, Prefix: f.prefix, Recursive: f.recursive}, -1
 		}
 		if err != nil {
 			return nil, err
@@ -326,16 +365,20 @@ func (s *Store) BrowseFolder(ctx context.Context, rootID int, prefix string) (*F
 
 // SavePlayout creates or updates the channel settings and replaces its items.
 // resetEpoch restarts the loop at the first item now. zone is the time zone of
-// the items' fixed times.
+// the items' fixed times. An item that is a set is kept as the set, and its
+// titles are put into the list right away.
 func (s *Store) SavePlayout(ctx context.Context, streamID int64, items []PlayoutItem, resetEpoch bool, zone string) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
+	// a loop that is started over has no title on air to keep (AnchorPlayout)
 	if _, err := tx.Exec(ctx, `INSERT INTO playout_channels (stream_id) VALUES ($1)
 		ON CONFLICT (stream_id) DO UPDATE SET updated_at = now(),
-			epoch = CASE WHEN $2 THEN now() ELSE playout_channels.epoch END`, streamID, resetEpoch); err != nil {
+			epoch = CASE WHEN $2 THEN now() ELSE playout_channels.epoch END,
+			playing = CASE WHEN $2 THEN NULL ELSE playout_channels.playing END,
+			playing_sig = CASE WHEN $2 THEN NULL ELSE playout_channels.playing_sig END`, streamID, resetEpoch); err != nil {
 		return mapErr(err)
 	}
 	if items != nil {
@@ -345,23 +388,44 @@ func (s *Store) SavePlayout(ctx context.Context, streamID int64, items []Playout
 		if _, err := tx.Exec(ctx, `DELETE FROM playout_items WHERE stream_id = $1`, streamID); err != nil {
 			return err
 		}
-		n := len(items)
-		pos, ids, eps, files := make([]int32, n), make([]*int64, n), make([]*int64, n), make([]*int64, n)
-		roots, prefixes, recs := make([]*int32, n), make([]*string, n), make([]bool, n)
-		ats, days := make([]string, n), make([]int16, n)
-		for i, it := range items {
-			pos[i], eps[i], files[i], recs[i] = int32(i), it.EpisodeID, it.FileID, true
-			ats[i], days[i] = it.At, int16(it.Days)
+		if _, err := tx.Exec(ctx, `DELETE FROM playout_sets WHERE stream_id = $1`, streamID); err != nil {
+			return err
+		}
+		var pos []int32
+		var ids, eps, files []*int64
+		var roots []*int32
+		var prefixes []*string
+		var recs []bool
+		var ats []string
+		var days []int16
+		sets := false
+		for _, it := range items {
+			if p := it.Set; p != nil { // its titles begin where the next hand-picked one stands
+				if _, err := tx.Exec(ctx, `INSERT INTO playout_sets (stream_id, position, kind, watch_folder, dir, recursive, item_id, season, category_id, sort, at_time, days)
+					VALUES ($1, $2, $3, NULLIF($4, 0), $5, $6, NULLIF($7, 0), $8, NULLIF($9, 0), $10, $11, $12)`,
+					streamID, len(pos), p.Kind, p.WatchFolder, p.Dir, p.Recursive, p.ItemID, p.Season, p.CategoryID, p.Sort, it.At, it.Days); err != nil {
+					return mapErr(err)
+				}
+				sets = true
+				continue
+			}
+			var id *int64
+			var root *int32
+			var prefix *string
+			ep, file, rec := it.EpisodeID, it.FileID, true
 			switch {
 			case it.Folder != nil:
 				r, p := int32(it.Folder.RootID), it.Folder.Prefix
-				roots[i], prefixes[i], recs[i], eps[i] = &r, &p, it.Folder.Recursive, nil
+				root, prefix, rec, ep = &r, &p, it.Folder.Recursive, nil
 			case it.FileID != nil:
-				eps[i] = nil
+				ep = nil
 			default:
-				id := it.ItemID
-				ids[i] = &id
+				v := it.ItemID
+				id = &v
 			}
+			pos, ids, eps, files = append(pos, int32(len(pos))), append(ids, id), append(eps, ep), append(files, file)
+			roots, prefixes, recs = append(roots, root), append(prefixes, prefix), append(recs, rec)
+			ats, days = append(ats, it.At), append(days, int16(it.Days))
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO playout_items (stream_id, position, item_id, episode_id, file_id, folder_root_id, folder_prefix, folder_recursive, at_time, days)
 			SELECT $1, p, i, e, f, r, x, rc, a, d FROM unnest($2::int[], $3::bigint[], $4::bigint[], $5::bigint[], $6::int[], $7::text[], $8::bool[], $9::text[], $10::smallint[])
@@ -369,8 +433,81 @@ func (s *Store) SavePlayout(ctx context.Context, streamID int64, items []Playout
 			streamID, pos, ids, eps, files, roots, prefixes, recs, ats, days); err != nil {
 			return mapErr(err)
 		}
+		if sets {
+			if _, err := refreshPlayoutSets(ctx, tx, streamID); err != nil {
+				return err
+			}
+		}
 	}
 	return tx.Commit(ctx)
+}
+
+// SavePlayoutOptions saves what a channel's titles play as.
+func (s *Store) SavePlayoutOptions(ctx context.Context, streamID int64, o PlayoutOptions) error {
+	if o.Format != "" && !ValidPlayoutFormat(o.Format) {
+		return ErrInvalid
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE playout_channels SET format = $2, audio_lang = $3, audio_lang2 = $4, shuffle = $5, updated_at = now()
+		WHERE stream_id = $1`, streamID, o.Format, o.Lang, o.Lang2, o.Shuffle)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return err
+}
+
+// PlayoutSources are the Watch Folders and categories a set can be made of.
+type PlayoutSources struct {
+	Folders    []PlayoutSourceFolder   `json:"folders"`
+	Categories []PlayoutSourceCategory `json:"categories"`
+}
+
+type PlayoutSourceFolder struct {
+	ID     int64    `json:"id"`
+	Label  string   `json:"label"` // "server: /path"
+	Kind   string   `json:"kind"`
+	Titles int      `json:"titles"`
+	Dirs   []string `json:"dirs"` // the directories its files lie in ("kids/")
+}
+
+type PlayoutSourceCategory struct {
+	ID     int    `json:"id"`
+	Name   string `json:"name"`
+	Type   string `json:"type"` // vod | series
+	Titles int    `json:"titles"`
+}
+
+// PlayoutSourceList lists them.
+func (s *Store) PlayoutSourceList(ctx context.Context) (*PlayoutSources, error) {
+	out := &PlayoutSources{Folders: []PlayoutSourceFolder{}, Categories: []PlayoutSourceCategory{}}
+	rows, err := s.pool.Query(ctx, `SELECT w.id, e.name || ': ' || w.path, w.kind,
+			(SELECT count(*) FROM engine_vod_files f WHERE f.watch_folder = w.id AND f.state = 'ready' AND f.item_id IS NOT NULL),
+			COALESCE((SELECT array_agg(DISTINCT f.watch_dir ORDER BY f.watch_dir) FROM engine_vod_files f
+				WHERE f.watch_folder = w.id AND f.state = 'ready' AND f.watch_dir <> ''), '{}')
+		FROM engine_watch_folders w JOIN engine_servers e ON e.id = w.server_id ORDER BY 2`)
+	if err != nil {
+		return nil, err
+	}
+	var f PlayoutSourceFolder
+	if _, err := pgx.ForEachRow(rows, []any{&f.ID, &f.Label, &f.Kind, &f.Titles, &f.Dirs}, func() error {
+		for i := range f.Dirs {
+			f.Dirs[i] += "/"
+		}
+		out.Folders = append(out.Folders, f)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	rows, err = s.pool.Query(ctx, `SELECT c.id, c.name, c.category_type, (SELECT count(*) FROM vod_item_categories x WHERE x.category_id = c.id)
+		FROM categories c WHERE c.category_type IN ('vod', 'series') ORDER BY c.category_type DESC, c.name`)
+	if err != nil {
+		return nil, err
+	}
+	var c PlayoutSourceCategory
+	_, err = pgx.ForEachRow(rows, []any{&c.ID, &c.Name, &c.Type, &c.Titles}, func() error {
+		out.Categories = append(out.Categories, c)
+		return nil
+	})
+	return out, err
 }
 
 // SetFileMedia stores a file's header analysis; info nil marks it unreadable (duration -1).
@@ -418,8 +555,12 @@ func (s *Store) ItemKind(ctx context.Context, itemID int64) (string, error) {
 // FileCheck is the pre-check result of one programme for its channel.
 type FileCheck struct {
 	Status     string   `json:"status"`      // ok | warn | skip
-	Reasons    []string `json:"reasons"`     // no_file, other_server, codec, no_video (skip); resolution, profile, no_audio (warn)
+	Reasons    []string `json:"reasons"`     // no_file, other_server, codec, no_video, preparing, copy_failed, no_copy, old_server (skip); resolution, profile, no_audio, lang (warn)
 	AudioIndex int      `json:"audio_index"` // the audio track that plays (-1 = none)
+	// Percent: how far the prepared copy it waits for is (reason preparing).
+	// Copy: it plays as its prepared copy.
+	Percent int  `json:"percent,omitempty"`
+	Copy    bool `json:"copy,omitempty"`
 }
 
 // RootExists tells whether a library root exists.

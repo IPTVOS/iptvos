@@ -1048,10 +1048,11 @@ func (e *Engine) Build(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	playouts, err := e.d.playoutLists(ctx)
+	playouts, copies, err := e.d.playoutLists(ctx, time.Now())
 	if err != nil {
 		return err
 	}
+	e.playoutWants(ctx, copies, time.Now())
 	provMax, err := e.d.providerLimits(ctx)
 	if err != nil {
 		return err

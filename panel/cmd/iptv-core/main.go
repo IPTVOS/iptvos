@@ -268,6 +268,7 @@ func run() error {
 
 	providers := provider.New(st, box, c, log)
 	play := playout.New(st, box, log) // 24/7 channels
+	go play.Run(ctx)                  // their folders, series and categories follow what these have
 	logoLib := logos.New(st, cfg.DataDir, log)
 	workers.Go("logo index", logoLib.EnsureIndex) // first start: load the logo index from GitHub
 	guide := epg.New(st, log)

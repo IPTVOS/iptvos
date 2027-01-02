@@ -11,6 +11,7 @@ import (
 	"math"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -325,18 +326,42 @@ func (l playoutLists) source(cur, chosen uint32, order []uint32, can func(uint32
 	return best, false
 }
 
-// playoutLists returns the custom channels' playout lists. A channel without
-// a title that plays has none.
-func (d db) playoutLists(ctx context.Context) (map[int64]playoutLists, error) {
+// playoutLists returns the custom channels' playout lists, and the prepared
+// copies they need. A channel without a title that plays has none. A list
+// that is another one than the last time keeps the title on air where it is
+// (store.AnchorPlayout).
+func (d db) playoutLists(ctx context.Context, now time.Time) (map[int64]playoutLists, []store.PlayoutCopyWant, error) {
 	plans, err := store.PlayoutPlans(ctx, d.pool, 0)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out := map[int64]playoutLists{}
 	var known []int64
+	var wants []store.PlayoutCopyWant
+	seen := map[[2]string]bool{}
 	for id, plan := range plans {
 		if plan.Undecided() && plan.Reported() {
 			known = append(known, id)
+		}
+		if plan.Auto() && !plan.Undecided() { // the format most titles have is the channel's from now on
+			home := plan
+			if plan.Home != 0 {
+				home = plan.On(plan.Home)
+			}
+			if err := store.PinPlayoutFormat(ctx, d.pool, id, home.Format); err != nil {
+				return nil, nil, err
+			}
+		}
+		if plan.Moved() {
+			if err := store.AnchorPlayout(ctx, d.pool, id, plan, now); err != nil {
+				return nil, nil, err
+			}
+		}
+		for _, w := range plan.Wants() {
+			if k := [2]string{strconv.FormatInt(w.Row, 10), w.Key}; !seen[k] {
+				seen[k] = true
+				wants = append(wants, w)
+			}
 		}
 		l := playoutLists{home: uint32(plan.Home), last: uint32(plan.Source), on: map[uint32]*uplink.Playout{}, titles: map[uint32]int{}}
 		for server, n := range plan.Titles {
@@ -344,7 +369,8 @@ func (d db) playoutLists(ctx context.Context) (map[int64]playoutLists, error) {
 			p := &uplink.Playout{Epoch: plan.Epoch, Zone: plan.Zone}
 			for _, pos := range on.Order {
 				if f := on.Files[pos]; f.Reason == "" && len(p.Files) < source.MaxPlayoutFiles {
-					p.Files = append(p.Files, uplink.PlayoutFile{VOD: f.FileID, DurationMS: f.DurationMS, At: plan.Times[pos].At, Days: uint8(plan.Times[pos].Days)})
+					p.Files = append(p.Files, uplink.PlayoutFile{VOD: f.FileID, DurationMS: f.DurationMS, At: plan.Times[pos].At, Days: uint8(plan.Times[pos].Days),
+						Copy: f.Copy, Audio: f.Audio})
 				}
 			}
 			if len(p.Files) > 0 {
@@ -357,10 +383,10 @@ func (d db) playoutLists(ctx context.Context) (map[int64]playoutLists, error) {
 	}
 	if len(known) > 0 {
 		if err := store.PlayoutCodecsKnown(ctx, d.pool, known); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return out, nil
+	return out, wants, nil
 }
 
 func isPlayout(src string) bool { return strings.HasPrefix(src, playoutPrefix) }

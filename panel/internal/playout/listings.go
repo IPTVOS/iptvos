@@ -38,7 +38,7 @@ func (s *Service) Listings(ctx context.Context, want []Listing, channel func(i i
 		from, to := w.From.Add(-p.shift), w.To.Add(-p.shift)
 		if slug, ok := strings.CutPrefix(id, EPGPrefix); ok {
 			if ch, entries, err := s.Load(ctx, slug); err == nil {
-				p.own = Schedule(ch.Epoch, ch.Zone, entries, from, to, 0)
+				p.own = ScheduleOf(ch, entries, from, to, 0)
 			}
 		} else {
 			p.window = len(windows)
@@ -94,7 +94,11 @@ func (s *Service) Revision(ctx context.Context, keys []string) (string, error) {
 		if err != nil {
 			continue // a channel without a programme list
 		}
-		if err := json.NewEncoder(h).Encode([]any{slug, ch.Epoch, ch.Zone, entries}); err != nil {
+		parts := []any{slug, ch.Epoch, ch.Zone, entries}
+		if ch.Order != nil {
+			parts = append(parts, ch.Order)
+		}
+		if err := json.NewEncoder(h).Encode(parts); err != nil {
 			return "", err
 		}
 	}
