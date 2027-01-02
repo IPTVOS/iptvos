@@ -223,8 +223,9 @@ So bekommst du Schlüssel und Konto:
    meldet sich einmal an, um sie zu prüfen.
 
 Schlüssel und Passwort werden verschlüsselt gespeichert und nie wieder
-angezeigt; um eines zu ersetzen, füll nur dieses Feld aus. **Testen** meldet
-sich neu an und liest, was das Konto laden darf. **Entfernen** im Fenster
+angezeigt; um eines zu ersetzen, füll nur dieses Feld aus. **Testen** liest,
+was das Konto laden darf, mit der Anmeldung, die das Panel hat; neu meldet es
+sich nur an, wenn der Dienst diese nicht mehr annimmt. **Entfernen** im Fenster
 vergisst Schlüssel und Konto; vorhandene Untertitel bleiben.
 
 Die Karte zeigt das **Konto**, unter **Downloads**, wie viele der Downloads des
@@ -234,6 +235,36 @@ hat, legt OpenSubtitles fest (ein kostenloses Konto hat wenige, ein VIP-Konto
 viele); das Panel liest die Zahl aus dem Konto und geht nie darüber. Suchen
 kostet keinen Download. Jeder Untertitel wird einmal geladen und auf deinem
 Server gespeichert; Zuschauer lösen nie einen Download aus.
+
+Ein Fehler verbraucht die Downloads des Kontos nie:
+
+- **Jede Datei wird einmal angefragt.** OpenSubtitles zählt einen Download,
+  wenn es den Download-Link herausgibt, nicht wenn die Datei ankommt. Kommt die
+  Datei dann nicht, behält das Panel den Link (er gilt drei Stunden) und liest
+  denselben Link erneut, nach 10 Minuten und dann in wachsenden Abständen; das
+  kostet nichts. Von selbst fragt es dieselbe Datei nie ein zweites Mal an; das
+  tut nur **Nehmen** auf der Seite des Titels.
+- **Drei Fehler in Folge halten es an.** Was immer der Fehler ist (Dateien, die
+  nicht ankommen, Dateien, die keine Untertitel sind, Fehler des Dienstes): Nach
+  drei in Folge holt das Panel sechs Stunden lang nichts von selbst, und die
+  Karte sagt es: „Das Holen von selbst ist nach mehreren Fehlern in Folge bis …
+  angehalten: …“. Mit **Testen** versucht es das Panel sofort wieder; ist der
+  Fehler noch da, hält der nächste es erneut an.
+- **Anmeldungen werden gezählt.** Nimmt OpenSubtitles die Anmeldung an, lehnt
+  aber ihr Token ab, fragt das Panel den Dienst eine Stunde lang nicht. Von Hand
+  und von selbst zusammen meldet es sich höchstens zehnmal pro Stunde an (der
+  Dienst erlaubt 30).
+- **Es gelten die Zahlen des Dienstes.** Was übrig ist und wann das Konto wieder
+  voll ist, kommt aus den Antworten von OpenSubtitles, auch wenn die Uhr deines
+  Servers falsch geht. Solange das Panel nicht weiß, was übrig ist, fragt es
+  (das ist kostenlos), bevor es etwas nimmt. Nur Downloads, die der Dienst
+  gezählt hat, zählen für **Downloads pro Tag von selbst**.
+- **Zwei Panel-Prozesse** an einer Datenbank erledigen die Arbeit einmal.
+
+Untertitel liegen komprimiert in der Datenbank des Panels und gehören zu ihrem
+Backup. Ein Untertitel eines ganzen Films (etwa 100 KB Text) belegt dort etwa
+40 KB; 1.000 Untertitel vergrößern Datenbank und Backup also um etwa 40 MB,
+50.000 um etwa 2 GB.
 
 Im Fenster:
 
@@ -248,8 +279,11 @@ Im Fenster:
 
 Von selbst sucht das Panel nach der TMDB- oder IMDb-Nummer des Titels und nimmt
 die beste Datei, die es für eine Sprache findet: zuerst Uploads
-vertrauenswürdiger Uploader, dann die am häufigsten geladene. Ein Titel ohne
-solche Nummer wird nicht gesucht. Hat das Konto keine Downloads mehr,
+vertrauenswürdiger Uploader, dann die am häufigsten geladene. Es nimmt nur den
+ganzen Text einer Sprache: Ein Untertitel mit **Erzwungen** (nur die
+fremdsprachigen Stellen), in der Datei oder hinzugefügt, gilt nicht als
+vorhandene Sprache, und eine solche Datei wird dafür nicht geholt. Ein Titel
+ohne solche Nummer wird nicht gesucht. Hat das Konto keine Downloads mehr,
 wartet es, bis das Limit wieder da ist. Nach einem Titel, zu dem nichts
 gefunden wurde, fragt es nach einem Tag wieder, dann nach 3, 7, 14 und alle 30
 Tage. Titel aus Erwachsenen-Bibliotheken werden nie an den Dienst geschickt.

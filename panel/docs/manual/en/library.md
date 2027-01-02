@@ -524,10 +524,13 @@ title: tick the servers, or none for Main (section 4.2).
 subtitle symbol next to an episode opens the same list for that episode. A
 subtitle that came with the file (in it, or as a file beside it at the import)
 shows **From the file** and cannot be changed here. The ones you add show
-**Uploaded** or **OpenSubtitles**; a title has at most one added subtitle per
-language, a new one replaces it.
+**Uploaded** or **OpenSubtitles**. Per language a title has at most one added
+subtitle with the whole text and one **Forced** (only the foreign-language
+parts); a new one of the same kind replaces it. A movie or an episode takes at
+most 32 added subtitles; beyond that the panel says "This title already has 32
+added subtitles, the most a title can have. Delete one first."
 
-- **Upload**: a `.srt` or `.vtt` file of at most 2 MB, with its **Language**;
+- **Upload**: a `.srt` or `.vtt` file of at most 1 MB, with its **Language**;
   tick **Only the foreign-language parts (forced)** or **For the hearing
   impaired** where that is what it is. The panel reads UTF-8, UTF-16 and the
   older character set of the language, keeps bold, italic and underlined and
@@ -539,7 +542,10 @@ language, a new one replaces it.
   downloads and the marks **Trusted uploader**, **Hearing
   impaired**, **Forced** and **Machine-translated** (those only with **Machine
   translations too**). Searching costs nothing; **Take** uses one download of
-  your account. The window says how many are left.
+  your account. The window says how many are left. If the panel says
+  "OpenSubtitles counted the download, but the file did not arrive", try again
+  a few minutes later: the panel first reads the same link again, which costs
+  no download.
 - In a subtitle's menu: **Replace with a file**, **Search another** and
   **Delete**.
 - For a series the card has **Get missing subtitles**: choose the **Season**,
@@ -551,8 +557,8 @@ How an added subtitle reaches the viewers:
 
 | The title plays from | What happens |
 |---|---|
-| a file on your stream servers | The file gets the subtitle within about a minute, on its server and on every server that holds a copy; the film is not converted again. It stays when you **Replace file** and goes when you delete it. Players show it when they play the movie as HLS (`.m3u8`), like the subtitles from the import. The plain file address (`.mp4`) carries no subtitles. |
-| a link of a provider | "This title plays from a link, not from a file on your stream servers. Added subtitles show in the web player only; apps and other players get the link as it is, without them." The panel fetches nothing for such titles by itself. |
+| a file on your stream servers | The file gets the subtitle within about a minute, on its server and then on every server that holds a copy; the film is not converted again. It stays when you **Replace file** and goes when you delete it. The card says which players see it: "Apps show added subtitles when they play the HLS address (.m3u8); the plain file address (.mp4) carries none." If the file has a subtitle of its own in the same language, the added one is listed after it with a number ("eng 2"); a player that picks by language takes the file's own, the viewer can choose the other. |
+| a link of a provider | "This title plays from a link, not from a file on your stream servers. Added subtitles show in the web player only; apps and other players get the link as it is, without them." The web player shows them also when it runs on another address than the panel. The panel fetches nothing for such titles by itself. |
 
 If the card says **Update this stream server**, that server runs an older
 version; update it (chapter [Servers](./servers.md)) and the subtitles follow.

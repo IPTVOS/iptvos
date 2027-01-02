@@ -552,10 +552,14 @@ Titels: Server anhaken, oder keinen für Main (Abschnitt 4.2).
 Schaltfläche mit dem Untertitel-Symbol neben einer Episode dieselbe Liste für
 diese Episode. Ein Untertitel, der mit der Datei kam (in ihr oder beim Import
 als Datei daneben), zeigt **Aus der Datei** und lässt sich hier nicht ändern.
-Die hinzugefügten zeigen **Hochgeladen** oder **OpenSubtitles**; ein Titel hat
-je Sprache höchstens einen hinzugefügten Untertitel, ein neuer ersetzt ihn.
+Die hinzugefügten zeigen **Hochgeladen** oder **OpenSubtitles**. Je Sprache hat
+ein Titel höchstens einen hinzugefügten Untertitel mit dem ganzen Text und
+einen mit **Erzwungen** (nur die fremdsprachigen Stellen); ein neuer derselben
+Art ersetzt ihn. Ein Film oder eine Episode nimmt höchstens 32 hinzugefügte
+Untertitel; darüber sagt das Panel „Dieser Titel hat bereits 32 hinzugefügte
+Untertitel, mehr kann ein Titel nicht haben. Löschen Sie zuerst einen.“
 
-- **Hochladen**: eine `.srt`- oder `.vtt`-Datei mit höchstens 2 MB, mit ihrer
+- **Hochladen**: eine `.srt`- oder `.vtt`-Datei mit höchstens 1 MB, mit ihrer
   **Sprache**; hak **Nur die fremdsprachigen Stellen (erzwungen)** oder **Für
   Hörgeschädigte** an, wenn sie das ist. Das Panel liest UTF-8, UTF-16 und den
   älteren Zeichensatz der Sprache, behält fett, kursiv und unterstrichen und
@@ -568,7 +572,10 @@ je Sprache höchstens einen hinzugefügten Untertitel, ein neuer ersetzt ihn.
   **Vertrauenswürdiger Uploader**, **Für Hörgeschädigte**, **Erzwungen** und
   **Maschinell übersetzt** (diese nur mit **Auch maschinelle Übersetzungen**).
   Suchen kostet nichts; **Nehmen** verbraucht einen Download deines Kontos. Das
-  Fenster sagt, wie viele übrig sind.
+  Fenster sagt, wie viele übrig sind. Sagt das Panel „OpenSubtitles hat den
+  Download gezählt, aber die Datei kam nicht an“, versuch es ein paar Minuten
+  später erneut: Das Panel liest zuerst denselben Link noch einmal, das kostet
+  keinen Download.
 - Im Menü eines Untertitels: **Durch Datei ersetzen**, **Anderen suchen** und
   **Löschen**.
 - Bei einer Serie hat die Karte **Fehlende Untertitel holen**: Wähle die
@@ -580,8 +587,8 @@ Wie ein hinzugefügter Untertitel zu den Zuschauern kommt:
 
 | Der Titel spielt von | Was passiert |
 |---|---|
-| einer Datei auf deinen Stream-Servern | Die Datei bekommt den Untertitel innerhalb von etwa einer Minute, auf ihrem Server und auf jedem Server mit einer Kopie; der Film wird nicht neu konvertiert. Er bleibt bei **Datei ersetzen** und geht, wenn du ihn löschst. Player zeigen ihn, wenn sie den Film als HLS (`.m3u8`) abspielen, wie die Untertitel aus dem Import. Die reine Dateiadresse (`.mp4`) trägt keine Untertitel. |
-| einem Link eines Providers | „Dieser Titel spielt von einem Link, nicht von einer Datei auf deinen Stream-Servern. Hinzugefügte Untertitel erscheinen nur im Web-Player; Apps und andere Player bekommen den Link, wie er ist, ohne sie.“ Für solche Titel holt das Panel von selbst nichts. |
+| einer Datei auf deinen Stream-Servern | Die Datei bekommt den Untertitel innerhalb von etwa einer Minute, auf ihrem Server und danach auf jedem Server mit einer Kopie; der Film wird nicht neu konvertiert. Er bleibt bei **Datei ersetzen** und geht, wenn du ihn löschst. Die Karte sagt, welche Player ihn sehen: „Apps zeigen hinzugefügte Untertitel, wenn sie die HLS-Adresse (.m3u8) abspielen; die reine Dateiadresse (.mp4) trägt keine.“ Hat die Datei selbst einen Untertitel in derselben Sprache, steht der hinzugefügte mit einer Nummer dahinter („ger 2“); ein Player, der nach Sprache wählt, nimmt den aus der Datei, der Zuschauer kann den anderen wählen. |
+| einem Link eines Providers | „Dieser Titel spielt von einem Link, nicht von einer Datei auf deinen Stream-Servern. Hinzugefügte Untertitel erscheinen nur im Web-Player; Apps und andere Player bekommen den Link, wie er ist, ohne sie.“ Der Web-Player zeigt sie auch, wenn er unter einer anderen Adresse läuft als das Panel. Für solche Titel holt das Panel von selbst nichts. |
 
 Steht auf der Karte **Aktualisiere diesen Stream-Server**, läuft dieser Server
 mit einer älteren Version; aktualisiere ihn (Kapitel [Server](./server.md)),

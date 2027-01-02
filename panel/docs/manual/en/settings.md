@@ -215,8 +215,9 @@ How you get the key and the account:
    check them.
 
 Key and password are stored encrypted and never shown again; to replace one,
-fill only that field. **Test** signs in anew and reads what the account may
-download. **Remove** in the window forgets key and account; subtitles that are
+fill only that field. **Test** reads what the account may download, with the
+sign-in the panel has; it signs in anew only when the service no longer takes
+that one. **Remove** in the window forgets key and account; subtitles that are
 already there stay.
 
 The card shows the **Account**, under **Downloads** how many of the account's
@@ -226,6 +227,35 @@ has is decided by OpenSubtitles (a free account has few, a VIP account many);
 the panel reads the number from the account and never goes past it. Searching
 costs no download. Every subtitle is downloaded once and stored on your server;
 viewers never cause a download.
+
+The account's downloads are never used up by a fault:
+
+- **Each file is asked for once.** OpenSubtitles counts a download when it
+  hands out the download link, not when the file arrives. If the file then does
+  not come, the panel keeps the link (it is good for three hours) and reads that
+  same link again, after 10 minutes and then with growing gaps, which costs
+  nothing. By itself it never asks for the same file a second time; only
+  **Take** on the title's page does.
+- **Three failures in a row stop it.** Whatever the fault is (files that do not
+  arrive, files that are no subtitles, errors of the service), after three in a
+  row the panel fetches nothing by itself for six hours and the card says so:
+  "Fetching by itself is stopped until … after several failures in a row: …".
+  **Test** lets it try again at once; if the fault is still there, the next
+  failure stops it again.
+- **Sign-ins are counted.** If OpenSubtitles accepts the sign-in but refuses its
+  token, the panel asks nothing of it for an hour. By hand and by itself
+  together it signs in at most ten times an hour (the service allows 30).
+- **The service's numbers count.** What is left and when the account is full
+  again are taken from OpenSubtitles' own answers, also when your server's clock
+  is wrong. While the panel does not know what is left, it asks (that is free)
+  before it takes anything. Only downloads the service counted go against
+  **Downloads per day by itself**.
+- **Two panel processes** on one database do the work once.
+
+Subtitles are stored compressed in the panel's database and are part of its
+backup. A subtitle of a whole film (about 100 KB of text) takes about 40 KB
+there, so 1,000 subtitles add about 40 MB to the database and to a backup,
+50,000 about 2 GB.
 
 In the window:
 
@@ -240,7 +270,10 @@ In the window:
 
 By itself the panel searches by the title's TMDB or IMDb number and takes the
 best file it finds for a language: uploads of trusted uploaders first, then the
-most downloaded. A title without such a number is not searched.
+most downloaded. It takes a language's whole text only: a **Forced** subtitle
+(only the foreign-language parts), in the file or added, does not count as the
+language being there, and a forced file is not fetched for it. A title without
+such a number is not searched.
 When the account has no downloads left, it waits until the limit is back. A
 title nothing was found for is asked about again after one day, then after 3,
 7, 14 and every 30 days. Titles of adult libraries are never sent to the
