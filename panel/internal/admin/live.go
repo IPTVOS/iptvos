@@ -246,6 +246,7 @@ type connectionView struct {
 	Created    string `json:"created"`
 	Bytes      int64  `json:"bytes"`
 	Skips      int    `json:"skips,omitempty"`   // pieces the viewer's connection was too slow for (MPEG-TS)
+	Quality    string `json:"quality,omitempty"` // the lower quality the viewer's player gets ("480p")
 	Preview    bool   `json:"preview,omitempty"` // admin preview, not a line connection
 	Country    string `json:"country,omitempty"` // ISO code from GeoIP
 	ISP        string `json:"isp,omitempty"`     // network (ASN organisation)
@@ -362,6 +363,8 @@ type channelState struct {
 	TranscodeSlow bool `json:"transcode_slow,omitempty"`
 	// Transcode: how its server converts it now (nil: it does not).
 	Transcode *channelTranscode `json:"transcode,omitempty"`
+	// Qualities: its lower qualities, on each server that runs it.
+	Qualities []streamlink.ServerQuality `json:"qualities,omitempty"`
 	// Input: the source's packets were damaged in the last minute (nil: not
 	// worth telling).
 	Input *damagedInput `json:"input,omitempty"`

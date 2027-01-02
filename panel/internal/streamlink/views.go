@@ -25,6 +25,10 @@ import (
 // without bytes; its channels have no tracks and no start history.
 const adminProtocol = 7
 
+// qualitiesProtocol is the protocol version whose agents make a channel's
+// lower qualities; an older one offers the channel as it comes.
+const qualitiesProtocol = 28
+
 // LiveSession is a viewer's session on a stream server.
 type LiveSession struct {
 	Server     uint32
@@ -38,8 +42,9 @@ type LiveSession struct {
 	Started    time.Time
 	Bytes      int64
 	UserAgent  string
-	Skips      int  // pieces its connection was too slow for (MPEG-TS)
-	Preview    bool // a staff preview (PreviewLine), not a line's viewer
+	Skips      int    // pieces its connection was too slow for (MPEG-TS)
+	Quality    string // the lower quality its player gets, by its height ("480p"); "": the channel as it comes
+	Preview    bool   // a staff preview (PreviewLine), not a line's viewer
 	// NotPreferred: the line prefers another server (linerule.go), and why the
 	// viewer is not there, as far as the panel sees it now: away (that server
 	// is away or takes no viewers), channel (it does not carry the channel),
@@ -88,6 +93,16 @@ func (e *Engine) sessions(now time.Time) []LiveSession {
 			continue
 		}
 		name := e.servers[id].Name
+		heights := map[uint64]map[string]int{} // of the lower qualities, by channel and key
+		for _, cs := range l.rep.ChannelStates {
+			if sid, ok := streamOf(cs.ID); ok && len(cs.Qualities) > 0 {
+				m := map[string]int{}
+				for _, q := range cs.Qualities {
+					m[q.Key] = q.Height
+				}
+				heights[uint64(sid)] = m
+			}
+		}
 		for _, s := range l.rep.Sessions {
 			if until, ok := e.kicked[s.Session]; ok && now.Before(until) {
 				continue
@@ -104,6 +119,9 @@ func (e *Engine) sessions(now time.Time) []LiveSession {
 				}
 			} else {
 				ls.Channel = int64(s.Channel)
+				if h := heights[s.Channel][s.Quality]; h > 0 {
+					ls.Quality = strconv.Itoa(h) + "p"
+				}
 			}
 			if want := e.snapshot[ls.Line].prefer; want != 0 && want != id && !ls.Preview {
 				switch {
@@ -224,11 +242,24 @@ type ChannelLive struct {
 	// is not converted, or an agent that does not say), and that server.
 	Transcode       *uplink.ChannelTranscode
 	TranscodeServer string
+	// Qualities: its lower qualities on every server that runs it.
+	Qualities []ServerQuality
 	// Input: the playing source's packets were damaged in the last minute
 	// (nil: not worth telling), as the server that reads the provider counts
 	// them; without its word, the worst another server reports.
 	Input *uplink.ChannelInput
 }
+
+// ServerQuality is a lower quality of a channel on one server. A server whose
+// agent does not make them has one without a key and with the note
+// QualityOldAgent: there the channel is offered as it comes.
+type ServerQuality struct {
+	uplink.ChannelRendition
+	Server string `json:"server"`
+}
+
+// QualityOldAgent is the panel's own note beside the agent's (uplink.Quality…).
+const QualityOldAgent = "old_agent"
 
 // ServersUp tells whether a stream server is connected and reports.
 func (e *Engine) ServersUp() bool {
@@ -301,6 +332,12 @@ func (e *Engine) LiveChannels() map[int64]ChannelLive {
 			c.TranscodeSlow = c.TranscodeSlow || cs.TranscodeSlow
 			if cs.Transcode != nil && (c.Transcode == nil || seed) {
 				c.Transcode, c.TranscodeServer = cs.Transcode, e.servers[id].Name
+			}
+			for _, q := range cs.Qualities {
+				c.Qualities = append(c.Qualities, ServerQuality{q, e.servers[id].Name})
+			}
+			if l.rep.Protocol < qualitiesProtocol && len(e.chanInfo[cs.ID].Opts.Qualities) > 0 {
+				c.Qualities = append(c.Qualities, ServerQuality{uplink.ChannelRendition{Note: QualityOldAgent}, e.servers[id].Name})
 			}
 			if in := cs.Input; in != nil && cs.State == uplink.ChannelRunning && (seed || !inputBy[sid] && (c.Input == nil || in.Seconds > c.Input.Seconds)) {
 				c.Input = in

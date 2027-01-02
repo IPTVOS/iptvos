@@ -95,7 +95,7 @@ func (h *Handler) engineConnections(ctx context.Context) []connectionView {
 	out := make([]connectionView, 0, len(list))
 	for _, s := range list {
 		cv := connectionView{ID: engineConnID(s.Server, s.Session), UserID: s.Line, IP: s.IP, UserAgent: s.UserAgent,
-			Created: s.Started.UTC().Format(time.RFC3339), Bytes: s.Bytes, Skips: s.Skips, Server: s.ServerName, Kind: "live", NotPreferred: s.NotPreferred}
+			Created: s.Started.UTC().Format(time.RFC3339), Bytes: s.Bytes, Skips: s.Skips, Quality: s.Quality, Server: s.ServerName, Kind: "live", NotPreferred: s.NotPreferred}
 		switch {
 		case s.Channel != 0:
 			cv.Stream = slugs[s.Channel]
@@ -152,7 +152,7 @@ func engineChannelState(cs *channelState, c streamlink.ChannelLive) {
 	if c.Online {
 		q := streamhealth.QualityOf(c)
 		cs.Frozen, cs.NoAudio, cs.Loops, cs.LowBitrate = q.Frozen, q.NoAudio, q.Loops, q.LowBitrate
-		cs.TranscodeSlow = c.TranscodeSlow
+		cs.TranscodeSlow, cs.Qualities = c.TranscodeSlow, c.Qualities
 		if t := c.Transcode; t != nil {
 			cs.Transcode = &channelTranscode{Encoder: t.Encoder, Note: t.Note, Detail: t.Detail, CPUPct: t.CPUPct, Server: c.TranscodeServer}
 		}

@@ -132,6 +132,7 @@ type ConvertedChannel struct {
 	Note    string  `json:"note,omitempty"`
 	Detail  string  `json:"detail,omitempty"`
 	CPUPct  float64 `json:"cpu_pct"`
+	Quality int     `json:"quality,omitempty"` // a lower quality made beside the channel: its height
 }
 
 // ServerTranscoding is the server page's transcoding card.
@@ -143,9 +144,12 @@ type ServerTranscoding struct {
 	Cards    []uplink.TranscodeCard `json:"cards"`
 	Running  int                    `json:"running"`
 	PassedOn int                    `json:"passed_on"`
-	CPUPct   float64                `json:"cpu_pct"` // of all cores, what its conversions take
-	Cores    int                    `json:"cores"`   // 0: not known
-	Channels []ConvertedChannel     `json:"channels"`
+	// Qualities: lower qualities made beside channels; they count against the
+	// limit of channels too.
+	Qualities int                `json:"qualities"`
+	CPUPct    float64            `json:"cpu_pct"` // of all cores, what its conversions take
+	Cores     int                `json:"cores"`   // 0: not known
+	Channels  []ConvertedChannel `json:"channels"`
 	transcodeLimits
 	DefaultCPU int `json:"default_cpu"`
 }
@@ -169,13 +173,22 @@ func (e *Engine) ServerTranscoding(ctx context.Context, id uint32) (ServerTransc
 	}
 	t := l.rep.Transcode
 	out.Reported, out.Detected, out.Running, out.PassedOn, out.CPUPct = true, t.Detected, t.Running, t.PassedOn, t.CPUPct
+	out.Qualities = t.Qualities
 	out.Cards = append(out.Cards, t.Cards...)
 	if h := l.rep.Host; h != nil {
 		out.Cores = h.Cores
 	}
 	for _, cs := range l.rep.ChannelStates {
 		sid, ok := streamOf(cs.ID)
-		if !ok || cs.Transcode == nil {
+		if !ok {
+			continue
+		}
+		for _, q := range cs.Qualities {
+			if q.Encoder != "" {
+				out.Channels = append(out.Channels, ConvertedChannel{ID: sid, Name: e.chanInfo[cs.ID].Name, Encoder: q.Encoder, Note: q.Note, Detail: q.Detail, CPUPct: q.CPUPct, Quality: q.Height})
+			}
+		}
+		if cs.Transcode == nil {
 			continue
 		}
 		out.Channels = append(out.Channels, ConvertedChannel{ID: sid, Name: e.chanInfo[cs.ID].Name, Encoder: cs.Transcode.Encoder,
@@ -185,7 +198,10 @@ func (e *Engine) ServerTranscoding(ctx context.Context, id uint32) (ServerTransc
 		if a, b := out.Channels[i], out.Channels[j]; a.CPUPct != b.CPUPct {
 			return a.CPUPct > b.CPUPct
 		}
-		return out.Channels[i].ID < out.Channels[j].ID
+		if a, b := out.Channels[i], out.Channels[j]; a.ID != b.ID {
+			return a.ID < b.ID
+		}
+		return out.Channels[i].Quality > out.Channels[j].Quality
 	})
 	return out, nil
 }
