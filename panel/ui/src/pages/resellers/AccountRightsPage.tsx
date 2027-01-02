@@ -98,6 +98,7 @@ export function AccountRightsPage() {
       <div className="space-y-5">
         {error && <Alert tone="danger">{error}</Alert>}
         {!canEdit && <Alert tone="info">{t('admin.ap_read_only', { name: parentName || t('admin.ap_team') })}</Alert>}
+        {canEdit && !isStaff && <Alert tone="info">{t('admin.rp_floor_hint')}</Alert>}
         <Card>
           <CardHeader icon={<ShieldCheck />} title={t('admin.ap_permissions')} description={t('admin.ap_permissions_sub')} />
           <CardBody className="space-y-0 py-0">

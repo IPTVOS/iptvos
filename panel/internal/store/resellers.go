@@ -214,6 +214,9 @@ var ErrHasPlan = errors.New("the account has an unlimited plan of its own")
 // ErrHasPlan: it has a plan and would no longer be at the top.
 func (s *Store) MoveAccount(ctx context.Context, id int64, parent *int64) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockTree(ctx, tx); err != nil {
+			return err
+		}
 		if _, err := moveAccount(ctx, tx, id, parent); !errors.Is(err, errSameParent) {
 			return err
 		}
@@ -234,6 +237,13 @@ type Moved struct {
 	Lines         int           `json:"lines"`
 	Credits       credit.Amount `json:"credits"`
 	PricesDeleted int           `json:"prices_deleted"`
+}
+
+// lockTree lets one change of the account tree run at a time (until the
+// transaction ends): two moves never wait for each other's rows.
+func lockTree(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('iptvos.account-tree'))`)
+	return err
 }
 
 // errSameParent: the account is there already (nothing to do).
@@ -279,6 +289,9 @@ func moveAccount(ctx context.Context, tx pgx.Tx, id int64, parent *int64) (Moved
 func (s *Store) MoveAccounts(ctx context.Context, ids []int64, parent *int64, dryRun bool) ([]Moved, error) {
 	out := make([]Moved, 0, len(ids))
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockTree(ctx, tx); err != nil {
+			return err
+		}
 		for _, id := range ids {
 			// its own savepoint: a refusal of the database (a ring) undoes this account only
 			sp, err := tx.Begin(ctx)
@@ -324,12 +337,23 @@ func (s *Store) MoveAccounts(ctx context.Context, ids []int64, parent *int64, dr
 // errDryRun ends a transaction that only looked.
 var errDryRun = errors.New("dry run")
 
-// SetRightsOverride replaces the rights an account overrides (only the keys in o).
-func (s *Store) SetRightsOverride(ctx context.Context, id int64, o map[string]json.RawMessage) error {
+// SetRightsOverride replaces the rights an account overrides (only the keys
+// in o). byTeam: the panel's team saves it (see FloorKeys).
+func (s *Store) SetRightsOverride(ctx context.Context, id int64, o map[string]json.RawMessage, byTeam bool) error {
 	if o == nil {
 		o = map[string]json.RawMessage{}
 	}
-	return s.exec1(ctx, `UPDATE admins SET rights_override = $2, updated_at = now() WHERE id = $1 AND role = 'reseller'`, id, o)
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		var old map[string]json.RawMessage
+		var was []string
+		if err := tx.QueryRow(ctx, `SELECT rights_override, rights_team_keys FROM admins WHERE id = $1 AND role = 'reseller' FOR UPDATE`, id).
+			Scan(&old, &was); err != nil {
+			return mapErr(err)
+		}
+		_, err := tx.Exec(ctx, `UPDATE admins SET rights_override = $2, rights_team_keys = $3, updated_at = now() WHERE id = $1`,
+			id, o, TeamKeys(o, old, was, byTeam))
+		return err
+	})
 }
 
 // RightsChain returns the levels from the top of id's tree down to id
@@ -337,12 +361,12 @@ func (s *Store) SetRightsOverride(ctx context.Context, id int64, o map[string]js
 func (s *Store) RightsChain(ctx context.Context, id int64) ([]RightsLevel, error) {
 	rows, err := s.pool.Query(ctx, `
 		WITH RECURSIVE up AS (
-			SELECT id, parent_id, group_id, rights_override, 0 AS depth FROM admins WHERE id = $1 AND role = 'reseller'
+			SELECT id, parent_id, group_id, rights_override, rights_team_keys, 0 AS depth FROM admins WHERE id = $1 AND role = 'reseller'
 			UNION ALL
-			SELECT a.id, a.parent_id, a.group_id, a.rights_override, up.depth + 1
+			SELECT a.id, a.parent_id, a.group_id, a.rights_override, a.rights_team_keys, up.depth + 1
 			  FROM admins a JOIN up ON a.id = up.parent_id WHERE up.depth < 10000
 		)
-		SELECT COALESCE(g.rights, '{}'), up.rights_override FROM up
+		SELECT COALESCE(g.rights, '{}'), up.rights_override, up.rights_team_keys FROM up
 		  LEFT JOIN reseller_groups g ON g.id = up.group_id ORDER BY up.depth DESC`, id)
 	if err != nil {
 		return nil, err
@@ -351,7 +375,7 @@ func (s *Store) RightsChain(ctx context.Context, id int64) ([]RightsLevel, error
 	out := []RightsLevel{}
 	for rows.Next() {
 		var l RightsLevel
-		if err := rows.Scan(&l.Group, &l.Override); err != nil {
+		if err := rows.Scan(&l.Group, &l.Override, &l.Team); err != nil {
 			return nil, err
 		}
 		out = append(out, l)

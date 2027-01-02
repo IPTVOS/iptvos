@@ -131,10 +131,25 @@ func TestResolveRightsMore(t *testing.T) {
 			t.Errorf("%s: %+v", name, got)
 		}
 	}
-	// an override on the account itself wins over its group
+	// an override on the account itself wins over its group for what it may
+	// do; what binds the group stays, unless the team set the override
 	got = ResolveRights([]RightsLevel{{Group: strict, Override: loose}}, d)
-	if !got.SeePasswords || !got.EditRestrictions || got.Require2FA || got.TrialMinCredits != 30 || got.SubFee != 10 {
+	if !got.SeePasswords || !got.EditRestrictions || !got.Require2FA || got.TrialMinCredits != 100 || got.SubFee != 25 {
 		t.Errorf("own override: %+v", got)
+	}
+	got = ResolveRights([]RightsLevel{{Group: strict, Override: loose, Team: FloorKeys}}, d)
+	if !got.SeePasswords || !got.EditRestrictions || got.Require2FA || got.TrialMinCredits != 30 || got.SubFee != 10 {
+		t.Errorf("own override by the team: %+v", got)
+	}
+	got = ResolveRights([]RightsLevel{{Group: strict, Override: loose, Team: []string{"sub_fee"}}}, d)
+	if !got.Require2FA || got.TrialMinCredits != 100 || got.SubFee != 10 {
+		t.Errorf("one key by the team: %+v", got)
+	}
+	// more than the group asks is anybody's to set
+	more := raw(t, map[string]any{"require_2fa": true, "trial_min_credits": 40, "sub_fee": 9})
+	got = ResolveRights([]RightsLevel{{Group: loose, Override: more}}, d)
+	if !got.Require2FA || got.TrialMinCredits != 400 || got.SubFee != 90 {
+		t.Errorf("an override that asks for more: %+v", got)
 	}
 	// the team has every permission and owes nothing
 	if a := AllRights(d); !a.SeePasswords || !a.EditRestrictions || a.Require2FA || a.TrialMinCredits != 0 || a.SubFee != 0 {
@@ -147,5 +162,45 @@ func TestResolveRightsMore(t *testing.T) {
 	}
 	if msg := CheckRights(strict, false); msg != "" {
 		t.Errorf("valid rights refused: %s", msg)
+	}
+}
+
+// TestTeamKeys: which keys of a saved override count as the team's.
+func TestTeamKeys(t *testing.T) {
+	low := raw(t, map[string]any{"require_2fa": false, "sub_fee": 1, "brand": true})
+	if got := TeamKeys(low, nil, nil, true); !reflect.DeepEqual(got, []string{"require_2fa", "sub_fee"}) {
+		t.Errorf("saved by the team: %v", got)
+	}
+	if got := TeamKeys(low, nil, nil, false); len(got) != 0 {
+		t.Errorf("saved by another account: %v", got)
+	}
+	// another account saves what the team had set: unchanged keys stay the team's
+	next := raw(t, map[string]any{"require_2fa": false, "sub_fee": 2, "trial_min_credits": 0})
+	if got := TeamKeys(next, low, []string{"require_2fa", "sub_fee"}, false); !reflect.DeepEqual(got, []string{"require_2fa"}) {
+		t.Errorf("saved again by another account: %v", got)
+	}
+	// a key the team never set does not become the team's by having the same value
+	if got := TeamKeys(low, low, nil, false); len(got) != 0 {
+		t.Errorf("never the team's: %v", got)
+	}
+}
+
+// TestOrderWithoutAccess: only the order of a new line loses its reference.
+func TestOrderWithoutAccess(t *testing.T) {
+	line := Order{Ref: "0123456789abcdefghijklmn", Kind: "line", CheckoutURL: "https://panel.example.com/shop/order/0123456789abcdefghijklmn", InvoiceID: "inv"}
+	if got := line.WithoutAccess(); got.Ref != "01234567" || got.CheckoutURL != "" || got.InvoiceID != "" {
+		t.Errorf("a new line: %+v", got)
+	}
+	if line.Ref != "0123456789abcdefghijklmn" {
+		t.Error("the order itself changed")
+	}
+	for _, kind := range []string{"credits", "renew"} {
+		o := Order{Ref: "0123456789abcdefghijklmn", Kind: kind, CheckoutURL: "https://pay.example.com/i/1", InvoiceID: "inv"}
+		if got := o.WithoutAccess(); got.Ref != o.Ref || got.CheckoutURL != o.CheckoutURL || got.InvoiceID != o.InvoiceID {
+			t.Errorf("%s: %+v", kind, got)
+		}
+	}
+	if got := (Order{Ref: "abc", Kind: "line"}).WithoutAccess(); got.Ref != "abc" {
+		t.Errorf("a short reference: %+v", got)
 	}
 }

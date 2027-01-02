@@ -86,7 +86,14 @@ type TrialDefaults struct{ PerDay, MaxActive int }
 type RightsLevel struct {
 	Group    map[string]json.RawMessage
 	Override map[string]json.RawMessage
+	// Team: the keys of Override the panel's team set (FloorKeys only).
+	Team []string
 }
+
+// FloorKeys are the rights that bind an account: the group's value is the
+// least, whoever manages the account may ask for more, and only the team
+// sets less (RightsLevel.Team).
+var FloorKeys = []string{"require_2fa", "trial_min_credits", "sub_fee"}
 
 // ResolveRights computes the effective rights of the last account of chain
 // (the accounts from the top of its tree down to it): at each level the
@@ -119,12 +126,45 @@ func (l RightsLevel) rights() Rights {
 	for k, v := range l.Override {
 		merged[k] = v
 	}
-	var r Rights
-	for k, v := range merged { // key by key: one bad value does not lose the others
-		b, _ := json.Marshal(map[string]json.RawMessage{k: v})
-		_ = json.Unmarshal(b, &r)
+	read := func(m map[string]json.RawMessage) Rights {
+		var r Rights
+		for k, v := range m { // key by key: one bad value does not lose the others
+			b, _ := json.Marshal(map[string]json.RawMessage{k: v})
+			_ = json.Unmarshal(b, &r)
+		}
+		return r
+	}
+	r := read(merged)
+	// what binds the group binds the account, unless the team said otherwise
+	g := read(l.Group)
+	if !slices.Contains(l.Team, "require_2fa") {
+		r.Require2FA = r.Require2FA || g.Require2FA
+	}
+	if !slices.Contains(l.Team, "trial_min_credits") {
+		r.TrialMinCredits = max(r.TrialMinCredits, g.TrialMinCredits)
+	}
+	if !slices.Contains(l.Team, "sub_fee") {
+		r.SubFee = max(r.SubFee, g.SubFee)
 	}
 	return r
+}
+
+// TeamKeys are the floor keys of the override next that count as set by the
+// team: all of them when the team saves it; when another account saves it,
+// those the team had set (was) that it left as they were in the override
+// before (old).
+func TeamKeys(next, old map[string]json.RawMessage, was []string, byTeam bool) []string {
+	out := []string{}
+	for _, k := range FloorKeys {
+		v, ok := next[k]
+		if !ok {
+			continue
+		}
+		if byTeam || (slices.Contains(was, k) && bytes.Equal(bytes.TrimSpace(v), bytes.TrimSpace(old[k]))) {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 func (r Rights) effective(d TrialDefaults) Effective {

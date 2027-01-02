@@ -49,8 +49,18 @@ func (h *Handler) quota(r *http.Request, accountID int64) (trialQuota, error) {
 	if err != nil {
 		return trialQuota{}, err
 	}
-	q := trialQuota{Enabled: rights.TrialsPerDay > 0, PerDay: rights.TrialsPerDay, MaxActive: rights.TrialsMaxActive,
-		MinCredits: rights.TrialMinCredits, Short: a.Credits < rights.TrialMinCredits}
+	q := trialQuota{Enabled: rights.TrialsPerDay > 0, PerDay: rights.TrialsPerDay, MaxActive: rights.TrialsMaxActive}
+	// the least balance is for accounts that pay per line: on an unlimited
+	// plan the credits are not what a line costs
+	if rights.TrialMinCredits > 0 {
+		plan, err := h.st.PlanFor(r.Context(), accountID)
+		if err != nil {
+			return trialQuota{}, err
+		}
+		if plan == nil {
+			q.MinCredits, q.Short = rights.TrialMinCredits, a.Credits < rights.TrialMinCredits
+		}
+	}
 	q.UsedToday, q.Active, err = h.st.TrialUsage(r.Context(), accountID, h.dayStart())
 	return q, err
 }

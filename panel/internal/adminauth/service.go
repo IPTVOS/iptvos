@@ -155,6 +155,11 @@ type Principal struct {
 	SSOKeyName string
 }
 
+// ByTeam: a team member is signed in as the account ("sign in as").
+func (p *Principal) ByTeam() bool {
+	return p != nil && p.Impersonator != nil && !store.IsResellerRole(p.Impersonator.Role)
+}
+
 type ctxKey struct{}
 
 func PrincipalFrom(ctx context.Context) *Principal {

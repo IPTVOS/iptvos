@@ -286,6 +286,8 @@ export interface Admin {
   reseller_permissions?: ResellerPermissions;
   /** Its group requires a second factor it has not set up yet (me): the panel shows only the setup. */
   two_factor_setup?: boolean;
+  /** The session was opened by a billing system's sign-in link: it cannot change the account's own sign-in. */
+  sso_session?: boolean;
 }
 
 export interface AuthStatus {

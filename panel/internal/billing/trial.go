@@ -25,7 +25,8 @@ var ErrTrialsFull = errors.New("no free trial left")
 
 // trialRights are the test line limits of a storefront's reseller: its own,
 // else the panel's (Settings › General). An account with fewer credits than
-// its permissions ask for test lines (trial_min_credits) makes none.
+// its permissions ask for test lines (trial_min_credits) makes none, unless
+// an unlimited plan covers it.
 func (s *Service) trialRights(ctx context.Context, owner int64) (store.Effective, error) {
 	a, err := s.st.AdminByID(ctx, owner)
 	if err != nil {
@@ -33,10 +34,15 @@ func (s *Service) trialRights(ctx context.Context, owner int64) (store.Effective
 	}
 	v := s.set.Get()
 	rights, err := s.st.EffectiveRights(ctx, a, store.TrialDefaults{PerDay: v.TrialsPerDay, MaxActive: v.TrialsMaxActive})
-	if err == nil && a.Credits < rights.TrialMinCredits {
+	if err != nil || a.Credits >= rights.TrialMinCredits {
+		return rights, err
+	}
+	if plan, err := s.st.PlanFor(ctx, owner); err != nil {
+		return rights, err
+	} else if plan == nil { // on an unlimited plan the balance is not what a line costs
 		rights.TrialsPerDay = 0
 	}
-	return rights, err
+	return rights, nil
 }
 
 // trialLeft checks these limits before a storefront's trial is created, as

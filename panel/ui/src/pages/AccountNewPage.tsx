@@ -26,7 +26,7 @@ export function AccountNewPage({ scope }: { scope: AccountScope }) {
   const { t } = useI18n();
   const nav = useNavigate();
   const toast = useToast();
-  const { admin: me, status, isStaff, isOwner, canWrite } = useAuth();
+  const { admin: me, status, isStaff, isOwner, canWrite, impersonator } = useAuth();
   const accounts = useAccounts(true);
   const create = useCreateAccount();
   const team = isStaff && scope === 'team';
@@ -65,7 +65,8 @@ export function AccountNewPage({ scope }: { scope: AccountScope }) {
   const parentName = (isStaff ? everyone.find((a) => a.id === parent)?.username : me?.username) ?? '';
   const invite = access === 'invite';
   // a reseller pays its group's fee for the account (permission "sub_fee"): shown before, charged with the creation
-  const fee = isStaff ? 0 : me?.reseller_permissions?.sub_fee ?? 0;
+  // (nothing while a team member is signed in as the reseller)
+  const fee = isStaff || impersonator?.team ? 0 : me?.reseller_permissions?.sub_fee ?? 0;
   const short = fee > (me?.credits ?? 0);
   const ready = !!username.trim() && !!email.trim() && (invite || password.length >= 10) && (!resellerRole || group > 0) && !short;
 

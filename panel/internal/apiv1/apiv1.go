@@ -240,6 +240,16 @@ func (a *API) credits(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out["sub_reseller_fee"], out["trial_min_credits"] = rights.SubFee, rights.TrialMinCredits
+		if rights.TrialMinCredits > 0 { // not asked of an account on an unlimited plan
+			plan, err := a.st.PlanFor(r.Context(), p.ID())
+			if err != nil {
+				a.internal(w, r, err)
+				return
+			}
+			if plan != nil {
+				out["trial_min_credits"] = 0
+			}
+		}
 	}
 	httpx.JSON(w, http.StatusOK, out)
 }

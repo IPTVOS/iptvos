@@ -315,7 +315,7 @@ func TestAPISwitches(t *testing.T) {
 	}
 	perm := func(a *store.Admin, o string) {
 		t.Helper()
-		if err := e.st.SetRightsOverride(e.ctx, a.ID, map[string]json.RawMessage{"api": json.RawMessage(o)}); err != nil {
+		if err := e.st.SetRightsOverride(e.ctx, a.ID, map[string]json.RawMessage{"api": json.RawMessage(o)}, true); err != nil {
 			t.Fatal(err)
 		}
 	}

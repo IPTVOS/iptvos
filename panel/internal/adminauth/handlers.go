@@ -591,7 +591,7 @@ func (s *Service) me(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if p.Impersonator != nil {
-		body["impersonator"] = map[string]any{"id": p.Impersonator.ID, "username": p.Impersonator.Username}
+		body["impersonator"] = map[string]any{"id": p.Impersonator.ID, "username": p.Impersonator.Username, "team": p.ByTeam()}
 	}
 	if p.SSOKeyID != 0 {
 		body["sso_key"] = map[string]any{"id": p.SSOKeyID, "name": p.SSOKeyName} // signed in by a billing system

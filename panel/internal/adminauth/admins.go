@@ -141,10 +141,11 @@ func (s *Service) addAccount(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusBadRequest, "error.email_disabled")
 		return
 	}
-	// A reseller pays its group's fee for a sub-reseller (the team and the
-	// API token pay nothing): booked with the account, both or neither.
+	// A reseller pays its group's fee for a sub-reseller: booked with the
+	// account, both or neither. The team and the API token pay nothing, and
+	// neither does the account a team member is signed in as.
 	var fee credit.Amount
-	if !p.IsStaff() && store.IsResellerRole(in.Role) {
+	if !p.IsStaff() && !p.ByTeam() && store.IsResellerRole(in.Role) {
 		rights, err := s.Rights(r.Context(), p)
 		if err != nil {
 			s.internal(w, r, err)

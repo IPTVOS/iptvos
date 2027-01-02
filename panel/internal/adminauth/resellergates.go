@@ -19,16 +19,23 @@ import (
 //     second factor reaches only its own account, the two-factor setup and
 //     its passkeys until it has one. API keys are no sign-in and keep
 //     working; a new key needs a session, so it needs the second factor.
+//     A session a billing system's sign-in link opened cannot set one up
+//     (selfOnly): it is refused with the way to do it, the account's own
+//     sign-in.
 
 // SetResellerReadOnly sets what tells whether the reseller panel is read
 // only now (a running maintenance window, admin.Handler).
 func (s *Service) SetResellerReadOnly(fn func() bool) { s.readOnly = fn }
 
 // readOnlyOpen: the writes a read-only reseller panel still takes. They
-// change nothing of the panel's data: the session's idle clock, and a notice
-// marked as read. (Signing out is no protected route.)
+// change nothing of the panel's data: the session's idle clock, a notice
+// marked as read, and the account's own sign-in (its second factor, its
+// passkeys, closing its other sessions), so an account that has to set up a
+// second factor can do so during the window. (Signing out is no protected
+// route.)
 func readOnlyOpen(path string) bool {
-	return path == "/api/auth/touch" || path == "/api/auth/notice/dismiss"
+	return path == "/api/auth/touch" || path == "/api/auth/notice/dismiss" || path == "/api/auth/sessions/revoke-others" ||
+		strings.HasPrefix(path, "/api/auth/2fa/") || strings.HasPrefix(path, "/api/auth/passkeys")
 }
 
 // setupOpen: what an account reaches while it still has to set up its
@@ -59,7 +66,11 @@ func (s *Service) resellerMay(w http.ResponseWriter, r *http.Request, p *Princip
 		return false
 	}
 	if need {
-		httpx.Error(w, r, s.b, http.StatusForbidden, "error.2fa_setup_required")
+		key := "error.2fa_setup_required"
+		if p.SSOKeyID != 0 { // a billing system's sign-in sets up nothing of the account: it says where to
+			key = "error.2fa_setup_sso"
+		}
+		httpx.Error(w, r, s.b, http.StatusForbidden, key)
 		return false
 	}
 	return true

@@ -472,7 +472,8 @@ func (s *Service) setAccountRights(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if in.Override != nil {
-		if err := s.st.SetRightsOverride(ctx, a.ID, *in.Override); err != nil {
+		// the team: a team member in its own session, not one signed in as a reseller
+		if err := s.st.SetRightsOverride(ctx, a.ID, *in.Override, p.IsStaff()); err != nil {
 			s.internal(w, r, err)
 			return
 		}
