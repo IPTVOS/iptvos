@@ -10014,5 +10014,8 @@
   "admin.wf_skip_failed": "Import échoué auparavant",
   "admin.wf_skip_link": "Un lien, non suivi",
   "admin.wf_skip_later": "Complet, pris au prochain passage",
-  "error.watch_changed": "Ce Watch Folder a été modifié entre-temps par quelqu’un d’autre. La liste est maintenant à jour, veuillez refaire votre modification."
+  "error.watch_changed": "Ce Watch Folder a été modifié entre-temps par quelqu’un d’autre. La liste est maintenant à jour, veuillez refaire votre modification.",
+  "error.line_other_home": "Cette ligne est utilisée à une autre adresse. Elle ne fonctionne qu'à une seule adresse à la fois.",
+  "error.line_taken_over": "Toutes les connexions de cette ligne sont utilisées : un autre appareil vient de prendre celle-ci. Patientez une demi-minute avant de réessayer.",
+  "error.line_format": "Cette ligne ne peut pas être lue dans ce format ou ce lecteur."
 }

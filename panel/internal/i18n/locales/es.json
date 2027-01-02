@@ -10014,5 +10014,8 @@
   "admin.wf_skip_failed": "La importación falló antes",
   "admin.wf_skip_link": "Un enlace, no se sigue",
   "admin.wf_skip_later": "Completo, se toma en la siguiente pasada",
-  "error.watch_changed": "Otra persona ha cambiado este Watch Folder mientras tanto. La lista ya está actualizada, vuelva a hacer su cambio."
+  "error.watch_changed": "Otra persona ha cambiado este Watch Folder mientras tanto. La lista ya está actualizada, vuelva a hacer su cambio.",
+  "error.line_other_home": "Esta línea se está usando en otra dirección. Solo funciona en una dirección a la vez.",
+  "error.line_taken_over": "Todas las conexiones de esta línea están en uso: otro dispositivo acaba de ocupar esta. Espere medio minuto antes de volver a intentarlo.",
+  "error.line_format": "Esta línea no se puede reproducir en este formato o reproductor."
 }

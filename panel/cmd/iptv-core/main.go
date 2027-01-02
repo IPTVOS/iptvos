@@ -587,6 +587,12 @@ func run() error {
 			n, _ := c.ConnectionsElsewhere(ctx, line, ip)
 			return n
 		})
+		engine2.SetPanelSessions(func(ctx context.Context, line int64) []string { // for the lines' rules (streamlink/linerule.go)
+			ips, _ := c.ConnectionAddrs(ctx, line)
+			return ips
+		}, func(ctx context.Context, line int64, ip string) {
+			_ = c.EndConnectionsAt(context.WithoutCancel(ctx), line, ip)
+		})
 		engine2.SetRemoteTitles(func(ctx context.Context, itemID, episodeID int64) (streamlink.RemoteTitle, error) {
 			f, err := st.BestFile(ctx, itemID, episodeID)
 			if errors.Is(err, store.ErrNotFound) || (err == nil && (f.SourceURL == "" || strings.HasPrefix(f.SourceURL, "engine://"))) {

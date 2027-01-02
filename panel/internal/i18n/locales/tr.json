@@ -10014,5 +10014,8 @@
   "admin.wf_skip_failed": "İçe aktarma daha önce başarısız oldu",
   "admin.wf_skip_link": "Bağlantı, izlenmedi",
   "admin.wf_skip_later": "Tamam, sonraki geçişte alınacak",
-  "error.watch_changed": "Bu Watch Folder bu arada başka biri tarafından değiştirildi. Liste artık güncel, lütfen değişikliğinizi yeniden yapın."
+  "error.watch_changed": "Bu Watch Folder bu arada başka biri tarafından değiştirildi. Liste artık güncel, lütfen değişikliğinizi yeniden yapın.",
+  "error.line_other_home": "Bu hat başka bir adreste kullanılıyor. Aynı anda yalnızca tek bir adreste oynatılır.",
+  "error.line_taken_over": "Bu hattın tüm bağlantıları kullanımda: başka bir cihaz az önce bu bağlantıyı aldı. Yeniden denemeden önce yarım dakika bekleyin.",
+  "error.line_format": "Bu hat bu biçimde ya da bu oynatıcıda oynatılamaz."
 }

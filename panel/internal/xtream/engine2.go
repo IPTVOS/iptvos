@@ -35,6 +35,14 @@ func (h *Handler) engine2Live(w http.ResponseWriter, r *http.Request, u *store.U
 	if isSTB(r) && boxAgent(r) && !scriptPlayer(r) {
 		format = "ts" // old boxes play MPEG-TS
 	}
+	if hls, err := lineFormat(r, u, format != "ts", streamExt(r) != ""); err != nil {
+		h.formatRefused(w, r, u)
+		return
+	} else if hls != (format != "ts") { // the format the line may have
+		if format = "ts"; hls {
+			format = h.set.Get().DeliveryFor(s.Delivery).Format("m3u8")
+		}
+	}
 	if headAnswer(w, r, format != "ts") {
 		return
 	}

@@ -94,10 +94,25 @@ func (h *Handler) playError(w http.ResponseWriter, r *http.Request, err error) {
 // limitReached refuses line u's viewer because every connection of the line
 // is in use: the clip or the error, and the refusal is remembered.
 func (h *Handler) limitReached(w http.ResponseWriter, r *http.Request, u *store.User) {
-	h.auth.Refused(r.Context(), u, auth.ErrMaxConnections, httpx.ClientIP(r))
+	err := h.limitError(u, httpx.ClientIP(r))
+	h.auth.Refused(r.Context(), u, err, httpx.ClientIP(r))
 	if !h.statusClip(w, r, statusclip.Limit, nil) {
-		httpx.Text(w, r, h.b, http.StatusForbidden, "error.max_connections")
+		httpx.Text(w, r, h.b, http.StatusForbidden, auth.MessageKey(err))
 	}
+}
+
+// limitError is why line u has no connection for the viewer at ip: every one
+// is in use, or the line's own rule for that refused him (linedelivery.go).
+func (h *Handler) limitError(u *store.User, ip string) error {
+	if e, ok := h.engine2.(RuleEngine); ok {
+		switch e.LimitReason(u.ID, ip) {
+		case "home":
+			return auth.ErrOtherHome
+		case "taken":
+			return auth.ErrTakenOver
+		}
+	}
+	return auth.ErrMaxConnections
 }
 
 // statusClip plays a situation's clip (again while more says so, nil: for
@@ -400,6 +415,10 @@ func (h *Handler) getPlaylist(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		h.authError(w, r, err)
+		return
+	}
+	if listExt(r, u) == "" { // a line for the web player only: no list plays
+		h.formatRefused(w, r, u)
 		return
 	}
 	if !h.playlistBudget(w, r, u) {
@@ -992,7 +1011,8 @@ func (h *Handler) userInfo(r *http.Request, u *store.User, password string) map[
 		"active_cons":            strconv.Itoa(h.auth.ActiveConnections(r.Context(), u.ID)),
 		"created_at":             strconv.FormatInt(u.CreatedAt.Unix(), 10),
 		"max_connections":        strconv.Itoa(u.MaxConnections),
-		"allowed_output_formats": []string{"m3u8", "ts"},
+		"allowed_output_formats": outputFormats(u),
+		"web_player":             !formatRule(u) || store.Plays(u.OutFormats, store.FormatPlayer), // the web player may play the line
 		"lang":                   i18n.LangFrom(r.Context()),
 		"adult_mode":             adultMode(u),
 		"broadcast":              h.set.Get().BroadcastMessage,

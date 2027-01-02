@@ -5,6 +5,8 @@ import (
 	"path"
 	"strings"
 
+	"github.com/IPTVOS/iptvos/panel/internal/auth"
+	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
@@ -56,4 +58,79 @@ func (h *Handler) directLiveLink(r *http.Request, u *store.User, id int64) strin
 		return ""
 	}
 	return h.engine2Link(r, u, s) // the stream server's address with a viewer token
+}
+
+// ---- a line's output formats (store/linedelivery.go) ------------------------
+
+// webPlayer: the request comes from the panel's web player, which says so.
+func webPlayer(r *http.Request) bool { return r.URL.Query().Get("player") == "web" }
+
+// formatRule: line u is limited to some output formats. A MAG line plays on
+// its box whatever the list says, and a restream line has no such rule.
+func formatRule(u *store.User) bool { return u.Kind == "line" && len(u.OutFormats) > 0 }
+
+// lineFormat is the format a live or catch-up request of line u is answered
+// in. hls: what the request would get without the line's rule; named: the
+// request itself names that format (an extension, a parameter). A request
+// that names no format gets the one the line may have, so a viewer has a
+// picture wherever that is possible; one that names a format the line may
+// not have is refused (auth.ErrFormat), and so is the web player on a line
+// that may not use it. With the web player allowed it plays the way it
+// needs.
+func lineFormat(r *http.Request, u *store.User, hls, named bool) (bool, error) {
+	if !formatRule(u) {
+		return hls, nil
+	}
+	if webPlayer(r) {
+		if store.Plays(u.OutFormats, store.FormatPlayer) {
+			return hls, nil
+		}
+		return hls, auth.ErrFormat
+	}
+	want, other := store.FormatTS, store.FormatHLS
+	if hls {
+		want, other = other, want
+	}
+	switch {
+	case store.Plays(u.OutFormats, want):
+		return hls, nil
+	case !named && store.Plays(u.OutFormats, other):
+		return !hls, nil
+	}
+	return hls, auth.ErrFormat
+}
+
+// formatRefused answers a request for a format line u may not have, and
+// remembers the refusal (Monitor › Refusals).
+func (h *Handler) formatRefused(w http.ResponseWriter, r *http.Request, u *store.User) {
+	h.auth.Refused(r.Context(), u, auth.ErrFormat, httpx.ClientIP(r))
+	httpx.Text(w, r, h.b, http.StatusForbidden, auth.MessageKey(auth.ErrFormat))
+}
+
+// listExt is playlistExt for line u: the extension asked for when the line
+// may have it, else the other one; "" when it may have neither (it plays in
+// the web player only).
+func listExt(r *http.Request, u *store.User) string {
+	ext := playlistExt(r)
+	if !formatRule(u) {
+		return ext
+	}
+	of := map[string]string{"ts": store.FormatTS, "m3u8": store.FormatHLS}
+	for _, e := range []string{ext, "ts", "m3u8"} {
+		if store.Plays(u.OutFormats, of[e]) {
+			return e
+		}
+	}
+	return ""
+}
+
+// outputFormats is what player_api.php tells an app of line u.
+func outputFormats(u *store.User) []string {
+	out := []string{}
+	for _, e := range [][2]string{{"m3u8", store.FormatHLS}, {"ts", store.FormatTS}} {
+		if !formatRule(u) || store.Plays(u.OutFormats, e[1]) {
+			out = append(out, e[0])
+		}
+	}
+	return out
 }

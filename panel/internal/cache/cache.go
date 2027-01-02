@@ -271,6 +271,46 @@ func (c *Cache) ConnectionsElsewhere(ctx context.Context, userID int64, ip strin
 	return n, nil
 }
 
+// ConnectionAddrs are the addresses of the user's live sessions, one per
+// session, the session seen longest ago first.
+func (c *Cache) ConnectionAddrs(ctx context.Context, userID int64) ([]string, error) {
+	min := strconv.FormatInt(time.Now().Add(-c.connWindow).UnixMilli(), 10)
+	members, err := c.rdb.ZRangeByScore(ctx, connKey(userID), &redis.ZRangeBy{Min: min, Max: "+inf"}).Result()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(members))
+	for _, m := range members {
+		if i := strings.LastIndex(m, "|"); i >= 0 {
+			out = append(out, m[i+1:])
+		}
+	}
+	return out, nil
+}
+
+// EndConnectionsAt ends the user's sessions from ip: they stop counting, and
+// a title the panel passes on there stops (EndVODSession).
+func (c *Cache) EndConnectionsAt(ctx context.Context, userID int64, ip string) error {
+	members, err := c.rdb.ZRange(ctx, connKey(userID), 0, -1).Result()
+	if err != nil {
+		return err
+	}
+	for _, m := range members {
+		if !strings.HasSuffix(m, "|"+ip) {
+			continue
+		}
+		if tag := VODTagOf(m); tag != "" {
+			if err := c.EndVODSession(ctx, tag); err != nil {
+				return err
+			}
+		}
+		if err := c.rdb.ZRem(ctx, connKey(userID), m).Err(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (c *Cache) ActiveConnections(ctx context.Context, userID int64) (int, error) {
 	min := strconv.FormatInt(time.Now().Add(-c.connWindow).UnixMilli(), 10)
 	n, err := c.rdb.ZCount(ctx, connKey(userID), min, "+inf").Result()
