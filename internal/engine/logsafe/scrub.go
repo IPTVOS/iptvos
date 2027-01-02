@@ -270,9 +270,19 @@ func path(s string, stays func(string) bool) string {
 		return s
 	}
 	out := make([]string, 0, len(segs))
+	login := 0 // segments that are a login, whatever word they are: /live/user/password/
+	if accessAfter[name] {
+		login = 2
+	}
 	for k, g := range segs {
+		own := pathWords[g] && (login == 0 || k == len(segs)-1)
+		if login > 0 {
+			login--
+		} else if segs[0] != "api" && accessAfter[g] {
+			login = 2
+		}
 		switch {
-		case g == "" || g == Removed || pathWords[g] || stays(g):
+		case g == "" || g == Removed || own || stays(g):
 		case k == len(segs)-1 && lastRe.MatchString(g) && (len(segs) > 1 || !lead || strings.Contains(g, ".")):
 		case segs[0] == "api" && k == 2 && resourceRe.MatchString(g): // /api/admin/inbox: what it asked for, never a value
 		case segs[0] == "api" && k > 1 && len(g) < 10 && strings.Trim(g, "0123456789") == "": // an id

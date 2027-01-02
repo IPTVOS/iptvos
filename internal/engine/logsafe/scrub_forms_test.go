@@ -64,6 +64,21 @@ func TestScrubForms(t *testing.T) {
 }
 
 // What tells nobody anything about a login stays readable.
+// A login may be a word of the product's own paths.
+func TestScrubLoginIsAWord(t *testing.T) {
+	for _, in := range []string{"GET /live/users/channels/12.ts", "GET http://prov.example/movie/users/channels/7.mp4", "live/users/channels/12.ts", "GET /play/users/ts",
+		"GET /timeshift/users/channels/60/2030-01-02:10-00/7.ts", "GET /playlist/users/channels/m3u_plus"} {
+		if got := Scrub(in); strings.Contains(got, "users") || strings.Contains(got, "channels") {
+			t.Errorf("%s -> %s", in, got)
+		}
+	}
+	for _, in := range []string{"GET /api/admin/series/42/episodes", "GET /api/admin/epg/sources", "GET /api/admin/live/channels"} {
+		if got := Scrub(in); got != in {
+			t.Errorf("%s -> %s", in, got)
+		}
+	}
+}
+
 func TestScrubKeepsTheRest(t *testing.T) {
 	for _, l := range []string{
 		"listen tcp 0.0.0.0:8080: bind: address already in use",
