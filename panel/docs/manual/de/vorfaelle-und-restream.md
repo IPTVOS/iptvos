@@ -337,6 +337,7 @@ dauert ein paar Sekunden, höchstens 40.
 | **Standbild** | Das Bild hat sich seit 10 Sekunden nicht verändert, oder seit 8 Sekunden kommt kein neues Bild, während der Ton weiterläuft | ja, höchstens einmal pro Stunde |
 | **Schleife ({n}×)** | Die Zeitstempel springen, oder dieselben Bilder kommen in derselben Reihenfolge wieder | ab 3 Schleifen in 10 Minuten |
 | **Kein Ton** | Der Kanal hat keine Tonspur, sein Ton ist seit 10 Sekunden weg, oder er schickt nur Stille | nein |
+| **Beschädigte Eingangsdaten** | In den Daten der Quelle fehlten in 3 oder mehr der letzten 60 Sekunden Pakete oder waren defekt | nein |
 | **Niedrige Bitrate** | Ein Kanal mit Bild unter 200 kbit/s | nein |
 
 **Standbild**, **Schleife**, **Kein Ton** und **Niedrige Bitrate** erkennt das

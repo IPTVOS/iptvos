@@ -114,6 +114,15 @@ func (s *storeSource) offer(ctx context.Context, f *store.Storefront) offer {
 	if out.Currency == "" {
 		out.Currency = f.Currency
 	}
+	// What the packages on sale are for: without one for MAG lines the shop
+	// shows no MAG boxes, without one for lines with a login no apps.
+	if list, err := s.bill.PackagesIn(ctx, f); err == nil && len(list) > 0 {
+		mag, app := false, false
+		for i := range list {
+			mag, app = mag || list[i].AllowsKind("mag"), app || list[i].AllowsKind("line")
+		}
+		out.NoMAG, out.NoApp = out.NoMAG || !mag, out.NoApp || !app
+	}
 	trials := s.bill.TrialPackages(ctx, f)
 	out.Trial = o.Trial && len(trials) > 0
 	if o.Trial {

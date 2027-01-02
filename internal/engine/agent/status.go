@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/channel"
+	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 )
 
 // SourceView is one source as the status page shows it: the address without
@@ -43,6 +44,13 @@ type ChannelView struct {
 	WorkerPIDs    []int        `json:"worker_pids,omitempty"` // worker processes reading its sources
 	Sources       []SourceView `json:"sources"`
 	HLS           *HLSView     `json:"hls,omitempty"`
+
+	// Input: what was wrong with the playing source's packets in the last
+	// minute (nil: nothing); Main is told from three errored seconds on.
+	Input *uplink.ChannelInput `json:"input,omitempty"`
+	// InputServer: most channels have such input at once, so it is rather
+	// this server (its load, its network) than the sources.
+	InputServer bool `json:"input_server,omitempty"`
 }
 
 // HLSView is a channel's HLS output: present while it runs or has sessions.
@@ -138,6 +146,9 @@ func (a *Agent) Status() StatusView {
 		cv.Failures, cv.Stalls, cv.Switches, cv.Joints, cv.Keyframes = st.Failures, st.Stalls, st.Switches, st.Joints, st.Keyframes
 		cv.LastFailure = st.LastFailure
 		cv.Quarantined, cv.WorkerPIDs = st.Quarantined || a.pool.Quarantined(id), pids[id]
+		if in := st.Input; in.Seconds > 0 {
+			cv.Input, cv.InputServer = inputOf(in), in.Server
+		}
 		if !st.LastFailedAt.IsZero() {
 			t := st.LastFailedAt
 			cv.LastFailedAt = &t
@@ -270,7 +281,7 @@ th{font-weight:600;color:var(--mute);font-size:12px;text-transform:uppercase}
 <tr><th>Channel</th><th>State</th><th>Viewers</th><th>Uptime</th><th>Sources</th><th>Failures</th><th>Joints</th><th>Buffer</th><th>HLS</th><th>Last failure</th></tr>
 {{range .Channels}}<tr>
 <td>{{.ID}}</td>
-<td>{{if .Running}}<span class="on">running</span>{{else}}<span class="off">stopped</span>{{end}}{{if .Quarantined}} <span class="warn">quarantined</span>{{end}}{{range .WorkerPIDs}} <span class="mute">worker {{.}}</span>{{end}}</td>
+<td>{{if .Running}}<span class="on">running</span>{{else}}<span class="off">stopped</span>{{end}}{{if .Quarantined}} <span class="warn">quarantined</span>{{end}}{{with .Input}} <span class="warn" title="{{.Lost}} packets missing, {{.Dropped}} dropped, {{.Flagged}} marked broken by the source, {{.Realigned}} realignments">input errors in {{.Seconds}} of 60 s</span>{{end}}{{if .InputServer}} <span class="warn">on most channels at once: check this server</span>{{end}}{{range .WorkerPIDs}} <span class="mute">worker {{.}}</span>{{end}}</td>
 <td>{{.Viewers}}</td><td>{{dur .UptimeSeconds}}</td>
 <td>{{range $i, $s := .Sources}}<div class="src">{{if $s.Active}}<span class="on">▶</span>{{else if $s.BreakerOpen}}<span class="bad">⏸</span>{{else}}<span class="off">·</span>{{end}} {{$s.Address}}{{if $s.BreakerOpen}} <span class="bad">breaker</span>{{end}}{{if $s.LastError}} <span class="mute">{{$s.LastError}}</span>{{end}}</div>{{end}}</td>
 <td>{{.Failures}}{{if .Stalls}} <span class="warn">({{.Stalls}} stalls)</span>{{end}}</td>

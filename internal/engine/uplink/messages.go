@@ -350,6 +350,12 @@ type Channel struct {
 	// that reads the source ("": passed as they are, as an older agent does).
 	Transcode string `json:"transcode,omitempty"`
 
+	// KeepRunning (protocol 28): the server starts the channel and keeps it
+	// running without a viewer. Main sets it for the channel's source server
+	// only, and only while the channel is to run; a channel that is only kept
+	// running stops for Main's yield. An older agent starts it on demand.
+	KeepRunning bool `json:"keep_running,omitempty"`
+
 	// Fingerprint (protocol 11, #108): every viewer's output carries the
 	// invisible mark of its line (signed with Fingerprint.Key).
 	Fingerprint bool `json:"fingerprint,omitempty"`
@@ -951,6 +957,10 @@ type ChannelState struct {
 	// slowly than it plays.
 	TranscodeSlow bool `json:"transcode_slow,omitempty"`
 
+	// Protocol 28: the playing source's packets were damaged often enough in
+	// the last minute to tell (nil: they were not, or an older agent).
+	Input *ChannelInput `json:"input,omitempty"`
+
 	// Protocol 27: how long the first picture took when the channel was
 	// started (0: none yet, a Direct Source, or an older agent).
 	FirstPictureMS int64 `json:"first_picture_ms,omitempty"`
@@ -963,6 +973,18 @@ type ChannelQuality struct {
 	NoAudio bool `json:"no_audio,omitempty"` // no audio stream, or the audio stopped
 	Silent  bool `json:"silent,omitempty"`   // AAC audio that carries silence
 	Loops   int  `json:"loops,omitempty"`    // loops (timestamp jumps, repeated content) in the last 10 min
+}
+
+// ChannelInput is what was wrong with the packets of a channel's playing
+// source in the last minute, as its reader counted them before they were
+// passed on (internal/engine/channel/input.go). It is sent from three errored
+// seconds on: a healthy source never has one.
+type ChannelInput struct {
+	Seconds   int    `json:"seconds"`             // seconds of the last 60 in which a packet was damaged or missing
+	Lost      uint64 `json:"lost,omitempty"`      // gaps in the continuity counters: packets that never came
+	Dropped   uint64 `json:"dropped,omitempty"`   // packets left out because they were damaged
+	Flagged   uint64 `json:"flagged,omitempty"`   // packets the source itself marked as broken
+	Realigned uint64 `json:"realigned,omitempty"` // times the packet grid was lost and found again
 }
 
 // Tracks are the streams of a channel's output (protocol 7): codecs by

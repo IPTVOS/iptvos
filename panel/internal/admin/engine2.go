@@ -42,6 +42,12 @@ type StreamEngine interface {
 	VODPlayURL(ctx context.Context, lineID int64, maxConn int, ip string, itemID, episodeID int64, hls bool) (dest string, limited, found bool, err error)
 	// VODServers: which servers keep files, and their disks.
 	VODServers() []streamlink.VODServerView
+	// SetDelay stores a channel's Minute Delay by the channel editor's rules;
+	// Replan tells the servers (once for many channels).
+	SetDelay(ctx context.Context, id int64, minutes int, fallback string) error
+	Replan(ctx context.Context)
+	// KeptRunning: the channels the servers keep running without a viewer now.
+	KeptRunning() map[int64]bool
 }
 
 // SetStreamEngine plugs in the stream engine.
@@ -147,6 +153,9 @@ func engineChannelState(cs *channelState, c streamlink.ChannelLive) {
 		q := streamhealth.QualityOf(c)
 		cs.Frozen, cs.NoAudio, cs.Loops, cs.LowBitrate = q.Frozen, q.NoAudio, q.Loops, q.LowBitrate
 		cs.TranscodeSlow = c.TranscodeSlow
+		if in := c.Input; in != nil {
+			cs.Input = &damagedInput{Seconds: in.Seconds, Lost: in.Lost, Dropped: in.Dropped, Flagged: in.Flagged, Realigned: in.Realigned}
+		}
 	}
 }
 

@@ -128,6 +128,10 @@ func (h *Handler) changeLinePackage(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, http.StatusOK, map[string]any{"line": h.viewOne(r, u0), "charged": 0})
 		return
 	}
+	if !pkg.AllowsKind(u0.Kind) { // a package for the other kind of line only
+		httpx.Error(w, r, h.b, http.StatusConflict, "error.package_line_kind")
+		return
+	}
 	var bill *store.LineCharge
 	if !p.IsStaff() {
 		plan, ok := h.planAccess(w, r, p.ID(), false)

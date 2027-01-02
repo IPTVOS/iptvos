@@ -125,9 +125,10 @@ Die Spalte **Qualität** zeigt Symbole, sobald ein laufender Kanal auffällt:
 | **Kein Ton** | Die Quelle liefert keinen Ton oder nur Stille. |
 | **Schleife** | Derselbe Inhalt wiederholt sich, statt des Live-Programms. |
 | **Transcoding zu langsam** | Der Server wandelt den Kanal langsamer um, als er läuft (Abschnitt 5.6, Transcoding). Wähle ein kleineres Profil, schalte das Transcoding anderer Kanäle aus oder nimm einen schnelleren Server. |
+| **Beschädigte Eingangsdaten** | Die Quelle liefert beschädigte Daten: In 3 oder mehr der letzten 60 Sekunden fehlten Pakete oder waren defekt. Zuschauer sehen Klötzchen oder hören Aussetzer. Der Tooltip und der Kanal-Editor (**Quelldaten**) nennen, wie viele Pakete fehlten, als beschädigt verworfen oder von der Quelle als defekt markiert wurden und wie oft der Server seinen Platz in den Daten neu finden musste. Ein einzelner Aussetzer wird nicht angezeigt. |
 | **Niedrige Bitrate** | Die Quelle sendet weniger als 200 kbit/s, zu wenig für ein Bild. Nur ein Hinweis. |
 
-Standbild, Kein Ton, Schleife und zu langsames Transcoding zählen zu **Probleme**, zusammen mit
+Standbild, Kein Ton, Schleife, zu langsames Transcoding und beschädigte Eingangsdaten zählen zu **Probleme**, zusammen mit
 ausgefallenen Kanälen und Quellen mit Problemen. Bei Bild und Ton gilt: Prüfe
 die Quelle oder nimm eine andere (Abschnitt 5.1).
 
@@ -139,9 +140,10 @@ In der Werkzeugleiste:
 - **Alle Kategorien** oder eine Kategorie,
 - **Alle Provider**, **Eigene Quellen (kein Provider)** oder ein Provider,
 - der Problemfilter: **Irgendein Problem**, **Standbild**, **Kein Ton**,
-  **Schleife**, **Niedrige Bitrate**, **Quelle fällt aus**, **Kein EPG** oder
-  **Kein Server**. **Irgendein Problem** findet ausfallende Quellen, Standbilder,
-  fehlenden Ton, Schleifen und Kanäle ohne Server.
+  **Schleife**, **Beschädigte Eingangsdaten**, **Niedrige Bitrate**, **Quelle
+  fällt aus**, **Kein EPG** oder **Kein Server**. **Irgendein Problem** findet
+  ausfallende Quellen, Standbilder, fehlenden Ton, Schleifen, beschädigte
+  Eingangsdaten und Kanäle ohne Server.
 
 Das Suchfeld findet Name, Slug, Quell-URL und EPG-ID; `#123` sucht nach der ID.
 Die Taste `/` springt ins Suchfeld.
@@ -331,6 +333,13 @@ ist. Abschalten kannst du das unter **Einstellungen › Streaming › Quelle
 wechseln, wenn das Bild steht**. Nötig ist eine freie Verbindung beim Anbieter.
 Kanäle, die nie Ton hatten, gelten nicht als gestört; **Direct Source** hat keine
 Backups.
+
+Dieselbe Einstellung gilt für eine Quelle, die dauernd beschädigte Daten liefert:
+Fehlten in 10 der letzten 60 Sekunden Pakete oder waren defekt, und das weitere
+20 Sekunden lang, liest der Server die nächste Quelle 20 Sekunden daneben und
+wechselt nur, wenn diese höchstens halb so viele Sekunden mit Fehlern hatte. Eine
+Quelle, die genauso schlecht oder schlechter ist, übernimmt nie, und die
+verlassene Quelle wird 10 Minuten lang nicht wieder geprüft.
 
 Ein Kanal, den niemand schaut, stoppt. Hat seine Hauptquelle kurz zuvor nichts
 geliefert, beginnt sein nächster Start sofort mit dem Backup, bis 5 Minuten nach
@@ -599,6 +608,52 @@ Gut zu wissen:
 - Nicht mit **Direkte Quelle** oder **Direkter Stream**.
 - Aktualisiere dafür deine Stream-Server (**Server → Agent aktualisieren**); ein
   älterer Agent gibt den Kanal unverändert weiter.
+
+#### Dauerhaft laufen lassen
+
+Ein Kanal startet normalerweise, wenn sein erster Zuschauer kommt, und stoppt
+eine Weile, nachdem der letzte gegangen ist. Mit **Dauerhaft laufen lassen**
+(Karte **Erweitert**, **Betrieb**) lässt sein Quellserver ihn auch ohne
+Zuschauer laufen, der erste Zuschauer bekommt das Bild also sofort: für deine
+wichtigsten Kanäle oder vor einem Spiel. Es ist aus, bis du es einschaltest.
+
+Unter **Wann** wählst du **Den ganzen Tag** oder **Zwischen zwei Uhrzeiten**:
+jeden Tag **Von** … **Bis**, in der Zeitzone des Panels (**Einstellungen ›
+Allgemein**). Das Ende darf nach Mitternacht liegen, zum Beispiel von 18:00 bis
+02:00. Außerhalb dieser Zeit läuft der Kanal wie jeder andere: nur, solange
+jemand schaut.
+
+Gut zu wissen:
+
+- „Er belegt die ganze Zeit eine Provider-Verbindung.“ Rechne diese Kanäle zu
+  den Verbindungen, die dein Provider dir gibt.
+- **Ein Zuschauer hat Vorrang.** Ist das Verbindungslimit eines Providers
+  erreicht (**Provider**, mit durchgesetztem Limit), wird ein Kanal, der nur
+  dauerhaft läuft, nicht gestartet, und einer, der ohne Zuschauer läuft, gibt
+  seine Verbindung an den Kanal eines Zuschauers ab. Er startet wieder, sobald
+  eine Verbindung frei ist.
+- **Nicht bei einem Provider mit Limit, das nicht durchgesetzt wird.** Hat ein
+  Provider **Max. Verbindungen**, aber **Verbindungslimit durchsetzen** ist
+  aus, zählt das Panel seine Verbindungen nicht und kann keine für einen
+  Zuschauer freimachen. Ein Kanal dieses Providers läuft deshalb nicht
+  dauerhaft: Er startet mit seinem ersten Zuschauer. Schalte das Durchsetzen
+  des Limits ein oder setze kein Limit, damit seine Kanäle dauerhaft laufen.
+- Auf einem Server mit vielen solchen Kanälen starten sie nacheinander, etwa
+  fünf pro Sekunde, nicht alle auf einmal. Ein Zuschauer wartet darauf nie.
+- **Stoppen** auf der Seite oder in der Liste des Kanals stoppt ihn, bis du ihn
+  wieder startest, wie bei jedem Kanal. **Wartung › Werkzeuge › Ausgefallene
+  Kanäle neu starten** startet die, die laufen sollten und es nicht tun.
+- Die Prüfung von Kanälen, die niemand schaut (**Einstellungen › Streaming ›
+  Stream-Zustand**), lässt ihn in Ruhe, solange er läuft: Er funktioniert
+  bekanntlich.
+- Geht mit **Direkte Quelle**. Nicht mit **Direkter Stream**: Dort hat jeder
+  Zuschauer eine eigene Provider-Verbindung.
+- Ein Kanal mit Catch-up läuft für seine Aufnahme ohnehin die ganze Zeit.
+- Aktualisiere dafür deine Stream-Server (**Server → Agent aktualisieren**); ein
+  älterer Agent startet den Kanal nur für Zuschauer.
+- Für viele Kanäle auf einmal: **Massenbearbeitung › Mehr › Erweiterte
+  Optionen** (Kapitel [Massenbearbeitung und Werkzeuge](./massenbearbeitung-und-werkzeuge.md),
+  Abschnitt 3).
 
 ### 5.7 Server
 

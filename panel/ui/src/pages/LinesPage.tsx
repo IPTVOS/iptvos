@@ -25,14 +25,16 @@ import {
   useAccounts, useBouquets, useBulk, useDeleteUser, useMyPlan, useExtendLine, useLineAccess, useLine, useLineQuote, usePackages, useSaveUser, type UserInput, useLineIPs, useLineHistory, useLineDevices, useSetLineDevices, useRotatePortalToken
 } from '../lib/queries';
 import { dateTime, fmtDate, fmtRelative, isExpired } from '../lib/format';
-import { COUNTRY_CODES, countryName, flag } from '../lib/countries';
+import { countryName, flag } from '../lib/countries';
 import { StbDevicesSection, StbDeviceList } from './StbDevices';
 import { BoxMessageModal } from './BoxMessages';
 import { LineConnections } from './StreamViewers';
 import { LineBouquetOrder } from '../components/LineBouquetOrder';
+import { CountryPicker, sameList } from './LineRules';
+import { ConvertLineModal, canConvert } from './LineConvert';
 import {
   Alert, Badge, Button, buttonClass, Card, CardBody, CardHeader, CheckList, CopyField, ColumnsMenu, DataTable, useHiddenColumns, actionsColumn, Modal, EmptyState, Field, Input, NumberInput, Menu, Meter, PageHeader, QRCode, RefreshButton,
-  SearchInput, Segmented, Select, Skeleton, Switch, Toolbar, useConfirm, useToast, type Column, type Tone, MultiSelect, Textarea, cn, ComboBox, FormBar, useLeaveGuard,
+  SearchInput, Segmented, Select, Skeleton, Switch, Toolbar, useConfirm, useToast, type Column, type Tone, Textarea, cn, ComboBox, FormBar, useLeaveGuard,
 } from '../components/ui';
 import { bouquetHint } from '../lib/bouquets';
 
@@ -101,6 +103,7 @@ export function LinesPage() {
   const [connsOf, setConnsOf] = useState<User | null>(null); // the line's connections right now
   const [extending, setExtending] = useState<User | null>(null);
   const [changing, setChanging] = useState<User | null>(null);
+  const [converting, setConverting] = useState<User | null>(null);
   const [ipsOf, setIpsOf] = useState<User | null>(null);
   const [historyOf, setHistoryOf] = useState<User | null>(null);
   const [fpOf, setFpOf] = useState<User | null>(null);
@@ -238,6 +241,7 @@ export function LinesPage() {
             <Menu label={t('admin.actions')} items={[
               ...(canExtend(u, isStaff) ? [{ label: t('admin.extend'), icon: <CalendarPlus />, onSelect: () => setExtending(u) }] : []),
               ...(canChangePackage(u, isStaff) ? [{ label: `${t('admin.change_package')}…`, icon: <PackageIcon />, onSelect: () => setChanging(u) }] : []),
+              ...(canConvert(u) ? [{ label: `${t(u.kind === 'mag' ? 'admin.convert_to_line' : 'admin.convert_to_mag')}…`, icon: u.kind === 'mag' ? <KeyRound /> : <MonitorPlay />, onSelect: () => setConverting(u) }] : []),
               { label: t('admin.ip_history'), icon: <Globe />, onSelect: () => setIpsOf(u) },
               { label: t('admin.watch_history'), icon: <History />, onSelect: () => setHistoryOf(u) },
               { label: t('admin.view_as_customer'), icon: <Eye />, onSelect: () => { openCustomerArea(`/api/admin/lines/${u.id}/view-as`).catch((e) => toast((e as Error).message, 'error')); } },
@@ -324,6 +328,9 @@ export function LinesPage() {
       {connsOf && <LineConnections line={connsOf} onClose={() => setConnsOf(null)} />}
       {extending && <ExtendDrawer line={extending} onClose={() => setExtending(null)} />}
       {changing && <ChangePackageModal line={changing} onClose={() => setChanging(null)} />}
+      {/* a line that got a user name and a password shows them like a new line does */}
+      {converting && <ConvertLineModal line={converting} onClose={() => setConverting(null)}
+        onDone={(u) => { setConverting(null); if (u.kind === 'line') setAccessId(u.id); }} />}
       {historyOf && <WatchHistoryModal line={historyOf} onClose={() => setHistoryOf(null)} />}
       {ipsOf && <IPHistoryDrawer line={ipsOf} onClose={() => setIpsOf(null)} />}
       {fpOf && <LineFingerprint lineId={fpOf.id} username={fpOf.username} onClose={() => setFpOf(null)} />}
@@ -517,7 +524,7 @@ const searchCustomers = (q: string) =>
   api<Paged<OwnerCustomer>>('GET', `/api/admin/customers?${new URLSearchParams({ page: '1', per_page: '25', sort: 'email', dir: 'asc', q })}`).then((r) => r.items);
 
 /** line: as it was when the page opened; the form is compared with it (lib/linePatch.ts). */
-function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPackage }: { line?: User; kind: 'line' | 'mag'; onClose: () => void; onCreated: (id: number) => void; onAccess?: () => void; onMessage?: () => void; onPackage?: () => void }) {
+function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPackage, onConvert }: { line?: User; kind: 'line' | 'mag'; onClose: () => void; onCreated: (id: number) => void; onAccess?: () => void; onMessage?: () => void; onPackage?: () => void; onConvert?: () => void }) {
   const { t, lang, supported, languageName } = useI18n();
   const { isStaff, admin } = useAuth();
   const unlimited = useMyPlan(!isStaff).data?.plan?.status === 'active' && !isStaff;
@@ -535,7 +542,8 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
   const confirm = useConfirm();
   const edit = !!line;
   const mag = kind === 'mag';
-  const choices = (packages.data ?? []).filter((p) => p.enabled);
+  // a new line: only the packages for its kind (a line keeps the package it has)
+  const choices = (packages.data ?? []).filter((p) => p.enabled && (!!line || !p.line_kinds || p.line_kinds === 'all' || p.line_kinds === kind));
 
   const [username, setUsername] = useState(line?.username ?? '');
   const [genName, setGenName] = useState(false);
@@ -601,15 +609,30 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
   const [playScheme, setPlayScheme] = useState<PlayScheme>(line?.play_scheme ?? 'auto');
   const [showLimits, setShowLimits] = useState(!!(line?.allowed_ips?.length || line?.allowed_countries?.length || line?.allowed_uas?.length));
   const [showOrder, setShowOrder] = useState(false);
-  const limitCount = [ips.trim(), countries.length, uas.trim()].filter(Boolean).length;
+  const limitCount = [ips.trim(), countries.length, !mag && uas.trim()].filter(Boolean).length;
   const listOf = (s: string) => s.split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
-  const countryOptions = useMemo(() => COUNTRY_CODES.map((c, i) => ({ id: i, label: `${flag(c)} ${countryName(c, lang)}`, hint: c }))
-    .sort((a, b) => a.label.localeCompare(b.label, lang)), [lang]);
   const [error, setError] = useState<string | null>(null);
+  // the rules the line has from its package (not set on the line itself), by their names in this card
+  const fromPackage = (line?.package_rules ?? []).filter((r) => !(mag && r === 'apps') && (isStaff || r !== 'vpn'))
+    .map((r) => t(({ countries: 'admin.restrict_countries', apps: 'admin.restrict_uas', isp_lock: 'admin.isp_lock', vpn: 'admin.allow_vpn' } as Record<string, string>)[r] ?? r));
 
   // the line's own time while its date is not changed, else the end of the chosen day
   const expAt = line && exp === dateField(line.exp_date) ? line.exp_date : exp ? endOfDay(exp) : null;
   const pkg = choices.find((p) => p.id === pkgId);
+  // A new line starts with its package's access rules; they are shown here and can be changed before it is made.
+  const pkgUas = useMemo(() => (mag ? [] : pkg?.allowed_uas ?? []), [mag, pkg]); // a MAG line takes no apps: the field is not shown
+  const pkgCountries = useMemo(() => pkg?.allowed_countries ?? [], [pkg]);
+  const [rulesOf, setRulesOf] = useState(0); // the package whose defaults the form took
+  useEffect(() => {
+    if (edit || !pkg || rulesOf === pkg.id) return;
+    setRulesOf(pkg.id);
+    setCountries(pkgCountries);
+    setUas(pkgUas.join('\n'));
+    setIspLock(pkg.isp_lock ?? false);
+    setAllowVpn(pkg.allow_vpn ?? false);
+    if (pkgCountries.length > 0 || pkgUas.length > 0) setShowLimits(true);
+  }, [edit, pkg, rulesOf, pkgCountries, pkgUas]);
+  const rulesEntered = !sameList(countries, pkgCountries) || (!mag && !sameList(listOf(uas), pkgUas)) || ispLock !== (pkg?.isp_lock ?? false) || (isStaff && allowVpn !== (pkg?.allow_vpn ?? false));
   // A reseller chooses among the bouquets of the line's package (new line: the chosen package; edit: the line's own):
   // all ticked on a new line, the line's own on edit (all when it has none of them, i.e. sees everything).
   const bqPkg = isStaff ? undefined : edit ? (packages.data ?? []).find((p) => p.id === line?.package_id) : pkg;
@@ -643,7 +666,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
   if (line) {
     Object.assign(patch, linePatch(line, {
       ...lineFields(line), username: mag ? line.username : typedName, notes, status, lang_preference: userLang, adult_mode: adultMode,
-      allowed_ips: listOf(ips), allowed_countries: countries, allowed_uas: listOf(uas), isp_lock: ispLock, allow_vpn: allowVpn, play_scheme: playScheme, parent_pin: parentPin,
+      allowed_ips: listOf(ips), allowed_countries: countries, allowed_uas: mag ? line.allowed_uas ?? [] : listOf(uas), isp_lock: ispLock, allow_vpn: isStaff ? allowVpn : line.allow_vpn, play_scheme: playScheme, parent_pin: parentPin,
       ...(isStaff ? { admin_notes: adminNotes.trim(), vod_mode: vodMode, max_connections: mag ? line.max_connections : maxConn, exp, is_trial: trial, bouquet_ids: bouquetIds, owner: ownerKey } : {}),
     }));
     if (password && !mag) patch.password = password;
@@ -655,8 +678,8 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
   const dirty = !edit || macsTouched || Object.keys(patch).length > 0;
   // a new line counts as changed once something was entered: not by its generated name and password,
   // its default package and dates
-  const entered = (typedName !== '' && typedName !== generated) || !!(notes || adminNotes || macs || adultPin || parentPin || adultMode || ips.trim() || uas.trim())
-    || countries.length > 0 || pickedPkg || status !== 'active' || ispLock || allowVpn || trial || bouquetIds.length > 0 || pickedBq !== null || ownerKey !== ''
+  const entered = (typedName !== '' && typedName !== generated) || !!(notes || adminNotes || macs || adultPin || parentPin || adultMode || ips.trim())
+    || rulesEntered || pickedPkg || status !== 'active' || trial || bouquetIds.length > 0 || pickedBq !== null || ownerKey !== ''
     || maxConn !== 1 || exp !== addMonths(1) || vodMode !== 'auto' || playScheme !== 'auto';
   const leave = useLeaveGuard(edit ? dirty : entered);
 
@@ -676,10 +699,11 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
       if (pkgId) body.package_id = pkgId;
       if (status !== 'active') body.status = status;
       if (listOf(ips).length > 0) body.allowed_ips = listOf(ips);
-      if (countries.length > 0) body.allowed_countries = countries;
-      if (listOf(uas).length > 0) body.allowed_uas = listOf(uas);
-      if (ispLock) body.isp_lock = true;
-      if (allowVpn) body.allow_vpn = true;
+      // with a package the rules are sent as the form shows them: what is left out would be the package's default
+      if (countries.length > 0 || pkg) body.allowed_countries = countries;
+      if (!mag && (listOf(uas).length > 0 || pkg)) body.allowed_uas = listOf(uas);
+      if (ispLock || pkg) body.isp_lock = ispLock;
+      if (isStaff && (allowVpn || pkg)) body.allow_vpn = allowVpn; // the team's to set
       if (playScheme !== 'auto') body.play_scheme = playScheme;
       if (adultMode) body.adult_mode = adultMode;
       if (adultPin) body.adult_pin = adultPin;
@@ -713,6 +737,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
         title={<span className="flex items-center gap-2">{mag && <Badge tone="info"><MonitorPlay className="size-3" />MAG</Badge>}{edit ? magName(line!.username, macText) : t(mag ? 'admin.new_mag_line' : 'admin.new_line')}</span>}
         description={edit ? t('admin.edit_line') : t(mag ? 'admin.mag_line_sub' : 'admin.lines_sub')}
         actions={edit && <>
+          {onConvert && <Button icon={mag ? <KeyRound /> : <MonitorPlay />} onClick={onConvert}>{t(mag ? 'admin.convert_to_line' : 'admin.convert_to_mag')}…</Button>}
           {onMessage && <Button icon={<MessageSquare />} onClick={onMessage}>{t('admin.box_message')}…</Button>}
           {onAccess && <Button icon={<Link2 />} onClick={onAccess}>{t('admin.access_short')}</Button>}
         </>} />
@@ -910,6 +935,8 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
         </CardBody></Card>
       )}
       <Card><CardHeader title={t('admin.restrict_section')} /><CardBody className="space-y-4">
+        {!edit && pkg && <p className="text-[13px] text-muted">{t('admin.line_rules_new')}</p>}
+        {edit && !!line?.package_id && fromPackage.length > 0 && <p className="text-[13px] text-muted">{t('admin.line_rules_from_package', { rules: fromPackage.join(', ') })}</p>}
         <button type="button" onClick={() => setShowLimits((v) => !v)} className="flex w-full items-center gap-2 rounded-md border border-border bg-surface-2 px-3 py-2 text-left text-[13px] hover:bg-surface-3">
           <span className="min-w-0 flex-1">
             <span className="block font-medium text-text">{t('admin.limits_title')}</span>
@@ -922,9 +949,8 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
         <Field label={t('admin.restrict_ips')} hint={t('admin.restrict_ips_hint')}>
           {(id) => <Textarea id={id} rows={2} value={ips} onChange={(e) => setIps(e.target.value)} placeholder={'203.0.113.7\n198.51.100.0/24'} className="font-mono text-[13px]" />}
         </Field>
-        <Field label={t('admin.restrict_countries')} hint={t('admin.restrict_countries_hint')}>
-          {() => <MultiSelect options={countryOptions} value={countries.map((c) => COUNTRY_CODES.indexOf(c)).filter((i) => i >= 0)}
-            onChange={(ids) => setCountries(ids.map((i) => COUNTRY_CODES[i]))} placeholder={t('admin.restrict_any_country')} removeLabel={t('admin.remove')} />}
+        <Field label={t('admin.restrict_countries')} hint={`${t('admin.restrict_countries_hint')} ${t('admin.restrict_countries_own')}`}>
+          {() => <CountryPicker value={countries} onChange={setCountries} />}
         </Field>
         {!mag && <Field label={t('admin.restrict_uas')} hint={t('admin.restrict_uas_hint')}>
           {(id) => <Textarea id={id} rows={2} value={uas} onChange={(e) => setUas(e.target.value)} placeholder={'TiviMate\nIPTVSmarters'} className="font-mono text-[13px]" />}
@@ -968,6 +994,7 @@ export function LineEditPage() {
   const [access, setAccess] = useState(false);
   const [messaging, setMessaging] = useState(false);
   const [changing, setChanging] = useState(false);
+  const [converting, setConverting] = useState(false);
   if (id && q.isLoading) return <Skeleton className="h-96" />;
   if (id && q.isLoadingError && !(q.error instanceof ApiError && q.error.status === 404)) return <EmptyState title={q.error.message} action={<Link to="/lines" className={buttonClass()}>{t('admin.nav_lines')}</Link>} />;
   if (id && !line) return <EmptyState title={t('admin.line_not_found')} action={<Link to="/lines" className={buttonClass()}>{t('admin.nav_lines')}</Link>} />;
@@ -977,7 +1004,10 @@ export function LineEditPage() {
       <LineForm key={line ? `${line.id}-${q.dataUpdatedAt}` : 'new-' + kind} line={line} kind={kind} onClose={backToList}
         onCreated={(nid) => nav(`/lines?access=${nid}`, { replace: true })} onAccess={line ? () => setAccess(true) : undefined}
         onMessage={line && canWrite && hasBox(line) ? () => setMessaging(true) : undefined}
-        onPackage={line && canChangePackage(line, isStaff) ? () => setChanging(true) : undefined} />
+        onPackage={line && canChangePackage(line, isStaff) ? () => setChanging(true) : undefined}
+        onConvert={line && canWrite && canConvert(line) ? () => setConverting(true) : undefined} />
+      {converting && line && <ConvertLineModal line={line} onClose={() => setConverting(false)}
+        onDone={(u) => { setConverting(false); if (u.kind === 'line') nav(`/lines?access=${u.id}`, { replace: true }); else void q.refetch(); }} />}
       {changing && line && <ChangePackageModal line={line} onClose={() => setChanging(false)} onChanged={() => { void q.refetch(); }} />}
       {messaging && line && <BoxMessageModal line={line} onClose={() => setMessaging(false)} />}
       {access && line && <AccessDrawer id={line.id} line={line} onClose={() => setAccess(false)} />}

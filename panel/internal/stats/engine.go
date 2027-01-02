@@ -115,12 +115,31 @@ func (s *Service) startPlayed(ctx context.Context, watching map[int64][]string) 
 	for id := range watching {
 		ids = append(ids, id)
 	}
+	s.markUsed(ctx, ids)
 	started, err := s.st.StartLines(ctx, ids)
 	if err != nil {
 		s.log.Warn("log.stats_failed", "error", err.Error())
 	}
 	for i := range started {
 		_ = s.c.DropUser(ctx, &started[i])
+	}
+}
+
+// markUsed notes the first use of the lines that watch (users.first_used_at):
+// a line a stream server let in by itself, or a portal app's, leaves no
+// address with the panel. One write per line and run of the panel.
+func (s *Service) markUsed(ctx context.Context, ids []int64) {
+	var fresh []int64
+	for _, id := range ids {
+		if _, seen := s.used.Load(id); !seen {
+			fresh = append(fresh, id)
+		}
+	}
+	if len(fresh) == 0 || s.st.MarkLinesUsed(ctx, fresh) != nil {
+		return
+	}
+	for _, id := range fresh {
+		s.used.Store(id, struct{}{})
 	}
 }
 

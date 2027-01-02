@@ -69,13 +69,24 @@ export function useEngineServers() {
   return useMemo(() => (off ? null : data?.servers.filter((s) => s.status !== 'cancelled' && s.role !== 'proxy') ?? []), [off, data]);
 }
 
+/** Per channel the servers its list names, in its order (Mass edit's Server filter); null without the 2.0 engine or before it is read. */
+export function useEngineLists(): Map<number, number[]> | null {
+  const servers = useEngineServers();
+  const on = !!servers && servers.length > 0;
+  const q = useQuery({
+    queryKey: ['engine-plans'], enabled: on, refetchInterval: 10_000, retry: false,
+    queryFn: () => api<{ plans: Record<string, ChannelPlan>; lists?: Record<string, number[]> }>('GET', '/api/admin/engine/channels'),
+  });
+  return useMemo(() => (on && q.data ? new Map(Object.entries(q.data.lists ?? {}).map(([id, list]) => [Number(id), list])) : null), [on, q.data]);
+}
+
 /** Per channel the name of the server that holds its source; null without the 2.0 engine. */
 export function useEngineSources(): Map<number, string> | null {
   const servers = useEngineServers();
   const on = !!servers && servers.length > 0;
   const q = useQuery({
     queryKey: ['engine-plans'], enabled: on, refetchInterval: 10_000, retry: false,
-    queryFn: () => api<{ plans: Record<string, ChannelPlan> }>('GET', '/api/admin/engine/channels'),
+    queryFn: () => api<{ plans: Record<string, ChannelPlan>; lists?: Record<string, number[]> }>('GET', '/api/admin/engine/channels'),
   });
   return useMemo(() => {
     if (!on || !q.data) return null;

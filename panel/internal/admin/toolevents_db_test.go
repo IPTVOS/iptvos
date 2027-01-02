@@ -2,6 +2,7 @@ package admin
 
 import (
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -25,7 +26,7 @@ func TestToolDeletesSendEvents(t *testing.T) {
 	if _, err := e.pool.Exec(e.ctx, `UPDATE users SET exp_date = $2 WHERE id = $1`, old, time.Now().AddDate(0, 0, -90)); err != nil {
 		t.Fatal(err)
 	}
-	r := httptest.NewRequest("POST", "/api/admin/tools/delete_expired_lines", strings.NewReader("{}"))
+	r := httptest.NewRequest("POST", "/api/admin/tools/delete_expired_lines", strings.NewReader(`{"ids": [`+strconv.FormatInt(old, 10)+`, `+strconv.FormatInt(kept, 10)+`]}`))
 	r.SetPathValue("key", "delete_expired_lines")
 	r = r.WithContext(adminauth.WithPrincipal(r.Context(), &adminauth.Principal{Admin: owner, Role: owner.Role}))
 	w := httptest.NewRecorder()

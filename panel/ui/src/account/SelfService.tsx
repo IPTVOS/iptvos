@@ -104,7 +104,7 @@ export function SelfService({ base, me }: { base: string; me: LineDetail }) {
   );
 }
 
-export interface TrialInfo { id?: number; name: string; days: number; hours?: number | null; max_connections: number }
+export interface TrialInfo { id?: number; name: string; days: number; hours?: number | null; max_connections: number; /** a package for one kind of line only */ line_kinds?: 'all' | 'line' | 'mag' }
 
 // TrialCard: the customer's one free trial line in the shop. A storefront
 // may offer several trial packages: the customer picks one of them.
@@ -112,10 +112,13 @@ export function TrialCard({ trials, verified, signedIn, signup }: { trials: Tria
   const { t } = useI18n();
   const nav = useNavigate();
   const qc = useQueryClient();
-  const [kind, setKind] = useState<'line' | 'mag'>('line');
+  const [chosen, setKind] = useState<'line' | 'mag'>('line');
   const [mac, setMac] = useState('');
   const [picked, setPicked] = useState(trials[0]?.id ?? 0);
   const trial = trials.find((x) => x.id === picked) ?? trials[0];
+  // a trial package for one kind of line offers no choice of device
+  const only = trial.line_kinds === 'line' || trial.line_kinds === 'mag' ? trial.line_kinds : null;
+  const kind = only ?? chosen;
   const length = (x: TrialInfo) => (x.hours ? t('account.sf_trial_hours', { n: x.hours }) : t('account.n_days', { n: x.days }));
   const start = useMutation({
     mutationFn: () => api<{ line_id: number; access: Access }>('POST', '/api/shop/trial', { kind, mac, ...(trial.id ? { package_id: trial.id } : {}) }),
@@ -153,10 +156,10 @@ export function TrialCard({ trials, verified, signedIn, signup }: { trials: Tria
               )}
             </Field>
           )}
-          <Segmented<'line' | 'mag'> value={kind} onChange={setKind} options={[
+          {!only && <Segmented<'line' | 'mag'> value={kind} onChange={setKind} options={[
             { value: 'line', label: <span className="flex items-center gap-1.5"><Smartphone className="size-4" />{t('account.kind_line')}</span> },
             { value: 'mag', label: <span className="flex items-center gap-1.5"><MonitorPlay className="size-4" />{t('account.kind_mag')}</span> },
-          ]} />
+          ]} />}
           {kind === 'mag' && (
             <Field label={t('account.mac')} required hint={t('account.mac_hint')}>
               {(id) => <Input id={id} value={mac} onChange={(e) => setMac(e.target.value)} placeholder="00:1A:79:12:34:56" className="font-mono" required />}

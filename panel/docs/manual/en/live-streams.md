@@ -118,9 +118,10 @@ The **Quality** column shows icons as soon as a running channel stands out:
 | **No audio** | The source sends no audio, or only silence. |
 | **Looping** | The same content repeats instead of the live programme. |
 | **Transcoding too slow** | The server converts the channel more slowly than it plays (section 5.6, Transcoding). Choose a lower profile, turn transcoding off for other channels or use a faster server. |
+| **Damaged input** | The source delivers damaged data: in 3 or more of the last 60 seconds packets were missing or broken. Viewers see blocks or hear dropouts. The tooltip and the channel editor (**Source data**) say how many packets were missing, dropped as damaged or marked broken by the source, and how often the server had to find its place in the data again. A single hiccup does not show. |
 | **Low bitrate** | The source sends less than 200 kbit/s, too little for a picture. Only a hint. |
 
-Frozen picture, no audio, looping and too slow transcoding count as **Problems**, together with
+Frozen picture, no audio, looping, too slow transcoding and damaged input count as **Problems**, together with
 channels that are down and sources with problems. For the picture and the sound: check the
 source or use another one (section 5.1).
 
@@ -132,9 +133,9 @@ In the toolbar:
 - **All categories** or one category,
 - **All providers**, **Own sources (no provider)** or one provider,
 - the issue filter: **Any issue**, **Frozen picture**, **No audio**,
-  **Looping**, **Low bitrate**, **Source failing**, **No EPG** or **No server**.
-  **Any issue** finds failing sources, frozen pictures, missing sound, loops and
-  channels without a server.
+  **Looping**, **Damaged input**, **Low bitrate**, **Source failing**, **No EPG**
+  or **No server**. **Any issue** finds failing sources, frozen pictures, missing
+  sound, loops, damaged input and channels without a server.
 
 The search box finds name, slug, source URL and EPG id; `#123` searches by id.
 The `/` key jumps into the search box.
@@ -320,6 +321,13 @@ again after 10 minutes. The main source comes back only when it is well again.
 You switch this off under **Settings › Streaming › Change source when the
 picture freezes**. It needs a free connection at the provider. Channels that
 never had sound do not count as faulty; **Direct Source** has no backups.
+
+The same setting covers a source that delivers damaged data all the time: when
+packets were missing or broken in 10 of the last 60 seconds, for another
+20 seconds, the server reads the next source beside it for 20 seconds and changes
+only when that one had at most half as many seconds with errors. A source that
+is as bad or worse never takes over, and the source that was left is not looked
+at again for 10 minutes.
 
 A channel that nobody watches stops. When its main source delivered nothing just
 before, its next start begins with the backup at once, for 5 minutes after the
@@ -576,6 +584,48 @@ Good to know:
 - Not with **Direct source** or **Direct stream**.
 - Update your stream servers for this (**Servers → Update agent**); an older
   agent passes the channel on as it is.
+
+#### Keep running
+
+A channel normally starts when its first viewer comes and stops a while after
+the last one left. With **Keep running** (card **Advanced**, **Running**) its
+source server keeps it running without viewers, so the first viewer gets the
+picture at once: for your main channels or before a match. It is off unless you
+turn it on.
+
+Under **When** you choose **All day** or **Between two times**: every day from
+**From** until **Until**, in the panel's time zone (**Settings › General**). The
+end may lie after midnight, for example from 18:00 until 02:00. Outside these
+hours the channel runs like any other, only while somebody watches.
+
+Good to know:
+
+- "It holds one provider connection all the time." Count these channels against
+  the connections your provider gives you.
+- **A viewer comes first.** When a provider's connection limit is reached
+  (**Providers**, with the limit enforced), a channel that only keeps running
+  is not started, and one that runs without viewers gives its connection to a
+  viewer's channel. It starts again when a connection is free.
+- **Not on a provider with a limit that is not enforced.** If a provider has
+  **Max connections** but **Enforce the connection limit** is off, the panel
+  does not count its connections and cannot free one for a viewer, so a
+  channel of that provider is not kept running: it starts with its first
+  viewer. Turn the limit's enforcement on, or set no limit, to keep its
+  channels running.
+- On a server with many such channels they start one after the other, about
+  five a second, not all at once. A viewer never waits for that.
+- **Stop** in the channel's page or list stops it until you start it again,
+  as for every channel. **Maintenance › Tools › Restart down channels** starts
+  the ones that should run and do not.
+- The check of channels nobody watches (**Settings › Streaming › Stream
+  health**) leaves it alone while it runs: it is known to work.
+- Works with **Direct source**. Not with **Direct stream**: there every viewer
+  has a provider connection of their own.
+- A channel with catch-up runs all the time anyway for its recording.
+- Update your stream servers for this (**Servers → Update agent**); an older
+  agent starts the channel only for viewers.
+- For many channels at once: **Mass Edit › More › Advanced options** (chapter
+  [Mass edit and tools](./mass-edit-and-tools.md), section 3).
 
 ### 5.7 Servers
 

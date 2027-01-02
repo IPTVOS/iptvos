@@ -56,7 +56,8 @@ func (h *Handler) shopInfo(w http.ResponseWriter, r *http.Request) {
 		if off.Trial {
 			trials := []map[string]any{}
 			for _, p := range h.bill.TrialPackages(r.Context(), f) {
-				trials = append(trials, map[string]any{"id": p.ID, "name": p.Name, "days": p.DurationDays, "hours": p.TrialHours, "max_connections": p.MaxConnections})
+				trials = append(trials, map[string]any{"id": p.ID, "name": p.Name, "days": p.DurationDays, "hours": p.TrialHours, "max_connections": p.MaxConnections,
+					"line_kinds": p.LineKinds}) // all | line | mag: the device choice it is offered with
 			}
 			if len(trials) > 0 {
 				out["trial"], out["trials"] = trials[0], trials // "trial": the first one (older shop pages)
@@ -185,6 +186,14 @@ func (h *Handler) shopOrderStatus(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, out)
 }
 
+// oneKind is a package's line_kinds when it is for one kind of line only.
+func oneKind(kinds string) string {
+	if kinds == "line" || kinds == "mag" {
+		return kinds
+	}
+	return ""
+}
+
 // shopPlan is a plan card of the shop: a line package or a restream package.
 type shopPlan struct {
 	ID             int      `json:"id"`
@@ -204,6 +213,9 @@ type shopPlan struct {
 	// Line packages: extra connections in the checkout.
 	ExtraConnCents int `json:"extra_conn_cents,omitempty"`
 	ExtraConnMax   int `json:"extra_conn_max,omitempty"`
+	// Line packages for one kind of line only (line | mag): the checkout
+	// offers no choice of device then.
+	LineKinds string `json:"line_kinds,omitempty"`
 	// Restream: live or vod, and the days of a trial (0 = sold per month).
 	RestreamKind string `json:"restream_kind,omitempty"`
 	TrialDays    int    `json:"trial_days,omitempty"`
@@ -277,7 +289,7 @@ func (h *Handler) shopCategories(r *http.Request, lineShop, restream bool) []sho
 				}
 				place(p.ShopCategoryID, shopPlan{ID: p.ID, Kind: "line", Months: p.Months, Name: p.Translations.Text(lang, "name", p.Name), DurationDays: p.DurationDays, MaxConnections: p.MaxConnections,
 					PriceCents: p.PriceCents, Featured: p.Featured, Features: lines(p.Translations.Text(lang, "features", p.Features)), Channels: count(p.BouquetIDs),
-					ExtraConnCents: p.ExtraConnCents, ExtraConnMax: p.ExtraConnMax,
+					ExtraConnCents: p.ExtraConnCents, ExtraConnMax: p.ExtraConnMax, LineKinds: oneKind(p.LineKinds),
 					Badge: p.Translations.Text(lang, "badge", p.Badge), Tagline: p.Translations.Text(lang, "tagline", p.Tagline), CompareCents: p.CompareCents, FirstOnly: p.FirstOnly, OrderURL: p.OrderURL}, &looseLines)
 			}
 		}
