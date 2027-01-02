@@ -839,7 +839,9 @@ automatic categories of its library as well. The category with the star is the
 show it there, while each of its categories lists it when an app opens that
 category, and "all" names it once. Click the star of another category to make
 that one primary. With no category chosen the title is in its automatic ones
-alone. A later import leaves categories you set as they are.
+alone. A later import leaves categories you set as they are. If somebody else
+changed the categories while you had the page open, your change is not saved: the
+page says so and shows the new ones, and you make your change again.
 
 **Titles in two languages.** The same movie or series from a German and an
 English group are two titles, each with its own category and links. An import of

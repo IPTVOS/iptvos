@@ -896,7 +896,9 @@ kennen (und Playlists), zeigen ihn dort; öffnet eine App eine seiner Kategorien
 steht er in jeder davon, und „Alle“ nennt ihn einmal. Ein Klick auf den Stern
 einer anderen Kategorie macht diese zur primären. Ohne gewählte Kategorie ist der
 Titel nur in seinen automatischen. Ein späterer Import lässt von dir gesetzte
-Kategorien unverändert.
+Kategorien unverändert. Hat jemand anders die Kategorien geändert, während du die
+Seite offen hattest, wird deine Änderung nicht gespeichert: Die Seite sagt es und
+zeigt die neuen, und du machst deine Änderung noch einmal.
 
 **Titel in zwei Sprachen.** Derselbe Film oder dieselbe Serie aus einer deutschen
 und einer englischen Gruppe sind zwei Titel, jeder mit eigener Kategorie und
