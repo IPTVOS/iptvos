@@ -452,3 +452,42 @@ func (m *qualityMeter) quality(now time.Time) Quality {
 	}
 	return q
 }
+
+// A LoopMeter counts the loops of a source that is converted before the
+// channel gets it: what FFmpeg makes of a repeated picture is never the same
+// bytes twice, and its timestamps run on, so the channel's own meter cannot
+// see a loop there. The converter shows this one the source's packets,
+// normalized, and the normalizer's count of timestamp jumps.
+type LoopMeter struct {
+	mu sync.Mutex // one source session writes at a time
+	m  *qualityMeter
+}
+
+// NewLoopMeter returns a meter for one source.
+func NewLoopMeter() *LoopMeter { return &LoopMeter{m: newQualityMeter(false)} }
+
+// Packet takes one packet of the source.
+func (l *LoopMeter) Packet(p []byte) {
+	l.mu.Lock()
+	l.m.packet(p)
+	l.mu.Unlock()
+}
+
+// Jumped takes the normalizer's count of timestamp jumps.
+func (l *LoopMeter) Jumped(jumps uint64) {
+	l.mu.Lock()
+	l.m.jumped(jumps)
+	l.mu.Unlock()
+}
+
+// Restart begins a new session of the source: what was seen stays (a source
+// that starts its file again on a reconnect is looping).
+func (l *LoopMeter) Restart() {
+	l.mu.Lock()
+	l.m.restart()
+	l.m.jumpsWas = 0
+	l.mu.Unlock()
+}
+
+// Loops is the number of loops in the last LoopWindow.
+func (l *LoopMeter) Loops(now time.Time) int { return l.m.quality(now).Loops }

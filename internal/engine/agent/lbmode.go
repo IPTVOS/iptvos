@@ -363,6 +363,7 @@ func (l *LB) onMessage(m uplink.Message) {
 	case uplink.MsgVODWatch:
 		l.vodWatchMessage(m)
 	case uplink.MsgChannels:
+		l.a.ApplyTranscoding(m.Transcoding) // first: a channel that starts finds its profile
 		n := l.a.ApplyChannels(fromUplink(m.Channels))
 		l.log.Info("channel list from Main applied", "channels", n)
 	case uplink.MsgProxy:
@@ -679,6 +680,7 @@ func (l *LB) report() uplink.Report {
 		l.a.pics.cpu.Store(int64(rep.Host.CPUPct))
 	}
 	rep.Pictures = l.a.pics.available(l.a.ff.FFmpeg)
+	l.a.transcodeReport(&rep, time.Now())
 	rep.Ingest = l.a.ingestReport()
 	l.updateReport(&rep)
 	for _, leaf := range l.certs.Named() {

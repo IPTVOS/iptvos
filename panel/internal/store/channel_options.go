@@ -33,7 +33,7 @@ type ChannelOptions struct {
 	AutoRestartTime string `json:"auto_restart_time"` // "HH:MM", the stream server's local time
 	LLOD            string `json:"llod"`              // low latency on demand: "" off, "v2" FFmpeg sources, "v3" the Go readers
 	RestartOnEdit   bool   `json:"restart_on_edit"`   // a running channel restarts at once when its settings change
-	Transcode       string `json:"transcode"`         // H.264 and AAC of at most this height: "" off, "1080p", "720p", "480p"
+	Transcode       string `json:"transcode"`         // converted by a profile: "" off, a built-in one ("1080p", "720p", "480p": H.264 and AAC of at most this height) or an own one ("p<id>", transcode_profiles.go)
 	// KeepRunning: the channel runs without a viewer, so the first one gets a
 	// picture at once; it holds one connection of its provider meanwhile.
 	// KeepFrom and KeepTo ("HH:MM", the panel's time zone; both or none):
@@ -128,8 +128,8 @@ func (o *ChannelOptions) Clean() error {
 	switch {
 	case (o.KeepFrom == "") != (o.KeepTo == "") || o.KeepFrom != "" && (!clockRe.MatchString(o.KeepFrom) || !clockRe.MatchString(o.KeepTo) || o.KeepFrom == o.KeepTo):
 		return errors.New("engine_options.keep_from, keep_to: both HH:MM and not the same, or both empty (all day)")
-	case !slices.Contains([]string{"", "1080p", "720p", "480p"}, o.Transcode):
-		return errors.New("engine_options.transcode: \"\", \"1080p\", \"720p\" or \"480p\"")
+	case o.Transcode != "" && !BuiltinTranscode(o.Transcode) && !profileKeyRe.MatchString(o.Transcode):
+		return errors.New("engine_options.transcode: \"\", \"1080p\", \"720p\", \"480p\" or an own profile's key")
 	case o.StartBuffer != "" && !slices.Contains(StartBuffers, o.StartBuffer):
 		return errors.New("engine_options.start_buffer: \"\" (the panel's setting), \"auto\", \"off\", \"2\", \"3\", \"5\" or \"8\"")
 	case o.LLOD != "" && o.LLOD != "v2" && o.LLOD != "v3":
