@@ -287,6 +287,7 @@ func TestMergeKeepsWhatWasSet(t *testing.T) {
 	for n, item := range map[string]int64{"mine": older, "import's": newer} {
 		r.exec(`WITH c AS (INSERT INTO categories (name, category_type) VALUES ($1, 'vod') RETURNING id) INSERT INTO vod_item_categories (item_id, category_id) SELECT $2, id FROM c`, n+" "+r.tag, item)
 	}
+	r.exec(`WITH c AS (INSERT INTO categories (name, category_type, sort_order) VALUES ($1, 'vod', -1) RETURNING id) INSERT INTO vod_item_categories (item_id, category_id) SELECT $2, id FROM c`, "also mine "+r.tag, older)
 	a := r.id(`INSERT INTO users (username, password) VALUES ('a' || $1, 'x') RETURNING id`, r.tag)
 	b := r.id(`INSERT INTO users (username, password) VALUES ('b' || $1, 'x') RETURNING id`, r.tag)
 	t.Cleanup(func() { r.exec(`DELETE FROM users WHERE id = ANY($1)`, []int64{a, b}) })
@@ -299,7 +300,7 @@ func TestMergeKeepsWhatWasSet(t *testing.T) {
 	watched(b, newer, 700, 1)
 	r.reload()
 	r.want("one film", r.q(`SELECT string_agg(i.id::text, ' ' ORDER BY i.id) FROM vod_items i WHERE i.id = ANY($2) AND $1 <> ''`, []int64{older, newer}), fmt.Sprint(newer))
-	r.want("the category", r.q(`SELECT c.name FROM vod_item_categories x JOIN categories c ON c.id = x.category_id WHERE x.item_id = $2 AND $1 <> ''`, newer), "mine $T")
+	r.want("the categories", r.q(`SELECT c.name || CASE WHEN x.main THEN ' (main)' ELSE '' END FROM vod_item_categories x JOIN categories c ON c.id = x.category_id WHERE x.item_id = $2 AND $1 <> '' ORDER BY 1`, newer), "also mine $T\nmine $T (main)")
 	r.want("the positions", r.q(`SELECT u.username || ' ' || (p.key = 'movie:' || $3::bigint) || ' ' || p.pos FROM line_progress p JOIN users u ON u.id = p.user_id WHERE u.id = ANY($2) AND $1 <> '' ORDER BY 1`, []int64{a, b}, store.MovieIDBase+newer),
 		"a$T true 900\nb$T true 700")
 	r.want("the edited one", r.q(`SELECT source_url FROM vod_files WHERE item_id = $2 AND $1 <> ''`, edited), "http://one.example/movie/u2/p2/$T2.mkv")

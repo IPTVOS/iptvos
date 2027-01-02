@@ -285,7 +285,18 @@ example:
    `Sample Show S01E02.mkv`. `Sample Show E02.mkv` is season 1. A file with two
    episodes (`Sample Show S01E01E02.mkv`) plays for both. With
    `{tmdb-12345}` in the name the panel takes exactly that title from TMDB, for
-   movies and series.
+   movies and series. `{imdb-tt1234567}`, and for series `{tvdb-12345}`, work
+   the same way: the panel asks TMDB which title has that IMDb or TVDB id, and
+   searches by name only when TMDB knows none. Nothing is asked of IMDb or TVDB
+   themselves.
+   A series whose files are numbered through over all seasons
+   (`Sample Show E137.mkv` or `Sample Show S01E137.mkv`) is stored as season 1
+   with those numbers. When TMDB keeps the series in several seasons and a
+   number is higher than its season 1 reaches, each episode gets the details
+   of the episode TMDB has at that place: by the series' absolute order where
+   TMDB has one, else by its seasons in the order they were aired, without
+   specials. The episodes keep their numbers in the apps. A series you keep in
+   seasons yourself is not touched.
 3. **Home server**: **Automatic** (the server with a VOD library that has the
    most free space) or a particular server.
 4. **Source**:
@@ -505,13 +516,18 @@ in it: the import makes its own copy in the server's library.
    episode in their name (`Sample Show S01E02.mkv`), as for every import.
 5. **Library**: "New titles from this folder are added to this library." A
    library with the source "URLs" of the same kind.
-6. **Category** (optional): "New titles are also put into this category of your
-   own."
-7. **Bouquets** (optional, with a category only): "The category is kept in
+6. **Categories** (optional): "New titles are also put into these categories of
+   your own. The first one is their primary category." Choose one or several;
+   **Make primary** on a chosen one puts it first. A file that belongs to a
+   title you placed in a category already leaves that title where it is.
+7. **Bouquets** (optional, with a category only): "The categories are kept in
    these bouquets, so lines with them see the new titles." A bouquet holds
    categories, not single titles; that is why the field needs a category.
-8. **Content language** (optional): "The language new titles get their details
-   in." Without it the library's language counts.
+8. **Content language** (optional): "The language of new titles: their details
+   are loaded in it, and a title that is there in another language gets a
+   version in this one." Without it the library's language counts. A folder
+   with the German files and one with the English files of the same movies so
+   give one movie in two versions (section 5.5).
 9. **Add Watch Folder**. The server checks the path itself and scans the folder
    at once.
 
@@ -717,6 +733,29 @@ means only lines without bouquets see the title.
 Without any titles the page offers **Import M3U** and **Libraries**: the import
 makes the library if there is none.
 
+**Pick from a provider.** To add one movie or one series without importing a
+whole group, click **Pick from a provider** above the list of **Movies** or
+**Series**. Type a name, with the year if you like, and choose **All
+providers** or one of them. The panel searches the playlists it has loaded
+already: nothing is downloaded for the search, and a provider without a loaded
+playlist is named above the results (**Reload playlist** on its page loads
+it). Each result shows its cover, the provider and group it is from, the
+quality and language its name or group states, and **In the library** when you
+have it already; a series shows its seasons and episodes. At most 50 results
+are shown: type more of the name to narrow them. Tick the titles, choose the
+**Category** the apps list them in and the **Library** (**As an import** is
+the library the playlist import uses), then click the button that names how
+many you ticked (**Add 3**). The titles come in
+the way an import adds them: a series with all the episodes the playlist has
+for it, details from TMDB right after. What is in the library already is not
+added again. A movie you put into a category for adults, or whose address needs
+a user agent or referer, stays a VOD stream, as after an import: the message
+says so, and **In the library** counts it too. A series you have already and
+pick from another group gets that group's episodes and is in the category you
+chose as well. A staff account needs the rights **Movies & series** and
+**Channels** to add titles this way. If **Automatic additions** is on for the provider, new entries of a
+group you picked from are added from then on, as after an import.
+
 ### 5.2 A title's page
 
 A click on a title opens its page. It also opens for titles TMDB does not know.
@@ -797,9 +836,18 @@ If the card says **Update this stream server**, that server runs an older
 version; update it (chapter [Servers](./servers.md)) and the subtitles follow.
 Titles of adult libraries get no subtitles here.
 
-**In the apps** shows the categories and bouquets. Under **Category in the apps**
-you place the title in a category by hand; **Automatic (genre)** follows the
-library's setting. A later import leaves a category you set as it is.
+**In the apps** shows the categories and bouquets. Under **Categories in the
+apps** you place the title in one or several categories by hand; it stays in the
+automatic categories of its library as well. The category with the star is the
+**Primary category**: apps that know only one category per title (and playlists)
+show it there, while each of its categories lists it when an app opens that
+category, and "all" names it once. Click the star of another category to make
+that one primary. A line that has the title through one of its bouquets'
+categories sees it in those of your categories that are in its bouquets, not in
+the others. With no category chosen the title is in its automatic ones
+alone. A later import leaves categories you set as they are. If somebody else
+changed the categories while you had the page open, your change is not saved: the
+page says so and shows the new ones, and you make your change again.
 
 **Titles in two languages.** The same movie or series from a German and an
 English group are two titles, each with its own category and links. An import of
@@ -824,12 +872,23 @@ line gets when nothing says which language it wants.
 **Details by hand.** For your own recordings, sport, or titles TMDB does not
 know, **Edit details…** opens every field: **Title**, **Year**, **Release
 date**, **Plot**, **Genres**, **Cast**, **Director**, **Country**, **Runtime**,
-**Rating**, **Trailer**, **Poster** and **Backdrop**. For a picture, type an
+**Rating**, **Age rating**, **Trailer**, **Poster** and **Backdrop**. For a picture, type an
 address (`https://…`) or click **Upload…** and choose a PNG or JPEG of at most
 4 MB; the panel makes large pictures smaller and serves them from your server.
 An uploaded picture that no title, season or episode uses any more is removed
 from the server after a day.
 **Trailer** takes the address of a YouTube video or its key.
+
+**Age rating.** With its details a movie or series gets the age rating of one
+country from TMDB: the country under **Settings › General › Country of the age
+ratings**, and where that country has not rated the title, the next best one
+that has. The panel keeps the age the rating stands for (0 to 21) and the
+rating itself with its country, for example "PG-13 (US)"; a rating that names
+no age it can read is left out. The title's page shows both. **Age rating** in
+**Edit details…** takes an age by hand; empty means not rated. Like every
+field typed there it stays yours until you give it back. Lines use the age for
+their age lock (chapter [Lines](./lines.md), step 4), and the web player and
+the portal show it on a title's page.
 
 A title has its texts in one language: the one its details are fetched in (its
 category's, else the library's). The window names it at the top.
@@ -855,7 +914,7 @@ When you select titles in the list, a bar appears:
 | Button | Effect |
 |---|---|
 | **Refresh metadata** | Fetches the information from TMDB again. |
-| **Category…** | Sets the category in the apps, or back to **Automatic (genre)**. |
+| **Category…** | **Add to this category**, **Remove from this category**, **Replace their categories with this one** (or with **Automatic (genre)**: out of all categories set by hand) or **Make this their primary category**. |
 | **Servers…** | Sets the servers the links play from; none = Main. Titles with only files of your own are left out, and the panel says how many. |
 | **Library…** | Moves the titles to another library of the same kind. |
 | **Check files again** | Only with faulty files in the selection; the number says how many. Their home servers check them at once. |

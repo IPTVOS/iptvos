@@ -143,13 +143,14 @@ type version struct {
 	pin   bool     // needsPIN
 }
 
-// needsPIN: the line has to give its PIN before this title plays. This is
-// the one place that says so, for lists, versions and watch positions alike:
+// needsPIN: the line has to give its PIN before this title plays: an adult
+// one on a line that locks those, or one its age lock holds (agelock.go).
+// This is the one place that says so, for lists, versions and watch positions alike:
 // a title behind the PIN and one in front of it are never put into one entry,
 // offered as each other's default or continued from each other's position.
 // The web player asks the same of every "versions" entry (adult.ts).
 func needsPIN(u *store.User, v libraryView, it *store.VODItem) bool {
-	return u != nil && u.AdultMode == "pin" && v.adult(it)
+	return u != nil && (u.AdultMode == "pin" && v.adult(it) || v.ageLocked(it))
 }
 
 // apart: the versions of a work as the line's lists fold them, those behind
@@ -181,8 +182,8 @@ func (v libraryView) versionLangs(id int64, language string, audio []string) []s
 	if l := vodparse.ShortLanguage(language); l != "" {
 		return []string{l}
 	}
-	if cat, ok := v.lc.assign[id]; ok {
-		if l := vodparse.ShortLanguage(v.lc.cats[cat].ContentLanguage); l != "" {
+	if cats := v.lc.assign[id]; len(cats) > 0 { // the main one, as the title's texts (store.PendingMetadata)
+		if l := vodparse.ShortLanguage(v.lc.cats[cats[0]].ContentLanguage); l != "" {
 			return []string{l}
 		}
 	}
@@ -361,7 +362,7 @@ func (h *Handler) lineVersions(ctx context.Context, u *store.User, it *store.VOD
 		x := self
 		if m.ID != it.ID {
 			o, ov, ok := h.lineTitle(ctx, u, m.ID, 0)
-			if !ok || o.Kind != it.Kind {
+			if !ok || o.Kind != it.Kind || ov.leftOut(o) { // left out of this player's lists: not offered beside another version either
 				continue
 			}
 			x = lineVersion{it: o, v: ov, langs: ov.versionLangs(o.ID, o.Language, o.AudioLangs)}
@@ -427,6 +428,7 @@ func workKey(it *store.VODItem) string {
 //	    "subtitles": ["de", "en"],           // languages of the subtitles in the file
 //	    "quality": {"resolution": 1080, "hdr": false},   // resolution 0 = not known
 //	    "container_extension": "mkv",
+//	    "age": "16", "age_lock": "1",        // its age rating ("" = none); age_lock "1": the line's age lock holds this version
 //	    "default": true,                     // the line's default version (one entry has it): what the viewer watched last, else by language
 //	    "is_adult": "0",                     // "1": an adult title, as in the lists; a line with adult_mode "pin" gives its PIN first
 //	    "current": false                     // the title that was asked for (one entry has it)
@@ -464,6 +466,7 @@ func versionEntry(x lineVersion, def, current int64) map[string]any {
 		"name": displayName(it), "languages": langs, "subtitles": versionSubtitles(it),
 		"quality": map[string]any{"resolution": it.MaxResolution, "hdr": it.HDR},
 		"default": it.ID == def, "current": it.ID == current, "is_adult": adultFlag(x.v.adult(it)),
+		"age": ageStr(it), "age_lock": x.v.ageLockFlag(it), // the line's age lock holds this version (agelock.go)
 	}
 	if it.Kind == "series" {
 		e["series_id"] = it.ID

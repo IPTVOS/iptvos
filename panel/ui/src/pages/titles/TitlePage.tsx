@@ -6,10 +6,10 @@ import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { useAuth } from '../../lib/auth';
 import { fmtBytes, fmtDate, fixed } from '../../lib/format';
-import { useCategories, useLibraries, useRefreshItem, useSetItemCategory, useTMDBSearch, useTMDBStatus, useVODItem } from '../../lib/queries';
+import { useCategories, useLibraries, useRefreshItem, useSetItemCategories, useTMDBSearch, useTMDBStatus, useVODItem } from '../../lib/queries';
 import type { TitleDetail, VODEpisode, VODFile, VODItem, VODSeason } from '../../lib/types';
 import {
-  Alert, BackLink, Badge, Button, Card, CardBody, CardHeader, DangerModal, EmptyState, Menu, Modal, SearchInput, Select, Skeleton, Tabs, cn, useConfirmAction, useToast,
+  Alert, BackLink, Badge, Button, Card, CardBody, CardHeader, DangerModal, EmptyState, Menu, Modal, MultiSelect, SearchInput, Skeleton, Tabs, cn, useConfirmAction, useToast,
   type MenuItem } from '../../components/ui';
 import { listAddress } from '../../lib/backToList';
 import { faultText, faultWatch, unanswered, type FaultWatch } from '../../lib/fileFault';
@@ -56,38 +56,40 @@ function FixMatchDrawer({ item, language, onClose }: { item: VODItem; language: 
   );
 }
 
-/** The manual category the apps list the title in (empty: its automatic genre category). */
-function ItemCategory({ item, categoryId }: { item: VODItem; categoryId: number | null }) {
+/** The manual categories the apps list the title in, the primary one first (none: only its automatic ones). */
+function ItemCategory({ item, categoryIds }: { item: VODItem; categoryIds: number[] }) {
   const { t } = useI18n();
   const { canWrite } = useAuth();
   const cats = useCategories();
-  const set = useSetItemCategory();
+  const set = useSetItemCategories();
   const toast = useToast();
   const type = item.kind === 'series' ? 'series' : 'vod';
   const options = (cats.data ?? []).filter((c) => c.category_type === type).sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name));
-  const change = (v: number) => set.mutateAsync({ id: item.id, category_id: v || null })
+  const change = (ids: number[]) => set.mutateAsync({ id: item.id, category_ids: ids, from_ids: categoryIds })
     .then(() => toast(t('admin.saved')), (e) => toast((e as Error).message, 'error'));
   return (
     <>
-      <dt className="self-center text-muted">{t('admin.item_category')}</dt>
-      <dd className="flex flex-wrap items-center gap-2">
-        <Select className="w-full sm:w-64" value={categoryId ?? 0} disabled={!canWrite || set.isPending || !cats.data}
-          onChange={(e) => change(Number(e.target.value))} aria-label={t('admin.item_category')}>
-          <option value={0}>{t('admin.item_category_auto')}</option>
-          {options.map((c) => <option key={c.id} value={c.id}>{c.name}{c.is_adult ? ' (18+)' : ''}</option>)}
-        </Select>
-        {cats.data && options.length === 0 && (
-          <Link to="/categories" className="text-xs text-muted hover:text-text">{t('admin.item_category_hint', { type: t(type === 'series' ? 'admin.type_series' : 'admin.type_vod') })}</Link>
-        )}
+      <dt className="text-xs font-medium text-text-2">{t('admin.item_category')}</dt>
+      <dd className="space-y-1.5">
+        {cats.data && options.length === 0
+          ? <Link to="/categories" className="text-xs text-muted hover:text-text">{t('admin.item_category_hint', { type: t(type === 'series' ? 'admin.type_series' : 'admin.type_vod') })}</Link>
+          : <>
+            <MultiSelect primary value={categoryIds} onChange={change} disabled={!canWrite || set.isPending || !cats.data}
+              placeholder={t('admin.add_category')} emptyLabel={t('admin.no_results')} removeLabel={t('admin.remove')}
+              primaryLabel={t('admin.primary_category')} makePrimaryLabel={t('admin.make_primary')}
+              options={options.map((c) => ({ id: c.id, label: c.name + (c.is_adult ? ' (18+)' : '') }))} />
+            <p className="text-xs text-muted">{t('admin.item_category_multi_hint')}</p>
+          </>}
       </dd>
     </>
   );
 }
 
 /** Where the players find the title: its categories (by the library's rule, or placed by hand), bouquets, the manual category and its best file. */
-function InApps({ item, categoryId, place }: { item: VODItem; categoryId: number | null; place: TitleDetail['place'] }) {
+function InApps({ item, categoryIds, place }: { item: VODItem; categoryIds: number[]; place: TitleDetail['place'] }) {
   const { t } = useI18n();
   const st = streamLine(place.stream);
+  const manual = (place.categories ?? []).filter((c) => !c.auto).length;
   return (
     <Card>
       <CardHeader icon={<Layers />} title={t('admin.tp_in_apps')} description={t('admin.tp_in_apps_sub')} />
@@ -95,7 +97,7 @@ function InApps({ item, categoryId, place }: { item: VODItem; categoryId: number
         <div>
           <p className="mb-1 text-xs font-medium text-text-2">{t('admin.tp_categories')}</p>
           <div className="flex flex-wrap gap-1.5">
-            {(place.categories ?? []).map((c, i) => <span key={i} title={c.auto ? t('admin.tp_auto_hint') : t('admin.tp_manual_hint')}><Badge tone={c.auto ? 'neutral' : 'info'}>{c.name || t('admin.tp_catch_all')}{!c.auto && ` · ${t('admin.tp_manual')}`}</Badge></span>)}
+            {(place.categories ?? []).map((c, i) => <span key={i} title={c.auto ? t('admin.tp_auto_hint') : t('admin.tp_manual_hint')}><Badge tone={c.auto ? 'neutral' : 'info'}>{c.name || t('admin.tp_catch_all')}{!c.auto && ` · ${t(c.main && manual > 1 ? 'admin.tp_main' : 'admin.tp_manual')}`}</Badge></span>)}
           </div>
         </div>
         <div>
@@ -103,7 +105,7 @@ function InApps({ item, categoryId, place }: { item: VODItem; categoryId: number
           {(place.bouquets ?? []).length ? <div className="flex flex-wrap gap-1.5">{(place.bouquets ?? []).map((b) => <Link key={b.id} to="/bouquets"><Badge>{b.name}</Badge></Link>)}</div>
             : <Alert tone="warning">{t('admin.tp_no_bouquet_long')}</Alert>}
         </div>
-        <dl className="grid grid-cols-1 gap-1.5"><ItemCategory item={item} categoryId={categoryId} /></dl>
+        <dl className="grid grid-cols-1 gap-1.5"><ItemCategory item={item} categoryIds={categoryIds} /></dl>
         {place.stream && (st.video || st.langs || st.subs) && <div>
           <p className="mb-1 text-xs font-medium text-text-2">{t('admin.tp_stream')}</p>
           <div>{st.video}</div>
@@ -292,7 +294,7 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
   if (q.isLoading) return <Skeleton className="h-96" />;
   if (q.isLoadingError) return <><BackLink to="/movies" /><Alert tone="danger" className="mt-3">{(q.error as Error).message}</Alert></>;
   if (!q.data) return <EmptyState title={t('admin.not_found')} />;
-  const { item, files, episodes, category_id: categoryId } = q.data;
+  const { item, files, episodes, category_ids: categoryIds } = q.data;
   const series = item.kind === 'series';
   const path = series ? '/series' : '/movies';
   if (kind !== item.kind) return <Navigate to={titlePath(item.kind, id)} replace />; // /vod/<id>, or the other kind's address
@@ -356,6 +358,7 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
               {missing > 0 && <Badge tone="warning">{t('admin.t_state_missing')}{series && ` · ${t('admin.n_episodes', { n: missing })}`}</Badge>}
               {item.rating > 0 && <Badge><Star className="size-3 fill-current text-warning" />{fixed(item.rating, 1)}</Badge>}
               {item.runtime > 0 && <Badge><Clock className="size-3" />{t('admin.runtime_min', { n: item.runtime })}</Badge>}
+              {item.age != null && <span title={item.age_text || t('admin.te_own')}><Badge>{t('admin.age_badge', { n: item.age })}</Badge></span>}
               {series && <Badge tone="info">{t('admin.n_seasons', { n: item.seasons })} · {t('admin.n_episodes', { n: item.episodes })}</Badge>}
               {item.genres.map((g) => <Badge key={g}>{g}</Badge>)}
               {item.own_fields.length > 0 && <span title={t('admin.te_own_hint')}><Badge tone="info">{t('admin.te_own_n', { n: item.own_fields.length })}</Badge></span>}
@@ -369,6 +372,7 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
               {item.actors && <><dt className="text-muted">{t('admin.cast')}</dt><dd>{item.actors.split(', ').slice(0, 8).join(', ')}</dd></>}
               {item.release_date && <><dt className="text-muted">{t('admin.release')}</dt><dd>{fmtDate(item.release_date, lang)}</dd></>}
               {item.country && <><dt className="text-muted">{t('admin.country')}</dt><dd>{item.country}</dd></>}
+              {item.age != null && <><dt className="text-muted">{t('admin.te_age')}</dt><dd>{t('admin.age_badge', { n: item.age })}{item.age_text && ` · ${item.age_text}`}</dd></>}
               {(!!item.tmdb_id || !!item.imdb_id || !!item.tvdb_id || !!item.trailer) && <>
                 <dt className="text-muted">{t('admin.external_ids')}</dt>
                 <dd className="flex flex-wrap gap-3">
@@ -416,7 +420,7 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
             {files.length > 0 && <PlaysFrom files={files} onChange={canWrite ? () => setDialog('servers') : undefined} />}
             {files.length > 0 && <SubtitlesCard itemId={id} series={series} episodes={episodes} />}
             {!lib?.adult && <TitleVersions item={item} canWrite={canWrite} onChanged={changed} />}
-            {detail.data && <InApps item={item} categoryId={categoryId ?? null} place={detail.data.place ?? {}} />}
+            {detail.data && <InApps item={item} categoryIds={categoryIds ?? []} place={detail.data.place ?? {}} />}
           </div>
         </div>
       </div>

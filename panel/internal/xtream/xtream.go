@@ -220,7 +220,7 @@ func (h *Handler) authenticateFor(r *http.Request, username, password string, ch
 		r = withSTB(r, app)
 	}
 	if u != nil {
-		r = withDevice(r.WithContext(i18n.WithLang(r.Context(), h.b.ForRequest(r, u.LangPreference))))
+		r = withAsks(withDevice(r.WithContext(i18n.WithLang(r.Context(), h.b.ForRequest(r, u.LangPreference)))), asksParam(r))
 	}
 	if err == nil && !(stb && app) { // a portal app's calls come from its vendor's servers: the stream server checks and records the TV
 		if cerr := check(r.Context(), u, httpx.ClientIP(r), r.UserAgent()); cerr != nil {
@@ -432,7 +432,7 @@ func (h *Handler) getPlaylist(w http.ResponseWriter, r *http.Request) {
 	if !h.playlistBudget(w, r, u) {
 		return
 	}
-	streams, err := h.st.StreamsForUser(r.Context(), u.ID, "")
+	streams, _, err := h.listedStreams(r.Context(), u, "")
 	if err != nil {
 		h.authError(w, r, err)
 		return
@@ -770,7 +770,7 @@ func (h *Handler) playerAPI(w http.ResponseWriter, r *http.Request) {
 			"movie_data": map[string]any{
 				"stream_id": s.ID, "name": s.Name, "added": strconv.FormatInt(s.CreatedAt.Unix(), 10),
 				"category_id": categoryID(*s), "container_extension": streamContainer(s), "custom_sid": "", "direct_source": "",
-				"is_adult": adultFlag(s.IsAdult),
+				"is_adult": adultFlag(s.IsAdult), "age_lock": adultFlag(lineAgeLock(ctx, u).holdsStream(s)),
 			},
 		})
 	case "get_series_categories":
@@ -798,7 +798,7 @@ func (h *Handler) playerAPI(w http.ResponseWriter, r *http.Request) {
 // (vod: those of the VOD streams, then the library's), as the player API
 // lists them.
 func (h *Handler) apiCategories(ctx context.Context, u *store.User, typ string) ([]category, error) {
-	streams, err := h.st.StreamsForUser(ctx, u.ID, typ)
+	streams, _, err := h.listedStreams(ctx, u, typ)
 	if err != nil {
 		return nil, err
 	}
@@ -817,7 +817,7 @@ func (h *Handler) apiCategories(ctx context.Context, u *store.User, typ string) 
 // apiStreams: the line's channels or films (of one category, "" all) as the
 // player API lists them.
 func (h *Handler) apiStreams(ctx context.Context, base string, u *store.User, typ, catFilter string) ([]map[string]any, error) {
-	streams, err := h.st.StreamsForUser(ctx, u.ID, typ)
+	streams, lock, err := h.listedStreams(ctx, u, typ)
 	if err != nil {
 		return nil, err
 	}
@@ -830,7 +830,7 @@ func (h *Handler) apiStreams(ctx context.Context, base string, u *store.User, ty
 		if catFilter != "" && catFilter != catID {
 			continue
 		}
-		out = append(out, h.streamEntry(base, p.num, *p.s, catID))
+		out = append(out, h.streamEntry(base, p.num, *p.s, catID, lock))
 	}
 	if typ == "vod" {
 		out = append(out, h.libraryVODStreams(ctx, base, u, catFilter, len(out))...)
@@ -961,7 +961,9 @@ func categoriesOf(placed []placement, cats []store.Category) []category {
 	return out
 }
 
-func (h *Handler) streamEntry(base string, num int, s store.Stream, catID string) map[string]any {
+// streamEntry is a channel or VOD stream as the player API lists it; lock:
+// the line's age lock.
+func (h *Handler) streamEntry(base string, num int, s store.Stream, catID string, lock ageLock) map[string]any {
 	catIDs := s.CategoryIDs
 	if len(catIDs) == 0 {
 		catIDs = []int{0}
@@ -982,6 +984,9 @@ func (h *Handler) streamEntry(base string, num int, s store.Stream, catID string
 		e["stream_type"] = "movie"
 		e["rating"] = ""
 		e["rating_5based"] = 0
+		if lock.holdsStream(&s) {
+			e["age_lock"] = "1"
+		}
 		e["container_extension"] = streamContainer(&s)
 	} else {
 		e["stream_type"] = "live"
@@ -1039,6 +1044,9 @@ func (h *Handler) userInfo(r *http.Request, u *store.User, password string) map[
 		"broadcast":              h.set.Get().BroadcastMessage,
 		"expiry_warning":         h.expiresSoon(u),
 		"adult_pin_set":          u.AdultPinHash != "",
+		// the age lock (agelock.go): the age the player asks for the PIN from (0 = off)
+		"age_pin":     u.AgePin,
+		"age_unrated": u.AgeUnrated,
 		// IPTV OS extra: how the line's lists name a film that is there in
 		// several languages ("work" = once, "each" = every language).
 		"vod_listing": h.listing(u),

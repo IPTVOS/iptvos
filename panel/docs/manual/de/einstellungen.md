@@ -153,6 +153,7 @@ Reseller-Gruppe (**Einstellungen › Reseller-Gruppen**) oder ein einzelnes Kont
 | **Neue Kanäle automatisch mit dem Guide verknüpfen** | an | Nach jedem EPG- und Kanal-Import bekommen Kanäle ohne Guide einen. Kapitel [EPG & Logos](./epg-und-logos.md). |
 | **Standard-Inhaltssprache** | **Sprache der Bibliothek** | Die TMDB-Sprache einer neuen Film- oder Serienkategorie ohne Sprachkürzel im Namen (`DE …`). Jede Kategorie kann ihre eigene haben (**Streams › Kategorien**). |
 | **Titel in mehreren Sprachen** | **Jede Sprache** | **Jede Sprache**: „Player listen jede Sprache eines Films oder einer Serie als eigenen Eintrag, wie bisher.“ **Einmal pro Titel**: „Player listen einen Film oder eine Serie einmal, in der Sprache der Line. Die anderen Sprachen bleiben abspielbar und werden von Playern, die sie anzeigen, als Versionen angeboten.“ Eine Line kann ihre eigene Einstellung haben. Kapitel [Bibliothek](./bibliothek.md), Abschnitt 5.5. |
+| **Land der Altersfreigaben** | **Nach der Sprache des Panels** | „Titel bekommen die Altersfreigabe dieses Landes von TMDB. Ein Titel, den das Land nicht eingestuft hat, bekommt die des nächstbesten Landes. Gilt für Titel, die ab jetzt geladen werden; lade die Details älterer Titel neu.“ **Nach der Sprache des Panels** nimmt das Land der **Standard-Inhaltssprache**, sonst das der Panel-Sprache. Kapitel [Bibliothek](./bibliothek.md), Abschnitt 5.5. |
 
 ---
 
@@ -801,14 +802,16 @@ Die Startseite des Portals hat neben Live-TV, Filmen, Serien und Favoriten
   auf einer Tastatur auf dem Bildschirm (die Ziffern der Fernbedienung tippen
   auch, die rote Taste löscht); ab zwei Zeichen kommen die Ergebnisse beim
   Tippen, bis zu 8 je Art. Erwachseneninhalte erscheinen nur bei Lines, die sie
-  ohne PIN sehen.
+  ohne PIN sehen, Titel unter der Alterssperre der Line, sobald ihre PIN
+  eingegeben ist.
 - **Einstellungen** gehören zur Box und liegen auf deinem Panel, sie sind also
   nach einem Neustart noch da: **Sprache**, **Bevorzugte Tonsprache**,
   **Bevorzugte Untertitel**, **Kanalliste** (**Normal** oder **Groß**), **Uhr**
   (**24 Stunden** oder **12 Stunden**), **Zeitzone** (**Der Box** oder **Des
   Anbieters**, das ist die deines Panels), **Bild** (**Einpassen**, **Zoom**,
   **Optimal**, **Strecken**) und, bei Lines mit PIN-geschützten
-  Erwachseneninhalten, **PIN für Inhalte ab 18** zum Ändern. Eine erste PIN
+  Erwachseneninhalten oder einer Alterssperre, **PIN für gesperrte Inhalte** zum
+  Ändern. Eine erste PIN
   setzt du im Panel, nicht an der Box.
 - Während etwas läuft, öffnet die blaue Taste **Ton, Untertitel, Bild**: die
   Tonspur und die Untertitel unter denen, die der Stream hat, und das Bild.

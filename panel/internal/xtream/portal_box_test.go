@@ -112,7 +112,7 @@ func TestPortalSettings(t *testing.T) {
 	if !strings.Contains(r.Looks[0], "Einstellungen") || !regexp.MustCompile(`id="clock">\d{1,2}:\d\d [AP]M<`).MatchString(r.Looks[0]) {
 		t.Errorf("home in the box's language, with its clock: %s", r.Looks[0])
 	}
-	if !strings.Contains(r.Looks[1], "Sprache") || !strings.Contains(r.Looks[1], "◀ Deutsch ▶") || !strings.Contains(r.Looks[1], "PIN für Inhalte ab 18") {
+	if !strings.Contains(r.Looks[1], "Sprache") || !strings.Contains(r.Looks[1], "◀ Deutsch ▶") || !strings.Contains(r.Looks[1], "PIN für gesperrte Inhalte") {
 		t.Errorf("settings: %s", r.Looks[1])
 	}
 	if !strings.Contains(r.Looks[2], "Langue") || !strings.Contains(r.Looks[2], "◀ Français ▶") {
@@ -138,7 +138,7 @@ func TestPortalSettings(t *testing.T) {
 
 	// a line in PIN mode without a PIN: the first one is not set at the box
 	r = runPlayer(t, map[string]any{"box": true, "pin": "1234", "nopin": true, "steps": []any{"right right right right right ok", "up ok", "look", "1 2 3 4 ok", "ok", "look"}})
-	if !strings.Contains(r.Looks[0], "Ask your provider") || len(r.Sent) != 0 || !strings.Contains(r.Looks[1], "PIN for adult content") {
+	if !strings.Contains(r.Looks[0], "Ask your provider") || len(r.Sent) != 0 || !strings.Contains(r.Looks[1], "PIN for locked content") {
 		t.Errorf("no PIN yet: %s\nsent %q\nthen %s", r.Looks[0], r.Sent, r.Looks[1])
 	}
 }
