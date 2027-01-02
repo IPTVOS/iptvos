@@ -273,8 +273,10 @@ function AddonRow({ ed, a, currency, own }: { ed: EditorApi; a: OfferAddon; curr
       {own && <td className="tabular px-3 py-2 text-right align-top">{a.min_cents > 0 ? money(a.min_cents) : '–'}</td>}
       <td className="tabular px-3 py-2 text-right align-top">{a.operator_cents > 0 ? money(a.operator_cents) : '–'}</td>
       <td className="px-3 py-2 align-top">
-        <Input aria-label={t('admin.sf_offer_addon_own_of', { name: a.name })} inputMode="decimal" disabled={ed.ro} className="w-28!" value={text} aria-invalid={!!error}
-          placeholder={a.auto_cents > 0 ? centsInput(a.auto_cents) : ''} onChange={(e) => change(e.target.value)} trailing={<span className="pr-2 text-xs text-muted">{currency}</span>} />
+        <div className="w-32">
+          <Input aria-label={t('admin.sf_offer_addon_own_of', { name: a.name })} inputMode="decimal" disabled={ed.ro} value={text} aria-invalid={!!error}
+            placeholder={a.auto_cents > 0 ? centsInput(a.auto_cents) : ''} onChange={(e) => change(e.target.value)} trailing={<span className="pr-2 text-xs text-muted">{currency}</span>} />
+        </div>
         {error && <p className="mt-1 text-xs text-danger">{error}</p>}
       </td>
       <td className="tabular px-3 py-2 text-right align-top">{here > 0 ? money(here) : <span className="text-muted">{t('admin.sf_offer_addon_unsold')}</span>}</td>
