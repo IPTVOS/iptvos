@@ -327,14 +327,14 @@ func (n *dashNumbers) number(segs []dashSeg, fresh int64) {
 
 // runDASH reads a DASH source; first is the manifest when the TS reader
 // already fetched it.
-func (r *Reader) runDASH(ctx context.Context, spec Spec, stall func() time.Duration, sink func([]byte), batchN int, first *hlsFetched) error {
+func (r *Reader) runDASH(ctx context.Context, spec Spec, stall func() time.Duration, sink func([]byte), batchN int, first *hlsFetched, w *way) error {
 	var jar http.CookieJar
 	if first != nil {
 		jar = first.jar
 	} else {
 		jar, _ = cookiejar.New(nil)
 	}
-	s, done, err := r.newHLSSession(ctx, spec, stall, batchN, jar)
+	s, done, err := r.newHLSSession(ctx, spec, stall, batchN, jar, w)
 	if err != nil {
 		return err
 	}
@@ -588,7 +588,11 @@ func (d *dashState) sync(v *dashView, base *url.URL) (time.Duration, bool) {
 	s := d.s
 	ctx, cancel := context.WithTimeout(s.ctx, dashMaxSync)
 	defer cancel()
-	client := &http.Client{Transport: s.client.Transport, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	tr := s.client.Transport
+	if s.way != nil {
+		tr = s.way.Optional() // the stream goes on without the time
+	}
+	client := &http.Client{Transport: tr, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 3 || s.toWorker(req.URL) {
 			return http.ErrUseLastResponse
 		}

@@ -18,3 +18,27 @@ func TestSameSource(t *testing.T) {
 		t.Error("another address is the same source")
 	}
 }
+
+// A 24/7 channel's list that changed is the same source while it has the
+// same key: it is followed, not started anew. Without a key it is another.
+func TestSameSourceKeyedList(t *testing.T) {
+	list := func(key string, files ...string) source.Spec {
+		pl := &source.Playout{Key: key}
+		for _, f := range files {
+			pl.Files = append(pl.Files, source.PlayoutFile{VOD: f})
+		}
+		return source.Spec{URL: "playout:", Playout: pl}
+	}
+	if !SameSource(list("7", "a", "b"), list("7", "a", "c")) {
+		t.Error("a changed list under the same key is another source")
+	}
+	if SameSource(list("7", "a", "b"), list("8", "a", "b")) {
+		t.Error("another channel's list is the same source")
+	}
+	if SameSource(list("", "a", "b"), list("", "a", "c")) {
+		t.Error("a changed list without a key is the same source")
+	}
+	if SameSource(list("7", "a"), source.Spec{URL: "http://src.example/1.ts"}) {
+		t.Error("a list and an address are the same source")
+	}
+}

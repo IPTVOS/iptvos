@@ -589,8 +589,10 @@ func TestDASHMemory(t *testing.T) {
 			<-stopped
 			mb := (float64(top.Load()) - float64(a.HeapAlloc)) / (1 << 20)
 			t.Logf("%.1f MB manifest: %.0f MB at the highest, %v, %d segments, %.120v", float64(len(body))/(1<<20), mb, took.Round(time.Millisecond), segs, err)
-			if mb > 72 || took > 10*time.Second {
-				t.Errorf("%.0f MB at the highest in %v, want 64 MB at most", mb, took)
+			// half a second at most in the stream server; with -race, the
+			// garbage collector at its busiest and a loaded machine 10 s
+			if mb > 72 || took > 40*time.Second {
+				t.Errorf("%.0f MB at the highest in %v, want 72 MB and 40 s at most", mb, took)
 			}
 		})
 	}

@@ -217,6 +217,7 @@ type hlsSession struct {
 	r      *Reader
 	spec   Spec
 	client *http.Client
+	way    *way // the operator's proxies (nil: none)
 	ctx    context.Context
 	end    context.CancelCauseFunc // ends the session at once with an *Error
 	stall  func() time.Duration
@@ -351,14 +352,14 @@ type hlsOpened struct {
 
 // runHLS reads an HLS source; first is the playlist when the TS reader
 // already fetched it, from a session of the process before to go on with.
-func (r *Reader) runHLS(ctx context.Context, spec Spec, stall func() time.Duration, sink func([]byte), batchN int, first *hlsFetched, from *Handed) error {
+func (r *Reader) runHLS(ctx context.Context, spec Spec, stall func() time.Duration, sink func([]byte), batchN int, first *hlsFetched, w *way, from *Handed) error {
 	var jar http.CookieJar
 	if first != nil {
 		jar = first.jar
 	} else {
 		jar, _ = cookiejar.New(nil)
 	}
-	s, done, err := r.newHLSSession(ctx, spec, stall, batchN, jar)
+	s, done, err := r.newHLSSession(ctx, spec, stall, batchN, jar, w)
 	if err != nil {
 		from.Close()
 		return err
@@ -376,11 +377,15 @@ func (r *Reader) runHLS(ctx context.Context, spec Spec, stall func() time.Durati
 }
 
 // newHLSSession is a session with its client; done ends it, unless it goes
-// on in the background (gone).
-func (r *Reader) newHLSSession(parent context.Context, spec Spec, stall func() time.Duration, batchN int, jar http.CookieJar) (*hlsSession, func(), error) {
-	tr, err := r.hlsTransport(spec)
-	if err != nil {
-		return nil, nil, &Error{Kind: KindDead, Err: err}
+// on in the background (gone). w: the way through the operator's proxies
+// (nil: the source has none).
+func (r *Reader) newHLSSession(parent context.Context, spec Spec, stall func() time.Duration, batchN int, jar http.CookieJar, w *way) (*hlsSession, func(), error) {
+	var tr http.RoundTripper = w
+	if w == nil {
+		var err error
+		if tr, err = r.hlsTransport(spec); err != nil {
+			return nil, nil, &Error{Kind: KindDead, Err: err}
+		}
 	}
 	// the session's own connections: they are closed when it ends, and not
 	// up to 30 s later (a provider counts the ones that are open)
@@ -396,6 +401,15 @@ func (r *Reader) newHLSSession(parent context.Context, spec Spec, stall func() t
 		leave: make(chan struct{}), release: release}
 	s.busy.Store(time.Now().UnixNano())
 	s.client = &http.Client{Transport: tr, Jar: jar, CheckRedirect: s.checkRedirect}
+	if w != nil {
+		// the session's proxy carries all of it: playlists, segments, keys
+		// and renewed addresses. When the proxy fails the session ends at
+		// once, and its next start goes through another one.
+		s.way = w
+		w.keep.Store(true)
+		w.Remake()
+		w.OnFault = func(err error) { cancel(&Error{Kind: KindTransient, Err: err}) }
+	}
 	return s, func() {
 		if s.gone {
 			return

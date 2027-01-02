@@ -16,7 +16,7 @@ const routeArea: Record<string, Area | 'monitor' | 'self'> = {
   requests: 'support', reports: 'support', tickets: 'support',
   connections: 'connections',
   refusals: 'settings', // what the security rules refused (its API is the security prefix)
-  servers: 'servers', system: 'servers', incidents: 'servers',
+  servers: 'servers', system: 'servers', incidents: 'servers', reach: 'servers',
   recordings: 'servers', // planned recordings: the stream servers' API, like keeping a part of a recording
   accounts: 'accounts', team: 'accounts', resellers: 'accounts', 'reseller-reports': 'accounts',
   billing: 'billing', orders: 'billing', 'shop-settings': 'billing', 'shop-stats': 'billing', storefronts: 'storefronts',

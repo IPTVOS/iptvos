@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
 	"github.com/IPTVOS/iptvos/internal/engine/ts"
 	"github.com/IPTVOS/iptvos/internal/engine/tstest"
 )
@@ -367,4 +368,33 @@ func TestHLSHandoffCut(t *testing.T) {
 	if !slices.IsSorted(at) {
 		t.Fatalf("segments begin at %v", at)
 	}
+}
+
+// TestHandoffNotThroughProxies: the operator's proxies count their
+// connections in each process, so a source that goes out through one stays
+// with this process. What the process before handed over is closed.
+func TestHandoffNotThroughProxies(t *testing.T) {
+	srv := httptest.NewServer(tstest.Serve(&tstest.Gen{FPS: 25}, -1, 5*time.Millisecond))
+	t.Cleanup(srv.Close)
+	g := newRig(t, srv, "http")
+	var c gathered
+	stopped := make(chan struct{})
+	h := &Handoff{From: &Handed{State: HandedState{Kind: kindTS}, Stop: func() { close(stopped) }}}
+	ctx, cancel := context.WithCancel(WithHandoff(context.Background(), h))
+	defer cancel()
+	done := make(chan error, 1)
+	spec := Spec{URL: srv.URL + "/ch.ts", Route: &srcproxy.Route{Proxies: []int64{1}}}
+	go func() { done <- g.rd.Run(ctx, spec, longStall, c.sink) }()
+	waitFor(t, "data", func() bool { return c.len() > 20_000 })
+	<-stopped
+	if g.all[0].Open() != 1 {
+		t.Fatalf("%d connections through the proxy", g.all[0].Open())
+	}
+	if h.Ask() || h.Continued() {
+		t.Fatal("a connection through a proxy was offered or taken over")
+	}
+	n := c.len()
+	waitFor(t, "data after the question", func() bool { return c.len() > n+20_000 })
+	cancel()
+	<-done
 }

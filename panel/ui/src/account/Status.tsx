@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
-import { AlertTriangle, CalendarClock, CheckCircle2, CircleCheck, Clock, Info, LifeBuoy, LogIn, OctagonAlert, Rss, Wrench } from 'lucide-react';
+import { AlertTriangle, CalendarClock, CheckCircle2, CircleCheck, Clock, Info, LifeBuoy, LogIn, Megaphone, OctagonAlert, Rss, Wrench } from 'lucide-react';
 import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useBrand } from '../lib/brand';
@@ -57,6 +57,11 @@ export function StatusPage() {
     retry: false,
   });
   const s = q.data;
+  // the operator's notes for this visitor: for everybody, or for the network the visitor comes from
+  const notes = useQuery({
+    queryKey: ['public-status-notes', lang], refetchInterval: 60_000, retry: false,
+    queryFn: () => api<{ id: number; text: string; at: string }[]>('GET', `/api/status/notes?lang=${encodeURIComponent(lang)}`),
+  });
   const name = brand?.name || s?.server_name || 'IPTV';
   const overall: CompState = s?.overall ?? 'ok';
   const L = look[overall];
@@ -94,6 +99,19 @@ export function StatusPage() {
                 </p>
               </div>
             </div>
+
+            {(notes.data ?? []).map((n) => (
+              <Card key={n.id} className="border-l-4 border-l-primary">
+                <CardBody className="flex items-start gap-3">
+                  <Megaphone className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <h2 className="text-sm font-semibold text-text">{t('account.st_note')}</h2>
+                    <p className="text-sm break-words whitespace-pre-line text-text-2">{n.text}</p>
+                    <p className="text-xs text-muted">{fmtRelative(n.at, lang)}</p>
+                  </div>
+                </CardBody>
+              </Card>
+            ))}
 
             {s.maintenance.map((m) => <MaintenanceCard key={m.id} m={m} />)}
 

@@ -29,6 +29,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/ingest"
 	"github.com/IPTVOS/iptvos/internal/engine/logring"
 	"github.com/IPTVOS/iptvos/internal/engine/source"
+	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
 	"github.com/IPTVOS/iptvos/internal/engine/ts"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/internal/engine/vod"
@@ -176,6 +177,9 @@ type Agent struct {
 	ff        *ffsrc.Runner  // the sources FFmpeg reads (sources.go)
 	ingest    *ingest.Server // own encoders (ingest.go)
 	ingestCfg ingest.Config
+	// proxies: the operator's proxies of the sources and their state
+	proxies    *srcproxy.Pool
+	srcProxies []uplink.SourceProxy // Main's table as last applied (mu)
 	// transcodeSlow: the sessions of a channel this server converts too slowly
 	transcodeSlow counts
 	// profiles: Main's own transcoding profiles by name; tcs: the converters
@@ -270,6 +274,9 @@ func New(cfg Config, t channel.Timing, log *slog.Logger) *Agent {
 	a.ff = ffsrc.New(cfg.FFmpeg, log)
 	a.profileGap = profileGap
 	a.ff.Library = a.libraryFile
+	a.ff.Prepared = a.preparedFile
+	a.proxies = a.newSourceProxies(log) // the operator's proxies the sources go out through (sourceproxies.go)
+	a.rd.Proxies, a.ff.Proxies = a.proxies, a.proxies
 	a.ingest, a.ingestCfg = ingest.New(cfg.Ingest, log), cfg.Ingest
 	a.ingest.OnPublish = a.encoderArrived
 	a.chans.Store(newChanTable(cfg.Channels, nil))

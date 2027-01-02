@@ -329,7 +329,7 @@ func TestPlayoutBackOnScheduleAfterBrokenFile(t *testing.T) {
 			t.Fatal(err)
 		}
 		st, _ := os.Stat(real)
-		r.media[real] = mediaInfo{size: st.Size(), mod: st.ModTime(), video: "h264", audio: "aac", duration: 3 * time.Second}
+		r.media[real] = mediaInfo{size: st.Size(), mod: st.ModTime(), video: "h264", audio: []string{"aac"}, duration: 3 * time.Second}
 	}
 	pl := &source.Playout{Epoch: time.Now(), Files: []source.PlayoutFile{{Path: "a", DurationMS: 3000}, {Path: "b", DurationMS: 3000}, {Path: "c", DurationMS: 3000}}}
 	ctx, cancel := context.WithTimeout(context.Background(), 16*time.Second)

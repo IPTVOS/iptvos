@@ -343,6 +343,7 @@ export interface Category {
   stream_count: number;
   item_count: number; // library movies / series in it (by hand and, for automatic ones, by their rule)
   bouquet_count: number; // bouquets that contain it (deleting the category takes it out of them)
+  playout_count: number; // 24/7 channels that follow it
   is_adult: boolean;
   number_start: number | null; // first channel number in the apps (null: count on)
   /** movies / series: the TMDB language of its titles' metadata ('' = the library's) */
@@ -673,6 +674,8 @@ export interface Provider {
   enforce_limit: boolean;
   user_agent: string;
   has_proxy: boolean;
+  proxy_id: number | null; // the proxy its sources go out through, or
+  proxy_group_id: number | null; // the group of proxies
   enabled: boolean;
   notes: string;
   entry_count: number;
@@ -695,6 +698,34 @@ export interface Provider {
   auto_add_limit: number; // more than this at once wait for an answer
   auto_add_result: ProviderAutoResult | null; // the last run
 }
+/** One of the operator's source proxies (Streams › Providers › Proxies); its password is never sent. */
+export interface SourceProxy {
+  id: number;
+  name: string;
+  kind: 'http' | 'https' | 'socks5';
+  host: string;
+  port: number;
+  username: string;
+  has_password: boolean;
+  country: string; // the operator's note
+  enabled: boolean;
+  max_connections: number; // 0: no limit
+  checked_at: string | null; // the panel's own last check
+  check_ok: boolean | null;
+  check_ms: number;
+  check_error: string;
+  exit_ip: string;
+  exit_country: string;
+  on: SourceProxyOn[]; // what the panel (server_id 0) and each server see of it
+  open: number; // connections through it on all of them
+  used_by: { id: number; name: string }[]; // providers that use it alone
+  groups: number[];
+}
+export interface SourceProxyOn { server_id: number; server_name: string; open: number; aside: boolean; since?: string; why?: string; last_ok?: string; refused?: number }
+/** The answer of a proxy's check. */
+export interface ProxyCheck { ok: boolean; ms: number; why?: string; exit_ip?: string; exit_country?: string }
+export interface ProxyGroup { id: number; name: string; mode: 'ordered' | 'shared'; direct: boolean; proxies: number[]; used_by: { id: number; name: string }[] }
+export interface SourceProxyList { proxies: SourceProxy[]; groups: ProxyGroup[] }
 export interface ProviderAutoResult {
   at: string; channels: number; movies: number; episodes: number; waiting: number; similar?: number; names: string[];
   new_groups: { name: string; type: 'live' | 'vod'; count: number }[]; error: string;
@@ -1174,7 +1205,45 @@ export interface SourceTracks {
 // ---- 24/7 channels (playout) ----------------------------------------------------------
 
 export interface PlayoutFolder { root_id: number; prefix: string; recursive: boolean }
-export interface PlayoutItemInput { item_id?: number; episode_id?: number | null; file_id?: number; folder?: PlayoutFolder; at?: string; days?: number }
+export interface PlayoutItemInput { item_id?: number; episode_id?: number | null; file_id?: number; folder?: PlayoutFolder; set?: PlayoutSetInput; at?: string; days?: number }
+/** A part of a 24/7 channel's list that fills itself: a Watch Folder (or a directory in it), a whole series, a whole category. */
+export interface PlayoutSetInput {
+  kind: 'folder' | 'series' | 'category';
+  watch_folder?: number;
+  dir?: string;
+  recursive?: boolean;
+  item_id?: number;
+  season?: number;
+  category_id?: number;
+  sort: 'name' | 'random' | 'newest';
+}
+export interface PlayoutSet extends PlayoutSetInput { id: number; label: string; titles: number; left_out: number; adult_out: number; position: number; at: string; days: number }
+/** What a 24/7 channel's titles play as. format: '' titles in another format than the first are left out, 'auto' the format most have, or 'h264/aac'. */
+export interface PlayoutOptions { format: string; audio_lang: string; audio_lang2: string; shuffle: boolean }
+export interface PlayoutFormatChoice { format: string; titles: number; copies: number; copy_bytes: number; left_out: number }
+/** The formats and sound languages of a channel's titles and the prepared copies it needs. */
+export interface PlayoutMix {
+  format: string;
+  common: string;
+  choices: PlayoutFormatChoice[];
+  copies: number;
+  preparing: number;
+  failed: number;
+  no_room: number;
+  copy_bytes: number;
+  room: number; // what the server gives all prepared copies, and what they take there (0: not reported)
+  used: number;
+  now?: string; // the format it plays in while it waits for the copies
+  second: boolean;
+  second_missing: number;
+  languages: { lang: string; titles: number }[];
+  server: number;
+  can_copy: boolean;
+}
+export interface PlayoutSources {
+  folders: { id: number; label: string; kind: 'movie' | 'series'; titles: number; dirs: string[] }[];
+  categories: { id: number; name: string; type: 'vod' | 'series'; titles: number; is_adult: boolean }[];
+}
 
 export interface PlayoutEntry {
   position: number;
@@ -1182,6 +1251,7 @@ export interface PlayoutEntry {
   episode_id: number | null;
   kind: 'movie' | 'series' | 'file';
   folder?: PlayoutFolder | null; // a file of this folder (one programme in the editor)
+  set?: PlayoutSet | null; // a title of this set (one programme in the editor)
   at: string;   // fixed time of day, "20:15" ('': none)
   days: number; // its days of the week, bit 0 is Monday (0: every day)
   title: string;
@@ -1201,7 +1271,7 @@ export interface PlayoutEntry {
   size: number;
   node_name: string;
   media: MediaInfo | null;
-  check: { status: 'ok' | 'warn' | 'skip'; reasons: string[] };
+  check: { status: 'ok' | 'warn' | 'skip'; reasons: string[]; audio_index?: number; percent?: number; copy?: boolean };
 }
 
 export interface MediaInfo {
@@ -1229,11 +1299,17 @@ export interface PlayoutChannel {
   now: PlayoutSlot | null;
   next: PlayoutSlot | null;
   check: PlayoutCheck;
+  format: string;
+  audio_lang: string;
+  audio_lang2: string;
+  shuffle: boolean;
+  edits: number; // counts the saves: sent back, so that nobody saves over somebody else
+  mix?: PlayoutMix; // with one channel, not in the list
 }
 
 /** Which titles of a programme that is not saved yet would play: one entry per item. */
-export interface PlayoutPreview { items: { duration_ms: number; check: PlayoutEntry['check'] }[]; check: PlayoutCheck }
-export interface PlayoutDetail { channel: PlayoutChannel; items: PlayoutEntry[]; schedule: PlayoutSlot[] }
+export interface PlayoutPreview { items: { duration_ms: number; check: PlayoutEntry['check']; titles?: number; playing?: number; adult_out?: number }[]; check: PlayoutCheck; mix?: PlayoutMix }
+export interface PlayoutDetail { channel: PlayoutChannel; items: PlayoutEntry[]; schedule: PlayoutSlot[]; sets?: PlayoutSet[] }
 
 // ---- import lists ------------------------------------------------------------------------
 

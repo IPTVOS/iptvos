@@ -20,6 +20,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/netip"
@@ -35,6 +36,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/internal/engine/vod"
 	"github.com/IPTVOS/iptvos/internal/engine/vod/cache"
+	"github.com/IPTVOS/iptvos/internal/engine/vod/place"
 	"github.com/IPTVOS/iptvos/internal/engine/vod/variant"
 )
 
@@ -139,6 +141,31 @@ func (a *Agent) EnableVOD(cfg vod.Config) error {
 			if a.lb != nil {
 				a.lb.client.ReportSoon()
 			}
+		}
+	}
+	if c := n.Copies(); c != nil {
+		c.Changed = func() { // a channel waits for its title
+			if a.lb != nil {
+				a.lb.client.ReportSoon()
+			}
+		}
+		// room for twice the file (H.264 made of HEVC is larger) and the headroom
+		c.Room = func(size int64) error {
+			u, err := diskUsage(cfg.Library)
+			if err != nil {
+				return nil // not known here: the write says it
+			}
+			if need := int64(float64(u.Total)*place.Headroom) + size; int64(u.Free) < need {
+				return fmt.Errorf("%s: %d bytes free, %d needed", uplink.VODErrNoSpace, u.Free, need)
+			}
+			return nil
+		}
+		c.Limit = func() int64 {
+			u, err := diskUsage(cfg.Library)
+			if err != nil {
+				return 0
+			}
+			return int64(float64(u.Total) * place.CopiesShare)
 		}
 	}
 	a.vod = &vodState{node: n, clients: map[uint32]vodClientEntry{}}
@@ -636,7 +663,7 @@ func (a *Agent) vodReport(rep *uplink.Report) {
 	}
 	for _, r := range n.Unlisted(maxReady) {
 		rep.VODReady = append(rep.VODReady, uplink.VODReady{ID: r.ID, Kind: r.Kind, Name: r.Name, Size: r.Size, ETag: r.ETag,
-			Duration: r.Duration, NeedsVariant: r.NeedsVariant, HLS: r.HLS, Folder: r.Folder, FolderKey: r.FolderKey})
+			Duration: r.Duration, NeedsVariant: r.NeedsVariant, HLS: r.HLS, Folder: r.Folder, FolderKey: r.FolderKey, FolderDir: r.FolderDir})
 	}
 }
 

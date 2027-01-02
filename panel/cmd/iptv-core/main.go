@@ -272,7 +272,8 @@ func run() error {
 	go set.Run(ctx, 30*time.Second)
 
 	providers := provider.New(st, box, c, log)
-	play := playout.New(st, box, log) // 24/7 channels
+	play := playout.New(st, box, log)  // 24/7 channels
+	workers.Go("24/7 lists", play.Run) // their folders, series and categories follow what these have
 	logoLib := logos.New(st, cfg.DataDir, log)
 	workers.Go("logo index", logoLib.EnsureIndex) // first start: load the logo index from GitHub
 	guide := epg.New(st, log)
@@ -313,6 +314,13 @@ func run() error {
 	alerts := notify.New(st, box, bundle, log, mail, serverName, cfg.PublicURL)
 	workers.Go("notifications", alerts.Run)
 	providers.SetNotifier(alerts)
+	guide.SetGuideClient(providers.GuideClient) // a provider's guide goes out through its proxies too
+	// a provider's single proxy of before becomes an entry under Proxies (0334), once
+	if n, err := providers.AdoptLegacyProxies(ctx); err != nil {
+		base.Warn("the providers' proxies were not taken over", "err", err)
+	} else if n > 0 {
+		base.Info("the providers' proxies are entries now", "providers", n)
+	}
 	workers.Go("provider accounts", providers.RunAccounts) // provider lines: status, expiry, connections (player_api.php)
 	reqs.SetNotifier(alerts)
 	tz := func() *time.Location { return set.Get().Location() } // Settings › General
@@ -332,8 +340,10 @@ func run() error {
 	xc := xtream.New(cfg, bundle, log, authSvc, st, c, set, library.Catalog, play)
 	acc := account.New(xc, cfg, bundle, log, authSvc, st, c, set) // customer area and shop
 	acc.SetRequests(reqs)
+	acc.SetNetworks(func(ip string) (int64, string) { asn, _ := geo.ASN(ip); return int64(asn), geo.Country(ip) }) // whose notes on the status page a visitor sees
 	xc.SetNotifier(alerts)
 	xc.SetTitleSources(providers)
+	xc.SetSourceProxies(providers.Pool())
 	adm := admin.New(cfg, bundle, log, authSvc, st, c, sysMon, adminAuth, providers, set, logoLib, guide, library, box, reqs, play, cleanup)
 	adm.SetModuleContent(xc) // a paid module's app shows a line's content (modules.LineContent)
 	adm.SetNotifier(alerts)
@@ -394,6 +404,14 @@ func run() error {
 	workers.Go("xui sweep", adm.RunXUISweep)                 // uploaded XUI backups (lines' passwords) go after 24 hours
 	workers.Go("vod library", adm.RunVODLibrary)             // every VOD stream becomes a title of Movies or Series on its own
 	adm.SetGeo(geo)
+	// the check of a source proxy: its exit address is seen at the panel's own address
+	providers.SetProxyCheck(func() string {
+		if cfg.PublicURL != "" {
+			return cfg.PublicURL
+		}
+		return set.Get().PanelURL
+	}, geo.Country)
+	workers.Go("source proxy checks", providers.RunProxyChecks)
 	shopStats := analytics.New(pool, "shop", geo.Country) // the shop's visitors (first party, no cookies)
 	shopStats.Hosting = func(ip string) bool {            // visits from data-centre networks are kept apart
 		asn, org := geo.ASN(ip)
@@ -594,7 +612,13 @@ func run() error {
 		ASN:              geoASN(geo), // the reach watch's networks (#193)
 		GeoReady:         func() (bool, bool) { return geo.Ready(), geo.ASNReady() },
 		Events:           eventLog, // Streams › Events
-		Suspended:        func(owner int64) bool { return auth.SuspendedOwner != nil && auth.SuspendedOwner(owner) }}, cfg.PublicURL)
+		ReachAlerts: func() bool {
+			rules, err := adm.AlertRules(ctx)
+			return err == nil && rules.Reach.On
+		},
+		Suspended: func(owner int64) bool { return auth.SuspendedOwner != nil && auth.SuspendedOwner(owner) },
+		// the operator's source proxies: the same set and pool as the panel's own requests to a provider
+		SourceProxies: providers.ProxySet, OwnProxies: providers.Pool()}, cfg.PublicURL)
 	engineOff := "" // why its API answers 404: Servers says what is missing (#170)
 	if err != nil {
 		base.Warn("the stream engine is off", "err", err)
@@ -608,7 +632,7 @@ func run() error {
 		// tracks, start / stop / restart, start history, stream health,
 		// statistics and the lines' connection counts from the servers' reports
 		adm.SetStreamEngine(engine2)
-		// The alert thresholds (Streams › Events): all off until the operator switches one on.
+		// The alert thresholds (Streams › Events): off until the operator switches one on, but for the networks that do not arrive.
 		thresholds := &events.Watcher{Notify: alerts, Rules: func() (events.Rules, error) { return adm.AlertRules(ctx) },
 			Past: func(ctx context.Context) ([]store.OpsIncident, error) {
 				return st.OpsIncidentsWith(ctx, events.IncidentPrefix, events.PastSince(time.Now()))

@@ -43,10 +43,12 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/access"
 	"github.com/IPTVOS/iptvos/internal/engine/seed"
 	"github.com/IPTVOS/iptvos/internal/engine/source"
+	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/panel/internal/alert"
 	"github.com/IPTVOS/iptvos/panel/internal/mainmove"
 	"github.com/IPTVOS/iptvos/panel/internal/playscheme"
+	"github.com/IPTVOS/iptvos/panel/internal/proxyset"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
@@ -76,6 +78,12 @@ type Options struct {
 	// Suspended tells whether an owner's lines are suspended (their unpaid
 	// plan): they are revoked on the servers.
 	Suspended func(owner int64) bool
+	// SourceProxies reads the operator's source proxies and groups
+	// (sourceproxies.go); OwnProxies is the panel's own pool of them, which
+	// gets its part of their connection limits. Nil: a provider with a
+	// proxy entry is off.
+	SourceProxies func(ctx context.Context) (*proxyset.Set, error)
+	OwnProxies    *srcproxy.Pool
 
 	// Tick, CacheEvery and Ping shorten the engine's timing in tests:
 	// the main loop (1 s), the build of lines and channels (5 s), the pings (5 s).
@@ -191,6 +199,10 @@ type Options struct {
 	// no play address takes it). "": none.
 	PanelDomain string
 
+	// ReachAlerts: the alert threshold tells the reach watch's findings. Only
+	// then a drop of the same network is not told as well (reach.go). nil: no.
+	ReachAlerts func() bool
+
 	// Events takes what goes wrong with the channels and servers (Streams ›
 	// Events, events.go); nil: none is noted.
 	Events EventSink
@@ -225,10 +237,11 @@ type Engine struct {
 	lease     seed.Lease
 	leaseTTL  time.Duration
 
-	routeMu sync.Mutex            // one plan at a time; holds plans
-	plans   map[string]*chanPlan  // per channel ("c<id>")
-	playing map[int64]uint32      // per custom channel: the server noted as the one that plays its files
-	seen    map[uint32]serverSeen // since when each server is usable, or not (sources.go)
+	routeMu  sync.Mutex            // one plan at a time; holds plans
+	plans    map[string]*chanPlan  // per channel ("c<id>")
+	playing  map[int64]uint32      // per custom channel: the server noted as the one that plays its files
+	playouts *playoutCache         // the custom channels' lists (sources.go; under build)
+	seen     map[uint32]serverSeen // since when each server is usable, or not (sources.go)
 
 	mu          sync.Mutex
 	servers     map[uint32]Server
@@ -339,18 +352,28 @@ type Engine struct {
 	mainTLS   mainTLS                         // Main's names with HTTPS and Caddy's certificates (maindomains.go)
 	mainHosts atomic.Pointer[map[string]bool] // Main's play domains: serve the panels (MainHost)
 
-	upd   updState   // the load balancers' own updates (agentupdate.go)
-	ports portProbes // their play ports from outside (serverissues.go)
-	ipc   ipCerts    // certificates for IP-only load balancers (ipcert.go)
-	reach reachState // viewers and starts by country and network (reach.go, #193)
+	upd       updState   // the load balancers' own updates (agentupdate.go)
+	ports     portProbes // their play ports from outside (serverissues.go)
+	ipc       ipCerts    // certificates for IP-only load balancers (ipcert.go)
+	reach     reachState // viewers and starts by country and network (reach.go, #193)
+	reachAsks reachAsks  // the servers asked to look at play addresses (reachdiag.go); its own lock
 
 	groupCursors map[groupKey]*seed.Cursor // the cursors where the servers' rules apply (prefer.go); mu
+
+	// the operator's source proxies (sourceproxies.go; mu)
+	srcSet    *proxyset.Set             // as of the last build (nil: no provider uses one)
+	srcVia    map[string][]int64        // channel → the proxies of its sources
+	srcTitles map[uint32]map[int64]bool // server → the proxies of the titles it asked for
+	srcNeed   map[uint32]map[int64]bool // server → the proxies it needs (nil: to be worked out)
+	srcOwn    map[int64]int             // the panel's own part of the limits
+	srcTick   sync.Mutex                // one sourceProxyTick at a time (before mu)
 
 	started  time.Time        // when this engine was made (events.go: a server that never connected since)
 	eventSrv map[uint32]bool  // the servers events were said of (events.go); mu
 	qual     viewQuality      // how well the viewers keep up (viewquality.go); mu
 	qualSum  qualSummaryCache // the viewers' quality summed up, for a few seconds
 	logAsk   logAsks          // questions for the servers' logs that wait for their answer (logs.go); its own lock
+
 	// the lines' rules (linerule.go)
 	lost      map[homeAt]lostNote                               // homes that lost a connection to a rule, and take none back
 	limitWhy  map[lineAt]limitNote                              // why a rule refused an address
@@ -376,6 +399,8 @@ type lbLive struct {
 	pushHash        [32]byte                   // the pushes last sent (push.go)
 	provHash        [32]byte                   // the provider shares last sent (providers.go)
 	proxyHash       [32]byte                   // its part in the proxy servers last sent (proxies.go)
+	srcProxyHash    [32]byte                   // the source proxies last sent (sourceproxies.go)
+	srcCaps         map[int64]srcCap           // its part of their connection limits
 	picHash         [32]byte                   // the live pictures it was last asked for (pictures.go; zero: none)
 	carry           map[string]bool            // the channels it carries (its list and routes were sent)
 	routes          map[string]uplink.Route    // the routes last sent, by channel
@@ -403,6 +428,7 @@ type issued struct {
 	ip     netip.Addr
 	at     time.Time
 	probe  bool // for a request that only asked (HEAD): its play may never come
+	asked  bool // it sends nobody anywhere (notSent)
 	// archive: for the channel's recording (catch-up)
 	archive bool
 	agent   string // the player that asked (takePlace)
@@ -458,9 +484,10 @@ func New(o Options) (*Engine, error) {
 		e.lease = &seed.MemLease{TTL: e.leaseTTL}
 	}
 	e.bridge = int(uplink.DefaultBridge / time.Minute)
-	e.hub = &uplink.Hub{CA: keys.CA, Registry: registry{e}, OnReport: e.onReport, Ping: o.Ping, OnConnect: e.onConnect, OnSlot: e.onSlot, OnVODSource: e.onVODSource,
-		Hello: e.hello, OnPicture: e.onPicture, OnLogs: e.onLogs}
+	e.hub = &uplink.Hub{CA: keys.CA, Registry: registry{e}, OnReport: e.onReport, Ping: o.Ping, OnConnect: e.onConnect, OnSlot: e.onSlot, OnSourceProxy: e.onSourceProxy, OnVODSource: e.onVODSource,
+		Hello: e.hello, OnPicture: e.onPicture, OnReachCheck: e.onReachCheck, OnLogs: e.onLogs}
 	e.enroll = &uplink.Enroller{CA: keys.CA, TokenKey: keys.Token.Public().(ed25519.PublicKey), Store: e.storeEnrollment}
+	e.shareOwnProxies()
 	return e, nil
 }
 
@@ -549,6 +576,7 @@ func (e *Engine) Start(ctx context.Context) error {
 	go e.portLoop(ctx)
 	go e.addrLoop(ctx)
 	go e.caddyLoop(ctx)
+	go e.reachLoop(ctx)
 	e.log.Info("control port listening", "addr", ln.Addr().String(), "url", e.mainURL)
 	return nil
 }
@@ -779,7 +807,7 @@ func (e *Engine) tick(ctx context.Context) {
 		if !l.connected {
 			l.connected, fresh, l.upSince = true, true, now
 			// send everything again
-			l.chanHash, l.routeHash, l.provHash, l.proxyHash, l.picHash, l.pushHash = [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}
+			l.chanHash, l.routeHash, l.provHash, l.proxyHash, l.picHash, l.pushHash, l.srcProxyHash = [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}
 			if !l.lostAt.IsZero() { // back after an outage: its sessions and shares may be over the limits
 				e.reconcileSoon(now)
 			}
@@ -807,7 +835,7 @@ func (e *Engine) tick(ctx context.Context) {
 		}
 	}
 	e.sendPolicy()
-	e.route(ctx)
+	e.route(ctx) // with the source proxies, ahead of the channels (sourceproxies.go)
 	e.proxyTick()
 	e.providerTick(now)
 	e.pictureTick(now)
@@ -822,12 +850,9 @@ func (e *Engine) tick(ctx context.Context) {
 	}
 	e.mu.Lock()
 	e.statSample(now)
-	reach := e.reachSample(now)   // viewers and starts by country and network (reach.go, #193)
 	loadRows := e.loadSample(now) // the server page's charts (serverload.go)
 	e.eventsTick(now)
 	e.mu.Unlock()
-	e.reachRecord(reach) // their GeoIP lookups, outside e.mu
-	e.reachCheck(ctx, now)
 	e.saveLoad(ctx, loadRows, now)
 	e.flushStarts(ctx)
 	e.persist(ctx)
@@ -900,7 +925,7 @@ func (e *Engine) onConnect(id uint32) {
 		l.noteDrop(now)
 	}
 	l.connected, l.upSince = true, now
-	l.chanHash, l.routeHash, l.provHash, l.proxyHash, l.picHash, l.pushHash = [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}
+	l.chanHash, l.routeHash, l.provHash, l.proxyHash, l.picHash, l.pushHash, l.srcProxyHash = [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}
 	e.dirty = true
 	e.mu.Unlock()
 	e.vodConnected(id)
@@ -926,7 +951,7 @@ func (e *Engine) reconcileSoon(now time.Time) {
 
 // onReport takes a server's report (the hub's handler goroutine).
 func (e *Engine) onReport(rep uplink.Report) {
-	if len(rep.Sessions) > 50000 || len(rep.Relays) > 32768 || len(rep.Slots) > 32768 || len(rep.VODReady) > 32768 || len(rep.VODMedia) > 32768 || len(rep.Overshares) > 256 || len(rep.Providers) > 32768 || len(rep.AgentVersion) > 128 {
+	if len(rep.Sessions) > 50000 || len(rep.Relays) > 32768 || len(rep.Slots) > 32768 || len(rep.VODReady) > 32768 || len(rep.VODMedia) > 32768 || len(rep.Overshares) > 256 || len(rep.Providers) > 32768 || (rep.SourceProxies != nil && len(rep.SourceProxies.States) > 32768) || len(rep.AgentVersion) > 128 {
 		return
 	}
 	for _, r := range rep.Relays {
@@ -1007,7 +1032,8 @@ func (e *Engine) onReport(rep uplink.Report) {
 	rep.Viewers = reportViewers(rep)
 	l.rep, l.repAt = rep, now
 	l.clock.seen(rep.At, now)
-	e.reachSeen(rep.LB, rep.Sessions, now) // sessions that started lately (reach.go, #193)
+	behind, _ := l.clock.behind()
+	e.reachSeen(rep.LB, rep, behind, now) // the viewers that came (reach.go, #193)
 	e.slotReport(rep.LB, rep, now)
 	e.hopReport(rep.LB, rep.Relays)
 	e.trackReport(rep.LB, l, rep, now)
@@ -1109,10 +1135,11 @@ func (e *Engine) Build(ctx context.Context) error {
 	if err := e.readIngest(ctx, chans); err != nil {
 		return err
 	}
-	playouts, err := e.d.playoutLists(ctx)
+	playouts, copies, err := e.playoutLists(ctx, time.Now())
 	if err != nil {
 		return err
 	}
+	e.playoutWants(ctx, copies, time.Now())
 	provMax, err := e.d.providerLimits(ctx)
 	if err != nil {
 		return err
@@ -1141,6 +1168,10 @@ func (e *Engine) Build(ctx context.Context) error {
 		}
 		p.Proxy = raw
 		provs[id] = p
+	}
+	srcSet, err := e.routeProviders(ctx, provs) // a proxy entry or a group (sourceproxies.go)
+	if err != nil {
+		return err
 	}
 	pools, err := e.d.providerPools(ctx, unseal)
 	if err != nil {
@@ -1261,6 +1292,7 @@ func (e *Engine) Build(ctx context.Context) error {
 	}
 	e.pushes, e.pushTo = pushes, pushTo
 	e.chans, e.chanInfo, e.confs, e.provMax, e.chanSrc, e.chanRows, e.chanFirst, e.provOff = list, info, confs, provMax, chanSrc, chanRows, chanFirst, provOff
+	e.srcSet, e.srcVia, e.srcNeed = srcSet, viaChannels(list), nil
 	e.stoppedRec = stoppedRec
 	e.tcProfiles, e.tcLimits = tcProfiles, tcLimits
 	denied := e.deniedSessions(now, byLine, &chanAccess{live: live, stopped: stoppedRec, adult: adult, bq: bq, sets: map[int]map[int64]bool{}})
@@ -1688,10 +1720,13 @@ func (e *Engine) playURL(ctx context.Context, lineID int64, maxConn int, ip stri
 	}
 	base, ok := e.playBase(ctx, lb, e.viewerOf(lineID, netip.MustParseAddr(ip).Unmap(), hls), now)
 	if !ok {
+		e.notSent()
 		return "", false, ErrNoServer
 	}
 	if !playscheme.IsProbe(ctx) {
 		e.takePlace(lineID, free, netip.MustParseAddr(ip).Unmap(), ch, playscheme.Agent(ctx), now)
+	} else {
+		e.notSent()
 	}
 	return base + "/live/" + strconv.FormatInt(ch, 10) + ext + "?t=" + url.QueryEscape(tok), false, nil
 }
@@ -1824,6 +1859,11 @@ func (e *Engine) sign(ln uint64, ch int64, lb uint32, addr netip.Addr, now time.
 	e.tokens = append(e.tokens, issued{nonce: binary.BigEndian.Uint64(nb[:]), line: ln, ch: uint64(ch), lb: lb, ip: addr, at: now, archive: arch})
 	return tok
 }
+
+// notSent: the token just issued sends nobody anywhere: the request only
+// asked, or there was no address for it (e.mu held). The arrivals leave it
+// out (reach.go).
+func (e *Engine) notSent() { e.tokens[len(e.tokens)-1].asked = true }
 
 // screen is a use of a line's connection: a session, and for a movie or an
 // episode the sessions of the title from one address (some players open a
