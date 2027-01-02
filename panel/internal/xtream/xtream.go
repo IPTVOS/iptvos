@@ -761,6 +761,10 @@ func (h *Handler) playerAPI(w http.ResponseWriter, r *http.Request) {
 	case "get_play_tracks": // web player: languages of a library movie or episode
 		id, _ := strconv.ParseInt(r.Form.Get("stream_id"), 10, 64)
 		httpx.JSON(w, http.StatusOK, h.playTracks(ctx, u, id))
+	case "get_subtitle": // web player: a subtitle added to a title that plays without HLS of ours
+		id, _ := strconv.ParseInt(r.Form.Get("stream_id"), 10, 64)
+		sub, _ := strconv.ParseInt(r.Form.Get("sub"), 10, 64)
+		h.subtitle(w, r, u, id, sub)
 	case "get_short_epg", "get_simple_data_table":
 		h.shortEPG(w, r, u, action)
 	default:

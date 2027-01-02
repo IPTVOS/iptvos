@@ -477,6 +477,9 @@ encoding is converted by the language in its name. Files over 2 MB, ones without
 readable times and more than 32 per movie are left out; the movie is imported
 all the same.
 
+Subtitles can also be added to a title **after** its import, by upload or from
+OpenSubtitles: section 5.2, "Subtitles".
+
 ### 4.7 Watch Folders
 
 A **Watch Folder** is a directory on a stream server that the server looks
@@ -750,6 +753,50 @@ file** (section 4.6, "Faulty files").
 **Plays from** names the servers. **Servers…** changes them for all links of the
 title: tick the servers, or none for Main (section 4.2).
 
+**Subtitles** lists the subtitles of a movie; for a series, the button with the
+subtitle symbol next to an episode opens the same list for that episode. A
+subtitle that came with the file (in it, or as a file beside it at the import)
+shows **From the file** and cannot be changed here. The ones you add show
+**Uploaded** or **OpenSubtitles**. Per language a title has at most one added
+subtitle with the whole text and one **Forced** (only the foreign-language
+parts); a new one of the same kind replaces it. A movie or an episode takes at
+most 32 added subtitles; beyond that the panel says "This title already has 32
+added subtitles, the most a title can have. Delete one first."
+
+- **Upload**: a `.srt` or `.vtt` file of at most 1 MB, with its **Language**;
+  tick **Only the foreign-language parts (forced)** or **For the hearing
+  impaired** where that is what it is. The panel reads UTF-8, UTF-16 and the
+  older character set of the language, keeps bold, italic and underlined and
+  removes every other markup. Archives, HTML pages and files without readable
+  times are refused with the reason.
+- **Search subtitles**: needs the OpenSubtitles account (chapter
+  [Settings](./settings.md), section 4) and a title with a TMDB or IMDb number.
+  Choose the **Language**; the list shows each file's release name, its
+  downloads and the marks **Trusted uploader**, **Hearing
+  impaired**, **Forced** and **Machine-translated** (those only with **Machine
+  translations too**). Searching costs nothing; **Take** uses one download of
+  your account. The window says how many are left. If the panel says
+  "OpenSubtitles counted the download, but the file did not arrive", try again
+  a few minutes later: the panel first reads the same link again, which costs
+  no download.
+- In a subtitle's menu: **Replace with a file**, **Search another** and
+  **Delete**.
+- For a series the card has **Get missing subtitles**: choose the **Season**,
+  and every episode of it that has no subtitle in one of the wanted languages
+  gets one, one after the other, as far as the account's downloads go. What
+  could not be found yet is asked about again later.
+
+How an added subtitle reaches the viewers:
+
+| The title plays from | What happens |
+|---|---|
+| a file on your stream servers | The file gets the subtitle within about a minute, on its server and then on every server that holds a copy; the film is not converted again. It stays when you **Replace file** and goes when you delete it. The card says which players see it: "Apps show added subtitles when they play the HLS address (.m3u8); the plain file address (.mp4) carries none." If the file has a subtitle of its own in the same language, the added one is listed after it with a number ("eng 2"); a player that picks by language takes the file's own, the viewer can choose the other. |
+| a link of a provider | "This title plays from a link, not from a file on your stream servers. Added subtitles show in the web player only; apps and other players get the link as it is, without them." The web player shows them also when it runs on another address than the panel. The panel fetches nothing for such titles by itself. |
+
+If the card says **Update this stream server**, that server runs an older
+version; update it (chapter [Servers](./servers.md)) and the subtitles follow.
+Titles of adult libraries get no subtitles here.
+
 **In the apps** shows the categories and bouquets. Under **Category in the apps**
 you place the title in a category by hand; **Automatic (genre)** follows the
 library's setting. A later import leaves a category you set as it is.
@@ -1008,6 +1055,9 @@ category setting) or **manual**. The page changes nothing.
 | Role | Library |
 |---|---|
 | **Owner**, **Admin** | everything |
+| **Staff** | by the **Movies & series** right: read, or change too; that includes checking and deleting a title's file and adding or deleting its subtitles. Importing and replacing files takes the **Servers** right. **Requests** depend on the **Requests & reports** right. |
+| **Viewer** | sees everything, changes nothing. |
+
 | **Staff** | by the **Movies & series** right: read, or change too; that includes checking and deleting a title's file. Importing and replacing files takes the **Servers** right. The **Watch Folders** card (section 4.7) goes by **Movies & series** alone. **Requests** depend on the **Requests & reports** right. |
 | **Viewer** | sees everything, changes nothing. The **Watch Folders** card is not shown: it names directories on your servers. |
 | **Reseller** | only **Requests**: make and see their own requests (chapter [The reseller panel](./reseller-panel.md)) |
