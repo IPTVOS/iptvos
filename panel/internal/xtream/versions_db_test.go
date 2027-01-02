@@ -677,3 +677,34 @@ func (r *workRig) fresh() {
 	r.h.vod.Invalidate()
 	r.h.vod.ForgetWorks()
 }
+
+// The panel's player preview lists as the line does and names the languages
+// a title's page offers.
+func TestPreviewVersions(t *testing.T) {
+	r := newWorkRig(t)
+	preview := func(l PreviewListing) map[int64][]string {
+		t.Helper()
+		cats, err := LibraryPreview(r.ctx, r.st, r.h.vod, []int{r.all}, false, "movie", l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[int64][]string{}
+		for _, c := range cats {
+			for _, s := range c.Samples {
+				out[s.ItemID] = s.Languages
+			}
+		}
+		return out
+	}
+	one := preview(PreviewListing{PerWork: true, Languages: []string{"", "en-US"}})
+	if len(one) != 2 || !slices.Equal(one[r.en], []string{"en", "de", "fr"}) || one[r.alone] != nil {
+		t.Errorf("one per title, English: %v", one)
+	}
+	if one = preview(PreviewListing{PerWork: true}); len(one) != 2 || !slices.Equal(one[r.de], []string{"de", "en", "fr"}) {
+		t.Errorf("one per title, no language: %v, want the main version %d", one, r.de)
+	}
+	each := preview(PreviewListing{})
+	if len(each) != 4 || !slices.Equal(each[r.fr], []string{"fr", "de", "en"}) || !slices.Equal(each[r.de], []string{"de", "en", "fr"}) || each[r.alone] != nil {
+		t.Errorf("each language: %v", each)
+	}
+}

@@ -271,6 +271,9 @@ func (h *Handler) vodPreview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	hideAdult := q.Get("adult") == "hide"
+	// how the previewed line lists a title in several languages: its own way and language, else the panel's and its bouquets'
+	listing := xtream.PreviewListing{PerWork: h.set.Get().VODListing == "work"}
+	line := false
 	if uid, err := strconv.ParseInt(q.Get("user_id"), 10, 64); err == nil && uid > 0 { // a line: its bouquets and adult mode
 		u, err := h.st.UserByID(r.Context(), uid)
 		if err != nil {
@@ -284,11 +287,37 @@ func (h *Handler) vodPreview(w http.ResponseWriter, r *http.Request) {
 		}
 		bq = all[uid]
 		hideAdult = u.AdultMode == "hide"
+		line = true
+		if u.VODListing != "" {
+			listing.PerWork = u.VODListing == "work"
+		}
+		own, err := h.st.LineVODLanguages(r.Context(), uid)
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		listing.Languages = append([]string{u.VODLanguage}, own...)
 	}
-	cats, err := xtream.LibraryPreview(r.Context(), h.st, h.vod.Catalog, bq, hideAdult, kind)
+	if !line && len(bq) > 0 {
+		all, err := h.st.ListBouquets(r.Context())
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		for _, b := range all { // in the panel's bouquet order, as for a line
+			if slices.Contains(bq, b.ID) && b.VODLanguage != "" {
+				listing.Languages = append(listing.Languages, b.VODLanguage)
+			}
+		}
+	}
+	cats, err := xtream.LibraryPreview(r.Context(), h.st, h.vod.Catalog, bq, hideAdult, kind, listing)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"categories": cats})
+	mode := "each"
+	if listing.PerWork {
+		mode = "work"
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"categories": cats, "listing": mode})
 }

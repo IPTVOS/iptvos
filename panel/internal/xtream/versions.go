@@ -231,23 +231,29 @@ func (p *versionPref) byLanguage(vs []version, primary int64, langs []string, be
 	return best
 }
 
+// visibleVersions: the titles each view shows, and for every work among
+// them its versions (a work with one visible title has one).
+func visibleVersions(views []libraryView, works *store.WorkIndex) (visible [][]store.VODItem, by map[int64][]version) {
+	visible, by = make([][]store.VODItem, len(views)), map[int64][]version{}
+	for i, v := range views {
+		visible[i] = v.items()
+		for j := range visible[i] {
+			it := &visible[i][j]
+			if t, ok := works.Title[it.ID]; ok { // the catalog of a library does not say (store.WorkIndex)
+				by[t.Work] = append(by[t.Work], version{it, v.versionLangs(it.ID, t.Language, t.Audio)})
+			}
+		}
+	}
+	return visible, by
+}
+
 // onePerWork leaves one version of every work in the views of a line: its
 // default one. The views keep every other title as it is.
 func onePerWork(views []libraryView, p *versionPref) {
 	if len(p.works.Primary) == 0 {
 		return
 	}
-	visible := make([][]store.VODItem, len(views))
-	by := map[int64][]version{}
-	for i, v := range views {
-		visible[i] = v.items()
-		for j := range visible[i] {
-			it := &visible[i][j]
-			if t, ok := p.works.Title[it.ID]; ok { // the catalog of a library does not say (store.WorkIndex)
-				by[t.Work] = append(by[t.Work], version{it, v.versionLangs(it.ID, t.Language, t.Audio)})
-			}
-		}
-	}
+	visible, by := visibleVersions(views, p.works)
 	skip, others := map[int64]bool{}, map[int64][]int64{}
 	for work, vs := range by {
 		if len(vs) < 2 {
