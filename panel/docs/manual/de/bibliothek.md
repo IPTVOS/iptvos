@@ -299,7 +299,19 @@ freien Platz jedes Heimservers. Hinweise erscheinen, wenn etwas fehlt, z. B.:
    `Muster Serie S01E02.mkv`. `Muster Serie E02.mkv` ist Staffel 1. Eine Datei
    mit zwei Folgen (`Muster Serie S01E01E02.mkv`) spielt bei beiden. Mit
    `{tmdb-12345}` im Namen nimmt das Panel genau diesen Titel aus TMDB, bei
-   Filmen und Serien.
+   Filmen und Serien. `{imdb-tt1234567}` und `{tvdb-12345}` wirken genauso: Das
+   Panel fragt TMDB, welcher Titel diese IMDb- oder TVDB-Nummer hat, und sucht
+   nur dann nach dem Namen, wenn TMDB keinen kennt. Bei IMDb oder TVDB selbst
+   wird nichts abgefragt.
+   Eine Serie, deren Dateien über alle Staffeln durchnummeriert sind
+   (`Muster Serie E137.mkv` oder `Muster Serie S01E137.mkv`), wird als Staffel 1
+   mit diesen Nummern gespeichert. Führt TMDB die Serie in mehreren Staffeln
+   und ist eine Nummer höher, als seine Staffel 1 reicht, bekommt jede Folge
+   die Details der Folge, die TMDB an dieser Stelle hat: nach der absoluten
+   Reihenfolge der Serie, wo TMDB eine hat, sonst nach seinen Staffeln in der
+   Reihenfolge der Ausstrahlung, ohne Specials. Die Folgen behalten in den Apps
+   ihre Nummern. Eine Serie, die du selbst in Staffeln führst, wird nicht
+   angefasst.
 3. **Heimserver**: **Automatisch** (der Server mit VOD-Bibliothek und dem
    meisten freien Platz) oder ein bestimmter Server.
 4. **Quelle**:

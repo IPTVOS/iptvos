@@ -950,6 +950,21 @@ func (s *Store) ItemSeasons(ctx context.Context, itemID int64) ([]int, error) {
 	return out, rows.Err()
 }
 
+// ItemEpisodeNumbers are the episode numbers a series has in each season.
+func (s *Store) ItemEpisodeNumbers(ctx context.Context, itemID int64) (map[int][]int, error) {
+	rows, err := s.pool.Query(ctx, `SELECT season, episode FROM vod_episodes WHERE item_id = $1 ORDER BY season, episode`, itemID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int][]int{}
+	var season, episode int
+	_, err = pgx.ForEachRow(rows, []any{&season, &episode}, func() error {
+		out[season] = append(out[season], episode)
+		return nil
+	})
+	return out, err
+}
+
 // SeasonsWithFiles lists the season numbers of these series that have
 // something to play, in order.
 func (s *Store) SeasonsWithFiles(ctx context.Context, itemIDs []int64) (map[int64][]int, error) {

@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -282,8 +283,8 @@ func (s *Service) fill(ctx context.Context, c *tmdb.Client, it store.PendingItem
 	if id == 0 && it.IMDB != "" {
 		id, err = c.Find(ctx, it.IMDB, "imdb_id", tv)
 	}
-	if id == 0 && tv && it.TVDB > 0 {
-		id, err = c.Find(ctx, fmt.Sprint(it.TVDB), "tvdb_id", true)
+	if id == 0 && it.TVDB > 0 { // a film's TVDB id as well: TMDB knows those of many
+		id, err = c.Find(ctx, fmt.Sprint(it.TVDB), "tvdb_id", tv)
 	}
 	if id == 0 {
 		var res []tmdb.SearchResult
@@ -329,11 +330,19 @@ func (s *Service) fill(ctx context.Context, c *tmdb.Client, it store.PendingItem
 		return err
 	}
 	if tv {
-		seasons, err := s.st.ItemSeasons(ctx, it.ID)
+		numbers, err := s.st.ItemEpisodeNumbers(ctx, it.ID)
 		if err != nil {
 			return s.again(ctx, it.ID, err)
 		}
+		seasons := slices.Sorted(maps.Keys(numbers))
 		var missed error // a season that did not come: the series is tried again
+		if through, ok := numberedThrough(numbers, d.SeasonEpisodes); ok {
+			// files numbered 1, 2, 3 … over all seasons: each gets the episode TMDB has at that place
+			if err := s.fillThrough(ctx, c, it, d, through, numbers[through]); err != nil {
+				missed = err
+			}
+			seasons = slices.DeleteFunc(seasons, func(n int) bool { return n == through })
+		}
 		for _, n := range seasons {
 			eps, err := c.Season(ctx, d.ID, n, it.Language)
 			if err != nil {

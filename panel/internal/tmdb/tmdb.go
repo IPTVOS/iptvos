@@ -280,8 +280,10 @@ type Details struct {
 	Director      string
 	Trailer       string
 	Seasons       []int
-	Adult         bool   // TMDB flags it as adult
-	Status        string // series: Returning Series, Ended, Canceled …; movies: Released, Post Production …
+	// SeasonEpisodes: how many episodes TMDB has in each season (a series)
+	SeasonEpisodes map[int]int
+	Adult          bool   // TMDB flags it as adult
+	Status         string // series: Returning Series, Ended, Canceled …; movies: Released, Post Production …
 	// Certifications: the age rating per country (ISO code → "16", "PG-13"),
 	// the countries that have one (certification.go).
 	Certifications map[string]string
@@ -332,7 +334,8 @@ type detailsJSON struct {
 		TVDB int    `json:"tvdb_id"`
 	} `json:"external_ids"`
 	Seasons []struct {
-		Number int `json:"season_number"`
+		Number       int `json:"season_number"`
+		EpisodeCount int `json:"episode_count"`
 	} `json:"seasons"`
 	ReleaseDates struct { // movies
 		Results []struct {
@@ -440,6 +443,10 @@ func (c *Client) Details(ctx context.Context, id int, tv bool, lang string) (*De
 		}
 	}
 	for _, s := range d.Seasons {
+		if out.SeasonEpisodes == nil {
+			out.SeasonEpisodes = map[int]int{}
+		}
+		out.SeasonEpisodes[s.Number] = s.EpisodeCount
 		out.Seasons = append(out.Seasons, s.Number)
 	}
 	return out, nil
