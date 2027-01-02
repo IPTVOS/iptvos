@@ -9,7 +9,7 @@ import (
 func TestScrub(t *testing.T) {
 	secrets := []string{"hunter2pw", "s3cr3tTok", "alice", "bobpass", "AKIAabcdefghijklmnopqrstuvwxyz0123456789", "jane@example.org", "00:1A:79:AB:CD:EF", "MIIEvQIBADANBg"}
 	lines := []string{
-		`open source: Get "http://alice:hunter2pw@provider.example:8080/live/alice/bobpass/12.ts?token=s3cr3tTok": EOF`,
+		`source failed: Get "http://alice:hunter2pw@provider.example:8080/live/alice/bobpass/12.ts?token=s3cr3tTok": EOF`,
 		`viewer refused path=/live/alice/bobpass/55.m3u8 reason=expired`,
 		`request /alice/bobpass/77.ts from 203.0.113.9`,
 		`password=hunter2pw user=alice token: s3cr3tTok`,
