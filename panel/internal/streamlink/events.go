@@ -292,6 +292,13 @@ func (e *Engine) AlertFacts(watched []int64) events.Facts {
 	now := time.Now()
 	f := events.Facts{Now: now, Plays: make(map[int64]bool, len(watched))}
 	e.mu.Lock()
+	names := make(map[uint32]string, len(e.servers))
+	for id, s := range e.servers {
+		names[id] = s.Name
+	}
+	e.mu.Unlock()
+	e.reachFacts(&f, names)
+	e.mu.Lock()
 	defer e.mu.Unlock()
 	type downAt struct {
 		since time.Time

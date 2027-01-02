@@ -346,7 +346,11 @@ func (h *Handler) runTool(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ctx := r.Context()
-	at := time.Now()
+	at, err := h.st.Clock(ctx)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	if lineTool(key) != "" {
 		if !mayDeleteLines(r) {
 			httpx.Error(w, r, h.b, http.StatusForbidden, "error.insufficient_role")
@@ -536,7 +540,11 @@ func (h *Handler) previewTool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	at := time.Now()
+	at, err := h.st.Clock(ctx) // the lines' dates are the database's too
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	ids, n, err := h.toolTargets(ctx, key, days, at)
 	if err != nil {
 		h.fail(w, r, err)

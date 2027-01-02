@@ -1421,3 +1421,11 @@ func (s *Store) LinesDue(ctx context.Context, d time.Duration, paused func(owner
 	}
 	return n, rows.Err()
 }
+
+// Clock is the database's time, by which rows are dated. A list "as of now"
+// takes it, so that no row is newer than the list only because the clocks of
+// the panel and the database differ.
+func (s *Store) Clock(ctx context.Context) (t time.Time, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&t)
+	return t, err
+}

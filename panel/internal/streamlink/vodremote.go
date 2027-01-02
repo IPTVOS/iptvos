@@ -188,6 +188,10 @@ func (e *Engine) onVODSource(ctx context.Context, lb uint32, req uplink.VODSourc
 		e.log.Warn("remote title without a source", "title", num, "err", err)
 		return none, uplink.ErrNoTitle
 	}
+	if !e.titleRoute(lb, &src) { // never past its provider's proxies
+		e.log.Warn("a title's proxies cannot be used by a server that knows none", "title", num, "server", lb)
+		return none, uplink.ErrNoTitle
+	}
 	line, ip := e.viewerOfSession(lb, req)
 	holder := titleHolder(t.Provider, req.Session)
 	acct, pooled, err := e.takeTitle(ctx, slotKey{lb, holder}, t.Provider, titleUse{line: line, ip: ip, num: num}, &src)

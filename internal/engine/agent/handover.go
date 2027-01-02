@@ -42,6 +42,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/channel"
 	"github.com/IPTVOS/iptvos/internal/engine/hls"
 	"github.com/IPTVOS/iptvos/internal/engine/norm"
+	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
 	"github.com/IPTVOS/iptvos/internal/engine/upgrade"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/internal/engine/worker"
@@ -364,6 +365,11 @@ type handoverState struct {
 	Channels []channel.Config `json:"channels"` // null: none; [] (Main sent an empty list) differs from none
 	// Providers is Main's provider shares (#114; null: none received)
 	Providers []uplink.ProviderShare `json:"providers,omitempty"`
+	// SourceProxies is Main's table of the sources' proxies (null: none
+	// received). It holds their logins, like the channels' addresses do.
+	SourceProxies []uplink.SourceProxy `json:"source_proxies,omitempty"`
+	// ProxiesAside: the ones that failed from here and are set aside.
+	ProxiesAside []srcproxy.Kept `json:"proxies_aside,omitempty"`
 	// Transcoding is Main's own profiles and limits: the channels of the
 	// list start with them (null: none, or an older agent hands over)
 	Transcoding *uplink.Transcoding `json:"transcoding,omitempty"`
@@ -417,7 +423,8 @@ func (a *Agent) Freeze(stopWorkers bool) (FreezeResult, error) {
 	st := handoverState{Proto: HandoverProto, Timelines: map[string]norm.Timeline{},
 		HLS:      hlsHandover{Windows: map[string]hls.Window{}, Resume: map[string][2]uint64{}},
 		Draining: a.drain.on.Load() && !stopWorkers, // a drain before a restart ends with it
-		Channels: a.mainChannels(), Providers: a.providerLimits(), Transcoding: a.transcoding.Load()}
+		Channels: a.mainChannels(), Providers: a.providerLimits(), Transcoding: a.transcoding.Load(),
+		SourceProxies: a.sourceProxyTable(), ProxiesAside: a.proxies.Keep()}
 	if a.lb != nil {
 		st.LB = a.lb.export()
 	}
@@ -523,6 +530,10 @@ func (a *Agent) ResumeFrom(state json.RawMessage, conns []upgrade.HandedConn) er
 	a.ho.mu.Unlock()
 	if st.Draining {
 		a.SetDraining(true)
+	}
+	if a.lb != nil && st.SourceProxies != nil {
+		a.ApplySourceProxies(st.SourceProxies) // before a channel starts through one
+		a.proxies.Restore(st.ProxiesAside)
 	}
 	if a.lb != nil && st.Transcoding != nil {
 		a.ApplyTranscoding(st.Transcoding)

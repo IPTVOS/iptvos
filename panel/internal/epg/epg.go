@@ -45,6 +45,7 @@ type Service struct {
 	st     *store.Store
 	log    *i18n.Logger
 	client *http.Client
+	via    GuideClient // SetGuideClient
 	mu     sync.Mutex
 	busy   map[int]bool
 
@@ -61,6 +62,13 @@ type Service struct {
 func New(st *store.Store, log *i18n.Logger) *Service {
 	return &Service{st: st, log: log, client: webhooks.SourceClient(downloadLimit, nil), busy: map[int]bool{}, partial: map[int][]string{}}
 }
+
+// GuideClient gives the client for a guide that is a provider's and goes out
+// through the provider's proxies (nil: none of them; done ends its use).
+type GuideClient func(ctx context.Context, url string, timeout time.Duration) (c *http.Client, done func(), err error)
+
+// SetGuideClient plugs in the providers.
+func (s *Service) SetGuideClient(f GuideClient) { s.via = f }
 
 var (
 	ErrBusy       = errors.New("this source is already being imported")
@@ -397,6 +405,15 @@ func (s *Service) fetch(ctx context.Context, url string, emit func([]store.EPGCh
 	client := s.client
 	if iptvos {
 		client = s.noRedirect() // the signature goes nowhere but the address IPTV OS named
+	} else if s.via != nil {
+		c, done, err := s.via(ctx, url, downloadLimit)
+		if err != nil {
+			return read, err
+		}
+		if c != nil {
+			client = c
+			defer done()
+		}
 	}
 	resp, err := client.Do(req)
 	if err != nil {

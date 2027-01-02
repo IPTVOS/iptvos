@@ -289,3 +289,44 @@ func TestHelloFirst(t *testing.T) {
 		t.Fatalf("order %v", got)
 	}
 }
+
+// A start that wants a connection of a source proxy waits for Main once: not
+// while the link is down, and not again before Main is heard.
+func TestSourceProxyWithoutMain(t *testing.T) {
+	r := newRig(t)
+	id, err := Enroll(context.Background(), r.enrollS.URL, r.enroll.NewCode(5), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.hub.Ping = time.Hour // heard only when it sends something
+	var silent atomic.Bool
+	r.hub.OnSourceProxy = func(lb uint32, req SourceProxyRequest) (SourceProxyGrant, error) {
+		if silent.Load() {
+			time.Sleep(3 * time.Second)
+		}
+		return SourceProxyGrant{ID: req.IDs[0], Conns: 1}, nil
+	}
+	c := &Client{ID: id, ReportEvery: time.Hour}
+	ask := func() (bool, time.Duration) {
+		began := time.Now()
+		_, err := c.SourceProxy(context.Background(), []int64{1})
+		return err == nil, time.Since(began)
+	}
+	if ok, took := ask(); ok || took > 100*time.Millisecond {
+		t.Fatalf("before the link stands: %v after %v", ok, took)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go c.Run(ctx)
+	waitFor(t, "a connection", func() bool { ok, _ := ask(); return ok })
+	silent.Store(true)
+	if ok, took := ask(); ok || took < time.Second {
+		t.Fatalf("Main says nothing: %v after %v", ok, took)
+	}
+	if ok, took := ask(); ok || took > 100*time.Millisecond {
+		t.Fatalf("Main still says nothing: %v after %v", ok, took)
+	}
+	silent.Store(false)
+	r.hub.Send(5, Message{Type: MsgRevoke})
+	waitFor(t, "a connection again", func() bool { ok, _ := ask(); return ok })
+}

@@ -83,6 +83,8 @@ func (f *fakeEngine2) SetDelay(_ context.Context, id int64, minutes int, fallbac
 func (f *fakeEngine2) Replan(context.Context)      { f.note("replan") }
 func (f *fakeEngine2) KeptRunning() map[int64]bool { return f.kept }
 
+func (f *fakeEngine2) SourceProxyStates() map[int64][]streamlink.SourceProxyOn { return nil }
+
 func (e *fakeEngine2) VODPlayURL(context.Context, int64, int, string, int64, int64, bool) (string, bool, bool, error) {
 	return "", false, false, nil
 }

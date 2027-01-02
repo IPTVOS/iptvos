@@ -1,7 +1,7 @@
 import { useCallback, type ReactNode } from 'react';
 import {
   Activity, ArrowUpDown, BellRing, Boxes, Captions, Briefcase, Cable, CalendarClock, CalendarPlus, ChartLine, Clapperboard, Coins, Store, Contact, Flag, FolderTree, HardDrive, History, Inbox,
-  ArrowRightLeft, BarChart3, DatabaseBackup, PackageCheck, Puzzle, Eye, LayoutTemplate, FileBarChart, LayoutDashboard, Layers, Megaphone, Library, LifeBuoy, MonitorPlay, Package, Receipt, Server, Settings, ShieldX, ShoppingBag, Siren, Sparkles, Truck, Tv, UserCog, Users, Wrench } from 'lucide-react';
+  ArrowRightLeft, BarChart3, DatabaseBackup, PackageCheck, Puzzle, Eye, LayoutTemplate, FileBarChart, LayoutDashboard, Layers, Megaphone, Library, LifeBuoy, MonitorPlay, Package, Radar, Receipt, Server, Settings, ShieldX, ShoppingBag, Siren, Sparkles, Truck, Tv, UserCog, Users, Wrench } from 'lucide-react';
 import { FileArchive, ListTree, ScrollText } from 'lucide-react';
 import type { Accent } from '../ui';
 import { useAuth } from '../../lib/auth';
@@ -55,6 +55,8 @@ export const staffNav: NavSection[] = [
       { to: '/connections', icon: <Activity />, label: 'admin.nav_connections', count: 'connections' },
       // what the panel refused over all lines: wrong sign-ins, blocked addresses, the security rules
       { to: '/refusals', icon: <ShieldX />, label: 'admin.nav_refusals' },
+      // which networks' viewers arrive at which stream servers (panel/internal/streamlink/reachapi.go)
+      { to: '/reach', icon: <Radar />, label: 'admin.nav_reach' },
       { to: '/statistics', icon: <ChartLine />, label: 'admin.nav_statistics' },
     ],
   },

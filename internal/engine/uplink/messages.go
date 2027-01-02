@@ -1,6 +1,8 @@
 package uplink
 
 import (
+	"github.com/IPTVOS/iptvos/internal/engine/reachcheck"
+	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
 	"github.com/IPTVOS/iptvos/internal/engine/vod/ffx"
 	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 )
@@ -63,6 +65,14 @@ const (
 	// may hold (protocol 12, #114). The list is whole: a provider not in it
 	// has no limit here. An agent before it ignores the message.
 	MsgProviders = "providers"
+	// MsgSourceProxies (protocol 28) carries SourceProxies: the operator's
+	// proxies the sources of this server's channels go out through
+	// (Source.Via, internal/engine/srcproxy), with their logins, and this
+	// server's part of each one's connection limit. The list is whole, and
+	// a server gets only the proxies it needs. Main sends it, and sources
+	// that need it, to agents whose report has SourceProxies; another
+	// agent keeps the single HTTP proxy (Source.Proxy).
+	MsgSourceProxies = "source_proxies"
 	// MsgAgentRestart (protocol 17, #143): the agent restarts itself now
 	// the way an upgrade does (a new process takes over the listeners and
 	// the viewers' connections; the binary on disk is started again). An
@@ -103,6 +113,13 @@ const (
 	// server now. Additive, no protocol version: Main sends it only to agents
 	// whose report has Cards, and an agent reports only shows it was asked for.
 	MsgCards = "cards"
+	// MsgReachCheck carries ReachCheck: Main asks this server to look at play
+	// addresses of the other servers from where it stands (does the name
+	// resolve, is the port open, is the certificate valid, does it answer);
+	// the agent answers with POST /lb/v1/reach-check. Additive, no protocol
+	// version: Main asks only agents whose report says ReachCheck, and an
+	// agent before it ignores the message.
+	MsgReachCheck = "reach_check"
 	// MsgLogs carries Logs: Main asks for the last lines of the agent's log
 	// (the panel's Logs page); the agent answers with POST /lb/v1/logs.
 	// Additive, no protocol version: Main asks only agents whose report
@@ -138,6 +155,23 @@ const (
 	MaxLogLines = 500
 	MaxLogText  = 2048
 )
+
+// ReachCheckRequest is what Main asks one server to look at (MsgReachCheck):
+// at most reachcheck.MaxTargets play addresses.
+type ReachCheckRequest struct {
+	Ref     string              `json:"ref"` // comes back in the answer
+	Targets []reachcheck.Target `json:"targets"`
+	// Own are internal addresses Main knows as that server's (a panel in one
+	// network); the agent connects to no other internal address.
+	Own []string `json:"own,omitempty"`
+}
+
+// ReachCheckAnswer is the agent's answer (POST /lb/v1/reach-check): one
+// result per target, in the request's order.
+type ReachCheckAnswer struct {
+	Ref     string              `json:"ref"`
+	Results []reachcheck.Result `json:"results"`
+}
 
 // Pictures is what Main asks of one server (MsgPictures). A channel is in the
 // list of one server only. The list starts nothing: a channel that does not
@@ -191,6 +225,8 @@ type Message struct {
 	Fingerprint *Fingerprints   `json:"fingerprint,omitempty"`
 	Providers   []ProviderShare `json:"providers,omitempty"`
 
+	SourceProxies *SourceProxies `json:"source_proxies,omitempty"` // MsgSourceProxies
+
 	Version string `json:"version,omitempty"` // MsgAgentUpdate: the release to update to (x.y.z)
 
 	BridgeSeconds *int `json:"bridge_seconds,omitempty"` // MsgPolicy: the bridge (0 is a value: at once)
@@ -217,7 +253,8 @@ type Message struct {
 	Pictures *Pictures `json:"pictures,omitempty"` // MsgPictures
 	Cards    *Cards    `json:"cards,omitempty"`    // MsgCards
 
-	Logs *LogsRequest `json:"logs,omitempty"` // MsgLogs
+	ReachCheck *ReachCheckRequest `json:"reach_check,omitempty"` // MsgReachCheck
+	Logs       *LogsRequest       `json:"logs,omitempty"`        // MsgLogs
 
 	Moved *MainMoved `json:"moved,omitempty"` // MsgMainMoved (protocol 24, #147; moved.go)
 }
@@ -229,6 +266,41 @@ type VODPace struct {
 	// Free are the lines that are never paced (restream lines: they are
 	// sold to fetch films).
 	Free []uint64 `json:"free,omitempty"`
+}
+
+// SourceProxies is the proxies a server's sources go out through.
+type SourceProxies struct {
+	List []SourceProxy `json:"list"`
+}
+
+// SourceProxy is one of them. Limited: the operator gave it a connection
+// limit, and Conns is what this server may hold of it.
+type SourceProxy struct {
+	srcproxy.Proxy
+	Limited bool `json:"limited,omitempty"`
+	Conns   int  `json:"conns,omitempty"`
+}
+
+// SourceProxyRequest asks Main for one more connection of a proxy with a
+// limit: a source starts here and this server's part is in use
+// (POST /lb/v1/source-proxy). IDs is the proxies it may go through, the first
+// choice first.
+type SourceProxyRequest struct {
+	IDs []int64 `json:"ids"`
+}
+
+// SourceProxyGrant is Main's answer: this server may hold Conns connections
+// of proxy ID from now on. None free: SlotFull.
+type SourceProxyGrant struct {
+	ID    int64 `json:"id"`
+	Conns int   `json:"conns"`
+}
+
+// SourceProxyReport is what a server knows about its source proxies: the
+// ones sources read through now, and the ones it set aside because they
+// failed from there.
+type SourceProxyReport struct {
+	States []srcproxy.State `json:"states,omitempty"`
 }
 
 // ProxyConfig is a server's part in the proxy servers (#191, protocol 23).
@@ -577,7 +649,13 @@ type Source struct {
 	UserAgent string `json:"user_agent,omitempty"`
 	// Proxy (protocol 26): the HTTP proxy its provider is read through,
 	// http://[user:pass@]host:port. For HTTP(S) sources only.
-	Proxy   string            `json:"proxy,omitempty"`
+	Proxy string `json:"proxy,omitempty"`
+	// Via (protocol 28): the proxies its provider is read through, by
+	// their ids in MsgSourceProxies: one, or a group with failover. An
+	// agent that knows it goes by it and not by Proxy; Proxy is sent
+	// beside it when a single HTTP proxy says the same for an agent that
+	// does not.
+	Via     *srcproxy.Route   `json:"via,omitempty"`
 	Cookie  string            `json:"cookie,omitempty"`
 	Headers map[string]string `json:"headers,omitempty"`
 	// Playout (protocol 8) is the file list of a "playout:" source: a 24/7
@@ -1304,6 +1382,18 @@ type Report struct {
 	// Cards: the agent knows MsgCards; what it made of the shows it was asked
 	// for (nil: an agent before it). Additive.
 	Cards *CardReport `json:"cards,omitempty"`
+	// SourceProxies (protocol 28): the agent reads sources through the
+	// operator's proxies (MsgSourceProxies, Source.Via), and what it knows
+	// about them. nil: it does not, and gets neither.
+	SourceProxies *SourceProxyReport `json:"source_proxies,omitempty"`
+	// ReachCheck: the agent answers MsgReachCheck. Additive.
+	ReachCheck bool `json:"reach_check,omitempty"`
+	// Arrivals: the viewer tokens that were shown to the server in the last
+	// seconds (the same one in several reports), so that Main sees which of
+	// the viewers it sent never came. TellsArrivals: the agent reports them;
+	// of an older one Main cannot tell. Additive.
+	TellsArrivals bool      `json:"tells_arrivals,omitempty"`
+	Arrivals      []Arrival `json:"arrivals,omitempty"`
 	// Logs: the agent keeps its last log lines and answers MsgLogs. Additive.
 	Logs bool `json:"logs,omitempty"`
 	// Ingest (protocol 28): the agent takes own encoders (Channel.Ingest):
@@ -1416,6 +1506,12 @@ type ChannelTranscode struct {
 	Note    string  `json:"note,omitempty"`    // why it does not run as its profile says
 	Detail  string  `json:"detail,omitempty"`  // FFmpeg's last line (card_failed, failed)
 	CPUPct  float64 `json:"cpu_pct,omitempty"` // 0–100 of all cores
+}
+
+// Arrival is a viewer token that came to the server.
+type Arrival struct {
+	Nonce uint64 `json:"n"`
+	MS    int64  `json:"ms,omitempty"` // since Main issued it, by the server's clock (0: not known)
 }
 
 // Update states of an agent (UpdateStatus.State).

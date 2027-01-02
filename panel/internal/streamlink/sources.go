@@ -44,6 +44,8 @@ func sourceProtocol(s uplink.Source) int {
 	switch {
 	case isIngest(s.URL):
 		return ingestProtocol
+	case s.Via != nil && s.Proxy == "": // only through its proxies, and no single HTTP proxy says the same
+		return viaProtocol
 	case s.Playout != nil && s.Playout.Zone != "":
 		return timetable.Protocol
 	case source.IsDASH(s.URL):
@@ -110,7 +112,7 @@ func channelSources(c liveChannel, pl *uplink.Playout, provs map[int64]sourcePro
 		}
 		s := uplink.Source{URL: agentURL(u), UserAgent: p.UA, HLSMaxBandwidth: c.maxBandwidth(i), Provider: id, Pool: id != 0 && pooled(id)}
 		if v, err := url.Parse(u); err == nil && (v.Scheme == "http" || v.Scheme == "https") {
-			s.Proxy = p.Proxy
+			s.Proxy, s.Via = p.Proxy, p.Via
 		}
 		s.Headers = sourceHeaders(c.Source, u, c.Headers)
 		if i == 0 {
@@ -211,7 +213,7 @@ func (e *Engine) sourceRows(rep *uplink.Report) {
 	for i := range rep.ChannelStates {
 		cs := &rep.ChannelStates[i]
 		src := e.sourcesFor(cs.ID, rep.Protocol)
-		sent := sentSources(src.list, rep.Protocol)
+		sent := sentSources(src.list, srcProto(rep))
 		if len(sent) != cs.Sources { // a relay, or a list it does not have yet
 			continue
 		}

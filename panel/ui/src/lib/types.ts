@@ -676,6 +676,8 @@ export interface Provider {
   enforce_limit: boolean;
   user_agent: string;
   has_proxy: boolean;
+  proxy_id: number | null; // the proxy its sources go out through, or
+  proxy_group_id: number | null; // the group of proxies
   enabled: boolean;
   notes: string;
   entry_count: number;
@@ -698,6 +700,34 @@ export interface Provider {
   auto_add_limit: number; // more than this at once wait for an answer
   auto_add_result: ProviderAutoResult | null; // the last run
 }
+/** One of the operator's source proxies (Streams › Providers › Proxies); its password is never sent. */
+export interface SourceProxy {
+  id: number;
+  name: string;
+  kind: 'http' | 'https' | 'socks5';
+  host: string;
+  port: number;
+  username: string;
+  has_password: boolean;
+  country: string; // the operator's note
+  enabled: boolean;
+  max_connections: number; // 0: no limit
+  checked_at: string | null; // the panel's own last check
+  check_ok: boolean | null;
+  check_ms: number;
+  check_error: string;
+  exit_ip: string;
+  exit_country: string;
+  on: SourceProxyOn[]; // what the panel (server_id 0) and each server see of it
+  open: number; // connections through it on all of them
+  used_by: { id: number; name: string }[]; // providers that use it alone
+  groups: number[];
+}
+export interface SourceProxyOn { server_id: number; server_name: string; open: number; aside: boolean; since?: string; why?: string; last_ok?: string; refused?: number }
+/** The answer of a proxy's check. */
+export interface ProxyCheck { ok: boolean; ms: number; why?: string; exit_ip?: string; exit_country?: string }
+export interface ProxyGroup { id: number; name: string; mode: 'ordered' | 'shared'; direct: boolean; proxies: number[]; used_by: { id: number; name: string }[] }
+export interface SourceProxyList { proxies: SourceProxy[]; groups: ProxyGroup[] }
 export interface ProviderAutoResult {
   at: string; channels: number; movies: number; episodes: number; waiting: number; similar?: number; names: string[];
   new_groups: { name: string; type: 'live' | 'vod'; count: number }[]; error: string;

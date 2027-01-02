@@ -175,6 +175,9 @@ func New(cfg *config.Config, b *i18n.Bundle, log *i18n.Logger, a *auth.Service, 
 	if g != nil {
 		g.SetResellerReadOnly(h.ResellerReadOnly) // a maintenance window may leave the reseller panel read only
 	}
+	if prov != nil {
+		h.relay.Proxies = prov.Pool() // a title of a provider with source proxies (sourceproxies.go)
+	}
 	return h
 }
 
@@ -210,6 +213,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	h.registerNotify(mux)
 	h.registerOpsIncidents(mux)
 	h.registerStatusPage(mux)
+	h.registerStatusNotes(mux) // for the customers of one network (statusnotes.go)
 	h.registerMailSettings(mux)
 	h.registerNewsletters(mux)
 	h.registerMailTemplates(mux)
