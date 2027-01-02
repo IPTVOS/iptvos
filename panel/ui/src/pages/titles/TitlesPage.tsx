@@ -345,7 +345,7 @@ export function TitlesPage({ kind }: { kind: 'movie' | 'series' }) {
         actions={<><RefreshButton keys={['titles', 'titles-stats', 'libraries']} />
           {/* the VOD streams' own page (no menu entry since #450): what stays a stream, and its bulk actions – provider, servers */}
           {kind === 'movie' && isStaff && canSee('/vod-streams') && <Link to="/vod-streams" className={buttonClass({ variant: 'secondary' })}>{t('admin.nav_vod_streams')}</Link>}
-          {canWrite && isStaff && canSee('/providers') && <Button variant="secondary" icon={<ListPlus />} onClick={() => setPick(true)}>{t('admin.pick_title')}</Button>}
+          {canWrite && isStaff && canSee('/providers') && <Button variant="secondary" icon={<ListPlus />} onClick={() => setPick(true)}>{t('admin.pick_titles')}</Button>}
           {canWrite && <MetadataMenu kind={kind} disabled={tmdb.data !== undefined && !tmdb.data.configured} />}</>} />
       {pick && <PickFromProviderModal kind={kind} onClose={() => setPick(false)} />}
       <VodGaps />

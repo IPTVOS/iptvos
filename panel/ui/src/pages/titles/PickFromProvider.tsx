@@ -59,10 +59,10 @@ export function PickFromProviderModal({ kind, onClose }: { kind: Kind; onClose: 
       + (r.library_kept > 0 ? ` ${t('admin.pick_done_library', { n: r.library_kept })}` : ''));
   };
   return (
-    <FormModal onClose={onClose} width={760} title={t('admin.pick_title')} description={t(kind === 'series' ? 'admin.pick_sub_series' : 'admin.pick_sub_movies')}
+    <FormModal onClose={onClose} width={760} title={t('admin.pick_titles')} description={t(kind === 'series' ? 'admin.pick_sub_series' : 'admin.pick_sub_movies')}
       onSubmit={add} success={false} submitLabel={t('admin.pick_add', { n: list.length })} submitDisabled={!list.length || !category}>
       <div className="flex flex-wrap gap-2">
-        <SearchInput className="min-w-48 flex-1 sm:w-auto" value={q} onChange={setQ} placeholder={t('admin.pick_search')} />
+        <SearchInput className="min-w-48 flex-1 sm:w-auto" value={q} onChange={setQ} placeholder={t('admin.pick_titles_search')} />
         <Select className="w-full sm:w-56" aria-label={t('admin.pick_provider')} value={provider} onChange={(e) => setProvider(Number(e.target.value))}>
           <option value={0}>{t('admin.pick_all_providers')}</option>
           {providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -70,7 +70,7 @@ export function PickFromProviderModal({ kind, onClose }: { kind: Kind; onClose: 
       </div>
       {found.error && <Alert tone="danger">{(found.error as Error).message}</Alert>}
       {unloaded.length > 0 && <Alert tone="warning">{t('admin.pick_unloaded', { names: unloaded.map((p) => p.name).join(', ') })}</Alert>}
-      {found.data && providers.length === 0 && <Alert tone="info">{t('admin.pick_no_providers')}</Alert>}
+      {found.data && providers.length === 0 && <Alert tone="info">{t('admin.pick_titles_no_providers')}</Alert>}
       <div className="max-h-[22rem] min-h-40 overflow-y-auto rounded-lg border border-border">
         {titles.length === 0
           ? <EmptyState title={t(asked.length < 2 ? 'admin.pick_type' : found.isFetching ? 'admin.loading' : 'admin.pick_nothing')} />
