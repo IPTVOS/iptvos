@@ -15,7 +15,8 @@ import (
 )
 
 // Adult lock of a line. In mode "pin" the web player keeps adult categories
-// locked until the PIN is entered; apps use their own parental lock. Mode
+// locked until the PIN is entered; apps use their own parental lock. The same
+// PIN opens the titles the line's age lock holds (agelock.go). Mode
 // "hide" is enforced in the store (adult channels are never listed or
 // played), mode "allow" shows everything.
 
@@ -59,7 +60,7 @@ func (h *Handler) adultUnlock(w http.ResponseWriter, r *http.Request, u *store.U
 	if !ok {
 		return
 	}
-	if u.AdultMode != "pin" {
+	if u.AdultMode != "pin" && u.AgePin == 0 {
 		httpx.JSON(w, http.StatusOK, map[string]any{"ok": true}) // nothing locked
 		return
 	}
@@ -84,8 +85,14 @@ func (h *Handler) lineAdultPin(w http.ResponseWriter, r *http.Request, u *store.
 	if !ok {
 		return
 	}
-	if u.AdultMode == "hide" {
+	if u.AdultMode == "hide" && u.AgePin == 0 {
 		httpx.Error(w, r, h.b, http.StatusForbidden, "error.adult_hidden")
+		return
+	}
+	// With the age lock on, the first PIN is not chosen in a player: whoever
+	// opens a locked title first would choose it.
+	if u.AgePin > 0 && u.AdultPinHash == "" {
+		httpx.Error(w, r, h.b, http.StatusConflict, "error.adult_pin_unset")
 		return
 	}
 	next := r.Form.Get("new_pin")
@@ -126,4 +133,19 @@ func adultMode(u *store.User) string {
 		return "allow"
 	}
 	return u.AdultMode
+}
+
+// CheckLinePin checks the PIN of a line that has one, for the customer area:
+// it counts the attempt like the players' unlock and writes the answer when
+// the PIN is wrong or the tries are used up. u is read from the database.
+func (h *Handler) CheckLinePin(w http.ResponseWriter, r *http.Request, u *store.User, pin string) bool {
+	if !h.pinAllowed(r, w, u) {
+		return false
+	}
+	if !pinMatches(u, pin) {
+		httpx.Error(w, r, h.b, http.StatusForbidden, "error.adult_pin_wrong")
+		return false
+	}
+	_ = h.c.KVDel(r.Context(), "rl:pin:"+strconv.FormatInt(u.ID, 10))
+	return true
 }

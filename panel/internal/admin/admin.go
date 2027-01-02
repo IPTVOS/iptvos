@@ -133,6 +133,7 @@ type Handler struct {
 	autoAddMu      sync.Mutex         // one run of the automatic additions at a time (providerauto.go)
 	providerLocks  sync.Map           // provider id → *sync.Mutex: its additions and a manual import never overlap
 	vodMoveMu      sync.Mutex         // one move of VOD streams into the library at a time
+	pick           pickCache          // Pick from a provider: the playlists' films and series (providerpick.go)
 	tpl            *mailtpl.Service   // the customer e-mails as templates (mailtemplates.go)
 	openAs         CustomerAreaOpener // "view as customer"
 	geo            *geoip.Service     // client IP -> country
@@ -271,6 +272,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	h.registerVOD(mux)
 	mux.HandleFunc("GET /api/admin/health", h.protect(h.health))
 	h.registerTitles(mux)
+	h.registerProviderPick(mux)
 	h.registerXUI(mux)
 	h.registerVODOS(mux)
 	h.registerRequests(mux)

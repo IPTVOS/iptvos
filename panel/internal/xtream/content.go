@@ -26,6 +26,7 @@ import (
 // There are no play links in it (the body stays the same while the
 // catalogue does): an app asks LinePlayURL for one.
 func (h *Handler) LineCatalog(r *http.Request, u *store.User) (map[string]any, error) {
+	r = withAsks(r, asksParam(r)) // an app that asks for the PIN of the age lock says locks=1 (agelock.go)
 	ctx, base := r.Context(), panelBase(r)
 	cats, err := h.st.CachedCategories(ctx)
 	if err != nil {
@@ -33,14 +34,14 @@ func (h *Handler) LineCatalog(r *http.Request, u *store.User) (map[string]any, e
 	}
 	ord, _ := h.st.OrderingFor(ctx, u.ID)
 	section := func(typ string) (map[string]any, error) {
-		streams, err := h.st.StreamsForUser(ctx, u.ID, typ)
+		streams, lock, err := h.listedStreams(ctx, u, typ)
 		if err != nil {
 			return nil, err
 		}
 		placed := place(streams, cats, ord)
 		list := make([]map[string]any, 0, len(placed))
 		for _, p := range placed {
-			e := h.streamEntry(base, p.num, *p.s, strconv.Itoa(p.catID))
+			e := h.streamEntry(base, p.num, *p.s, strconv.Itoa(p.catID), lock)
 			if p.s.StreamType == "live" {
 				_, e["archive_days"] = archiveFlags(*p.s)
 				// the placeholder programme of a channel without a guide is
@@ -75,7 +76,7 @@ func (h *Handler) LineCatalog(r *http.Request, u *store.User) (map[string]any, e
 
 // LineVODInfo answers get_vod_info for the line (a VOD stream or a library film).
 func (h *Handler) LineVODInfo(w http.ResponseWriter, r *http.Request, u *store.User, id int64) {
-	r = withDevice(r)
+	r = withAsks(withDevice(r), asksParam(r))
 	if id > movieOffset {
 		h.libraryVODInfo(w, r, u, id)
 		return
@@ -94,14 +95,15 @@ func (h *Handler) LineVODInfo(w http.ResponseWriter, r *http.Request, u *store.U
 		"info": map[string]any{"name": s.Name, "movie_image": logo(base, s.LogoURL), "cover_big": logo(base, s.LogoURL),
 			"plot": "", "genre": s.CategoryName, "releasedate": "", "duration_secs": 0, "rating": ""},
 		"movie_data": map[string]any{"stream_id": s.ID, "name": s.Name, "added": strconv.FormatInt(s.CreatedAt.Unix(), 10),
-			"category_id": categoryID(*s), "container_extension": streamContainer(s), "custom_sid": "", "direct_source": ""},
+			"category_id": categoryID(*s), "container_extension": streamContainer(s), "custom_sid": "", "direct_source": "",
+			"is_adult": adultFlag(s.IsAdult), "age_lock": adultFlag(lineAgeLock(r.Context(), u).holdsStream(s))},
 	})
 }
 
 // LineSeriesInfo answers get_series_info for the line (its episodes play
 // through LinePlayURL, kind series).
 func (h *Handler) LineSeriesInfo(w http.ResponseWriter, r *http.Request, u *store.User, id int64) {
-	h.seriesInfo(w, withDevice(r), u, id)
+	h.seriesInfo(w, withAsks(withDevice(r), asksParam(r)), u, id)
 }
 
 // LineAdultUnlock checks the line's adult PIN for an app's parental lock, as

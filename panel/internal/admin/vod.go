@@ -245,7 +245,8 @@ func (h *Handler) getItem(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	cat, _ := h.st.ItemCategory(r.Context(), id) // manual category (nil: automatic genre category)
+	cat, _ := h.st.ItemCategory(r.Context(), id) // main manual category (nil: automatic genre category)
+	cats, _ := h.st.ItemCategories(r.Context(), id)
 	// edited by hand (titleedit.go): what was found for the operator's own fields, the seasons' own
 	// details, and the language the texts are in
 	own, _ := h.st.ItemOwn(r.Context(), id)
@@ -254,7 +255,7 @@ func (h *Handler) getItem(w http.ResponseWriter, r *http.Request) {
 	for _, s := range seasons {
 		seasonList = append(seasonList, s)
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"item": it, "files": files, "episodes": eps, "category_id": cat,
+	httpx.JSON(w, http.StatusOK, map[string]any{"item": it, "files": files, "episodes": eps, "category_id": cat, "category_ids": cats,
 		"found": own.Found, "seasons": seasonList, "language": h.st.ItemLanguage(r.Context(), id)})
 }
 

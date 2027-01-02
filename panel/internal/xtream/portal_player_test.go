@@ -33,7 +33,12 @@ const pass = (ms) => { // moves the clock, timers in their order; then what runs
   }
   clock = end;
 };
+// sc.age: what is adult here is held by the line's age lock instead
 const answer = (url, body) => {
+  const a = reply(url, body);
+  return sc.age ? [a[0], JSON.parse(JSON.stringify(a[1]).replace(/"is_adult":"1"/g, '"age_lock":"1"'))] : a;
+};
+const reply = (url, body) => {
   const q = new URL(url, 'http://tv.example').searchParams;
   if (url.includes('/stb/api/login')) return [200, { username: 'u', password: 'p', token: session }];
   if (url.includes('/stb/api/ping')) {
@@ -59,7 +64,7 @@ const answer = (url, body) => {
   }
   if (!url.includes('player_api.php')) return [200, {}];
   switch (q.get('action')) {
-    case null: return [200, { user_info: { auth: 1, max_connections: '1', active_cons: '0', adult_mode: sc.pin ? 'pin' : 'allow', adult_pin_set: !!sc.pin && !sc.nopin, lang: sc.lang || 'en' } }];
+    case null: return [200, { user_info: { auth: 1, max_connections: '1', active_cons: '0', adult_mode: sc.pin && !sc.age ? 'pin' : 'allow', age_pin: sc.age || 0, adult_pin_set: !!sc.pin && !sc.nopin, lang: sc.lang || 'en' } }];
     case 'get_live_categories': case 'get_vod_categories': return [200, [{ category_id: '1', category_name: 'One' }]];
     case 'get_live_streams': if (clock >= sc.changedAt) return [200, [{ stream_id: 9, num: 1, name: 'Nine', category_id: '1' }]]; return [200, [{ stream_id: 7, num: 1, name: 'Seven', category_id: '1', tv_archive: 1 }, { stream_id: 8, num: 2, name: 'Eight', category_id: '1', is_adult: '1' }]];
     case 'get_vod_streams': return [200, [{ stream_id: 70, name: 'Plain film', category_id: '1' }, { stream_id: 80, name: 'Late film', category_id: '1', is_adult: '1' }]];
@@ -274,6 +279,29 @@ func TestPortalAdultFilms(t *testing.T) {
 	r := runPlayer(t, map[string]any{"box": true, "pin": "1234", "steps": []any{"right ok", "look", "yellow", "1 2 3 4 ok", "look"}})
 	if len(r.Looks) != 2 || strings.Contains(r.Looks[0], "Late film") || !strings.Contains(r.Looks[0], "Plain film") || !strings.Contains(r.Looks[1], "Late film") {
 		t.Errorf("films before and after the PIN: %q", r.Looks)
+	}
+}
+
+// The line's age lock holds titles in every list, among the started ones and
+// in the search until the same PIN is entered.
+func TestPortalAgeLock(t *testing.T) {
+	progress := map[string]any{}
+	for _, k := range []string{"movie:70", "movie:80", "series:71", "series:81"} {
+		progress[k] = map[string]any{"pos": 90, "dur": 3600, "at": 1}
+	}
+	for _, c := range []struct{ open, kind string }{{"right ok", "film"}, {"right right ok", "show"}, {"right ok up", "film"}, {"right right ok up", "show"}} {
+		r := runPlayer(t, map[string]any{"box": true, "pin": "1234", "age": 16, "progress": progress, "steps": []any{c.open, "look", "yellow", "look", "1 2 3 4 ok", "look"}})
+		if len(r.Looks) != 3 || strings.Contains(r.Looks[0], "Late "+c.kind) || !strings.Contains(r.Looks[0], "Plain "+c.kind) || !strings.Contains(r.Looks[0], "Unlock titles") ||
+			!strings.Contains(r.Looks[1], "age lock") || !strings.Contains(r.Looks[2], "Late "+c.kind) {
+			t.Errorf("%s: before, at and after the PIN: %q", c.open, r.Looks)
+		}
+	}
+	// other languages of a title: one behind the lock is no choice until then
+	versions := []any{map[string]any{"stream_id": 70, "name": "Plain film", "languages": []string{"de"}, "default": true, "current": true, "is_adult": "0"},
+		map[string]any{"stream_id": 80, "name": "Late film", "languages": []string{"fr"}, "is_adult": "1"}}
+	r := runPlayer(t, map[string]any{"box": true, "pin": "1234", "age": 16, "versions": versions, "steps": []any{"right ok", "ok", "look"}})
+	if len(r.Looks) != 1 || strings.Contains(r.Looks[0], "Fran") || strings.Contains(r.Looks[0], "Late") {
+		t.Errorf("a held version among the languages: %q", r.Looks)
 	}
 }
 

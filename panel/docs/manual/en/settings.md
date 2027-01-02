@@ -150,6 +150,7 @@ can set its own.
 | **Link new channels to the guide automatically** | on | After every EPG import and channel import, channels without a guide get one. Chapter [EPG & logos](./epg-and-logos.md). |
 | **Default content language** | **The library's language** | The TMDB language of a new movie or series category whose name has no language tag (`DE …`). Each category can have its own (**Streams › Categories**). |
 | **A title in several languages** | **Each language** | **Each language**: "Players list every language of a film or series as an entry of its own, as before." **One per title**: "Players list a film or series once, in the language of the line. The other languages stay playable and are offered as versions by players that show them." A line can have its own setting. Chapter [Library](./library.md), section 5.5. |
+| **Country of the age ratings** | **By the panel's language** | "Titles get this country's age rating from TMDB. A title the country has not rated gets the next best country's. It applies to titles loaded from now on; reload the details of older ones." **By the panel's language** takes the country of **Default content language**, else of the panel's language. Chapter [Library](./library.md), section 5.5. |
 
 ---
 
@@ -776,14 +777,15 @@ movies, series and favourites.
 - **Search** finds channels, movies and series by name. The viewer types on a
   keyboard on the screen (the digits of the remote type too, the red key
   deletes); results come from two characters on while typing, up to 8 of each
-  kind. Adult content only shows for lines that see it without a PIN.
+  kind. Adult content only shows for lines that see it without a PIN, titles
+  held by the line's age lock once its PIN has been entered.
 - **Settings** belong to the box and are kept on your panel, so they are still
   there after a restart: **Language**, **Preferred audio language**,
   **Preferred subtitles**, **Channel list** (**Normal** or **Large**), **Clock**
   (**24 hours** or **12 hours**), **Time zone** (**Of the box** or **Of the
   provider**, which is your panel's), **Picture** (**Fit**, **Zoom**,
   **Optimal**, **Stretch**) and, on lines whose adult content is locked with a
-  PIN, **PIN for adult content** to change it. A first PIN is set in the panel,
+  PIN or that have an age lock, **PIN for locked content** to change it. A first PIN is set in the panel,
   not at the box.
 - While something plays, the blue key opens **Audio, subtitles, picture**: the
   audio track and the subtitles among those the stream has, and the picture.

@@ -41,7 +41,7 @@ func (h *Handler) lineAuth(next func(http.ResponseWriter, *http.Request, *store.
 			h.authError(w, r, err)
 			return
 		}
-		next(w, r, u)
+		next(w, withAsks(r, asksParam(r)), u)
 	}
 }
 

@@ -241,8 +241,8 @@ type TitleWork struct {
 const workPrimary = `(i.id = COALESCE((SELECT p.id FROM vod_items p WHERE p.id = w.primary_item_id AND p.work_id = w.id),
 	(SELECT min(m.id) FROM vod_items m WHERE m.work_id = w.id)))`
 
-// itemLanguage: title i's language – its own, else its category's.
-const itemLanguage = `COALESCE(NULLIF(i.language, ''), (SELECT c.content_language FROM vod_item_categories ic JOIN categories c ON c.id = ic.category_id WHERE ic.item_id = i.id), '')`
+// itemLanguage: title i's language – its own, else its main category's.
+const itemLanguage = `COALESCE(NULLIF(i.language, ''), (SELECT c.content_language FROM vod_item_categories ic JOIN categories c ON c.id = ic.category_id WHERE ic.item_id = i.id AND ic.main), '')`
 
 func (s *Store) TitleWork(ctx context.Context, id int64) (*TitleWork, error) {
 	out := &TitleWork{Versions: []TitleVersion{}}

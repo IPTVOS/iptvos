@@ -159,7 +159,7 @@ func (s *Store) UpdateCategory(ctx context.Context, id int, name *string, sortOr
 	}
 	if c.ContentLanguage != old {
 		tag, err := tx.Exec(ctx, `UPDATE vod_items SET metadata_at = NULL, metadata_error = '', metadata_queued = true
-			WHERE id IN (SELECT item_id FROM vod_item_categories WHERE category_id = $1) AND metadata_at IS NOT NULL`, id)
+			WHERE id IN (SELECT item_id FROM vod_item_categories WHERE category_id = $1 AND main) AND metadata_at IS NOT NULL`, id)
 		if err != nil {
 			return nil, 0, err
 		}

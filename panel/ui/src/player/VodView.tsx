@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { fixed } from '../lib/format';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Check, Clapperboard, Flag, Heart, Play, RotateCcw, Star } from 'lucide-react';
+import { ArrowLeft, Check, Clapperboard, Flag, Heart, Lock, Play, RotateCcw, Star } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { Badge, Button, SearchInput, buttonClass, cn } from '../components/ui';
 import { prefs, type Episode, type Series, type SeriesInfo, type VodInfo, type VodStream, type XC, syncResume } from './api';
@@ -17,7 +17,7 @@ import { begunTitles, episodeAfter, similarTitles, titleKeys, trailerURL } from 
 import { episodeIn, episodeVersion, episodeVersions, newest, pickVersion, rememberChoice, shortLang, versionId, versionLabels, type Version } from './versions';
 
 type Kind = 'movie' | 'series';
-interface Card { id: number; /** the title's ids: its own and those of the versions the list leaves out */ ids: number[]; /** what its other versions are called */ alt?: string[]; title: string; year: string; poster: string; rating: number; categories: string[]; genres: string[]; added: number; is_adult?: string }
+interface Card { id: number; /** the title's ids: its own and those of the versions the list leaves out */ ids: number[]; /** what its other versions are called */ alt?: string[]; title: string; year: string; poster: string; rating: number; categories: string[]; genres: string[]; added: number; is_adult?: string; age?: string; age_lock?: string }
 
 /** Every category of a title: category_ids (library titles are in several), else its one category_id. */
 const catsOf = (x: VodStream | Series) => (x.category_ids?.length ? x.category_ids.map(String) : [x.category_id]);
@@ -27,8 +27,8 @@ export type ReportTarget = { kind: 'channel' | 'movie' | 'series' | 'episode'; i
 const PAGE = 60;
 
 const toCard = (k: Kind, x: VodStream | Series): Card => k === 'movie'
-  ? { id: (x as VodStream).stream_id, ids: [(x as VodStream).stream_id, ...(x.other_versions ?? [])], alt: x.other_titles, title: (x as VodStream).title || x.name.replace(/\s*\(\d{4}\)$/, ''), year: (x as VodStream).year || (x.name.match(/\((\d{4})\)$/)?.[1] ?? ''), poster: (x as VodStream).stream_icon, rating: Number(x.rating) || 0, categories: catsOf(x), genres: [], added: Number((x as VodStream).added) || 0, is_adult: x.is_adult }
-  : { id: (x as Series).series_id, ids: [(x as Series).series_id, ...(x.other_versions ?? [])], alt: x.other_titles, title: x.name.replace(/\s*\(\d{4}\)$/, ''), year: x.name.match(/\((\d{4})\)$/)?.[1] ?? ((x as Series).releaseDate ?? '').slice(0, 4), poster: (x as Series).cover, rating: Number(x.rating) || 0, categories: catsOf(x), genres: ((x as Series).genre ?? '').split(/[,/]/).map((g) => g.trim()).filter(Boolean), added: Number((x as Series).last_modified) || 0, is_adult: x.is_adult };
+  ? { id: (x as VodStream).stream_id, ids: [(x as VodStream).stream_id, ...(x.other_versions ?? [])], alt: x.other_titles, title: (x as VodStream).title || x.name.replace(/\s*\(\d{4}\)$/, ''), year: (x as VodStream).year || (x.name.match(/\((\d{4})\)$/)?.[1] ?? ''), poster: (x as VodStream).stream_icon, rating: Number(x.rating) || 0, categories: catsOf(x), genres: [], added: Number((x as VodStream).added) || 0, is_adult: x.is_adult, age: x.age, age_lock: x.age_lock }
+  : { id: (x as Series).series_id, ids: [(x as Series).series_id, ...(x.other_versions ?? [])], alt: x.other_titles, title: x.name.replace(/\s*\(\d{4}\)$/, ''), year: x.name.match(/\((\d{4})\)$/)?.[1] ?? ((x as Series).releaseDate ?? '').slice(0, 4), poster: (x as Series).cover, rating: Number(x.rating) || 0, categories: catsOf(x), genres: ((x as Series).genre ?? '').split(/[,/]/).map((g) => g.trim()).filter(Boolean), added: Number((x as Series).last_modified) || 0, is_adult: x.is_adult, age: x.age, age_lock: x.age_lock };
 
 /** A title in a grid or a row: poster with rating, favourite and how far it was watched. */
 function TitleCard({ c, resume, fav, onOpen, className }: { c: Card; resume?: Resume; fav: boolean; onOpen: () => void; className?: string }) {
@@ -76,11 +76,13 @@ export function VodView({ xc, kind, perWork, adult, onReport, onRequest }: { xc:
     queryKey: [kind, 'items', xc.acc.username], staleTime: 300_000,
     queryFn: async () => (kind === 'movie' ? await xc.vod() : await xc.series()).map((x) => toCard(kind, x)),
   });
-  // Locked: adult titles are in no list, their categories show a lock (as in the channel list).
-  const { locked } = adult;
-  const shown = useMemo(() => items.data?.filter((c) => !behindPin({ locked }, c)) ?? [], [items.data, locked]);
-  const lockedCats = useMemo(() => (locked ? adultCategories(items.data ?? [], (c) => c.categories) : new Set<string>()), [items.data, locked]);
-  const [askPin, setAskPin] = useState<string | null>(null); // category to open after the PIN
+  // Behind the PIN (adult titles, those the age lock holds): in no list; a category with nothing else shows a
+  // lock (as in the channel list). Titles of the age lock stand among others, so a button asks for the PIN too.
+  const { locked, ageLocked } = adult;
+  const shown = useMemo(() => items.data?.filter((c) => !behindPin({ locked, ageLocked }, c)) ?? [], [items.data, locked, ageLocked]);
+  const lockedCats = useMemo(() => (locked || ageLocked ? adultCategories(items.data ?? [], (c) => c.categories, (c) => behindPin({ locked, ageLocked }, c)) : new Set<string>()), [items.data, locked, ageLocked]);
+  const held = useMemo(() => (ageLocked ? (items.data ?? []).filter((c) => behindPin({ locked: false, ageLocked }, c)).length : 0), [items.data, ageLocked]);
+  const [askPin, setAskPin] = useState<string | null>(null); // category to open after the PIN ('': stay in this one)
   const [cat, setCat] = useState('all');
   const pickCat = (id: string) => { if (lockedCats.has(id)) setAskPin(id); else setCat(id); };
   const [sort, setSort] = useState<'added' | 'title' | 'rating' | 'year'>('added');
@@ -127,7 +129,7 @@ export function VodView({ xc, kind, perWork, adult, onReport, onRequest }: { xc:
 
   const title = open.at(-1);
   if (title) {
-    return <Detail key={title.id} xc={xc} kind={kind} perWork={perWork} locked={locked} card={title} titles={shown} isFav={isFav} onOpen={(c) => setOpen((o) => [...o, c])} onBack={() => setOpen((o) => o.slice(0, -1))}
+    return <Detail key={title.id} xc={xc} kind={kind} perWork={perWork} adult={adult} card={title} titles={shown} isFav={isFav} onOpen={(c) => setOpen((o) => [...o, c])} onBack={() => setOpen((o) => o.slice(0, -1))}
       onFav={() => toggleFav(title)} onReport={onReport} onRequest={onRequest} />;
   }
 
@@ -144,7 +146,8 @@ export function VodView({ xc, kind, perWork, adult, onReport, onRequest }: { xc:
           <option value="added">{t('ui.sort_added')}</option><option value="title">{t('ui.sort_title')}</option>
           <option value="rating">{t('ui.sort_rating')}</option><option value="year">{t('ui.sort_year')}</option>
         </select>
-        <RelockButton adult={adult} onLock={() => { adult.relock(); setCat('all'); }} />
+        {held > 0 && <Button variant="ghost" icon={<Lock />} onClick={() => setAskPin('')}>{t('ui.age_unlock')} ({held})</Button>}
+        <RelockButton adult={adult} titles onLock={() => { adult.relock(); setCat('all'); }} />
         <SearchInput value={q} onChange={setQ} placeholder={kind === 'movie' ? t('ui.search_movies') : t('ui.search_series')} className="w-full sm:ml-auto sm:w-64" />
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3 lg:p-4">
@@ -170,7 +173,7 @@ export function VodView({ xc, kind, perWork, adult, onReport, onRequest }: { xc:
         {limit < list.length && <div ref={sentinel} className="h-10" />}
         {!items.isLoading && limit >= list.length && <div className="-mx-3 -mb-3 mt-auto pt-8 lg:-mx-4 lg:-mb-4"><PlayerFooter onRequest={onRequest} /></div>}
       </div>
-      {askPin !== null && <PinDialog xc={xc} pinSet={adult.pinSet} onClose={() => setAskPin(null)} onUnlock={() => { adult.unlock(); setCat(askPin); }} />}
+      {askPin !== null && <PinDialog xc={xc} pinSet={adult.pinSet} age={!locked} onClose={() => setAskPin(null)} onUnlock={() => { adult.unlock(); if (askPin) setCat(askPin); }} />}
     </div>
   );
 }
@@ -178,7 +181,7 @@ export function VodView({ xc, kind, perWork, adult, onReport, onRequest }: { xc:
 /** What plays: key is where its position is kept, twins where the title's other versions keep theirs. */
 type Playing = Source & { key: string; twins: string[]; /** the version that plays (a film's stream id, a series' id) */ version: number; ep?: Episode; /** the episode's id in that version */ epId?: string };
 
-function Detail({ xc, kind, perWork, locked, card, titles, isFav, onOpen, onBack, onFav, onReport, onRequest }: { xc: XC; kind: Kind; perWork: boolean; /** adult titles wait for the PIN */ locked: boolean; card: Card; /** the titles this viewer may see now */ titles: Card[]; isFav: (c: Card) => boolean; onOpen: (c: Card) => void; onBack: () => void; onFav: () => void; onReport: (t: ReportTarget) => void; onRequest: () => void }) {
+function Detail({ xc, kind, perWork, adult, card, titles, isFav, onOpen, onBack, onFav, onReport, onRequest }: { xc: XC; kind: Kind; perWork: boolean; adult: AdultLock; card: Card; /** the titles this viewer may see now */ titles: Card[]; isFav: (c: Card) => boolean; onOpen: (c: Card) => void; onBack: () => void; onFav: () => void; onReport: (t: ReportTarget) => void; onRequest: () => void }) {
   const { t, languageName } = useI18n();
   const store = useMemo(() => prefs(xc.acc), [xc]);
   // the language chosen last in this browser: the panel takes it where the line has none of its own
@@ -209,7 +212,8 @@ function Detail({ xc, kind, perWork, locked, card, titles, isFav, onOpen, onBack
   // browser's); a line that lists every language starts with the entry that was opened.
   // A version behind the PIN is none to choose while the PIN is not given: no language on the page or in the
   // player, no episode for another version, no position to go on from.
-  const versions = useMemo<Version[]>(() => (data?.versions ?? []).filter((v) => !behindPin({ locked }, v)), [data, locked]);
+  const { locked, ageLocked } = adult;
+  const versions = useMemo<Version[]>(() => (data?.versions ?? []).filter((v) => !behindPin({ locked, ageLocked }, v)), [data, locked, ageLocked]);
   const several = versions.length > 1;
   const work = data?.work_key ?? '';
   const labels = useMemo(() => versionLabels(versions, languageName), [versions, languageName]);
@@ -382,6 +386,7 @@ function Detail({ xc, kind, perWork, locked, card, titles, isFav, onOpen, onBack
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
                   {card.year && <span>{card.year}</span>}
                   {card.rating > 0 && <span className="flex items-center gap-1"><Star className="size-3.5 fill-warning text-warning" />{fixed(card.rating, 1)}</span>}
+                  {(info?.age ?? card.age) && <span className="rounded border border-border-strong px-1 text-xs font-semibold" title={t('ui.age_rating')}>{info?.age ?? card.age}+</span>}
                   {info?.genre && <span>{info.genre}</span>}
                   {kind === 'movie' && info?.duration && <span>{info.duration}</span>}
                 </div>

@@ -32,6 +32,7 @@ type TitlePlace struct {
 	ID   int    `json:"id"`
 	Name string `json:"name"`
 	Auto bool   `json:"auto,omitempty"` // category: by the library's rule (else placed by hand)
+	Main bool   `json:"main,omitempty"` // category: the main one of those placed by hand
 }
 
 // TitleStreams: the file of each item that plays (bestFirst).
