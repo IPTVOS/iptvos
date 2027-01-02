@@ -197,6 +197,7 @@ func h264SPS(nal []byte, v *Video) bool {
 		return false
 	}
 	v.Width, v.Height = width, height
+	v.Fields = !frameOnly
 	v.Profile = h264Profiles[profile]
 	switch {
 	case profile == 66 && constraints&0x40 != 0:

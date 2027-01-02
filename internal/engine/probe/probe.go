@@ -18,6 +18,7 @@ type Video struct {
 	Height  int     //
 	FPS     float64 // frames per second from the timestamps (0: unknown)
 	Profile string  // "High", "Main 10" … ("" unknown)
+	Fields  bool    // H.264: pictures may be coded as fields (interlaced)
 }
 
 // Audio is an audio stream.

@@ -69,3 +69,24 @@ func (c *Channel) tap(ctx context.Context, wait time.Duration, newReader func() 
 		}
 	}
 }
+
+// ReaderAt returns a player's reader at the start point seq of the channel's
+// output (buffer.NewReaderAt), holding its place like a player's; ok is false
+// when the channel no longer has it. It counts no viewer: the caller is one
+// already.
+func (c *Channel) ReaderAt(seq int64) (rd *buffer.Reader, release func(), ok bool) {
+	r, ok := c.buf.NewReaderAt(seq)
+	if !ok {
+		return nil, nil, false
+	}
+	return r, r.Hold(), true
+}
+
+// ReaderNewest is ReaderAt for the newest start point.
+func (c *Channel) ReaderNewest() (rd *buffer.Reader, release func(), ok bool) {
+	r, ok := c.buf.NewReader()
+	if !ok {
+		return nil, nil, false
+	}
+	return r, r.Hold(), true
+}

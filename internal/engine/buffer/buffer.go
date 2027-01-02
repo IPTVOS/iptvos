@@ -387,6 +387,30 @@ func (b *Buffer) NewReader() (*Reader, bool) {
 	return &Reader{b: b, seq: b.starts[len(b.starts)-1].seq}, true
 }
 
+// Seq is the position of the next packet r reads.
+func (r *Reader) Seq() int64 {
+	r.b.mu.Lock()
+	defer r.b.mu.Unlock()
+	return r.seq
+}
+
+// NewReaderAt returns a reader at the start point with sequence number seq
+// (a card's way back into the channel, at the keyframe its variant ended
+// before); ok is false when the buffer no longer holds it.
+func (b *Buffer) NewReaderAt(seq int64) (*Reader, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed || seq < b.first {
+		return nil, false
+	}
+	for _, s := range b.starts {
+		if s.seq == seq {
+			return &Reader{b: b, seq: seq}, true
+		}
+	}
+	return nil, false
+}
+
 // NewReaderBack returns a reader back start points before the newest one;
 // ok is false when the buffer does not hold that many. It is for a look at
 // the output that holds nothing (a picture of the channel): Skips tells when
