@@ -46,6 +46,19 @@ func TestLineDelivery(t *testing.T) {
 
 	// a reseller: not on a new line, not on its line, not in a mass edit
 	id := strconv.FormatInt(mine.ID, 10)
+	// … and it reads none of it: not on its line, in its list or in its packages
+	for what, fn := range map[string]func() (int, string){
+		"its line":     func() (int, string) { return e.call(e.h.getLine, e.res, "GET", id, "") },
+		"its lines":    func() (int, string) { return e.call(e.h.listLines, e.res, "GET", "", "") },
+		"its packages": func() (int, string) { return e.call(e.h.listPackages, e.res, "GET", "", "") },
+	} {
+		code, body := fn()
+		for _, k := range []string{"prefer_server", "out_formats", `"conn_rule`, `"server"`, `"formats"`} {
+			if code != http.StatusOK || strings.Contains(body, k) {
+				t.Errorf("a reseller reads %s in %s (%d)", k, what, code)
+			}
+		}
+	}
 	for _, f := range []string{`"prefer_server":0`, `"out_formats":["ts"]`, `"conn_rule":"newest"`} {
 		if code, body := e.call(e.h.createLine, e.res, "POST", "", `{"username":"dl-x`+e.sfx+`","password":"pass1234","package_id":`+strconv.Itoa(pkg)+`,`+f+`}`); code != http.StatusForbidden {
 			t.Errorf("a reseller's new line with %s: %d %s", f, code, body)

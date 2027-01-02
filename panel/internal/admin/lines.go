@@ -151,9 +151,11 @@ type lineView struct {
 	// on the line itself (countries, apps, isp_lock, vpn; store/linerules.go).
 	PackageRules []string `json:"package_rules"`
 	// How the line is served (store/linedelivery.go).
-	PreferServer int      `json:"prefer_server"` // a stream server (0 = none)
-	OutFormats   []string `json:"out_formats"`   // ts, hls, player (empty = all)
-	ConnRule     string   `json:"conn_rule"`
+	// The team's to see and to set: a reseller's answer leaves them out
+	// (teamOnly).
+	PreferServer *int      `json:"prefer_server,omitempty"` // a stream server (0 = none)
+	OutFormats   *[]string `json:"out_formats,omitempty"`   // ts, hls, player (empty = all)
+	ConnRule     *string   `json:"conn_rule,omitempty"`
 }
 
 // view shows a line with its bouquets and open connections.
@@ -172,7 +174,7 @@ func (h *Handler) view(u *store.User, ids []int, active int) lineView {
 		ISPLock: u.ISPLock, ISPASN: u.ISPASN, ISPName: u.ISPName, AllowVPN: u.AllowVPN, PlayScheme: u.PlayScheme, ParentPinSet: u.ParentPin != "",
 		VODLanguage: u.VODLanguage, VODListing: u.VODListing,
 		ExternalRef: u.ExternalRef, StartHours: u.StartHours, PackageRules: nonNil(u.PackageRules),
-		PreferServer: u.PreferServer, OutFormats: nonNil(u.OutFormats), ConnRule: u.ConnRule,
+		PreferServer: &u.PreferServer, OutFormats: new(nonNil(u.OutFormats)), ConnRule: &u.ConnRule,
 		Paused: u.OwnerID != nil && auth.SuspendedOwner != nil && auth.SuspendedOwner(*u.OwnerID),
 	}
 }
@@ -184,9 +186,22 @@ func seesPins(r *http.Request) bool {
 	return canSeeSources(r) && p.Writes("lines") && p.KeyMay(adminauth.ScopeLinesWrite)
 }
 
+// teamOnly takes out of a reseller's answer what only the team sees: how the
+// line is served (store/linedelivery.go).
+func (v *lineView) teamOnly(r *http.Request) {
+	if principal(r).IsStaff() {
+		return
+	}
+	v.PreferServer, v.OutFormats, v.ConnRule = nil, nil, nil
+	v.PackageRules = slices.DeleteFunc(v.PackageRules, func(k string) bool {
+		return k == store.RuleServer || k == store.RuleFormats || k == store.RuleConn
+	})
+}
+
 func (h *Handler) viewOne(r *http.Request, u *store.User) lineView {
 	ids, _ := h.st.LineBouquetIDs(r.Context(), u.ID)
 	v := h.view(u, ids, h.auth.ActiveConnections(r.Context(), u.ID))
+	v.teamOnly(r)
 	if seesPins(r) {
 		v.ParentPin = &u.ParentPin
 	}
@@ -297,6 +312,7 @@ func (h *Handler) listLines(w http.ResponseWriter, r *http.Request) {
 	}
 	for i := range users {
 		v := h.view(&users[i], bouquets[users[i].ID], active[users[i].ID])
+		v.teamOnly(r)
 		if pins {
 			v.ParentPin = &users[i].ParentPin
 		}
@@ -1339,15 +1355,16 @@ type packageRules struct {
 	AllowedUAs       []string `json:"allowed_uas"`
 	ISPLock          bool     `json:"isp_lock"`
 	AllowVPN         bool     `json:"allow_vpn"`
-	PreferServer     int      `json:"prefer_server"`
-	OutFormats       []string `json:"out_formats"`
-	ConnRule         string   `json:"conn_rule"`
+	// the team's to see (listPackages leaves them out for a reseller)
+	PreferServer *int      `json:"prefer_server,omitempty"`
+	OutFormats   *[]string `json:"out_formats,omitempty"`
+	ConnRule     *string   `json:"conn_rule,omitempty"`
 }
 
 func withRules(p store.Package) packageRules {
 	return packageRules{Package: p, AllowedCountries: nonNil(p.Rules.AllowedCountries),
 		AllowedUAs: nonNil(p.Rules.AllowedUAs), ISPLock: p.Rules.ISPLock, AllowVPN: p.Rules.AllowVPN,
-		PreferServer: p.Rules.PreferServer, OutFormats: nonNil(p.Rules.OutFormats), ConnRule: p.Rules.ConnRule}
+		PreferServer: &p.Rules.PreferServer, OutFormats: new(nonNil(p.Rules.OutFormats)), ConnRule: &p.Rules.ConnRule}
 }
 
 type packageBouquet struct {
@@ -1376,8 +1393,12 @@ func (h *Handler) listPackages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]packageView, len(list))
+	staff := p.IsStaff()
 	for i, p := range list {
 		out[i] = packageView{packageRules: withRules(p), Bouquets: []packageBouquet{}}
+		if !staff {
+			out[i].PreferServer, out[i].OutFormats, out[i].ConnRule = nil, nil, nil
+		}
 		for _, id := range p.BouquetIDs {
 			if name, ok := names[id]; ok {
 				out[i].Bouquets = append(out[i].Bouquets, packageBouquet{ID: id, Name: name})

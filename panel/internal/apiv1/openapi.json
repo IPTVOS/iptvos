@@ -2434,7 +2434,7 @@
           },
           "prefer_server": {
             "type": "integer",
-            "description": "The stream server the viewers of a line made with the package go to first when it can take them; 0 = none. Set by the team in the panel."
+            "description": "The stream server the viewers of a line made with the package go to first when it can take them; 0 = none. Set by the team in the panel; only in answers to an API key of the team."
           },
           "out_formats": {
             "type": "array",
@@ -2446,7 +2446,7 @@
                 "player"
               ]
             },
-            "description": "The output formats the players of a line made with the package may ask for: ts (MPEG-TS), hls, player (the web player); empty = all."
+            "description": "The output formats the players of a line made with the package may ask for: ts (MPEG-TS), hls, player (the web player); empty = all. Only in answers to an API key of the team."
           },
           "conn_rule": {
             "type": "string",
@@ -2457,7 +2457,7 @@
               "home",
               "home_move"
             ],
-            "description": "What happens when all connections of a line made with the package are in use and another address wants to play: refuse (it is refused), newest (it plays, the connection opened first ends), longest (it plays, the address that has watched longest ends), home (one address at a time, another is refused), home_move (one address at a time, another takes over)."
+            "description": "What happens when all connections of a line made with the package are in use and another address wants to play: refuse (it is refused), newest (it plays, the connection opened first ends), longest (it plays, the address that has watched longest ends), home (one home at a time, another is refused), home_move (one home at a time, another takes over). Only in answers to an API key of the team."
           },
           "line_kinds": {
             "type": "string",
@@ -2633,7 +2633,7 @@
           },
           "prefer_server": {
             "type": "integer",
-            "description": "The stream server the viewers of the line go to first when it can take them; 0 = none. Set by the team in the panel."
+            "description": "The stream server the viewers of the line go to first when it can take them; 0 = none. Set by the team in the panel; only in answers to an API key of the team."
           },
           "out_formats": {
             "type": "array",
@@ -2645,7 +2645,7 @@
                 "player"
               ]
             },
-            "description": "The output formats the players of the line may ask for: ts (MPEG-TS), hls, player (the web player); empty = all."
+            "description": "The output formats the players of the line may ask for: ts (MPEG-TS), hls, player (the web player); empty = all. Only in answers to an API key of the team."
           },
           "conn_rule": {
             "type": "string",
@@ -2656,7 +2656,7 @@
               "home",
               "home_move"
             ],
-            "description": "What happens when all connections of the line are in use and another address wants to play: refuse (it is refused), newest (it plays, the connection opened first ends), longest (it plays, the address that has watched longest ends), home (one address at a time, another is refused), home_move (one address at a time, another takes over)."
+            "description": "What happens when all connections of the line are in use and another address wants to play: refuse (it is refused), newest (it plays, the connection opened first ends), longest (it plays, the address that has watched longest ends), home (one home at a time, another is refused), home_move (one home at a time, another takes over). Only in answers to an API key of the team."
           },
           "new_password": {
             "type": "string",
