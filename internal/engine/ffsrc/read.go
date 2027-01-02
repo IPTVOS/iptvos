@@ -20,7 +20,29 @@ type pacer struct {
 	lastPCR int64
 	have    bool // pcr0 is set for the current file
 	sleep   func(ctx context.Context, d time.Duration) bool
+	until   func() time.Time // the file ends then (nil, or the zero time: at its own end)
 }
+
+// ends cuts b where the file's time is over: what is left ends before a
+// picture begins, so nothing in it is half. false: the time is not over.
+func (p *pacer) ends(b []byte) ([]byte, bool) {
+	if p.until == nil {
+		return b, false
+	}
+	at := p.until()
+	if at.IsZero() || p.due().Before(at) {
+		return b, false
+	}
+	for i := 0; i+ts.PacketSize <= len(b); i += ts.PacketSize {
+		if k := b[i : i+ts.PacketSize]; ts.PID(k) == firstPID && ts.PUSI(k) {
+			return b[:i], true
+		}
+	}
+	return b, false
+}
+
+// firstPID is where FFmpeg puts the first stream of an MPEG-TS: the picture.
+const firstPID = 0x100
 
 // guard is the step from a file's last PCR to the next file's first one;
 // the normalizer puts the next file 40 ms after the last timestamp too.
@@ -178,6 +200,16 @@ func pump(ctx context.Context, p *proc, stall func() time.Duration, startWait ti
 				p.stop()
 				o.stopped = true
 				return o
+			}
+			if pace != nil {
+				if b, over := pace.ends(c.b); over {
+					if len(b) > 0 {
+						sink(b)
+					}
+					p.hard = true // it only reads: nothing to wait for, the next file is due
+					p.stop()
+					return o
+				}
 			}
 			sink(c.b)
 			waiting = time.Now()

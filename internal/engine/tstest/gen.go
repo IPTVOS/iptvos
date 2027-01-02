@@ -29,6 +29,7 @@ type Gen struct {
 	PCRPID     uint16 // PCR on its own PID instead of the video PID
 	PTSDelay   int    // frames between decoding and showing a picture (default 1)
 	ADTS       bool   // audio frames start with an AAC-LC ADTS header (48 kHz, stereo)
+	Audio2PID  uint16 // a second audio stream, German ("deu"); 0: none
 	MP2        bool   // the audio is MPEG-1 layer II (type 0x03, 48 kHz, 192 kbit/s, stereo)
 
 	frame int
@@ -108,6 +109,9 @@ func (g *Gen) Next() []byte {
 		pcr = at - 900
 	}
 	out = append(out, g.packetize(g.AudioPID, pes(0xC0, at, at, false, g.audioFrame()), pcr)...)
+	if g.Audio2PID != 0 {
+		out = append(out, g.packetize(g.Audio2PID, pes(0xC1, at, at, false, g.audioFrame()), -1)...)
+	}
 	g.frame++
 	return out
 }
@@ -152,6 +156,9 @@ func (g *Gen) pmt() []byte {
 		atype = 0x03
 	}
 	m.Streams = append(m.Streams, ts.Stream{Type: atype, PID: g.AudioPID, Info: []byte{0x0A, 0x04, 'e', 'n', 'g', 0x00}})
+	if g.Audio2PID != 0 {
+		m.Streams = append(m.Streams, ts.Stream{Type: atype, PID: g.Audio2PID, Info: []byte{0x0A, 0x04, 'd', 'e', 'u', 0x00}})
+	}
 	ts.BuildPMT(p, g.PMTPID, m, g.PMTVersion, g.next(g.PMTPID))
 	return p
 }

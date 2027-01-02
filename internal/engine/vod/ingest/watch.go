@@ -313,21 +313,35 @@ func (w *Watcher) forget(id int64) {
 // server has now and path is in it: only then a file found there is named
 // as that folder's (a number that meets another folder names nothing).
 func (w *Watcher) Covers(id int64, key, path string) bool {
+	_, ok := w.Inside(id, key, path)
+	return ok
+}
+
+// Inside is Covers with the directory path lies in below the folder,
+// '/'-separated ("": in the folder itself).
+func (w *Watcher) Inside(id int64, key, path string) (dir string, ok bool) {
 	if id <= 0 {
-		return false
+		return "", false
 	}
 	w.mu.Lock()
 	v := w.view
 	w.mu.Unlock()
 	if v == nil {
-		return false
+		return "", false
 	}
 	for _, f := range v.list {
 		if f.id == id && f.Key == key && f.root != "" && !refusal(f.refused) {
-			return path == f.root || below(path, f.root)
+			if path != f.root && !below(path, f.root) {
+				return "", false
+			}
+			rel, err := filepath.Rel(f.root, filepath.Dir(path))
+			if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+				return "", true
+			}
+			return filepath.ToSlash(rel), true
 		}
 	}
-	return false
+	return "", false
 }
 
 // KeyOf is the key of the panel's folder id ("": none).
