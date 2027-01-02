@@ -422,9 +422,16 @@ func (e *Engine) untilProvider(ctx context.Context, line int64, maxConn int, ip 
 		e.waiting = map[lineAt]int{}
 	}
 	e.waiting[w]++
+	if e.wanted == nil {
+		e.wanted = map[string]int{}
+	}
+	e.wanted[chanID(ch)]++ // a Live channel leaves it the connection (keeprun.go)
 	e.mu.Unlock()
 	defer func() {
 		e.mu.Lock()
+		if e.wanted[chanID(ch)]--; e.wanted[chanID(ch)] <= 0 {
+			delete(e.wanted, chanID(ch))
+		}
 		if e.waiting[w]--; e.waiting[w] <= 0 {
 			delete(e.waiting, w)
 		}
@@ -461,10 +468,11 @@ func (e *Engine) untilProvider(ctx context.Context, line int64, maxConn int, ip 
 
 // idleChannel is a channel that holds a provider's connection on a server.
 type idleChannel struct {
-	lb  uint32
-	ch  string
-	own bool // the viewer leaves it
-	at  time.Time
+	lb   uint32
+	ch   string
+	prov int64
+	own  bool // the viewer leaves it
+	at   time.Time
 }
 
 // channelAt is a channel on a server.
@@ -516,45 +524,62 @@ func (e *Engine) leaves(w lineAt, maxConn int, ch int64, agent string, now time.
 // as nobody else watches, records or relays them: what the viewer leaves
 // (old) first, then the one that began first (e.mu held).
 func (e *Engine) freeable(ch int64, old leaving, now time.Time) []idleChannel {
+	needs := map[int64]bool{}
+	for _, s := range e.chanSrc[chanID(ch)] {
+		needs[s.Provider] = needs[s.Provider] || s.Pool
+	}
+	out := e.unwatchedOn(needs, old, now)
+	return slices.DeleteFunc(out, func(c idleChannel) bool { return c.ch == chanID(ch) })
+}
+
+// unwatchedOn is the channels on demand that hold a connection of the
+// providers needs and that nobody but old's viewer watches. A channel that
+// runs all the time (Live, catch-up) is none of them (e.mu held).
+func (e *Engine) unwatchedOn(needs map[int64]bool, old leaving, now time.Time) []idleChannel {
 	coming := map[channelAt]bool{}
 	for _, t := range e.tokens {
 		if c := (channelAt{t.lb, chanID(int64(t.ch))}); !isTitle(t.ch) && !old.asked[c] && e.pending(t) {
 			coming[c] = true
 		}
 	}
-	needs := map[int64]bool{}
-	for _, s := range e.chanSrc[chanID(ch)] {
-		needs[s.Provider] = needs[s.Provider] || s.Pool
-	}
+	at := e.clockNow(now)
+	watched := map[uint32]map[string]int{} // per server: the channels in question and who watches them
 	var out []idleChannel
 	for k, s := range e.slots {
-		l, c := e.live[k.lb], channelAt{k.lb, s.ch}
-		if !needs[s.prov] || s.title != nil || s.ch == chanID(ch) || k.holder != stickyKey(s.ch, s.prov) || e.chanInfo[s.ch].Opts.DirectStream ||
-			l == nil || !l.connected || l.rep.Protocol < zapProtocol || coming[c] || timeshiftOf(nil, e.planView, s.ch) == k.lb && !e.chanInfo[s.ch].yieldsPlan() {
+		l, c, info := e.live[k.lb], channelAt{k.lb, s.ch}, e.chanInfo[s.ch]
+		if !needs[s.prov] || s.title != nil || k.holder != stickyKey(s.ch, s.prov) || info.Opts.DirectStream || info.Opts.KeepsAt(at) ||
+			l == nil || !l.connected || l.rep.Protocol < zapProtocol || coming[c] || timeshiftOf(nil, e.planView, s.ch) == k.lb && !info.yieldsPlan() {
 			continue
 		}
-		watched := 0 // relays to other servers are in it too
-		for _, st := range l.rep.ChannelStates {
-			if st.ID == s.ch {
-				watched = st.Viewers
-			}
+		if watched[k.lb] == nil {
+			watched[k.lb] = map[string]int{}
 		}
-		sessions := 0 // of a channel that just starts: the states may not have it yet
-		for _, ss := range l.rep.Sessions {
-			if !isTitle(ss.Channel) && !ss.Archive && chanID(int64(ss.Channel)) == s.ch {
-				sessions++
-			}
-		}
-		if max(watched, sessions) > old.reported[c] {
-			continue
-		}
-		out = append(out, idleChannel{lb: k.lb, ch: s.ch, own: old.reported[c] > 0 || old.asked[c], at: s.at})
+		watched[k.lb][s.ch] = 0
+		out = append(out, idleChannel{lb: k.lb, ch: s.ch, prov: s.prov, own: old.reported[c] > 0 || old.asked[c], at: s.at})
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].own != out[j].own {
-			return out[i].own
+	for lb, chans := range watched {
+		rep, sessions := &e.live[lb].rep, map[string]int{}
+		for _, ss := range rep.Sessions { // of a channel that just starts: the states may not have it yet
+			if !isTitle(ss.Channel) && !ss.Archive {
+				if id := chanID(int64(ss.Channel)); has(chans, id) {
+					sessions[id]++
+				}
+			}
 		}
-		return out[i].at.Before(out[j].at)
+		for _, st := range rep.ChannelStates { // relays to other servers are in it too
+			if has(chans, st.ID) {
+				chans[st.ID] = st.Viewers
+			}
+		}
+		for id, n := range sessions {
+			chans[id] = max(chans[id], n)
+		}
+	}
+	out = slices.DeleteFunc(out, func(c idleChannel) bool {
+		return watched[c.lb][c.ch] > old.reported[channelAt{c.lb, c.ch}]
 	})
+	sortIdle(out)
 	return out
 }
+
+func has(m map[string]int, k string) bool { _, ok := m[k]; return ok }
