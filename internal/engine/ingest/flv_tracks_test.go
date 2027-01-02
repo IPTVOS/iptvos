@@ -231,3 +231,32 @@ func TestLimiterKeepsGoodAddresses(t *testing.T) {
 func logTo(w io.Writer) *slog.Logger  { return slog.New(slog.NewTextHandler(w, nil)) }
 func netipAddr(s string) netip.Addr   { return netip.MustParseAddr(s) }
 func netipFrom4(a [4]byte) netip.Addr { return netip.AddrFrom4(a) }
+
+// A reader that comes while a picture is being written (here: for the look
+// at the streams) gets nothing of it: what it gets starts at the keyframe.
+func TestFLVReaderComesDuringAPicture(t *testing.T) {
+	p := barePublisher(nil)
+	p.reader.Store(nil)
+	m := &flvMux{p: p, since: time.Now().Add(-time.Minute)}
+	m.video(0, avcConfig())
+	for i := uint32(0); i < 5; i++ {
+		m.video(i*40, frame(i == 0, 0, 200))
+	}
+	var out []byte
+	p.mu.Lock() // the look at the streams holds the picture up
+	done := make(chan struct{})
+	go func() { m.video(200, frame(false, 0, 200)); close(done) }()
+	time.Sleep(100 * time.Millisecond)
+	p.attach(&reader{sink: func(b []byte) { out = append(out, b...); source.PutBatch(b) }})
+	p.mu.Unlock()
+	<-done
+	p.flush()
+	if len(out) > 0 {
+		t.Errorf("%d bytes from the middle of the stream", len(out))
+	}
+	m.video(240, frame(false, 0, 200))
+	p.flush()
+	if _, dts := times(out, flvVideoPID); len(dts) != 7 || dts[0] != flvBase {
+		t.Errorf("the reader got the pictures %v, want all seven from the keyframe on", dts)
+	}
+}

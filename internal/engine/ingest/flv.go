@@ -90,6 +90,7 @@ type flvMux struct {
 
 // Write takes the muxer's packets.
 func (m *flvMux) Write(b []byte) (int, error) {
+	m.p.mux = m
 	m.p.writeTS(b)
 	return len(b), nil
 }

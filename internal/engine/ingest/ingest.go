@@ -577,6 +577,7 @@ type publisher struct {
 	told  ts.Faults
 	raw   []byte
 	batch []byte
+	mux   *flvMux // what makes the MPEG-TS (RTMP); nil: it came as it is
 
 	mu       sync.Mutex
 	probe    []byte // the first packets, until the streams are known
@@ -669,6 +670,18 @@ func (p *publisher) writeRaw(b []byte) {
 	}
 }
 
+// taker is the reader that may have what is written now. A reader that came
+// while the muxer was writing a picture is not the one the muxer writes for:
+// it gets nothing until the muxer has seen it and starts for it at a
+// keyframe.
+func (p *publisher) taker() *reader {
+	r := p.reader.Load()
+	if p.mux != nil && r != p.mux.reader {
+		return nil
+	}
+	return r
+}
+
 // writeTS takes whole MPEG-TS packets.
 func (p *publisher) writeTS(b []byte) {
 	p.count(len(b))
@@ -687,7 +700,7 @@ func (p *publisher) writeTS(b []byte) {
 		}
 	}
 	p.mu.Unlock()
-	if p.reader.Load() == nil {
+	if p.taker() == nil {
 		p.dropBatch()
 		return
 	}
@@ -717,7 +730,7 @@ func (p *publisher) flush() {
 		return
 	}
 	p.deliver.Lock()
-	if r := p.reader.Load(); r != nil {
+	if r := p.taker(); r != nil {
 		r.got.Store(time.Now().UnixNano())
 		r.sink(p.batch)
 		p.batch = nil

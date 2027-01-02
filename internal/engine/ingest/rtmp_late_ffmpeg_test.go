@@ -92,7 +92,8 @@ func TestRealLateTrack(t *testing.T) {
 				}
 			}
 			if out, _ := exec.Command("ffmpeg", "-hide_banner", "-loglevel", "error", "-i", ts, "-f", "null", "-").CombinedOutput(); len(out) > 0 {
-				t.Errorf("with the %s FFmpeg complains: %s", name, out)
+				times, _ := exec.Command("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts,dts,flags", "-of", "csv=p=0", "-read_intervals", "%+#12", ts).Output()
+				t.Errorf("with the %s FFmpeg complains: %s\nthe first pictures (pts, dts): %s", name, out, strings.Join(strings.Fields(string(times)), " "))
 			}
 		})
 	}
