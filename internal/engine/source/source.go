@@ -619,6 +619,9 @@ func (r *Reader) stream(ctx context.Context, cancel context.CancelCauseFunc, sta
 	empty := ans.from == nil // nothing came yet
 	for {
 		n, rerr := body.Read(buf[have:])
+		if errors.Is(rerr, os.ErrDeadlineExceeded) {
+			h.settle() // Ask ended the read, a moment before leave is closed
+		}
 		have += n
 		consumed += int64(n)
 		empty = empty && have == 0

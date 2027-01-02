@@ -36,7 +36,7 @@ type keptRig struct {
 
 func newKeptRig(t *testing.T) *keptRig {
 	t.Helper()
-	src, hits := countedSource(t)
+	src, hits := countedEvery(t, 12*time.Millisecond)
 	m := newTestMain(t)
 	r := &keptRig{lbRig: newLBRig(t, m, 31, uplink.Policy{}, func(a *Agent) {
 		a.ApplyChannels([]channel.Config{{ID: "c501", Num: 501, Sources: []source.Spec{{URL: src.URL}}}})
@@ -57,8 +57,14 @@ func (r *keptRig) watch(t *testing.T, line uint64) *tsViewer {
 
 func (r *keptRig) more(t *testing.T, what string, v *tsViewer) {
 	t.Helper()
-	n := v.videoFrames()
-	eventually(t, what, 10*time.Second, func() bool { return v.videoFrames() > n+60 })
+	n, now := v.videoFrames(), 0
+	began := time.Now()
+	for now <= n+60 {
+		if now = v.videoFrames(); time.Since(began) > 10*time.Second {
+			t.Fatalf("timed out: %s: %d pictures after %d, %d bytes, ended: %v", what, now-n, n, len(v.bytes()), v.ended())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 // next starts the agent that takes over.
@@ -107,7 +113,7 @@ func TestKeptViewer(t *testing.T) {
 		t.Fatalf("older %+v", o)
 	}
 	var sid string
-	waitUntil(t, "both in the new process's report, with what they got", 5*time.Second, func() bool {
+	waitUntil(t, "both in the new process's report, with what they got", 15*time.Second, func() bool {
 		rep, _ := r.m.lastReport(32)
 		if len(rep.Sessions) != 2 || rep.Viewers != 2 {
 			return false

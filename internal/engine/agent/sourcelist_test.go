@@ -18,8 +18,15 @@ import (
 // countedSource serves the test pattern and counts its requests.
 func countedSource(t *testing.T) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
+	return countedEvery(t, 4*time.Millisecond)
+}
+
+// countedEvery sends a picture (40 ms) every so often. One that stays more
+// than 30 s ahead is slowed down to real time (source/quiet.go).
+func countedEvery(t *testing.T, every time.Duration) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
 	var hits atomic.Int32
-	h := tstest.Serve(&tstest.Gen{}, -1, 4*time.Millisecond)
+	h := tstest.Serve(&tstest.Gen{}, -1, every)
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits.Add(1); h(w, r) }))
 	t.Cleanup(s.Close)
 	return s, &hits

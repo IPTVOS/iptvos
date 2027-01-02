@@ -136,6 +136,14 @@ func (h *Handoff) Handed() *Handed {
 	return h.out
 }
 
+// settle waits until an Ask that is under way is decided.
+func (h *Handoff) settle() {
+	if h != nil {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+	}
+}
+
 // offer says that the session can be handed from now on, by leave; nil: it no
 // longer can.
 func (h *Handoff) offer(leave func() bool) {

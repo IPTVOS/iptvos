@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -207,6 +208,36 @@ func TestHandoffOfAnotherSource(t *testing.T) {
 	n := c.len()
 	waitFor(t, "data of the other source", func() bool { return c.len() > n+20_000 })
 	waitFor(t, "the old connection's end", func() bool { return open.Load() == 1 })
+}
+
+// lateDetach is a source whose reader sees the deadline well before detach
+// returns.
+type lateDetach struct{ cut chan struct{} }
+
+func (l *lateDetach) Read([]byte) (int, error) { <-l.cut; return 0, os.ErrDeadlineExceeded }
+func (l *lateDetach) Close() error             { return nil }
+func (l *lateDetach) detach() (*os.File, error) {
+	close(l.cut)
+	time.Sleep(50 * time.Millisecond)
+	return os.Open(os.DevNull)
+}
+func (l *lateDetach) rest(int64) ([]byte, framing, bool) { return nil, framing{}, true }
+
+// TestHandoffReaderFirst: the read ends by the deadline before the session
+// knows why. It is handed over all the same, not taken for a broken source.
+func TestHandoffReaderFirst(t *testing.T) {
+	h := &Handoff{}
+	ctx, cancel := context.WithCancelCause(WithHandoff(context.Background(), h))
+	defer cancel(nil)
+	end := make(chan error, 1)
+	go func() {
+		end <- (&Reader{}).stream(ctx, cancel, longStall, PutBatch, &answer{body: &lateDetach{cut: make(chan struct{})}, status: http.StatusOK})
+	}()
+	waitFor(t, "the handover", h.Ask)
+	if err := <-end; !errors.Is(err, ErrHanded) {
+		t.Fatalf("ended with %v", err)
+	}
+	h.Handed().Close()
 }
 
 // TestHandoffNotOffered: what cannot go to another process says so and plays
