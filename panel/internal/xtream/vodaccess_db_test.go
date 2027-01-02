@@ -181,7 +181,7 @@ func TestTitleInSeveralCategories(t *testing.T) {
 	ids := r.titles(films, store.RemoteTitle{Key: "two", Title: "In Two", URL: "http://src.example/1.mkv"},
 		store.RemoteTitle{Key: "none", Title: "In None", URL: "http://src.example/2.mkv"})
 	first, second := r.category("First", "vod", false, nil), r.category("Second", "vod", false, nil)
-	if err := r.st.SetItemCategories(r.ctx, ids["two"], []int{first, second}, second); err != nil {
+	if err := r.st.SetItemCategories(r.ctx, ids["two"], nil, []int{first, second}, second); err != nil {
 		t.Fatal(err)
 	}
 	bqFirst, bqLib := r.bouquet("first"), r.bouquet("lib")

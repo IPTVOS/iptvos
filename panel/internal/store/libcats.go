@@ -14,8 +14,9 @@ import (
 // ---- manual categories of library titles ---------------------------------------------
 //
 // A library series can be put into a category of type 'series', a library
-// movie into one of type 'vod' (vod_item_categories, one per title). Titles
-// without one stay in their automatic genre category in the apps.
+// movie into one of type 'vod' – several of them, one being its main one
+// (vod_item_categories.main, migration 0339). Titles without any stay in their
+// automatic genre category in the apps.
 
 // ItemCategoryAssignments returns item id → its manual categories for every
 // assigned title: the main one first, the others in the panel's order.
@@ -184,6 +185,9 @@ func (s *Store) ChangeItemsCategory(ctx context.Context, itemIDs []int64, catego
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockItems(ctx, tx, itemIDs); err != nil {
+		return 0, err
+	}
 	// the titles of the right kind
 	const fit = `(SELECT i.id FROM vod_items i WHERE i.id = ANY($1) AND i.kind = $3)`
 	var tag pgconn.CommandTag
@@ -217,17 +221,23 @@ func (s *Store) ChangeItemsCategory(ctx context.Context, itemIDs []int64, catego
 	return tag.RowsAffected(), nil
 }
 
+// lockItems lets the changes of a title's categories wait for each other: two
+// people who choose a main one at once get one after the other's, no error.
+func lockItems(ctx context.Context, tx pgx.Tx, ids []int64) error {
+	_, err := tx.Exec(ctx, `SELECT id FROM vod_items WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE`, ids)
+	return err
+}
+
 // SetItemCategories gives one title exactly these manual categories (all of
-// its kind's type), main being the main one (0: the first).
-func (s *Store) SetItemCategories(ctx context.Context, itemID int64, categoryIDs []int, main int) error {
-	if len(categoryIDs) == 0 {
-		_, err := s.ChangeItemsCategory(ctx, []int64{itemID}, 0, CategoryReplace)
-		return err
-	}
-	if main == 0 {
+// its kind's type; none: back to the automatic ones), main being the main one
+// (0: the first). from are those the caller saw, the main one first; when the
+// title has others by now, nothing is saved (ErrChangedMeanwhile). nil: not
+// checked.
+func (s *Store) SetItemCategories(ctx context.Context, itemID int64, from, categoryIDs []int, main int) error {
+	if main == 0 && len(categoryIDs) > 0 {
 		main = categoryIDs[0]
 	}
-	if !slices.Contains(categoryIDs, main) {
+	if main != 0 && !slices.Contains(categoryIDs, main) {
 		return ErrInvalid
 	}
 	ids := make([]int32, len(categoryIDs))
@@ -240,6 +250,22 @@ func (s *Store) SetItemCategories(ctx context.Context, itemID int64, categoryIDs
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockItems(ctx, tx, []int64{itemID}); err != nil {
+		return err
+	}
+	if from != nil {
+		rows, err := tx.Query(ctx, strings.Replace(itemCategoriesOf, "$2", "$1", 1), itemID)
+		if err != nil {
+			return err
+		}
+		have, err := pgx.CollectRows(rows, pgx.RowTo[int])
+		if err != nil {
+			return err
+		}
+		if !sameCategories(have, from) {
+			return ErrChangedMeanwhile
+		}
+	}
 	var fit int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM categories c JOIN vod_items i ON i.id = $1
 		WHERE c.id = ANY($2) AND c.category_type = CASE WHEN i.kind = 'movie' THEN 'vod' ELSE 'series' END`, itemID, want).Scan(&fit); err != nil {
@@ -259,6 +285,15 @@ func (s *Store) SetItemCategories(ctx context.Context, itemID int64, categoryIDs
 	}
 	s.lists.invalidate()
 	return nil
+}
+
+// sameCategories: the same main category (the first) and the same others,
+// whose order is only the panel's.
+func sameCategories(a, b []int) bool {
+	if len(a) != len(b) || len(a) > 0 && a[0] != b[0] {
+		return false
+	}
+	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
 }
 
 // PutCategoryInBouquets keeps a movie / series category in these bouquets

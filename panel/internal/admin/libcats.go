@@ -130,6 +130,7 @@ func (h *Handler) setItemCategories(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		CategoryIDs []int `json:"category_ids"`
 		MainID      int   `json:"main_id"`
+		FromIDs     []int `json:"from_ids"` // the categories the caller saw, the main one first; left out: not checked
 	}
 	if err := decode(w, r, &in); err != nil {
 		h.badRequest(w, r, err.Error())
@@ -139,7 +140,11 @@ func (h *Handler) setItemCategories(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, "too many categories")
 		return
 	}
-	if err := h.st.SetItemCategories(r.Context(), id, in.CategoryIDs, in.MainID); err != nil {
+	if err := h.st.SetItemCategories(r.Context(), id, in.FromIDs, in.CategoryIDs, in.MainID); err != nil {
+		if errors.Is(err, store.ErrChangedMeanwhile) {
+			httpx.Error(w, r, h.b, http.StatusConflict, "error.changed_meanwhile")
+			return
+		}
 		if errors.Is(err, store.ErrInvalid) { // no such title or category, a movie into a series category, a main one that is not among them
 			h.badRequest(w, r, "the category type does not fit this title")
 			return

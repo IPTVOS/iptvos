@@ -65,7 +65,7 @@ function ItemCategory({ item, categoryIds }: { item: VODItem; categoryIds: numbe
   const toast = useToast();
   const type = item.kind === 'series' ? 'series' : 'vod';
   const options = (cats.data ?? []).filter((c) => c.category_type === type).sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name));
-  const change = (ids: number[]) => set.mutateAsync({ id: item.id, category_ids: ids })
+  const change = (ids: number[]) => set.mutateAsync({ id: item.id, category_ids: ids, from_ids: categoryIds })
     .then(() => toast(t('admin.saved')), (e) => toast((e as Error).message, 'error'));
   return (
     <>

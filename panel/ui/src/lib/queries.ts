@@ -241,13 +241,13 @@ export function useSetItemCategory() {
   });
 }
 
-/** A title's manual categories, the first one its primary one. */
+/** A title's manual categories, the first one its primary one; from_ids: those shown, so that nobody's change is overwritten unseen. */
 export function useSetItemCategories() {
   const invalidate = useInvalidate('categories', 'category-titles', 'library-titles', 'vod-item', 'title-detail', 'titles');
   return useMutation({
-    mutationFn: ({ id, category_ids }: { id: number; category_ids: number[] }) =>
-      api<{ category_ids: number[] }>('PUT', `/api/admin/vod/items/${id}/categories`, { category_ids, main_id: category_ids[0] ?? 0 }),
-    onSuccess: invalidate,
+    mutationFn: ({ id, category_ids, from_ids }: { id: number; category_ids: number[]; from_ids: number[] }) =>
+      api<{ category_ids: number[] }>('PUT', `/api/admin/vod/items/${id}/categories`, { category_ids, main_id: category_ids[0] ?? 0, from_ids }),
+    onSettled: invalidate, // refused: somebody else's change is shown
   });
 }
 

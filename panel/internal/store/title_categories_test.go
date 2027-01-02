@@ -2,8 +2,10 @@ package store
 
 import (
 	"context"
+	"errors"
 	"os"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/IPTVOS/iptvos/panel/internal/db"
@@ -109,16 +111,46 @@ func TestTitleCategories(t *testing.T) {
 		t.Fatalf("assignments: %v %v %v", all[one], all[two], err)
 	}
 	// exactly these, with the main one named
-	if err := s.SetItemCategories(ctx, two, []int{a, b}, b); err != nil {
+	if err := s.SetItemCategories(ctx, two, nil, []int{a, b}, b); err != nil {
 		t.Fatal(err)
 	}
 	want(two, b, a)
-	if err := s.SetItemCategories(ctx, two, []int{a, series.ID}, 0); err != ErrInvalid {
+	if err := s.SetItemCategories(ctx, two, nil, []int{a, series.ID}, 0); err != ErrInvalid {
 		t.Fatalf("a series category for a movie: %v", err)
 	}
-	if err := s.SetItemCategories(ctx, two, []int{a}, b); err != ErrInvalid {
+	if err := s.SetItemCategories(ctx, two, nil, []int{a}, b); err != ErrInvalid {
 		t.Fatalf("a main one that is not among them: %v", err)
 	}
+	want(two, b, a)
+	// the same page open twice: who saves on what is gone changes nothing
+	if err := s.SetItemCategories(ctx, two, []int{b}, []int{b, c}, 0); !errors.Is(err, ErrChangedMeanwhile) {
+		t.Fatalf("saved over another's change: %v", err)
+	}
+	if err := s.SetItemCategories(ctx, two, []int{}, []int{c}, 0); !errors.Is(err, ErrChangedMeanwhile) {
+		t.Fatalf("saved over another's change, none seen: %v", err)
+	}
+	want(two, b, a)
+	if err := s.SetItemCategories(ctx, two, []int{b, a}, []int{}, 0); err != nil {
+		t.Fatal(err)
+	}
+	want(two)
+	if err := s.SetItemCategories(ctx, two, []int{}, []int{b, a}, 0); err != nil {
+		t.Fatal(err)
+	}
+	want(two, b, a)
+	// many at once, each with another main one: they wait for each other, and one main one is left
+	var wg sync.WaitGroup
+	for i := range 24 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := s.ChangeItemsCategory(ctx, []int64{two}, []int{a, b}[i%2], CategoryMain); err != nil {
+				t.Errorf("at once: %v", err)
+			}
+		}()
+	}
+	wg.Wait()
+	change([]int64{two}, b, CategoryMain, 1)
 	want(two, b, a)
 	// its main category is deleted: the title stays in the other one, now its main one
 	mark, _ := s.ItemCategoryMark(ctx)

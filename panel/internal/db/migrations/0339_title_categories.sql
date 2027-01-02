@@ -13,6 +13,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS vod_item_categories_main_idx ON vod_item_categ
 -- rest in the panel's category order takes its place.
 CREATE OR REPLACE FUNCTION vod_item_categories_keep_main() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+    -- a deleted title fires this once per title, mostly with nothing to do
+    IF NOT EXISTS (SELECT 1 FROM changed) THEN
+        RETURN NULL;
+    END IF;
     UPDATE vod_item_categories ic SET main = true
       FROM (SELECT DISTINCT ON (r.item_id) r.item_id, r.category_id
               FROM vod_item_categories r JOIN categories c ON c.id = r.category_id
