@@ -116,8 +116,8 @@ func TestBackupChangeThenHandover(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Conns) != 1 {
-		t.Fatalf("handed %d connections", len(res.Conns))
+	if res.Viewers != 1 || len(res.Conns) != 2 {
+		t.Fatalf("handed %d viewers, %d connections; want the viewer's and the source's", res.Viewers, len(res.Conns))
 	}
 	a2 := New(Config{BufferBudgetMB: 256}, channel.Timing{}, nil)
 	defer a2.Close()

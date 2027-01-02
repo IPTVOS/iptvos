@@ -255,7 +255,7 @@ func (a *Agent) serveVODFile(w http.ResponseWriter, r *http.Request) {
 		line, sid = ss.Line, p.sid
 		ctx, end := a.vodHold(r.Context(), w, p.sid, ch, p.ip, false)
 		defer end()
-		ctx, kept := a.keepFilm(ctx, p.sid, ch, p.ip)
+		ctx, kept := a.keepFilm(ctx, w, p.sid, ch, p.ip)
 		defer kept.drop()
 		r = r.WithContext(ctx)
 		// the variant for older players is another file than the one Main knows the size and length of
@@ -267,7 +267,7 @@ func (a *Agent) serveVODFile(w http.ResponseWriter, r *http.Request) {
 		defer paced.End()
 		out = paced
 	} else {
-		ctx, kept := a.keepFilm(r.Context(), "", 0, netip.Addr{})
+		ctx, kept := a.keepFilm(r.Context(), w, "", 0, netip.Addr{})
 		defer kept.drop()
 		r = r.WithContext(ctx)
 		out = a.vodWriter(ctx, w, sid, kept)
@@ -361,23 +361,30 @@ func (l *LB) continueVOD(w http.ResponseWriter, r *http.Request, ch uint64) (pla
 // closed (revoked, closed by Main, cancel). Several responses of one
 // session may run at once (Range requests).
 func (a *Agent) vodHold(parent context.Context, w http.ResponseWriter, sid string, ch uint64, ip netip.Addr, hls bool) (context.Context, func()) {
+	stop, over := stopWrites(w)
+	ctx, end := a.filmHold(parent, sid, ch, ip, hls, stop)
+	return ctx, func() { over(); end() }
+}
+
+// stopWrites returns what ends a write to w that is blocked on a slow viewer,
+// and what has to be called when the response is complete: stop does nothing
+// from then on.
+func stopWrites(w http.ResponseWriter) (stop, over func()) {
 	rc := http.NewResponseController(w)
 	var mu sync.Mutex
 	ended := false
-	ctx, end := a.filmHold(parent, sid, ch, ip, hls, func() {
-		mu.Lock()
-		defer mu.Unlock()
-		if !ended { // never on a keep-alive connection's next request
-			_ = rc.SetWriteDeadline(time.Now()) // a write blocked on a slow viewer ends too
+	return func() {
+			mu.Lock()
+			defer mu.Unlock()
+			if !ended { // never on a keep-alive connection's next request
+				_ = rc.SetWriteDeadline(time.Now())
+			}
+		}, func() {
+			mu.Lock()
+			defer mu.Unlock()
+			ended = true
+			_ = rc.SetWriteDeadline(time.Time{})
 		}
-	})
-	return ctx, func() {
-		mu.Lock()
-		ended = true
-		_ = rc.SetWriteDeadline(time.Time{})
-		mu.Unlock()
-		end()
-	}
 }
 
 // filmHold is vodHold for an answer wherever it is sent (kept.go): stop is
@@ -451,9 +458,14 @@ func (a *Agent) vodWriter(ctx context.Context, w http.ResponseWriter, sid string
 }
 
 // keepFilm notes a film's answer as one that ends in this process (kept.go).
-func (a *Agent) keepFilm(ctx context.Context, sid string, num uint64, ip netip.Addr) (context.Context, *keptAnswer) {
-	ctx, end := context.WithCancel(ctx)
-	return ctx, a.keepAnswer(keptView{Kind: keptFilm, SID: sid, Num: num, IP: ipString(ip)}, nil, end)
+func (a *Agent) keepFilm(ctx context.Context, w http.ResponseWriter, sid string, num uint64, ip netip.Addr) (context.Context, *keptAnswer) {
+	ctx, cancel := context.WithCancel(ctx)
+	stop, over := stopWrites(w)
+	k := a.keepAnswer(keptView{Kind: keptFilm, SID: sid, Num: num, IP: ipString(ip)}, nil, func() { cancel(); stop() })
+	a.kept.mu.Lock()
+	k.more = append(k.more, over)
+	a.kept.mu.Unlock()
+	return ctx, k
 }
 
 type deadlineWriter struct {

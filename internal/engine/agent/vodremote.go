@@ -186,7 +186,7 @@ func (a *Agent) serveVODRemote(w http.ResponseWriter, r *http.Request) {
 	defer end()
 	var kept *keptAnswer
 	if !piece {
-		ctx, kept = a.keepFilm(ctx, p.sid, ch, p.ip)
+		ctx, kept = a.keepFilm(ctx, w, p.sid, ch, p.ip)
 		defer kept.drop()
 	}
 	r = r.WithContext(ctx)

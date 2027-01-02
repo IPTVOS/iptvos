@@ -117,7 +117,8 @@ type answers struct {
 	// reads counts per channel what reads its buffer beyond the channel's end;
 	// feeds are the sockets the next process feeds the halted ones with
 	reads map[*channel.Channel]int
-	feeds map[*channel.Channel]net.Conn
+	feeds map[*channel.Channel]*keptFeeder
+	backs int // failed updates in a row that left a halted channel with viewers
 
 	away  bool             // the update took the list: gone and last count
 	gone  []uint64         // ended since, the next process does not know yet
@@ -129,6 +130,17 @@ type answers struct {
 	older *standIns   // for the process before; nil: none
 	short func() bool // tests: memShort
 }
+
+// keptFeeder is the old process's end of a halted channel's feed.
+type keptFeeder struct {
+	conn net.Conn
+	on   bool // it is read (startFeeds)
+}
+
+// maxBacks is how many failed updates in a row a viewer stays through: each
+// one leaves a halted channel's buffer in memory between it and the channel
+// that runs.
+const maxBacks = 3
 
 // keepAnswer notes an answer that an update leaves here; end ends it. ch is
 // the channel whose buffer it reads (nil: none). The caller calls drop.
@@ -189,7 +201,7 @@ func (s *answers) unread(ch *channel.Channel) {
 	delete(s.reads, ch)
 	if f := s.feeds[ch]; f != nil {
 		delete(s.feeds, ch)
-		f.Close() // feed closes the buffer
+		f.conn.Close() // its reader closes the buffer
 	}
 }
 
@@ -203,8 +215,9 @@ func (a *Agent) markState(id string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// memEvery is how often the old process looks at the machine's memory.
-const memEvery = 10 * time.Second
+// memEvery is how often the old process looks at the machine's memory
+// (tests: shorter).
+var memEvery = 10 * time.Second
 
 // memShort: new channels would be refused because of the machine's memory
 // (package admission). The old process's viewers must not be the reason.
@@ -282,10 +295,10 @@ func (a *Agent) stayConns(st *keptStay, chs []*channel.Channel) (theirs []upgrad
 		theirs = append(theirs, upgrade.HandedConn{Meta: connMeta{Feed: ch.Config().ID}.json(), File: other})
 		s.mu.Lock()
 		if s.feeds == nil {
-			s.feeds = map[*channel.Channel]net.Conn{}
+			s.feeds = map[*channel.Channel]*keptFeeder{}
 		}
 		if s.reads[ch] > 0 {
-			s.feeds[ch] = mine
+			s.feeds[ch] = &keptFeeder{conn: mine}
 			mine = nil
 		}
 		s.mu.Unlock()
@@ -307,15 +320,24 @@ func (a *Agent) goBack() {
 	}
 	s.away, s.gone, s.link = false, nil, nil
 	clear(s.last)
-	feeds := s.feeds
-	s.feeds = map[*channel.Channel]net.Conn{}
+	var halted []*channel.Channel // by this update; an earlier one's go on being fed
+	for ch, f := range s.feeds {
+		if !f.on {
+			f.conn.Close()
+			delete(s.feeds, ch)
+			halted = append(halted, ch)
+		}
+	}
+	if s.backs++; len(halted) == 0 {
+		s.backs = 0
+	}
+	tooOften := s.backs > maxBacks
 	older := s.older
 	s.mu.Unlock()
-	for old, conn := range feeds {
-		conn.Close()
+	for _, old := range halted {
 		id := old.Config().ID
 		ch, err := a.channel(id)
-		if err != nil {
+		if err != nil || tooOften {
 			old.CloseBuffer()
 			continue
 		}
@@ -333,7 +355,7 @@ func (a *Agent) goBack() {
 		}
 		s.mu.Lock()
 		if s.reads[old] > 0 {
-			s.feeds[old] = mine
+			s.feeds[old], mine = &keptFeeder{conn: mine}, nil
 		}
 		for _, k := range s.all { // they count on the channel that runs
 			if (k.Kind == keptLive || k.Kind == keptRelay) && k.Channel == id {
@@ -341,6 +363,10 @@ func (a *Agent) goBack() {
 			}
 		}
 		s.mu.Unlock()
+		if mine != nil { // the last one left just now
+			mine.Close()
+			old.CloseBuffer()
+		}
 		older.recount(id, ch)
 		go a.feedFrom(ch, from)
 	}
@@ -381,10 +407,14 @@ func (a *Agent) startFeeds() {
 	s := &a.kept
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for ch, conn := range s.feeds {
+	for ch, f := range s.feeds {
+		if f.on {
+			continue
+		}
+		f.on = true
 		go func() {
-			_ = ch.Feed(conn)
-			conn.Close()
+			_ = ch.Feed(f.conn)
+			f.conn.Close()
 			ch.CloseBuffer() // nobody feeds it any more: its viewers come back
 		}()
 	}

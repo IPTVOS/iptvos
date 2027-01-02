@@ -80,10 +80,15 @@ func newHTTPSSource(t *testing.T) *httpsSource {
 
 func watchURL(t *testing.T, u string) *tsViewer {
 	t.Helper()
+	return watchWith(t, http.DefaultClient, u)
+}
+
+func watchWith(t *testing.T, c *http.Client, u string) *tsViewer {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	v := &tsViewer{done: make(chan struct{}), stop: cancel}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := c.Do(req)
 	if err != nil {
 		cancel()
 		t.Fatal(err)
