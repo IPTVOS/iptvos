@@ -185,6 +185,17 @@ func TestListModes(t *testing.T) {
 			t.Errorf("one per title: other_versions of %v = %v, want %v", m["stream_id"], got, want)
 		}
 	}
+	// a version with a title of its own is found under it
+	r.exec(`UPDATE vod_items SET title = 'Lumières du port' WHERE id = $1`, r.fr)
+	r.fresh()
+	for _, m := range r.h.libraryVODStreams(r.ctx, "", one, "", 0) {
+		got, _ := m["other_titles"].([]string)
+		if want := m["stream_id"].(int64) == movieOffset+r.en; want != slices.Equal(got, []string{"Lumières du port"}) {
+			t.Errorf("one per title: other_titles of %v = %v", m["stream_id"], got)
+		}
+	}
+	r.exec(`UPDATE vod_items SET title = 'Harbour Lights' WHERE id = $1`, r.fr)
+	r.fresh()
 	for _, m := range r.h.libraryVODStreams(r.ctx, "", each, "", 0) {
 		if _, ok := m["other_versions"]; ok {
 			t.Errorf("each language: entry %v names other versions", m["stream_id"])
@@ -563,6 +574,9 @@ func TestSeriesVersions(t *testing.T) {
 	shows := r.h.seriesList(r.ctx, "", one, "")
 	if len(shows) != 1 || shows[0]["series_id"] != de {
 		t.Fatalf("one per title: listed %+v", shows)
+	}
+	if _, ok := shows[0]["other_titles"]; ok {
+		t.Errorf("one per title: other_titles %v of versions with the same title", shows[0]["other_titles"])
 	}
 	if o, _ := shows[0]["other_versions"].([]int64); !slices.Equal(o, []int64{en}) {
 		t.Errorf("one per title: other_versions %v, want the English series", shows[0]["other_versions"])

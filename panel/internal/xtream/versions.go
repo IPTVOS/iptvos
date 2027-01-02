@@ -1,6 +1,7 @@
 package xtream
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"slices"
@@ -254,26 +255,29 @@ func onePerWork(views []libraryView, p *versionPref) {
 		return
 	}
 	visible, by := visibleVersions(views, p.works)
-	skip, others := map[int64]bool{}, map[int64][]int64{}
+	skip, others, titles := map[int64]bool{}, map[int64][]int64{}, map[int64][]string{}
 	for work, vs := range by {
 		if len(vs) < 2 {
 			continue
 		}
 		keep := p.listed(work, vs)
+		slices.SortFunc(vs, func(a, b version) int { return cmp.Compare(a.it.ID, b.it.ID) })
 		for _, v := range vs {
 			if v.it != keep {
 				skip[v.it.ID] = true
 				others[keep.ID] = append(others[keep.ID], v.it.ID)
+				if v.it.Title != keep.Title && !slices.Contains(titles[keep.ID], v.it.Title) {
+					titles[keep.ID] = append(titles[keep.ID], v.it.Title)
+				}
 			}
 		}
-		slices.Sort(others[keep.ID])
 	}
 	for i := range views {
 		list := visible[i]
 		if len(skip) > 0 {
 			list = slices.DeleteFunc(list, func(it store.VODItem) bool { return skip[it.ID] })
 		}
-		views[i].shown, views[i].others = &list, others
+		views[i].shown, views[i].others, views[i].otherTitles = &list, others, titles
 	}
 }
 
@@ -281,13 +285,23 @@ func onePerWork(views []libraryView, p *versionPref) {
 // get_series, for a line whose lists name every work once: the stream ids
 // (series ids) of the work's versions the line may see that the list leaves
 // out. A player that kept a favourite or a watch position under one of them
-// finds the entry it belongs to. Additive, and absent where there is none.
-func otherVersions(ids []int64, offset int64) []int64 {
-	out := make([]int64, len(ids))
-	for i, id := range ids {
-		out[i] = offset + id
+// finds the entry it belongs to. "other_titles" are what those versions are
+// called where it is not the entry's own title, so that a search finds the
+// film under its name in another language. Additive, and absent where there
+// is none.
+func (v libraryView) otherVersions(e map[string]any, id, offset int64) {
+	ids := v.others[id]
+	if len(ids) == 0 {
+		return
 	}
-	return out
+	out := make([]int64, len(ids))
+	for i, o := range ids {
+		out[i] = offset + o
+	}
+	e["other_versions"] = out
+	if t := v.otherTitles[id]; len(t) > 0 {
+		e["other_titles"] = t
+	}
 }
 
 // lineVersions lists the versions of a title's work the line may see, the

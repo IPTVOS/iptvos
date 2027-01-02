@@ -97,6 +97,8 @@ type libraryView struct {
 	shown *[]store.VODItem
 	// others: for a title listed for its work, the other versions the line may see.
 	others map[int64][]int64
+	// otherTitles: what those are called, where not as the listed one.
+	otherTitles map[int64][]string
 }
 
 func catTypeOf(kind string) string {
@@ -361,9 +363,7 @@ func (h *Handler) libraryVODStreams(ctx context.Context, base string, u *store.U
 					"category_id": strconv.Itoa(cat), "category_ids": cats,
 					"container_extension": containerExt(it.Container), "custom_sid": "", "direct_source": "", "tmdb": tmdbStr(it),
 				}
-				if o := v.others[it.ID]; len(o) > 0 {
-					e["other_versions"] = otherVersions(o, movieOffset)
-				}
+				v.otherVersions(e, it.ID, movieOffset)
 				out = append(out, e)
 			}
 		}
@@ -493,9 +493,7 @@ func (h *Handler) seriesList(ctx context.Context, base string, u *store.User, ca
 			it := &items[i]
 			for _, cat := range inCats(v.itemCats(it), v.itemCat(it), catFilter) {
 				e := h.seriesEntry(base, len(out)+1, v, it, cat)
-				if o := v.others[it.ID]; len(o) > 0 {
-					e["other_versions"] = otherVersions(o, 0)
-				}
+				v.otherVersions(e, it.ID, 0)
 				out = append(out, e)
 			}
 		}
