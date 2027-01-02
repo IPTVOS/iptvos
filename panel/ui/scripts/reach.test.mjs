@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { networkName, reachFieldOk, reachParse, reachShare, verdictKey } from '../src/lib/reach.ts';
 
 test('reach watch settings: ranges as the panel checks them (#193)', () => {
@@ -27,4 +28,23 @@ test('Monitor › Reach: shares, names and the sentence of a verdict', () => {
   assert.equal(verdictKey('fine', 'worse'), 'admin.re_where_fine_worse');
   assert.equal(verdictKey('fine'), 'admin.re_chk_fine');
   assert.equal(verdictKey('cert_expired', 'gone'), 'admin.re_where_cert_expired');
+});
+
+const texts = (l) => JSON.parse(fs.readFileSync(new URL(`../../internal/i18n/locales/${l}.json`, import.meta.url), 'utf8'));
+
+test('Monitor › Reach: two networks of a server may have a finding, so none is called the only one', () => {
+  for (const [lang, only] of Object.entries({ en: /\bonly\b/, de: /\bnur\b/, tr: /yalnızca|sadece/, fr: /\bseul/, es: /\bsolo\b/ })) {
+    const t = texts(lang);
+    for (const k of ['fine', 'fine_one', 'fine_worse', 'fine_worse_one']) assert.doesNotMatch(t[`admin.re_where_${k}`], only, `${lang} ${k}`);
+  }
+});
+
+test('the words of every verdict, and of incidents that earlier versions stored', () => {
+  for (const lang of ['en', 'de', 'tr', 'fr', 'es']) {
+    const t = texts(lang);
+    for (const v of ['fine', 'part', 'no_name', 'elsewhere', 'down', 'address_down', 'cert_expired', 'cert_name', 'cert_untrusted', 'no_answer', 'unknown']) {
+      assert.ok(t[`admin.re_where_${v}`], `${lang} ${v}`);
+    }
+    for (const arg of ['who', 'server', 'fails', 'starts', 'before']) assert.ok(t['notify.reach_fail']?.includes(`{${arg}}`), `${lang} reach_fail ${arg}`);
+  }
 });
