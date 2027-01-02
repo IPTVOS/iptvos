@@ -50,8 +50,9 @@ func icyDial(dial func(ctx context.Context, network, address string) (net.Conn, 
 // SOCKS proxy to the greeting is two bytes, and the proxy then waits for the
 // next question. Only an answer that may still become "ICY " is read on,
 // to its fourth byte at most. (Under TLS the first bytes are a record
-// header, which never begins with "I"; a station behind a SOCKS proxy is not
-// seen: there the first answer is the proxy's.)
+// header, which never begins with "I". Behind a SOCKS5 or HTTPS proxy the
+// first answer is the proxy's: there the connection through it is wrapped
+// once more.)
 type icyConn struct {
 	net.Conn
 	seen bool

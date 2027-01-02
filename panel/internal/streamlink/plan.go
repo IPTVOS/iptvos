@@ -172,7 +172,7 @@ func (e *Engine) route(ctx context.Context) {
 		l := e.live[id]
 		if l != nil {
 			oldCarry[id], oldRoutes[id] = maps.Clone(l.carry), maps.Clone(l.routes)
-			protos[id] = l.rep.Protocol
+			protos[id] = srcProto(&l.rep)
 		}
 		switch {
 		case e.usable(id, now) && l.rep.Protocol >= routesProtocol:
@@ -482,7 +482,7 @@ func (e *Engine) route(ctx context.Context) {
 					lc = asFirst(lc, chanFirst)
 				}
 				var ok bool
-				if lc, ok = forProtocol(lc, l.rep.Protocol); !ok {
+				if lc, ok = forProtocol(lc, srcProto(&l.rep)); !ok {
 					continue // no source this agent reads (sources.go)
 				}
 				info := chans[lc.ID]
@@ -514,9 +514,11 @@ func (e *Engine) route(ctx context.Context) {
 		}
 	}
 	e.orders, e.dists, e.sources, e.planView, e.fellBack = orders, dists, sources, plans, fellBack
+	e.srcNeed = nil // the source proxies each server needs follow the servers of the channels (sourceproxies.go)
 	e.kept = keeping
 	e.noServer = noServer
 	e.mu.Unlock()
+	e.sourceProxyTick(now) // ahead of the channels that go through them
 	sort.Slice(sends, func(i, j int) bool { return sends[i].id < sends[j].id })
 	sendRoutes := func(s send, rs []uplink.Route) bool {
 		h := hash(rs)

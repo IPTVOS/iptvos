@@ -3,7 +3,6 @@ package provider
 import (
 	"context"
 	"encoding/json"
-	"github.com/IPTVOS/iptvos/panel/internal/webhooks"
 	"io"
 	"net/http"
 	"net/url"
@@ -147,7 +146,8 @@ func (s *Service) readAccount(ctx context.Context, p *store.Provider) *Account {
 		ua = "IPTVOS"
 	}
 	req.Header.Set("User-Agent", ua)
-	client := webhooks.SourceClient(15*time.Second, conn.Proxy)
+	client, done := s.client(15*time.Second, conn, p.ID)
+	defer done()
 	resp, err := client.Do(req)
 	if err != nil {
 		a.Error = err.Error()

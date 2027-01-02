@@ -36,6 +36,9 @@ type Options struct {
 	// Dial replaces the plain dialer (nil: net.Dialer), e.g. to keep a check
 	// run for the panel off this machine's own services.
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
+	// Transport replaces the check's own transport (a provider's source
+	// through its proxies); Proxy and Dial are then not used.
+	Transport http.RoundTripper
 }
 
 // DefaultUserAgent mirrors FFmpeg's libavformat, which the ingest uses when
@@ -95,7 +98,11 @@ func Probe(ctx context.Context, raw string, o Options) Result {
 		tr.Proxy = http.ProxyURL(o.Proxy)
 	}
 	defer tr.CloseIdleConnections()
-	p := &prober{client: &http.Client{Transport: tr}, ua: o.UserAgent, ref: o.Referer}
+	var rt http.RoundTripper = tr
+	if o.Transport != nil {
+		rt = o.Transport
+	}
+	p := &prober{client: &http.Client{Transport: rt}, ua: o.UserAgent, ref: o.Referer}
 	if p.ua == "" {
 		p.ua = DefaultUserAgent
 	}

@@ -23,6 +23,10 @@ func TestActionOf(t *testing.T) {
 		{"PUT", "/api/admin/vod/watch-folders/{id}", "/api/admin/vod/watch-folders/5", "vod", "watch_folders_update", "5"},
 		{"DELETE", "/api/admin/vod/watch-folders/{id}", "/api/admin/vod/watch-folders/5", "vod", "watch_folders_delete", "5"},
 		{"POST", "/api/admin/vod/watch-folders/scan", "/api/admin/vod/watch-folders/scan", "vod", "watch_folders_scan", ""},
+		{"POST", "/api/admin/providers/proxies", "/api/admin/providers/proxies", "providers", "proxies_create", ""},
+		{"PATCH", "/api/admin/providers/proxies/{id}", "/api/admin/providers/proxies/4", "providers", "proxies_update", "4"},
+		{"DELETE", "/api/admin/providers/proxy-groups/{id}", "/api/admin/providers/proxy-groups/2", "providers", "proxy_groups_delete", "2"},
+		{"POST", "/api/admin/providers/proxies/import", "/api/admin/providers/proxies/import", "providers", "proxies_import", ""},
 	}
 	for _, c := range cases {
 		mux := http.NewServeMux()
