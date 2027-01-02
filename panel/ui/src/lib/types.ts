@@ -1184,7 +1184,7 @@ export interface PlayoutMix {
 }
 export interface PlayoutSources {
   folders: { id: number; label: string; kind: 'movie' | 'series'; titles: number; dirs: string[] }[];
-  categories: { id: number; name: string; type: 'vod' | 'series'; titles: number; adult: boolean }[];
+  categories: { id: number; name: string; type: 'vod' | 'series'; titles: number; is_adult: boolean }[];
 }
 
 export interface PlayoutEntry {

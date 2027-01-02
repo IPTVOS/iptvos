@@ -1810,6 +1810,7 @@
   "admin.playout_warnings_n": "{n} uyarı",
   "admin.playout_warnings_n_one": "{n} uyarı",
   "admin.playout_group_skipped": "{n} atlandı: {why}",
+  "admin.playout_group_skipped_one": "{n} atlandı: {why}",
   "admin.playout_title_skipped": "Oynatılmaz: {why}",
   "admin.check_status_ok": "Uygun",
   "admin.check_status_warn": "Uyarı",

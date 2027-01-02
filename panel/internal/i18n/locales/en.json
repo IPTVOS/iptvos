@@ -1810,6 +1810,7 @@
   "admin.playout_warnings_n": "{n} notes",
   "admin.playout_warnings_n_one": "{n} note",
   "admin.playout_group_skipped": "{n} skipped: {why}",
+  "admin.playout_group_skipped_one": "{n} skipped: {why}",
   "admin.playout_title_skipped": "Does not play: {why}",
   "admin.check_status_ok": "OK",
   "admin.check_status_warn": "Note",

@@ -78,7 +78,7 @@ const setRow = (set: RowSet, titles: number, at = '', days = 0): Row => ({
 /** The saved list as rows; a set without a title now stays in the list as itself. */
 function rowsOf(d: PlayoutDetail): Row[] {
   const rows = d.items.map(fromEntry);
-  for (const s of [...(d.sets ?? [])].filter((x) => x.titles === 0).sort((a, b) => b.position - a.position)) {
+  for (const s of (d.sets ?? []).filter((x) => x.titles === 0).reverse().sort((a, b) => b.position - a.position)) { // from the last one, also of several at one place
     rows.splice(Math.min(s.position, rows.length), 0, { ...setRow(s, 0, s.at, s.days), key: `set${s.id}`, status: 'skip', reasons: ['no_titles'] });
   }
   return rows;
@@ -232,9 +232,9 @@ function AddDrawer({ onAdd, onClose }: { onAdd: (rows: Row[]) => void; onClose: 
         <div className="space-y-4">
           <p className="text-sm text-muted">{t('admin.playout_category_sub')}</p>
           {sources.data && !cat ? <p className="text-sm text-muted">{t('admin.playout_category_none')}</p> : cat && <>
-            <Field label={t('admin.playout_tab_category')} hint={cat.adult ? t('admin.playout_category_adult') : undefined}>
+            <Field label={t('admin.playout_tab_category')} hint={cat.is_adult ? t('admin.playout_category_adult') : undefined}>
               {(fid) => <Select id={fid} value={cat.id} onChange={(e) => setCatId(Number(e.target.value))}>
-                {sources.data!.categories.map((c) => <option key={c.id} value={c.id}>{c.name}{c.adult ? ' 18+' : ''} ({t('admin.playout_titles_n', { n: c.titles })})</option>)}
+                {sources.data!.categories.map((c) => <option key={c.id} value={c.id}>{c.name}{c.is_adult ? ' 18+' : ''} ({t('admin.playout_titles_n', { n: c.titles })})</option>)}
               </Select>}
             </Field>
             {order}

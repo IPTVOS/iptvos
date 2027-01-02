@@ -1810,6 +1810,7 @@
   "admin.playout_warnings_n": "{n} Hinweise",
   "admin.playout_warnings_n_one": "{n} Hinweis",
   "admin.playout_group_skipped": "{n} übersprungen: {why}",
+  "admin.playout_group_skipped_one": "{n} übersprungen: {why}",
   "admin.playout_title_skipped": "Wird nicht abgespielt: {why}",
   "admin.check_status_ok": "OK",
   "admin.check_status_warn": "Hinweis",
