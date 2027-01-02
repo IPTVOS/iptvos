@@ -9549,7 +9549,7 @@
   "error.line_messages_full": "{n} messages attendent déjà pour cette ligne. Envoyez le suivant lorsque le décodeur les aura récupérés.",
   "error.line_message_rate": "Vous avez envoyé {n} messages en une heure. Veuillez patienter avant le prochain.",
   "error.line_no_box_command": "Cette ligne n'a pas de décodeur auquel envoyer une commande.",
-  "error.line_command_rate": "Vous avez envoyé {n} commandes en une heure. Veuillez patienter avant la prochaine.",
+  "error.line_command_rate": "Vous avez envoyé des commandes à {n} lignes en une heure. Veuillez patienter avant la prochaine.",
   "error.box_channel_missing": "Cette ligne n'a pas cette chaîne.",
   "error.box_channel_adult": "Les chaînes pour adultes ne peuvent pas être ouvertes sur un décodeur depuis le panel.",
   "error.box_command_waiting": "Une commande attend déjà ce décodeur. Retirez-la ou attendez que le décodeur l'ait prise.",

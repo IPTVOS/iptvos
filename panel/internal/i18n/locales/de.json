@@ -9549,7 +9549,7 @@
   "error.line_messages_full": "Für diese Line warten schon {n} Nachrichten. Senden Sie die nächste, wenn die Box sie abgeholt hat.",
   "error.line_message_rate": "Sie haben in einer Stunde {n} Nachrichten gesendet. Bitte warten Sie vor der nächsten.",
   "error.line_no_box_command": "Diese Line hat keine Set-Top-Box, an die ein Befehl gehen könnte.",
-  "error.line_command_rate": "Sie haben in einer Stunde {n} Befehle gesendet. Bitte warten Sie vor dem nächsten.",
+  "error.line_command_rate": "Sie haben in einer Stunde Befehle an {n} Lines gesendet. Bitte warten Sie vor dem nächsten.",
   "error.box_channel_missing": "Diese Line hat diesen Kanal nicht.",
   "error.box_channel_adult": "Erwachsenen-Kanäle lassen sich vom Panel aus nicht auf einer Box öffnen.",
   "error.box_command_waiting": "Auf diese Box wartet bereits ein Befehl. Ziehen Sie ihn zurück oder warten Sie, bis die Box ihn abgeholt hat.",

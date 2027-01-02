@@ -9549,7 +9549,7 @@
   "error.line_messages_full": "Bu hat için zaten {n} mesaj bekliyor. Kutu bunları aldıktan sonra yenisini gönderin.",
   "error.line_message_rate": "Bir saat içinde {n} mesaj gönderdiniz. Yenisini göndermeden önce lütfen bekleyin.",
   "error.line_no_box_command": "Bu hattın set üstü kutusu yok, komut gönderilecek bir kutu bulunmuyor.",
-  "error.line_command_rate": "Bir saat içinde {n} komut gönderdiniz. Yenisini göndermeden önce lütfen bekleyin.",
+  "error.line_command_rate": "Bir saat içinde {n} hatta komut gönderdiniz. Yenisini göndermeden önce lütfen bekleyin.",
   "error.box_channel_missing": "Bu hatta bu kanal yok.",
   "error.box_channel_adult": "Yetişkin kanalları panelden bir kutuda açılamaz.",
   "error.box_command_waiting": "Bu kutu için zaten bir komut bekliyor. Komutu geri çekin ya da kutunun almasını bekleyin.",

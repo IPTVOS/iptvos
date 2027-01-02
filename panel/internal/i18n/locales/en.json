@@ -9549,7 +9549,7 @@
   "error.line_messages_full": "{n} messages are already waiting for this line. Send the next one when its box has fetched them.",
   "error.line_message_rate": "You have sent {n} messages within an hour. Please wait before you send the next one.",
   "error.line_no_box_command": "This line has no set-top box, so there is nothing to send a command to.",
-  "error.line_command_rate": "You have sent {n} commands within an hour. Please wait before you send the next one.",
+  "error.line_command_rate": "You have sent commands to {n} lines within an hour. Please wait before you send the next one.",
   "error.box_channel_missing": "This line does not have that channel.",
   "error.box_channel_adult": "Adult channels cannot be opened on a box from the panel.",
   "error.box_command_waiting": "A command is already waiting for this box. Withdraw it, or wait until the box has taken it.",
