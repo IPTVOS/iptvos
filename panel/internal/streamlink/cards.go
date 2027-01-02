@@ -33,8 +33,9 @@ type cardMain struct {
 }
 
 type cardSent struct {
-	show cards.Show
-	at   time.Time
+	show    cards.Show
+	at      time.Time
+	stopped bool // the server was told to end it
 }
 
 // RunCards shows the cards of svc until ctx ends.
@@ -70,8 +71,10 @@ func (e *Engine) cardTick(ctx context.Context, svc *cards.Service, now time.Time
 
 // planCards is what each server is to do in this round.
 func (e *Engine) planCards(ctx context.Context, svc *cards.Service, now time.Time) map[uint32]*uplink.Cards {
-	if !svc.Active(ctx, now) {
-		return nil
+	active := svc.Active(ctx, now)
+	byServer := e.stopCards(svc, now)
+	if !active {
+		return byServer
 	}
 	limit := svc.MaxVariants()
 	var viewers []cards.Viewer
@@ -109,7 +112,7 @@ func (e *Engine) planCards(ctx context.Context, svc *cards.Service, now time.Tim
 	}
 	e.mu.Unlock()
 	if len(viewers) == 0 {
-		return nil
+		return byServer
 	}
 	if e.o.Country != nil && svc.NeedsCountry(now) { // only when an announcement asks for countries
 		for i := range viewers {
@@ -117,11 +120,11 @@ func (e *Engine) planCards(ctx context.Context, svc *cards.Service, now time.Tim
 		}
 	}
 	shows, clips := svc.Plan(ctx, now, viewers, free)
-	byServer := map[uint32]*uplink.Cards{}
 	to := func(lb uint32) *uplink.Cards {
 		if byServer[lb] == nil {
-			byServer[lb] = &uplink.Cards{Max: limit, Pictures: map[string][]byte{}}
+			byServer[lb] = &uplink.Cards{Pictures: map[string][]byte{}}
 		}
+		byServer[lb].Max = limit
 		return byServer[lb]
 	}
 	e.mu.Lock()
@@ -147,6 +150,27 @@ func (e *Engine) planCards(ctx context.Context, svc *cards.Service, now time.Tim
 		m.Clips = append(m.Clips, uplink.CardClip{Channel: uint64(c.Channel), Picture: c.Picture})
 	}
 	return byServer
+}
+
+// stopCards are the shows that run and are not wanted any more (their
+// announcement was deleted or switched off): each server is told once.
+func (e *Engine) stopCards(svc *cards.Service, now time.Time) map[uint32]*uplink.Cards {
+	out := map[uint32]*uplink.Cards{}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for id, sent := range e.cardsM.pending {
+		if sent.stopped || !svc.Withdrawn(sent.show, now) {
+			continue
+		}
+		sent.stopped = true
+		e.cardsM.pending[id] = sent
+		lb := sent.show.Server
+		if out[lb] == nil {
+			out[lb] = &uplink.Cards{Pictures: map[string][]byte{}}
+		}
+		out[lb].Stop = append(out[lb].Stop, id)
+	}
+	return out
 }
 
 // cardReport takes the answers in a server's report (each once: the server
@@ -187,7 +211,7 @@ func (e *Engine) cardAnswer(ctx context.Context, lb uint32, r uplink.CardResult,
 	}
 	// a picture in another format than the copies are made in, or one too heavy for the server
 	clip := r.State == uplink.CardUnfit && (r.Reason == card.UnfitCodec || r.Reason == card.UnfitWeak)
-	svc.Result(ctx, sent.show, r.State, clip, lines, now)
+	svc.Result(ctx, sent.show, r.State, r.Reason, clip, lines, now)
 }
 
 // cardClips are the clips of cards server lb has for a channel (e.mu held).
@@ -245,21 +269,21 @@ func (e *Engine) CardServers() (can, cannot int) {
 	return can, cannot
 }
 
-// CardWatching tells whether the line watches a live channel on a server
-// that can show cards right now.
-func (e *Engine) CardWatching(line int64) bool {
+// CardWatching tells whether the line watches a live channel on a server of
+// ours now (watching), and whether that server can show cards (can).
+func (e *Engine) CardWatching(line int64) (watching, can bool) {
 	now := time.Now()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, l := range e.live {
-		if !l.connected || now.Sub(l.repAt) > reportFresh || l.rep.Cards == nil || !l.rep.Cards.Can {
+		if !l.connected || now.Sub(l.repAt) > reportFresh {
 			continue
 		}
 		for _, s := range l.rep.Sessions {
 			if int64(s.Line) == line && !s.Archive && !isTitle(s.Channel) {
-				return true
+				watching, can = true, can || l.rep.Cards != nil && l.rep.Cards.Can
 			}
 		}
 	}
-	return false
+	return watching, can
 }

@@ -83,8 +83,13 @@ func TestCardsOverTheLink(t *testing.T) {
 	if can, cannot := e.CardServers(); can != 2 || cannot != 1 {
 		t.Errorf("servers that can %d, that cannot %d", can, cannot)
 	}
-	if !e.CardWatching(lines[2]) || e.CardWatching(lines[3]) {
-		t.Error("who watches where a card can show")
+	for i, want := range map[int][2]bool{2: {true, true}, 3: {true, false}} {
+		if w, can := e.CardWatching(lines[i]); w != want[0] || can != want[1] {
+			t.Errorf("line %d watches %v where a card can show %v, want %v", i, w, can, want)
+		}
+	}
+	if w, can := e.CardWatching(1 << 40); w || can {
+		t.Error("a line that watches nothing")
 	}
 	msgs := e.planCards(ctx, svc, now)
 	if len(msgs) != 2 || len(msgs[1].Shows) != 1 || len(msgs[2].Shows) != 1 {
@@ -115,6 +120,25 @@ func TestCardsOverTheLink(t *testing.T) {
 	if n := seen(); n != 1 {
 		t.Fatalf("%d lines counted, want 1: the other one was not in the show", n)
 	}
+
+	// an announcement that is switched off ends where it runs, told once
+	c.Enabled = false
+	if _, err := st.SaveCard(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	svc.Changed()
+	off := e.planCards(ctx, svc, now.Add(6*time.Second))
+	if len(off) != 1 || !slices.Equal(off[2].Stop, []uint64{two.ID}) || len(off[2].Shows) != 0 {
+		t.Fatalf("switched off while server 2 shows it: %+v", off)
+	}
+	if again := e.planCards(ctx, svc, now.Add(7*time.Second)); len(again) != 0 {
+		t.Fatalf("told twice: %+v", again)
+	}
+	c.Enabled = true
+	if _, err := st.SaveCard(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	svc.Changed()
 
 	// server 2 cannot copy its channel
 	if got := e.cardBefore(ctx, 2, lines[2], "192.0.2.1", 11); got != "" {

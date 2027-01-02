@@ -168,7 +168,9 @@ func TestReminder(t *testing.T) {
 	if err := e.st.SetCardReminderOff(e.ctx, "reseller", []int64{resOff}); err != nil {
 		t.Fatal(err)
 	}
-	e.settings(func(s *Settings) { s.Reminder.Enabled, s.Reminder.URL = true, "example.com/renew" })
+	e.settings(func(s *Settings) {
+		s.Reminder.Enabled, s.Reminder.URL, s.Reminder.URLForResellers = true, "example.com/renew", true
+	})
 
 	shows := plan(e.ctx, e.svc, now, viewers, free)
 	// one picture per language: English for three and ofRes, German for three2
@@ -176,7 +178,7 @@ func TestReminder(t *testing.T) {
 		t.Fatalf("first round: %s", brief(shows))
 	}
 	// the server showed it to one of the two, and names a line the show was not for
-	e.svc.Result(e.ctx, shows[0], Shown, false, []int64{three, never}, now)
+	e.svc.Result(e.ctx, shows[0], Shown, "", false, []int64{three, never}, now)
 	if v, s := e.counts(ReminderCard); v != 1 || s != 1 {
 		t.Errorf("counted %d viewers, %d shows, want 1 and 1", v, s)
 	}
@@ -189,7 +191,7 @@ func TestReminder(t *testing.T) {
 	if len(shows) != 1 || len(shows[0].Lines) != 1 {
 		t.Fatalf("second round: %s", brief(shows))
 	}
-	e.svc.Result(e.ctx, shows[0], Busy, false, nil, later) // no room: nothing counted, the line comes again
+	e.svc.Result(e.ctx, shows[0], Busy, "", false, nil, later) // no room: nothing counted, the line comes again
 	if v, _ := e.counts(ReminderCard); v != 1 {
 		t.Errorf("a show the server had no room for was counted: %d", v)
 	}
@@ -204,7 +206,7 @@ func TestReminder(t *testing.T) {
 				}
 				seenBy[l] = true
 			}
-			e.svc.Result(e.ctx, sh, Shown, false, sh.Lines, at)
+			e.svc.Result(e.ctx, sh, Shown, "", false, sh.Lines, at)
 		}
 	}
 	if len(seenBy) != 3 || !seenBy[three2] || !seenBy[ofRes] {
@@ -295,7 +297,7 @@ func TestAnnouncements(t *testing.T) {
 	if len(shows) != 1 || !slices.Equal(shows[0].Lines, []int64{en, tr}) || shows[0].Server != 1 || shows[0].Channel != 10 {
 		t.Fatalf("shows: %s", brief(shows))
 	}
-	e.svc.Result(e.ctx, shows[0], Shown, false, shows[0].Lines, now)
+	e.svc.Result(e.ctx, shows[0], Shown, "", false, shows[0].Lines, now)
 	if v, s := e.counts(id); v != 3 || s != 3 {
 		t.Errorf("counted %d viewers and %d shows, want 3 and 3", v, s)
 	}
@@ -309,7 +311,7 @@ func TestAnnouncements(t *testing.T) {
 		if len(shows) != 1 {
 			t.Fatalf("the second time of the day: %s", brief(shows))
 		}
-		e.svc.Result(e.ctx, shows[0], Shown, false, shows[0].Lines, at)
+		e.svc.Result(e.ctx, shows[0], Shown, "", false, shows[0].Lines, at)
 		if shows := plan(e.ctx, e.svc, at.Add(7*time.Hour), watching(1, 10, now, en), free); len(shows) != 0 && at.Add(7*time.Hour).Format(time.DateOnly) == now.Format(time.DateOnly) {
 			t.Errorf("a third time: %s", brief(shows))
 		}
@@ -321,7 +323,7 @@ func TestAnnouncements(t *testing.T) {
 	if len(shows) != 1 || !shows[0].Forced || shows[0].Channel != 12 {
 		t.Fatalf("forced: %s", brief(shows))
 	}
-	e.svc.Result(e.ctx, shows[0], Shown, false, shows[0].Lines, now.Add(time.Second))
+	e.svc.Result(e.ctx, shows[0], Shown, "", false, shows[0].Lines, now.Add(time.Second))
 	if after, _ := e.counts(id); after != before {
 		t.Errorf("a card the operator asked to see was counted: %d → %d", before, after)
 	}
@@ -377,7 +379,7 @@ func TestClipBeforeTheChannel(t *testing.T) {
 		if len(shows) != 1 || len(clips) != 0 {
 			t.Fatalf("before the server answered: %s, %d clips", brief(shows), len(clips))
 		}
-		e.svc.Result(e.ctx, shows[0], Unfit, true, nil, now)
+		e.svc.Result(e.ctx, shows[0], Unfit, "", true, nil, now)
 		shows, clips = e.svc.Plan(e.ctx, now.Add(5*time.Second), viewers, free)
 		if want := map[bool]int{true: 1}[on]; len(shows) != 0 || len(clips) != want {
 			t.Fatalf("clips allowed %v: %s, %d clips", on, brief(shows), len(clips))

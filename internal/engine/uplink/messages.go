@@ -1243,6 +1243,8 @@ type Cards struct {
 	// made of; the address of a viewer that starts the channel names the
 	// picture (card=<name>) and it is played before the channel.
 	Clips []CardClip `json:"clips,omitempty"`
+	// Stop: shows to end now (their ids); their viewers go back to the channel.
+	Stop []uint64 `json:"stop,omitempty"`
 }
 
 // CardClip is a card as a film in a channel's format.

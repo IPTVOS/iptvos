@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/internal/engine/card"
@@ -45,22 +46,48 @@ var ErrTooLong = errors.New("the text does not fit on the card")
 var fonts struct {
 	once          sync.Once
 	bold, regular *sfnt.Font
-	text, addr    font.Face
 }
 
 func loadFonts() {
 	fonts.once.Do(func() {
 		fonts.bold, _ = opentype.Parse(gobold.TTF)
 		fonts.regular, _ = opentype.Parse(goregular.TTF)
-		fonts.text, _ = opentype.NewFace(fonts.bold, &opentype.FaceOptions{Size: textSize, DPI: 72, Hinting: font.HintingFull})
-		fonts.addr, _ = opentype.NewFace(fonts.regular, &opentype.FaceOptions{Size: addrSize, DPI: 72, Hinting: font.HintingFull})
 	})
 }
 
-// Missing returns the characters of s the card's font cannot draw, each once
-// (the font has Latin, Greek and Cyrillic letters).
+// spell writes two characters the font does not have with letters, as one does
+// without them: ₺ as TL beside the number, ẞ as SS. Players that draw the card
+// themselves show the text as it was written.
+func spell(s string) string {
+	if !strings.ContainsAny(s, "₺ẞ") {
+		return s
+	}
+	var b strings.Builder
+	rs := []rune(s)
+	for i, r := range rs {
+		switch r {
+		case 'ẞ':
+			b.WriteString("SS")
+		case '₺':
+			if i > 0 && unicode.IsDigit(rs[i-1]) {
+				b.WriteByte(' ')
+			}
+			b.WriteString("TL")
+			if i+1 < len(rs) && unicode.IsDigit(rs[i+1]) {
+				b.WriteByte(' ')
+			}
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// Missing returns the characters of s the card cannot show, each once (its
+// font has Latin, Greek and Cyrillic letters; spell writes two others).
 func Missing(s string) string {
 	loadFonts()
+	s = spell(s)
 	var buf sfnt.Buffer
 	var out []rune
 	for _, r := range s {
@@ -116,8 +143,18 @@ func wrap(face font.Face, text string, width int) []string {
 // there is one. ErrTooLong when the text needs more than linesMax lines.
 func Draw(text, address string) ([]byte, error) {
 	loadFonts()
+	text, address = spell(text), spell(address)
+	// a face may not be used by two at once; the page's preview draws too
+	bold, err := opentype.NewFace(fonts.bold, &opentype.FaceOptions{Size: textSize, DPI: 72, Hinting: font.HintingFull})
+	if err != nil {
+		return nil, err
+	}
+	regular, err := opentype.NewFace(fonts.regular, &opentype.FaceOptions{Size: addrSize, DPI: 72, Hinting: font.HintingFull})
+	if err != nil {
+		return nil, err
+	}
 	inner := picWidth - 2*picPad
-	lines := wrap(fonts.text, text, inner)
+	lines := wrap(bold, text, inner)
 	if len(lines) == 0 && address == "" {
 		return nil, ErrTooLong
 	}
@@ -126,12 +163,12 @@ func Draw(text, address string) ([]byte, error) {
 	}
 	var addr []string
 	if address != "" {
-		if addr = wrap(fonts.addr, address, inner); len(addr) > 1 {
+		if addr = wrap(regular, address, inner); len(addr) > 1 {
 			return nil, ErrTooLong
 		}
 	}
-	textH := fonts.text.Metrics().Height.Ceil()
-	addrH := fonts.addr.Metrics().Height.Ceil()
+	textH := bold.Metrics().Height.Ceil()
+	addrH := regular.Metrics().Height.Ceil()
 	h := 2*picPad + len(lines)*textH + max(len(lines)-1, 0)*lineGap
 	if len(addr) > 0 {
 		if len(lines) > 0 {
@@ -160,13 +197,13 @@ func Draw(text, address string) ([]byte, error) {
 		if i > 0 {
 			y += lineGap
 		}
-		put(fonts.text, l, color.White, textH)
+		put(bold, l, color.White, textH)
 	}
 	if len(addr) > 0 {
 		if len(lines) > 0 {
 			y += lineGap + 4
 		}
-		put(fonts.addr, addr[0], color.NRGBA{214, 222, 235, 255}, addrH)
+		put(regular, addr[0], color.NRGBA{214, 222, 235, 255}, addrH)
 	}
 	var b bytes.Buffer
 	if err := (&png.Encoder{CompressionLevel: png.BestCompression}).Encode(&b, img); err != nil {

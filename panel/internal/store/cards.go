@@ -63,7 +63,7 @@ type CardLine struct {
 	Kind      string
 	Trial     bool
 	Status    string
-	Owner     int64 // 0: the operator's
+	Owner     int64 // the reseller it belongs to (0: the operator's)
 	Package   int64
 	ExpDate   *time.Time
 	NotBegun  bool // made with an activation code, not played yet: its end date is not its end
@@ -180,45 +180,49 @@ func (s *Store) DeleteCard(ctx context.Context, id int64) error {
 	return err
 }
 
-// CardSeenToday returns how often the lines saw which card on day
-// (line → card → times).
-func (s *Store) CardSeenToday(ctx context.Context, day time.Time) (map[int64]map[int64]int, error) {
-	rows, err := s.pool.Query(ctx, `SELECT user_id, card_id, n FROM card_seen WHERE day = $1`, day.Format(time.DateOnly))
+// CardTimes is how often a line saw a card on a day, and when last.
+type CardTimes struct {
+	Line, Card int64
+	N          int
+	At         time.Time
+	Today      bool // the day asked for; else an earlier one
+}
+
+// CardSeenSince returns what the lines saw on day, and what they saw on an
+// earlier one after since.
+func (s *Store) CardSeenSince(ctx context.Context, day, since time.Time) ([]CardTimes, error) {
+	rows, err := s.pool.Query(ctx, `SELECT user_id, card_id, n, at, day = $1 FROM card_seen WHERE day = $1 OR at > $2`, day.Format(time.DateOnly), since)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[int64]map[int64]int{}
+	var out []CardTimes
 	for rows.Next() {
-		var line, card int64
-		var n int
-		if err := rows.Scan(&line, &card, &n); err != nil {
+		var t CardTimes
+		if err := rows.Scan(&t.Line, &t.Card, &t.N, &t.At, &t.Today); err != nil {
 			return nil, err
 		}
-		if out[line] == nil {
-			out[line] = map[int64]int{}
-		}
-		out[line][card] = n
+		out = append(out, t)
 	}
 	return out, rows.Err()
 }
 
-// CardSeen notes that the lines saw a card on day: once more each, and in
-// the card's count. Lines that are gone are left out.
+// CardSeen notes that the lines saw a card at the time day: once more each on
+// that day, and in the card's count. Lines that are gone are left out.
 func (s *Store) CardSeen(ctx context.Context, card int64, lines []int64, day time.Time) error {
 	if len(lines) == 0 {
 		return nil
 	}
 	d := day.Format(time.DateOnly)
 	_, err := s.pool.Exec(ctx, `WITH seen AS (
-			INSERT INTO card_seen (card_id, user_id, day)
-			SELECT $1, u.id, $3 FROM users u WHERE u.id = ANY($2)
-			ON CONFLICT (card_id, user_id, day) DO UPDATE SET n = card_seen.n + 1
+			INSERT INTO card_seen (card_id, user_id, day, at)
+			SELECT $1, u.id, $3, $4 FROM users u WHERE u.id = ANY($2)
+			ON CONFLICT (card_id, user_id, day) DO UPDATE SET n = card_seen.n + 1, at = EXCLUDED.at
 			RETURNING n)
 		INSERT INTO card_counts (card_id, day, viewers, shows)
 		SELECT $1, $3, count(*) FILTER (WHERE n = 1), count(*) FROM seen HAVING count(*) > 0
 		ON CONFLICT (card_id, day) DO UPDATE SET viewers = card_counts.viewers + EXCLUDED.viewers, shows = card_counts.shows + EXCLUDED.shows`,
-		card, lines, d)
+		card, lines, d, day)
 	return err
 }
 
@@ -239,7 +243,8 @@ func (s *Store) PruneCards(ctx context.Context) error {
 
 // CardLines returns what the cards need of the lines ids (missing: gone).
 func (s *Store) CardLines(ctx context.Context, ids []int64) ([]CardLine, error) {
-	rows, err := s.pool.Query(ctx, `SELECT u.id, u.lang_preference, u.kind, u.is_trial, u.status, COALESCE(u.owner_id, 0), COALESCE(u.package_id, 0),
+	rows, err := s.pool.Query(ctx, `SELECT u.id, u.lang_preference, u.kind, u.is_trial, u.status,
+			COALESCE((SELECT a.id FROM admins a WHERE a.id = u.owner_id AND a.role IN ('reseller', 'sub_reseller')), 0), COALESCE(u.package_id, 0),
 			u.exp_date, u.start_hours IS NOT NULL AND u.started_at IS NULL,
 			COALESCE((SELECT array_agg(b.bouquet_id::bigint) FROM user_bouquets b WHERE b.user_id = u.id), '{}')
 		FROM users u WHERE u.id = ANY($1)`, ids)

@@ -59,11 +59,13 @@ const (
 	forcedFor    = 2 * time.Minute   // "Show on a line now" waits this long for the line
 	unfitFor     = 15 * time.Minute  // a channel a server cannot copy is not tried again for this long
 	failedFor    = 5 * time.Minute
+	emptyFor     = 2                // a copy that twice in a row nobody saw counts as one the server cannot make
 	lineFresh    = 20 * time.Second // what is known of a line may be this old when a card is shown (it may just have been renewed)
 	clipRetry    = 10 * time.Second // a player that connects twice gets the clip before its channel again
 	busyFor      = 30 * time.Second // a server without room is asked again after this
 	picsKept     = 128
-	clipsAtOnce  = 8 // clips asked for in one round
+	lookFor      = 10 * time.Minute // the answer to "Show on a line now" can be read this long
+	clipsAtOnce  = 8                // clips asked for in one round
 )
 
 // Settings are the cards' settings (settings key "cards").
@@ -79,13 +81,17 @@ type Settings struct {
 
 // Reminder is the renewal reminder.
 type Reminder struct {
-	Enabled  bool              `json:"enabled"`
-	Days     []int             `json:"days"`   // days before the end it is shown on
-	Texts    map[string]string `json:"texts"`  // language → text ("" = the panel's own); {days} is the number
-	URL      string            `json:"url"`    // the renewal address shown below the text
-	Trials   bool              `json:"trials"` // test lines see it too
-	Seconds  int               `json:"seconds"`
-	Position string            `json:"position"`
+	Enabled bool              `json:"enabled"`
+	Days    []int             `json:"days"`  // days before the end it is shown on
+	Texts   map[string]string `json:"texts"` // language → text ("" = the panel's own); {days} is the number
+	URL     string            `json:"url"`   // the renewal address shown below the text
+	// URLForResellers: lines of a reseller without an address of its own show
+	// URL too. Off: nobody but the operator's own customers is sent there.
+	URLForResellers bool `json:"url_for_resellers"`
+
+	Trials   bool   `json:"trials"` // test lines see it too
+	Seconds  int    `json:"seconds"`
+	Position string `json:"position"`
 }
 
 // DefaultSettings: everything off.
@@ -125,8 +131,30 @@ type Service struct {
 	unfit     map[place]time.Time // a server cannot copy the channel: a clip instead, until then
 	clipped   map[int64]clipped   // line → the clip it was last sent
 	serverAt  map[uint32]time.Time
-	pics      map[string][]byte
+	empty     map[place]int  // copies in a row nobody saw
+	looks     map[int64]look // line → what became of "Show on a line now"
+
+	picMu sync.Mutex // never held together with mu: drawing takes its time
+	pics  map[string][]byte
 }
+
+// look is how far "Show on a line now" has come (Look).
+type look struct {
+	card   int64
+	state  string
+	reason string
+	at     time.Time
+}
+
+// States of a look.
+const (
+	LookWaiting = "waiting" // for the line, or for room on its server
+	LookSent    = "sent"    // the server makes the picture
+	LookShown   = "shown"
+	LookRefused = "refused" // reason says why
+	LookClip    = "clip"    // it comes as a short film when the line next starts the channel
+	LookNone    = "none"    // nobody asked, or it is long ago
+)
 
 type seen struct {
 	n  int
@@ -155,7 +183,7 @@ func New(st *store.Store, tr Translator, log *slog.Logger, lang func() string, m
 	return &Service{st: st, tr: tr, log: log, lang: lang, may: may, set: DefaultSettings(),
 		seen: map[int64]map[int64]*seen{}, last: map[int64]time.Time{}, player: map[int64]time.Time{}, forced: map[int64]forced{},
 		lines: map[int64]store.CardLine{}, pending: map[int64]time.Time{}, slot: map[place]time.Time{}, unfit: map[place]time.Time{}, clipped: map[int64]clipped{}, serverAt: map[uint32]time.Time{},
-		pics: map[string][]byte{}}
+		empty: map[place]int{}, looks: map[int64]look{}, pics: map[string][]byte{}}
 }
 
 // Settings returns the cards' settings.
@@ -175,6 +203,11 @@ func (s *Service) Settings(ctx context.Context) (Settings, error) {
 		out.Reminder.Days = []int{}
 	}
 	return out, nil
+}
+
+// MayOwn tells whether the account has the right to its own reminder.
+func (s *Service) MayOwn(ctx context.Context, account int64) bool {
+	return s.may != nil && s.may(ctx, account)
 }
 
 // SaveSettings stores checked settings (CheckSettings).
@@ -247,9 +280,9 @@ func (s *Service) reload(ctx context.Context, now time.Time) {
 			delete(own, id)
 		}
 	}
-	var today map[int64]map[int64]int
-	if newDay {
-		if today, err = s.st.CardSeenToday(ctx, now); err != nil {
+	var today []store.CardTimes
+	if newDay { // with the last minutes of the day before: the gap between two cards holds over midnight and a restart
+		if today, err = s.st.CardSeenSince(ctx, now, now.Add(-between)); err != nil {
 			s.fail("seen", err)
 			return
 		}
@@ -271,11 +304,17 @@ func (s *Service) reload(ctx context.Context, now time.Time) {
 	if newDay {
 		s.day = day
 		s.seen = map[int64]map[int64]*seen{}
-		for line, m := range today {
-			s.seen[line] = map[int64]*seen{}
-			for c, n := range m {
-				s.seen[line][c] = &seen{n: n}
+		for _, x := range today {
+			if x.At.After(s.last[x.Line]) {
+				s.last[x.Line] = x.At
 			}
+			if !x.Today {
+				continue
+			}
+			if s.seen[x.Line] == nil {
+				s.seen[x.Line] = map[int64]*seen{}
+			}
+			s.seen[x.Line][x.Card] = &seen{n: x.N, at: x.At}
 		}
 	}
 	for k, t := range s.pending {
@@ -313,11 +352,16 @@ func (s *Service) reload(ctx context.Context, now time.Time) {
 			delete(s.clipped, k)
 		}
 	}
+	for k, l := range s.looks {
+		if now.Sub(l.at) > lookFor {
+			delete(s.looks, k)
+		}
+	}
+	if len(s.empty) > linesKept {
+		s.empty = map[place]int{}
+	}
 	if len(s.lines) > linesKept {
 		s.lines = map[int64]store.CardLine{}
-	}
-	if len(s.pics) > picsKept {
-		s.pics = map[string][]byte{}
 	}
 }
 
@@ -481,10 +525,14 @@ func (s *Service) reminderFor(l *store.CardLine, now time.Time) *item {
 
 // reminderItem is the reminder's card for a line with days left: its
 // reseller's own text and address when that account has them, else the
-// operator's, else the panel's own text.
+// operator's (the address only where the operator wants that), else the panel's
+// own text.
 func (s *Service) reminderItem(l *store.CardLine, days int) *item {
 	r := &s.set.Reminder
 	texts, address := r.Texts, r.URL
+	if l.Owner != 0 && !r.URLForResellers {
+		address = "" // not the reseller's: its customers would renew elsewhere
+	}
 	if o, ok := s.own[l.Owner]; ok && l.Owner != 0 {
 		if s.pick(o.Texts, l.Lang) != "" {
 			texts = o.Texts
@@ -604,6 +652,7 @@ func (s *Service) noteSeen(line, cardID int64, now time.Time) {
 	s.last[line] = now
 	if f, ok := s.forced[line]; ok && f.card == cardID {
 		delete(s.forced, line)
+		s.looked(line, LookShown, "", now)
 	}
 }
 
@@ -661,9 +710,33 @@ func (s *Service) count(ctx context.Context, cardID int64, lines []int64, now ti
 func (s *Service) Force(line, cardID int64, now time.Time) {
 	s.mu.Lock()
 	s.forced[line] = forced{card: cardID, until: now.Add(forcedFor)}
+	s.looks[line] = look{card: cardID, state: LookWaiting, at: now}
 	delete(s.pending, line)
 	delete(s.lines, line)
 	s.mu.Unlock()
+}
+
+// looked notes what became of the look at a card on line (s.mu held).
+func (s *Service) looked(line int64, state, reason string, now time.Time) {
+	if l, ok := s.looks[line]; ok {
+		l.state, l.reason, l.at = state, reason, now
+		s.looks[line] = l
+	}
+}
+
+// Look tells what became of the last Force for the line: a state (Look…) and
+// for LookRefused the server's reason. A look that waited too long is over.
+func (s *Service) Look(line int64, now time.Time) (cardID int64, state, reason string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	l, ok := s.looks[line]
+	if !ok {
+		return 0, LookNone, ""
+	}
+	if f, waits := s.forced[line]; l.state == LookWaiting && (!waits || now.After(f.until)) {
+		return l.card, LookRefused, "time"
+	}
+	return l.card, l.state, l.reason
 }
 
 // Viewer is a viewer of a live channel on a stream server.
@@ -756,7 +829,11 @@ func (s *Service) Plan(ctx context.Context, now time.Time, viewers []Viewer, fre
 	s.mu.Lock()
 	groups := map[string]*group{}
 	taken := map[int64]bool{}
-	films := map[string]Clip{}
+	type film struct {
+		at place
+		it item
+	}
+	films := map[string]film{}
 	for _, v := range viewers {
 		l, ok := s.lines[v.Line]
 		if !ok || taken[v.Line] || free[v.Server] <= 0 {
@@ -780,6 +857,7 @@ func (s *Service) Plan(ctx context.Context, now time.Time, viewers []Viewer, fre
 		}
 		at := place{v.Server, v.Channel}
 		_, unfit := s.unfit[at]
+		unfit = unfit && s.set.ClipAtStart
 		if t, ok := s.slot[at]; ok && now.Before(t) && !isForced && !unfit {
 			continue
 		}
@@ -788,10 +866,11 @@ func (s *Service) Plan(ctx context.Context, now time.Time, viewers []Viewer, fre
 			continue
 		}
 		if unfit { // the card waits for the line's next start of the channel
-			if s.set.ClipAtStart && !byServer && len(films) < clipsAtOnce {
-				if png := s.draw(*it); png != nil {
-					films[fmt.Sprint(at, it.key())] = Clip{Server: v.Server, Channel: v.Channel, Picture: it.key(), PNG: png}
-				}
+			if !byServer && len(films) < clipsAtOnce {
+				films[fmt.Sprint(at, it.key())] = film{at, *it}
+			}
+			if isForced && it.forced {
+				s.looked(v.Line, LookClip, "", now)
 			}
 			continue
 		}
@@ -837,12 +916,22 @@ func (s *Service) Plan(ctx context.Context, now time.Time, viewers []Viewer, fre
 		s.slot[g.at] = now.Add(channelEvery)
 		for _, l := range g.lines {
 			s.pending[l] = now
+			if g.it.forced {
+				s.looked(l, LookSent, "", now)
+			}
 		}
 	}
 	s.mu.Unlock()
+	// The pictures are drawn without the lock: a channel start needs it.
 	var clips []Clip
-	for _, c := range films {
-		clips = append(clips, c)
+	for _, f := range films {
+		if png := s.draw(f.it); png != nil {
+			clips = append(clips, Clip{Server: f.at.server, Channel: f.at.channel, Picture: f.it.key(), PNG: png})
+		}
+	}
+	pngs := make([][]byte, len(chosen))
+	for i, g := range chosen {
+		pngs[i] = s.draw(g.it)
 	}
 	if len(chosen) == 0 {
 		return nil, clips
@@ -856,8 +945,8 @@ func (s *Service) Plan(ctx context.Context, now time.Time, viewers []Viewer, fre
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []Show
-	for _, g := range chosen {
-		png := s.draw(g.it)
+	for i, g := range chosen {
+		png := pngs[i]
 		g.lines = slices.DeleteFunc(g.lines, func(id int64) bool {
 			l, ok := s.lines[id]
 			if ok && png != nil && (g.it.card != ReminderCard || g.it.forced) {
@@ -881,11 +970,17 @@ func (s *Service) Plan(ctx context.Context, now time.Time, viewers []Viewer, fre
 	return out, clips
 }
 
-// draw makes an item's picture once (s.mu held).
+// draw makes an item's picture once (s.mu not held: it takes tens of
+// milliseconds).
 func (s *Service) draw(it item) []byte {
 	k := it.key()
+	s.picMu.Lock()
+	defer s.picMu.Unlock()
 	if png, ok := s.pics[k]; ok {
 		return png
+	}
+	if len(s.pics) >= picsKept {
+		s.pics = map[string][]byte{}
 	}
 	png, err := Draw(it.text, it.address)
 	if err != nil || len(png) > card.MaxPNG {
@@ -905,14 +1000,18 @@ const (
 )
 
 // Result takes a server's answer for a show: the lines that saw the card are
-// counted; the others come again later. clip: the server cannot copy the
-// channel but could show the card before it.
-func (s *Service) Result(ctx context.Context, sh Show, state string, clip bool, lines []int64, now time.Time) {
+// counted; the others come again later. reason is the server's for a show
+// that was not, or ended early (card.Unfit…, card.Slow). clip: the server
+// cannot copy the channel but could show the card before it.
+func (s *Service) Result(ctx context.Context, sh Show, state, reason string, clip bool, lines []int64, now time.Time) {
 	at := place{sh.Server, sh.Channel}
 	var saw []int64
 	s.mu.Lock()
 	for _, l := range sh.Lines {
 		delete(s.pending, l)
+	}
+	if state != Nobody {
+		delete(s.empty, at)
 	}
 	switch state {
 	case Shown:
@@ -921,6 +1020,9 @@ func (s *Service) Result(ctx context.Context, sh Show, state string, clip bool, 
 				saw = append(saw, l)
 				s.noteSeen(l, sh.Card, now)
 			}
+		}
+		if reason == card.Slow { // the end came early: this server is at its limit
+			s.slot[at] = now.Add(unfitFor)
 		}
 	case Busy:
 		s.serverAt[sh.Server] = now.Add(busyFor)
@@ -932,9 +1034,51 @@ func (s *Service) Result(ctx context.Context, sh Show, state string, clip bool, 
 		}
 	case Failed:
 		s.slot[at] = now.Add(failedFor)
+		if reason == card.Slow {
+			s.slot[at] = now.Add(unfitFor)
+		}
+	case Nobody:
+		if s.empty[at]++; s.empty[at] >= emptyFor {
+			delete(s.empty, at)
+			s.slot[at] = now.Add(unfitFor)
+		}
+	}
+	if sh.Forced {
+		for _, l := range sh.Lines {
+			if f, ok := s.forced[l]; !ok || f.card != sh.Card {
+				continue
+			}
+			switch {
+			case state == Unfit && clip && s.set.ClipAtStart:
+				s.looked(l, LookClip, "", now)
+			case state == Unfit || state == Failed: // once more would end the same way
+				delete(s.forced, l)
+				s.looked(l, LookRefused, reason, now)
+			default: // no room now, or the line was elsewhere
+				s.looked(l, LookWaiting, "", now)
+			}
+		}
 	}
 	s.mu.Unlock()
 	if len(saw) > 0 && !sh.Forced {
 		s.count(ctx, sh.Card, saw, now)
 	}
+}
+
+// Withdrawn tells whether a show that runs is not wanted any more: its
+// announcement was deleted, switched off or is over, or the reminder was
+// switched off. A look an operator asked for ends only with its announcement.
+// Ask after Active, which reads what has changed.
+func (s *Service) Withdrawn(sh Show, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sh.Card == ReminderCard {
+		return !sh.Forced && !s.set.Reminder.Enabled
+	}
+	for i := range s.cards {
+		if c := &s.cards[i]; c.ID == sh.Card {
+			return !sh.Forced && !running(c, now)
+		}
+	}
+	return true
 }

@@ -22,13 +22,14 @@ CREATE TABLE cards (
 );
 
 -- What "so many times a day" needs, and nothing more: how often a line saw a
--- card on a day. card_id 0 is the renewal reminder. Rows of earlier days are
+-- card on a day, and when last. card_id 0 is the renewal reminder. Rows of earlier days are
 -- removed (no foreign key to cards: the reminder has no row there).
 CREATE TABLE card_seen (
     card_id BIGINT NOT NULL,
     user_id BIGINT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     day     DATE   NOT NULL,
     n       INT    NOT NULL DEFAULT 1,
+    at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (card_id, user_id, day)
 );
 CREATE INDEX card_seen_day_idx ON card_seen (day);
