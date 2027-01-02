@@ -357,7 +357,20 @@ watching, and a source whose provider allows one connection keeps it. Viewers
 over HTTPS, movies and catch-up go on from the old program until they end,
 for up to an hour; `iptv-agent status` shows it as "Old process" with the
 viewers it still serves. They count towards the limits as before and can be
-ended in the panel. A viewer over HTTPS of a channel with **Direct stream** or a
-visible fingerprint reconnects once. So does every viewer over HTTPS in the
-update from a 2.0 version, because the old program decides. The panel itself is
-away for a moment while it restarts.
+ended in the panel. Changing channels is as fast right after the update as
+before it, and recordings go on without a gap.
+
+Some viewers reconnect once, which most players do by themselves:
+
+- over HTTPS, a viewer of a channel with **Direct stream** or a visible
+  fingerprint;
+- a viewer the old program still serves after an hour, or when the next update
+  comes;
+- a viewer of a channel with **Minute Delay**, once its delay has passed;
+- a player that is paused while the update runs;
+- every viewer over HTTPS in the update from a 2.0 version, because the old
+  program decides.
+
+An own encoder and a push to another platform connect again within a few
+seconds. A source through one of your proxies, and a DASH source, is opened
+again. The panel itself is away for a moment while it restarts.

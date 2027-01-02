@@ -1,7 +1,7 @@
 package agent
 
-// Drain (#32): before a restart that cannot hand its sources over (a worker
-// update, or when the handover is impossible) the agent takes no new
+// Drain (#32): before a restart that cannot hand its sources over (when the
+// handover is impossible, or by hand) the agent takes no new
 // viewers: it reports draining to Main (which sends new viewers to other
 // LBs, one LB at a time), and answers new viewers itself with 503 and
 // Retry-After so a balancer or a client goes elsewhere; /healthz says

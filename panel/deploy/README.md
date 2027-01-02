@@ -239,12 +239,14 @@ What an update does:
    previous release is switched back; if the new panel had already changed the
    database, the dump of step 2 brings it back (`pg_restore`);
 4. hands the **stream agent** over to its new program
-   (`iptv-agent upgrade`): viewers stay connected, the sources keep their
-   connections. The old process stays beside the new one while it still serves
+   (`iptv-agent upgrade`), once, also when the release has new source workers:
+   viewers stay connected, the sources keep their connections. The old process stays beside the new one while it still serves
    viewers over HTTPS, movies or catch-up, for an hour at most
    (`upgrade_keep_seconds` in the agent's config; `-1`: they reconnect);
-   `iptv-agent status` names it, and stopping the service ends both. If the handover fails, the old agent goes on and its program is
-   put back. New source workers are taken in by a drain
+   `iptv-agent status` names it, and stopping the service ends both. If the
+   handover fails, the old agent goes on and both programs are put back. An old
+   source worker ends when its last source is opened again, or after a day. Only
+   an agent from before 2.1 takes new workers in by a drain
    (`iptv-agent drain -then restart`: no new viewers for at most about two
    minutes, the sources reconnect once).
 
