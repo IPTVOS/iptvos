@@ -717,22 +717,36 @@ type State struct {
 	LastOK time.Time `json:"last_ok,omitzero"` // the last answer through it
 	// Refused is how many source addresses it is passed over for.
 	Refused int `json:"refused,omitempty"`
+	// Conns is the part of its connection limit this process may use without
+	// asking (0: no limit, or none).
+	Conns int `json:"conns,omitempty"`
 }
 
-// States lists the proxies in use or set aside, by id.
+// Plain: there is nothing to say about the proxy but the part of its limit.
+func (s State) Plain() bool {
+	return s.Open == 0 && !s.Aside && s.LastOK.IsZero() && s.Refused == 0
+}
+
+// States lists the proxies in use, set aside or with a part of their limit
+// here, by id.
 func (p *Pool) States() []State {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	now := p.now()
 	out := make([]State, 0, len(p.states))
+	for id, n := range p.limits {
+		if n > 0 && p.states[id] == nil {
+			out = append(out, State{ID: id, Conns: n})
+		}
+	}
 	for id, st := range p.states {
-		s := State{ID: id, Open: st.open, Aside: st.aside, LastOK: st.lastOK}
+		s := State{ID: id, Open: st.open, Aside: st.aside, LastOK: st.lastOK, Conns: p.limits[id]}
 		for _, at := range st.refused {
 			if now.Sub(at) < AsideFor {
 				s.Refused++
 			}
 		}
-		if st.open == 0 && !st.aside && st.lastOK.IsZero() && s.Refused == 0 {
+		if s.Plain() && s.Conns == 0 {
 			continue
 		}
 		if st.aside {

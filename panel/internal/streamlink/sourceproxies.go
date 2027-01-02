@@ -235,6 +235,19 @@ func (e *Engine) openOn(l *lbLive) map[int64]int {
 	return out
 }
 
+// partOf is the part of proxy p's limit the server went by at its last
+// report. Main may not know it: it was given before Main's last start.
+func (l *lbLive) partOf(p int64) int {
+	if l.rep.SourceProxies != nil {
+		for _, st := range l.rep.SourceProxies.States {
+			if st.ID == p {
+				return st.Conns
+			}
+		}
+	}
+	return 0
+}
+
 // proxyHolders is what each server has open and may have open, by proxy.
 type proxyHolders struct{ open, held map[uint32]map[int64]int }
 
@@ -275,6 +288,11 @@ func (e *Engine) sourceProxyHolders(now time.Time) proxyHolders {
 			continue
 		}
 		held := add(id, e.openOn(l))
+		if l.rep.SourceProxies != nil {
+			for _, st := range l.rep.SourceProxies.States {
+				held[st.ID] = max(held[st.ID], st.Conns)
+			}
+		}
 		for p, c := range l.srcCaps {
 			if n := c.n; c.settled(l) {
 				held[p] = max(held[p], n)
@@ -353,7 +371,7 @@ func (e *Engine) sourceProxyTick(now time.Time) {
 		if had && n == c.n {
 			return n
 		}
-		hi := max(n, c.n)
+		hi := max(n, c.n, l.partOf(p))
 		if had && !c.settled(l) {
 			hi = max(hi, c.hi)
 		}
@@ -513,6 +531,9 @@ func (e *Engine) SourceProxyStates() map[int64][]SourceProxyOn {
 	out := map[int64][]SourceProxyOn{}
 	add := func(server uint32, name string, states []srcproxy.State) {
 		for _, st := range states {
+			if st.Plain() {
+				continue
+			}
 			out[st.ID] = append(out[st.ID], SourceProxyOn{Server: server, Name: name, Open: st.Open, Aside: st.Aside, Since: st.Since, Why: st.Why, LastOK: st.LastOK, Refused: st.Refused})
 		}
 	}

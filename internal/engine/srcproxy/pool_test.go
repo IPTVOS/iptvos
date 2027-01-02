@@ -533,7 +533,7 @@ func TestKeepAndHold(t *testing.T) {
 	table[1].Pass = "changed meanwhile"
 	next.SetTable(table, map[int64]int{3: 1})
 	next.Restore(p.Keep())
-	if st := next.States(); len(st) != 1 || st[0].ID != 1 || !st[0].Aside || st[0].Why != WhySilent {
+	if st := next.States(); len(st) != 2 || st[0].ID != 1 || !st[0].Aside || st[0].Why != WhySilent || !st[1].Plain() || st[1].Conns != 1 {
 		t.Fatalf("taken over: %+v", st)
 	}
 	r := Route{Group: 1, Proxies: ids(3)}

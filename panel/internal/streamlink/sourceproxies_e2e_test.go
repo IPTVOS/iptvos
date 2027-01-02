@@ -420,6 +420,33 @@ func TestGrantAboveWhatTheServerHolds(t *testing.T) {
 	}
 }
 
+// A server may still use the part it got before Main started anew. It counts
+// until a report says that the server goes by its new one.
+func TestPartFromBeforeMainsStart(t *testing.T) {
+	e := grantEngine(2, nil, 1, 0)
+	part := &e.live[1].rep.SourceProxies.States[0]
+	part.Conns = 2
+	ask := func() error {
+		_, err := e.onSourceProxy(2, uplink.SourceProxyRequest{IDs: []int64{1}})
+		return err
+	}
+	if ask() == nil {
+		t.Fatal("given out, and server 1 may open it without asking")
+	}
+	e.sourceProxyTick(time.Now())
+	if c := e.live[1].srcCaps[1]; c.n != 1 || c.hi != 2 {
+		t.Fatalf("its new part: %+v", c)
+	}
+	if ask() == nil {
+		t.Fatal("given out before server 1 said that it goes by its new part")
+	}
+	part.Conns = 1
+	e.live[1].repAt = time.Now().Add(reportLag + time.Second)
+	if err := ask(); err != nil {
+		t.Fatalf("after its report: %v", err)
+	}
+}
+
 // After a start of Main a connection is given out once every server has said
 // what it holds; one that stays away is waited for a short while.
 func TestNoGrantBeforeEveryServerWasHeard(t *testing.T) {

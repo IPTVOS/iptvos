@@ -211,9 +211,9 @@ func simulate(t *testing.T, limit int, d time.Duration, faults ...string) {
 			s.crash()
 			time.Sleep(pause(time.Second))
 			s.boot(g.ctx)
-		case "main": // it knows nothing any more and the links break
+		case "main": // it knows nothing any more, the links break, and a report from before does not reach it
 			g.e.mu.Lock()
-			g.e.live, g.e.poolSince = map[uint32]*lbLive{}, time.Now()
+			g.e.live, g.e.poolSince = map[uint32]*lbLive{}, time.Now().Add(300*time.Millisecond)
 			g.e.mu.Unlock()
 			for _, id := range g.e.hub.Connected() {
 				g.e.hub.Drop(id)
