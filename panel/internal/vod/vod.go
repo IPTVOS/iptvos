@@ -283,8 +283,8 @@ func (s *Service) fill(ctx context.Context, c *tmdb.Client, it store.PendingItem
 	if id == 0 && it.IMDB != "" {
 		id, err = c.Find(ctx, it.IMDB, "imdb_id", tv)
 	}
-	if id == 0 && it.TVDB > 0 { // a film's TVDB id as well: TMDB knows those of many
-		id, err = c.Find(ctx, fmt.Sprint(it.TVDB), "tvdb_id", tv)
+	if id == 0 && tv && it.TVDB > 0 { // TMDB knows the TVDB ids of series only
+		id, err = c.Find(ctx, fmt.Sprint(it.TVDB), "tvdb_id", true)
 	}
 	if id == 0 {
 		var res []tmdb.SearchResult

@@ -97,7 +97,7 @@ func Parse(rel string, series bool) Info {
 	for _, s := range []string{in.Folder, base} {
 		if in.TMDB == 0 {
 			if m := tmdbRe.FindStringSubmatch(s); m != nil {
-				in.TMDB, _ = strconv.Atoi(m[1])
+				in.TMDB = extID(m[1])
 			}
 		}
 		if in.IMDB == "" {
@@ -107,7 +107,7 @@ func Parse(rel string, series bool) Info {
 		}
 		if in.TVDB == 0 {
 			if m := tvdbRe.FindStringSubmatch(s); m != nil {
-				in.TVDB, _ = strconv.Atoi(m[1])
+				in.TVDB = extID(m[1])
 			}
 		}
 	}
@@ -156,6 +156,16 @@ func Parse(rel string, series bool) Info {
 		in.Group = m[1]
 	}
 	return in
+}
+
+// extID is an id of TMDB or TVDB; 0 for a number neither can have (the
+// library keeps them as 32 bits).
+func extID(s string) int {
+	n, err := strconv.ParseInt(s, 10, 32)
+	if err != nil {
+		return 0
+	}
+	return int(n)
 }
 
 // titleYear: "Inception (2010) {tmdb-27205}" -> "Inception", 2010; "Inception

@@ -744,7 +744,7 @@ func vodNamed(kind, file string, ep store.RemoteEpisode) (store.RemoteTitle, boo
 	if title == "" {
 		title, year = vodparse.MovieName(name)
 	}
-	return store.RemoteTitle{Title: title, Year: year, TMDB: info.TMDB, IMDB: info.IMDB, TVDB: info.TVDB}, true
+	return store.RemoteTitle{Title: title, Year: year, TMDB: info.TMDB, IMDB: info.IMDB}, true
 }
 
 // vodDeleteOn tells the home node to delete a deleted file: once when the

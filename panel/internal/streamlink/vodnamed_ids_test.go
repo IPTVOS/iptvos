@@ -15,7 +15,8 @@ func TestVODNamedIDs(t *testing.T) {
 		tvdb              int
 	}{
 		{"movie", "Some Film (2019) {imdb-tt1234567}.mkv", "Some Film", 0, "tt1234567", 0},
-		{"movie", "Some Film (2019) {tvdb-4321}.mkv", "Some Film", 0, "", 4321},
+		{"movie", "Some Film (2019) {tvdb-4321}.mkv", "Some Film", 0, "", 0}, // TMDB finds series by it only
+		{"series", "Made Up Show {tvdb-99999999999} S01E01.mkv", "Made Up Show", 0, "", 0},
 		{"series", "Made Up Show {tvdb-4321} S01E137.mkv", "Made Up Show", 0, "", 4321},
 		{"series", "Made Up Show {imdb-tt7654321} S02E05.mkv", "Made Up Show", 0, "tt7654321", 0},
 		{"series", "Made Up Show {tmdb-99} E137.mkv", "Made Up Show", 99, "", 0},

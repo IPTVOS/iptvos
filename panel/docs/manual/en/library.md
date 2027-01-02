@@ -285,9 +285,9 @@ example:
    `Sample Show S01E02.mkv`. `Sample Show E02.mkv` is season 1. A file with two
    episodes (`Sample Show S01E01E02.mkv`) plays for both. With
    `{tmdb-12345}` in the name the panel takes exactly that title from TMDB, for
-   movies and series. `{imdb-tt1234567}` and `{tvdb-12345}` work the same way:
-   the panel asks TMDB which title has that IMDb or TVDB id, and searches by
-   name only when TMDB knows none. Nothing is asked of IMDb or TVDB
+   movies and series. `{imdb-tt1234567}`, and for series `{tvdb-12345}`, work
+   the same way: the panel asks TMDB which title has that IMDb or TVDB id, and
+   searches by name only when TMDB knows none. Nothing is asked of IMDb or TVDB
    themselves.
    A series whose files are numbered through over all seasons
    (`Sample Show E137.mkv` or `Sample Show S01E137.mkv`) is stored as season 1
