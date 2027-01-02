@@ -901,8 +901,11 @@ func (h *Handler) streamEntry(base string, num int, s store.Stream, catID string
 		e["container_extension"] = streamContainer(&s)
 	} else {
 		e["stream_type"] = "live"
-		if s.Radio { // what apps with a radio section look for
-			e["stream_type"] = "radio_streams"
+		if s.Radio {
+			e["radio"] = 1             // for players that know it (the web player shows the logo)
+			if h.set.Get().RadioType { // what apps with a radio section look for; others drop the channel
+				e["stream_type"] = "radio_streams"
+			}
 		}
 		e["custom_sid"] = s.EngineOptions.CustomSID // the channel's Custom Channel SID (#102): Enigma2 links the guide by it
 		e["epg_channel_id"] = s.EPGKey()

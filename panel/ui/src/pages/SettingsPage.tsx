@@ -273,6 +273,7 @@ export function SettingsPage() {
           <CardBody className="space-y-5">
             <Switch checked={v.playlist_enabled} onChange={set('playlist_enabled')} disabled={ro} label={t('admin.set_playlist')} description={t('admin.set_playlist_desc')} />
             <Switch checked={v.playlist_library} onChange={set('playlist_library')} disabled={ro || !v.playlist_enabled} label={t('admin.set_playlist_library')} description={t('admin.set_playlist_library_desc')} />
+            <Switch checked={v.radio_type} onChange={set('radio_type')} disabled={ro} label={t('admin.set_radio_type')} description={t('admin.set_radio_type_desc')} />
             <Field label={t('admin.set_playlist_links')} hint={t(`admin.set_playlist_links_${v.playlist_links || 'play'}`)}>
               {(id) => (
                 <Select id={id} value={v.playlist_links || 'play'} disabled={ro} onChange={(e) => set('playlist_links')(e.target.value as SettingsValues['playlist_links'])}>

@@ -149,6 +149,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   {s: 'playlist', l: 'admin.settings_playlist'},
   {s: 'playlist', l: 'admin.set_playlist', k: 'playlist_enabled'},
   {s: 'playlist', l: 'admin.set_playlist_library', k: 'playlist_library'},
+  {s: 'playlist', l: 'admin.set_radio_type', k: 'radio_type'},
   {s: 'playlist', l: 'admin.set_playlist_links', k: 'playlist_links'},
   {s: 'playlist', l: 'admin.set_playlist_url_style', k: 'playlist_url_style'},
   {s: 'playlist', l: 'admin.set_playlist_per_hour', k: 'playlist_per_hour'},

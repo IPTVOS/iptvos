@@ -750,6 +750,7 @@ export interface SettingsValues {
   reseller_path: string;
   playlist_enabled: boolean;
   playlist_library: boolean; // the M3U also lists the library's movies and episodes
+  radio_type: boolean; // radio stations are told to apps as radio_streams
   playlist_links: 'play' | 'legacy' | 'token';
   playlist_url_style: 'xui' | 'legacy';
   token_ttl_hours: number;

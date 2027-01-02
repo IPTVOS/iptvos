@@ -44,8 +44,12 @@ type Values struct {
 	// the episodes of its series (VOD OS, remote and XUI titles), like XUI's
 	// m3u_plus. Off: only channels and VOD streams (a short list for players
 	// that load everything at once).
-	PlaylistLibrary bool   `json:"playlist_library"`
-	PlaylistLinks   string `json:"playlist_links"` // stream links in playlists: play (encrypted) | legacy | token
+	PlaylistLibrary bool `json:"playlist_library"`
+	// RadioType: the player API tells radio stations to apps as
+	// stream_type "radio_streams". Off: as "live", like every channel (apps
+	// without a radio section list only those).
+	RadioType     bool   `json:"radio_type"`
+	PlaylistLinks string `json:"playlist_links"` // stream links in playlists: play (encrypted) | legacy | token
 	// PlaylistURLStyle is the form of the playlist links the panel hands out
 	// (PlaylistURL): xui /playlist/u/p/type (default) | legacy get.php?….
 	PlaylistURLStyle string `json:"playlist_url_style"`
@@ -489,6 +493,7 @@ var fields = map[string]struct {
 	"panel_url":                 {k: kText},
 	"playlist_enabled":          {k: kBool},
 	"playlist_library":          {k: kBool},
+	"radio_type":                {k: kBool},
 	"playlist_links":            {k: kText},
 	"playlist_url_style":        {k: kText},
 	"bind_token_ip":             {k: kBool},
@@ -746,6 +751,7 @@ func (v *Values) apply(m map[string]string, lenient bool) {
 	t("reseller_path", &v.ResellerPath)
 	b("playlist_enabled", &v.PlaylistEnabled)
 	b("playlist_library", &v.PlaylistLibrary)
+	b("radio_type", &v.RadioType)
 	t("playlist_links", &v.PlaylistLinks)
 	t("playlist_url_style", &v.PlaylistURLStyle)
 	b("bind_token_ip", &v.BindTokenIP)
