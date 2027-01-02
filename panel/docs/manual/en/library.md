@@ -717,6 +717,25 @@ means only lines without bouquets see the title.
 Without any titles the page offers **Import M3U** and **Libraries**: the import
 makes the library if there is none.
 
+**Pick from a provider.** To add one movie or one series without importing a
+whole group, click **Pick from a provider** above the list of **Movies** or
+**Series**. Type a name, with the year if you like, and choose **All
+providers** or one of them. The panel searches the playlists it has loaded
+already: nothing is downloaded for the search, and a provider without a loaded
+playlist is named above the results (**Reload playlist** on its page loads
+it). Each result shows its cover, the provider and group it is from, the
+quality and language its name or group states, and **In the library** when you
+have it already; a series shows its seasons and episodes. At most 50 results
+are shown: type more of the name to narrow them. Tick the titles, choose the
+**Category** the apps list them in and the **Library** (**As an import** is
+the library the playlist import uses), then click the button that names how
+many you ticked (**Add 3**). The titles come in
+the way an import adds them: a series with all the episodes the playlist has
+for it, details from TMDB right after. What is in the library already is not
+added again. Your account needs the right to change channels and providers
+for this. If **Automatic additions** is on for the provider, new entries of a
+group you picked from are added from then on, as after an import.
+
 ### 5.2 A title's page
 
 A click on a title opens its page. It also opens for titles TMDB does not know.

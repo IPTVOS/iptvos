@@ -266,6 +266,16 @@ func libraryLinks(ctx context.Context, db interface {
 	return out, rows.Err()
 }
 
+// RemoteFileURLs are the addresses the library's films and episodes of
+// providers play, or have from their playlist.
+func (s *Store) RemoteFileURLs(ctx context.Context) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `SELECT u FROM vod_files f, unnest(ARRAY[f.source_url, f.playlist_url]) u WHERE f.root_id IS NULL AND u <> ''`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
 // TitleOfURLs maps the URLs that a film or episode of the library plays (or has
 // from its playlist) to its title. A link the playlist gave to another film, or
 // no longer has, is no title's.

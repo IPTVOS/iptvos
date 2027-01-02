@@ -764,6 +764,28 @@ Nur Lines ohne Bouquets sehen den Titel.
 Ohne Titel bietet die Seite **M3U importieren** und **Bibliotheken** an: Fehlt
 eine Bibliothek, legt der Import sie an.
 
+**Vom Provider auswählen.** Um einen einzelnen Film oder eine einzelne Serie
+hinzuzufügen, ohne eine ganze Gruppe zu importieren, klickst du über der Liste
+**Filme** oder **Serien** auf **Vom Provider auswählen**. Gib einen Namen ein,
+gern mit Jahr, und wähle **Alle Provider** oder einen davon. Das Panel
+durchsucht die Playlists, die es bereits geladen hat: Für die Suche wird nichts
+heruntergeladen, und ein Provider ohne geladene Playlist wird über den
+Ergebnissen genannt (**Playlist neu laden** auf seiner Seite lädt sie). Jedes
+Ergebnis zeigt sein Cover, den Provider und die Gruppe, aus der es stammt, die
+Qualität und Sprache, die sein Name oder seine Gruppe nennt, und **In der
+Bibliothek**, wenn du es schon hast; eine Serie zeigt ihre Staffeln und Folgen.
+Es werden höchstens 50 Ergebnisse gezeigt: Gib mehr vom Namen ein, um
+einzugrenzen. Hake die Titel an, wähle die **Kategorie**, in der die Apps sie
+listen, und die **Bibliothek** (**Wie ein Import** ist die Bibliothek, die der
+Playlist-Import verwendet), und klicke dann auf die Schaltfläche, die nennt,
+wie viele du angehakt hast (**3 hinzufügen**). Die Titel
+kommen so herein, wie ein Import sie hinzufügt: eine Serie mit allen Folgen,
+die die Playlist für sie hat, die Details von TMDB gleich danach. Was schon in
+der Bibliothek ist, wird nicht noch einmal hinzugefügt. Dein Konto braucht dafür
+das Recht, Kanäle und Provider zu ändern. Ist für den Provider **Automatisch
+ergänzen** an, werden neue Einträge einer Gruppe, aus der du ausgewählt hast,
+von da an ergänzt, wie nach einem Import.
+
 ### 5.2 Die Seite eines Titels
 
 Ein Klick auf einen Titel öffnet seine Seite, auch bei Titeln, die TMDB nicht

@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileWarning,
   ArrowLeftRight, Check, ChevronLeft, ChevronRight, CircleAlert, Clapperboard, Eye, FolderTree, HardDrive, Inbox, LayoutGrid, Library, List, RefreshCw,
-  Rows3, Server, Star, Trash2, Tv, Unlink, Unplug } from 'lucide-react';
+  ListPlus, Rows3, Server, Star, Trash2, Tv, Unlink, Unplug } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { useAuth } from '../../lib/auth';
@@ -22,6 +22,7 @@ import { titlePath } from './TitlePage';
 import { VodGaps } from './VodOsPage';
 import { CategoryLine, Languages, PlayButton, PlayModal, streamLine } from './TitlePlaces';
 import { MetadataMenu, MetadataProgress } from './MetadataScan';
+import { PickFromProviderModal } from './PickFromProvider';
 
 /** A title's own page; a VOD stream's is the stream. */
 const linkOf = (it: Title) => (it.stream_id ? `/channels/${it.stream_id}` : titlePath(it.kind, it.item_id!));
@@ -250,6 +251,7 @@ const PER_PAGE = [24, 48, 96, 200];
 export function TitlesPage({ kind }: { kind: 'movie' | 'series' }) {
   const { t } = useI18n();
   const { canWrite, canSee, isStaff } = useAuth();
+  const [pick, setPick] = useState(false);
   const qc = useQueryClient();
   const libs = useLibraries();
   const tmdb = useTMDBStatus();
@@ -343,7 +345,9 @@ export function TitlesPage({ kind }: { kind: 'movie' | 'series' }) {
         actions={<><RefreshButton keys={['titles', 'titles-stats', 'libraries']} />
           {/* the VOD streams' own page (no menu entry since #450): what stays a stream, and its bulk actions – provider, servers */}
           {kind === 'movie' && isStaff && canSee('/vod-streams') && <Link to="/vod-streams" className={buttonClass({ variant: 'secondary' })}>{t('admin.nav_vod_streams')}</Link>}
+          {canWrite && isStaff && canSee('/providers') && <Button variant="secondary" icon={<ListPlus />} onClick={() => setPick(true)}>{t('admin.pick_title')}</Button>}
           {canWrite && <MetadataMenu kind={kind} disabled={tmdb.data !== undefined && !tmdb.data.configured} />}</>} />
+      {pick && <PickFromProviderModal kind={kind} onClose={() => setPick(false)} />}
       <VodGaps />
       <MetadataProgress kind={kind} canStop={canWrite} configured={tmdb.data?.configured === true} />
       {/* only what TMDB found nothing for needs a hand: open it and pick the right title */}
