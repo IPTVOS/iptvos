@@ -999,15 +999,21 @@ type ReportSession struct {
 	Parts uint64 `json:"parts,omitempty"`
 	// How well the viewer's connection keeps up, as the server sees it
 	// (protocol 28, additive; an older agent sends none and the panel judges
-	// by Bytes and Skips alone). LagMS: how far behind the channel's newest
-	// data its player reads (MPEG-TS: what waits for it in the channel's
-	// buffer; HLS: the age of the segment it asked for last). Late and
-	// Missed (HLS, since the session began): segments it asked for when newer
-	// ones were long there, and segments it left out or asked for after they
-	// were gone.
-	LagMS  int64 `json:"lag_ms,omitempty"`
-	Late   int   `json:"late,omitempty"`
-	Missed int   `json:"missed,omitempty"`
+	// by Skips alone). LagMS: how far behind the channel's newest data its
+	// player reads (MPEG-TS: what waits for it in the channel's buffer; HLS:
+	// the age of the segment it asked for last). StartMS (MPEG-TS): how far
+	// behind its connection began, the seconds a new viewer gets at once;
+	// that much is no fault of its line. NeedBytes (MPEG-TS): what the
+	// channel's output had for it since its connection began, to compare
+	// Bytes with: the output, not what the source sends, of which a part is
+	// left out. Late and Missed (HLS, since the session began): segments it
+	// asked for when newer ones were long there, and segments it left out or
+	// asked for after they were gone.
+	LagMS     int64 `json:"lag_ms,omitempty"`
+	StartMS   int64 `json:"start_ms,omitempty"`
+	NeedBytes int64 `json:"need_bytes,omitempty"`
+	Late      int   `json:"late,omitempty"`
+	Missed    int   `json:"missed,omitempty"`
 }
 
 // FileParts is the bits of the 64 equal parts of a file of size bytes that

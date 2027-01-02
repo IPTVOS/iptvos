@@ -10,8 +10,8 @@ import (
 
 // How well each viewer's connection keeps up (Monitor › Live connections):
 // good, fair or poor, with the reason in words. The panel judges by what the
-// session reports carry anyway: the bytes sent against what the channel
-// needs, how often the server had to skip for the viewer, how far behind the
+// session reports carry anyway: the bytes sent against what the channel's
+// output had for it, how often the server had to skip for the viewer, how far behind the
 // channel's newest data its player reads, and for HLS the segments asked for
 // late or left out. A summary per server and per viewer network tells "one
 // viewer's line is bad" from "the server is bad".
@@ -33,7 +33,9 @@ const (
 
 // The thresholds, in one place. A minute of reports is judged; a session is
 // not judged before it is half a minute old (a player fills its buffer
-// first) nor while it plays nothing.
+// first) nor while it plays nothing. The seconds behind count from where the
+// connection began: a viewer that got its first seconds at once (the start
+// buffer) stays that far behind for good, and nothing is wrong with it.
 const (
 	qualSamples  = 12 // reports kept per session: a minute at the usual 5 s
 	qualMinAge   = 30 * time.Second
@@ -47,6 +49,9 @@ const (
 	qualPoorSeg  = 3  // segments left out in the minute
 	qualFairLate = 2  // segments asked for late in the minute
 	qualMaxTrack = 200_000
+	// an HLS player asks for the playlist every few seconds while it plays;
+	// one that asked for nothing this long is paused
+	qualQuiet = 12 * time.Second
 )
 
 type sessKey struct {
@@ -67,13 +72,15 @@ type sessQuality struct {
 	at      time.Time // the server's time of it
 	started time.Time
 	bytes   int64
+	need    int64
+	startDs uint16 // tenths of a second it began behind
 	skips   int
 	late    int
 	missed  int
-	n       int // samples taken, ever
+	n       int // samples taken since it began, or went on after a pause
 	ring    [qualSamples]qualSample
 	hls     bool
-	still   bool // not judged now: idle, a film, a recording
+	still   bool // not judged now: paused, a film, a recording
 }
 
 type viewQuality struct {
@@ -107,6 +114,9 @@ type ViewQuality struct {
 
 func cap8(n int) uint8 { return uint8(max(0, min(n, 255))) }
 
+// deci is a time of a report in tenths of a second.
+func deci(ms int64) uint16 { return uint16(max(0, min(ms/100, 65535))) }
+
 // qualityReport takes the sessions of a fresh report (e.mu held): a map
 // lookup and a few numbers per session, nothing is written anywhere.
 func (e *Engine) qualityReport(id uint32, rep uplink.Report, now time.Time) {
@@ -116,12 +126,6 @@ func (e *Engine) qualityReport(id uint32, rep uplink.Report, now time.Time) {
 	q := &e.qual
 	if q.by == nil {
 		q.by = map[sessKey]*sessQuality{}
-	}
-	need := make(map[uint64]int64, len(rep.ChannelStates)) // what each channel needs, bits per second
-	for _, cs := range rep.ChannelStates {
-		if stream, ok := streamOf(cs.ID); ok && cs.State == uplink.ChannelRunning && e.chanInfo[cs.ID].Opts.Transcode == "" {
-			need[uint64(stream)] = cs.InBps // a converted channel goes out at another rate than it comes in: not compared
-		}
 	}
 	for _, s := range rep.Sessions {
 		if s.Line == PreviewLine {
@@ -133,7 +137,7 @@ func (e *Engine) qualityReport(id uint32, rep uplink.Report, now time.Time) {
 			if len(q.by) >= qualMaxTrack {
 				continue
 			}
-			sq = &sessQuality{started: s.Started, bytes: s.Bytes, skips: s.Skips, late: s.Late, missed: s.Missed, at: rep.At, seen: now}
+			sq = &sessQuality{started: s.Started, bytes: s.Bytes, need: s.NeedBytes, skips: s.Skips, late: s.Late, missed: s.Missed, at: rep.At, seen: now}
 			q.by[k] = sq
 			continue // the first report is what the next ones are measured from
 		}
@@ -142,21 +146,25 @@ func (e *Engine) qualityReport(id uint32, rep uplink.Report, now time.Time) {
 			sq.seen = now
 			continue
 		}
-		sq.still = s.Idle || s.Archive || isTitle(s.Channel)
+		sent, need := max(0, s.Bytes-sq.bytes), s.NeedBytes-sq.need
+		if need < 0 || s.NeedBytes == 0 { // another connection of the session, or none that is compared
+			need = 0
+		}
+		// paused: no connection, an MPEG-TS player that took nothing at all, an HLS
+		// player that asked for nothing. What it left out meanwhile says nothing of
+		// its line: it is judged anew from the report after it went on
+		still := s.Idle || s.Archive || isTitle(s.Channel) || (need > 0 && sent == 0) || s.QuietMS > qualQuiet.Milliseconds()
+		if still || sq.still {
+			sq.n = 0
+		} else {
+			sq.ring[sq.n%qualSamples] = qualSample{
+				sentKbps: uint32(min(sent*8/dt.Milliseconds(), 1<<31)), needKbps: uint32(min(need*8/dt.Milliseconds(), 1<<31)),
+				lagDs: deci(s.LagMS), skips: cap8(s.Skips - sq.skips), late: cap8(s.Late - sq.late), miss: cap8(s.Missed - sq.missed)}
+			sq.n++
+		}
+		sq.still, sq.startDs = still, deci(s.StartMS)
 		sq.hls = s.QuietMS > 0 || s.Late > 0 || s.Missed > 0 || sq.hls
-		var sm qualSample
-		if d := s.Bytes - sq.bytes; d > 0 {
-			sm.sentKbps = uint32(min(d*8/dt.Milliseconds(), 1<<31))
-		}
-		sm.needKbps = uint32(min(need[s.Channel]/1000, 1<<31))
-		sm.lagDs = uint16(max(0, min(s.LagMS/100, 65535)))
-		sm.skips, sm.late, sm.miss = cap8(s.Skips-sq.skips), cap8(s.Late-sq.late), cap8(s.Missed-sq.missed)
-		if sq.still {
-			sm = qualSample{}
-		}
-		sq.ring[sq.n%qualSamples] = sm
-		sq.n++
-		sq.bytes, sq.skips, sq.late, sq.missed, sq.at, sq.seen = s.Bytes, s.Skips, s.Late, s.Missed, rep.At, now
+		sq.bytes, sq.need, sq.skips, sq.late, sq.missed, sq.at, sq.seen = s.Bytes, s.NeedBytes, s.Skips, s.Late, s.Missed, rep.At, now
 	}
 	// sessions that ended: forgotten once the reports left them out for a while
 	if q.sweep++; q.sweepDue() {
@@ -188,6 +196,7 @@ func (sq *sessQuality) judge(now time.Time) ViewQuality {
 	}
 	last := sq.ring[(sq.n-1)%qualSamples]
 	v.LagS = float64(last.lagDs) / 10
+	behind := v.LagS - float64(sq.startDs)/10 // more than it began with
 	if rated > 0 {
 		v.SentKbps, v.NeedKbps = int(sent/int64(rated)), int(need/int64(rated))
 	}
@@ -203,7 +212,7 @@ func (sq *sessQuality) judge(now time.Time) ViewQuality {
 		set(QualityPoor, QReasonSkips, v.Skips)
 	case v.Missed >= qualPoorSeg:
 		set(QualityPoor, QReasonSegments, v.Missed+v.Late)
-	case !sq.hls && v.LagS >= qualPoorLag:
+	case !sq.hls && behind >= qualPoorLag:
 		set(QualityPoor, QReasonBehind, int(v.LagS))
 	case v.RatePct > 0 && v.RatePct < qualPoorRate:
 		set(QualityPoor, QReasonRate, v.RatePct)
@@ -211,7 +220,7 @@ func (sq *sessQuality) judge(now time.Time) ViewQuality {
 		set(QualityFair, QReasonSkips, v.Skips)
 	case v.Missed > 0 || v.Late >= qualFairLate:
 		set(QualityFair, QReasonSegments, v.Missed+v.Late)
-	case !sq.hls && v.LagS >= qualFairLag:
+	case !sq.hls && behind >= qualFairLag:
 		set(QualityFair, QReasonBehind, int(v.LagS))
 	case v.RatePct > 0 && v.RatePct < qualFairRate:
 		set(QualityFair, QReasonRate, v.RatePct)

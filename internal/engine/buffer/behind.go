@@ -38,3 +38,7 @@ func (r *Reader) Behind() time.Duration {
 	}
 	return max(0, now.Sub(at))
 }
+
+// Made is how many packets the buffer got so far: the channel's output as
+// r's viewer is to receive it, whatever the source sends beside it.
+func (r *Reader) Made() int64 { return r.b.Seq() }

@@ -8,23 +8,32 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/buffer"
 	"github.com/IPTVOS/iptvos/internal/engine/hls"
 	"github.com/IPTVOS/iptvos/internal/engine/logring"
+	"github.com/IPTVOS/iptvos/internal/engine/ts"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 )
 
-// How well a viewer's connection keeps up (the report's LagMS, Late and
-// Missed), from what the server knows anyway. Nothing is measured while data
-// goes out: an MPEG-TS connection only leaves its reader here once, and the
-// report asks the reader how far behind it is; an HLS session notes one
-// number per segment request.
+// How well a viewer's connection keeps up (the report's LagMS, StartMS,
+// NeedBytes, Late and Missed), from what the server knows anyway. Nothing is
+// measured while data goes out: an MPEG-TS connection only leaves its reader
+// here once, and the report asks the reader how far behind it is and how much
+// there was to read; an HLS session notes one number per segment request.
+
+// tsReader is the reader of an MPEG-TS connection and where it began.
+type tsReader struct {
+	rd    *buffer.Reader
+	made  int64         // the output's packets when it began
+	start time.Duration // how far behind the newest data it began (its start buffer)
+}
 
 // noteReader keeps the reader of a session's MPEG-TS connection until the
-// connection ends (the returned func).
+// connection ends (the returned func). It is called before the first read.
 func (l *LB) noteReader(sid string, rd *buffer.Reader) func() {
 	if l == nil || sid == "" || rd == nil {
 		return func() {}
 	}
-	l.readers.Store(sid, rd)
-	return func() { l.readers.CompareAndDelete(sid, rd) }
+	tr := &tsReader{rd: rd, made: rd.Made(), start: rd.Behind()}
+	l.readers.Store(sid, tr)
+	return func() { l.readers.CompareAndDelete(sid, tr) }
 }
 
 // segQuality is an HLS session's segment requests.
@@ -91,8 +100,10 @@ func (l *LB) noteSegmentGone(sid string) {
 
 // qualityReport fills a session's part of the report (l.mu not needed).
 func (l *LB) qualityReport(rs *uplink.ReportSession) {
-	if rd, ok := l.readers.Load(rs.Session); ok {
-		rs.LagMS = rd.(*buffer.Reader).Behind().Milliseconds()
+	if v, ok := l.readers.Load(rs.Session); ok {
+		tr := v.(*tsReader)
+		rs.LagMS, rs.StartMS = tr.rd.Behind().Milliseconds(), tr.start.Milliseconds()
+		rs.NeedBytes = (tr.rd.Made() - tr.made) * ts.PacketSize
 		return
 	}
 	if q, ok := l.segq.Load(rs.Session); ok {

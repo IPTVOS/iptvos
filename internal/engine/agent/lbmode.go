@@ -107,7 +107,7 @@ type LB struct {
 	parts sync.Map                // session → *atomic.Uint64: the parts of its title's file that went out (protocol 28)
 	gone  map[string]bool         // sessions missing from the last report's snapshot (their entries go at the next)
 	// how well the viewers keep up (viewquality.go): session → its MPEG-TS
-	// connection's *buffer.Reader, session → *segQuality (HLS)
+	// connection's *tsReader, session → *segQuality (HLS)
 	readers sync.Map
 	segq    sync.Map
 
