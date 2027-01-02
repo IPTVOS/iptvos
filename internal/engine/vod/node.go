@@ -59,6 +59,10 @@ type Config struct {
 	WatchFolders []ingest.Folder    `json:"watch_folders,omitempty"`
 	// WatchInterval between scans, e.g. "5m" (default).
 	WatchInterval string `json:"watch_interval,omitempty"`
+	// WatchRoots are the directories the panel may name Watch Folders in
+	// (ingest/watchpath.go). Absent: watch/ of a default layout, else none;
+	// an empty list: none.
+	WatchRoots []string `json:"watch_roots,omitempty"`
 	// VariantPrebuild is how many of the most popular titles get their
 	// variant in advance (default 20; -1 none).
 	VariantPrebuild int `json:"variant_prebuild,omitempty"`
@@ -79,6 +83,10 @@ type Config struct {
 	// another disk than the library's: the agent's state directory. "":
 	// StateDir.
 	KeepDir string `json:"-"`
+	// Own are more directories of the server itself (recordings): no Watch
+	// Folder of the panel in or above one. The library, the cache and the
+	// agent's state (KeepDir) are own without being named here.
+	Own []string `json:"-"`
 }
 
 // Validate checks the config.
@@ -120,6 +128,10 @@ type File struct {
 	SubsAsk      bool           // Main asks its home node which set it has (SubsTaken)
 	Origins      []cache.Origin // home node first, then mirrors (the node itself left out)
 }
+
+// watchSettle: a file in a Watch Folder must have been the same for this
+// long before it is taken (ingest.Watcher.Settle).
+const watchSettle = 10 * time.Second
 
 // Node is the VOD part of an agent.
 type Node struct {
@@ -234,11 +246,36 @@ func newNode(cfg Config, client *http.Client, log *slog.Logger, media ingest.Med
 		n.lib = newLibrary(cfg, n.log)
 		n.check = newChecker(n)
 		n.variants = &variant.Manager{Library: cfg.Library, Enc: enc, Slots: n.slots, Log: n.log, Writable: n.writable}
-		if len(cfg.WatchFolders) > 0 {
-			iv, _ := time.ParseDuration(cfg.WatchInterval)
-			n.watch = &ingest.Watcher{Folders: cfg.WatchFolders, Interval: iv, Known: p.Has, Log: n.log,
-				Add: func(path, kind string) error { _, _, err := p.Add(path, kind); return err }}
+		iv, _ := time.ParseDuration(cfg.WatchInterval)
+		if iv <= 0 {
+			iv = 5 * time.Minute
 		}
+		roots := cfg.WatchRoots
+		if r := cfg.LayoutRoot(); roots == nil && r != "" && (cfg.WatchFolders == nil || len(cfg.WatchFolders) > 0) {
+			// "watch_folders": [] says this server has none: then the panel
+			// gets a root only when "watch_roots" names one
+			roots = []string{filepath.Join(r, "watch")}
+		}
+		keep := cfg.KeepDir
+		if keep == "" {
+			keep = cfg.StateDir
+		}
+		// the agent's state is the server's own: no Watch Folder in it (its
+		// keys and certificates are there), but for the "watch" directory a
+		// default layout has inside it
+		var free []string
+		if r := cfg.LayoutRoot(); r != "" {
+			free = []string{filepath.Join(r, "watch")}
+		}
+		n.watch = &ingest.Watcher{Folders: cfg.WatchFolders, Interval: iv, Settle: min(iv, watchSettle), Roots: roots,
+			Own: append(append(cfg.dirs(), keep), cfg.Own...), Free: free, Index: p.Index, Away: n.present, File: filepath.Join(keep, "watch-folders.json"), Log: n.log,
+		}
+		w := n.watch
+		w.Add = func(path, kind string, folder int64) error {
+			_, _, err := p.AddFound(path, kind, folder, w.KeyOf(folder))
+			return err
+		}
+		n.watch.Load()
 	}
 	if n.pipe != nil {
 		if err := n.lib.look(readyJobs(cfg.StateDir, n.log)); err != nil {
@@ -772,6 +809,8 @@ type Ready struct {
 	Duration     float64 `json:"duration"`
 	NeedsVariant bool    `json:"needs_variant"`
 	HLS          bool    `json:"hls"`
+	Folder       int64   `json:"folder,omitempty"` // the panel's Watch Folder that found it
+	FolderKey    string  `json:"folder_key,omitempty"`
 }
 
 // Unlisted returns up to max ready files Main has not listed.
@@ -790,8 +829,16 @@ func (n *Node) Unlisted(max int) []Ready {
 		if listed[j.ID] {
 			continue
 		}
-		out = append(out, Ready{ID: j.ID, Kind: j.Kind, Name: filepath.Base(j.Source), Size: j.Output.Size, ETag: j.Output.ETag,
-			Duration: j.Output.Duration, NeedsVariant: j.Output.NeedsVariant, HLS: j.Output.HLS})
+		r := Ready{ID: j.ID, Kind: j.Kind, Name: filepath.Base(j.Source), Size: j.Output.Size, ETag: j.Output.ETag,
+			Duration: j.Output.Duration, NeedsVariant: j.Output.NeedsVariant, HLS: j.Output.HLS}
+		// the folder is named only while this server still has that very
+		// folder (its number and its key) and the file's path is in it: a
+		// number that meets another folder must not give the file to that
+		// folder's library
+		if n.watch != nil && n.watch.Covers(j.Folder, j.FolderKey, j.Source) {
+			r.Folder, r.FolderKey = j.Folder, j.FolderKey
+		}
+		out = append(out, r)
 		if len(out) >= max {
 			break
 		}

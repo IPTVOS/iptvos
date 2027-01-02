@@ -76,7 +76,7 @@ Reihenfolge zu ändern.“
 | **Konten** | Wie viele Reseller-Konten darin sind. |
 | **Legt an** | Die Gruppen, in denen ihre Konten Sub-Reseller anlegen dürfen, oder **Keine**. |
 | **Pakete** | **Alle Pakete** oder die Pakete, die sie verkaufen darf. |
-| **Berechtigungen** | **Marke**, **API** und **Löscht Lines**, wenn an, sonst **Keine**. |
+| **Berechtigungen** | **Marke**, **API**, **Löscht Lines** und **2FA Pflicht**, wenn an, sonst **Keine**. |
 
 **Neue Gruppe** oder ein Klick auf eine Zeile öffnet das Formular: **Name**
 (höchstens 60 Zeichen) und die Berechtigungen. „Jedes Konto der Gruppe bekommt
@@ -90,9 +90,78 @@ als das Konto darüber.“
 | **Pakete** | „Die Pakete, die es verkaufen darf (Lines, Verlängerungen, Shop).“ **Alle Pakete** oder eine Auswahl. |
 | **Testlines pro Tag** | „0 = keine Testlines. Leer: Standard des Panels (Einstellungen › Allgemein).“ |
 | **Höchstens laufende Testlines** | „0 = keine Grenze. Leer: Standard des Panels.“ |
+| **Nötige Credits für Testlines** | „Keine Testline, solange sein Guthaben darunter liegt. Leer oder 0: keine. Gilt nicht für Konten mit Unlimited-Plan.“ |
+| **Gebühr für einen Sub-Reseller** | „Credits, die es einmal für jeden Sub-Reseller zahlt, den es anlegt. Leer oder 0: nichts. Legt das Team das Konto an, auch angemeldet als der Reseller, wird nichts berechnet.“ Nur mit **Sub-Reseller anlegen**. |
 | **Eigene Marke und DNS** | „Legt eigenen Namen, Logo und Domain fest; sonst gilt die Marke des übergeordneten Kontos.“ |
 | **API-Schlüssel** | „Nutzt die API mit eigenen Schlüsseln (braucht auch Einstellungen › Allgemein › Reseller-API).“ |
 | **Lines löschen** | „Löscht seine Lines (Credits zurück nach der Erstattungsregel).“ |
+| **Line-Passwörter sehen** | „Liest die Passwörter seiner Lines und die Links, die sie enthalten. Aus: Ein Passwort wird einmal angezeigt, wenn es gesetzt wird.“ |
+| **Line-Einschränkungen ändern** | „Setzt Länder, Apps, IP-Adressen und ISP-Sperre einer Line.“ |
+| **Zweiten Faktor verlangen** | „Muss bei der nächsten Anmeldung eine Authenticator-App oder einen Passkey einrichten, vor allem anderen. API-Schlüssel funktionieren weiter.“ |
+
+Was die neueren Berechtigungen im Einzelnen tun:
+
+- **Nötige Credits für Testlines**: Unter diesem Guthaben legt das Konto keine
+  Testline an („Testlines brauchen ein Guthaben von mindestens {n} Credits.“),
+  im Panel und über die API, und sein Shop gibt keine kostenlosen Tests. Dafür
+  wird nichts abgebucht. Ein Konto, das ein Unlimited-Plan abdeckt (sein eigener
+  oder der eines Kontos darüber), zahlt nicht pro Line und braucht kein
+  Guthaben dafür.
+- **Gebühr für einen Sub-Reseller**: Der Reseller, der das Konto anlegt, zahlt
+  sie, einmal, zusammen mit dem Anlegen gebucht: Entweder gibt es das Konto und
+  die Gebühr ist bezahlt, oder keines von beiden. Das Formular zeigt sie vorher
+  („Dieses Konto anzulegen kostet einmalig {n} Credits. Guthaben danach:
+  {after}.“). Reichen die Credits nicht, wird kein Konto angelegt. Der
+  Credit-Verlauf führt sie als **Sub-Reseller angelegt**. Dein Team zahlt
+  nichts, auch wenn jemand von euch das Konto anlegt, während er als der
+  Reseller angemeldet ist (**Als {name} anmelden**): Das Formular zeigt dann
+  keine Gebühr, und es wird nichts gebucht. Ein Konto darüber, das als der
+  Reseller angemeldet ist, handelt als der Reseller, und der Reseller zahlt.
+  Die Gebühr kommt nicht zurück, wenn das Konto gelöscht wird.
+- **Line-Passwörter sehen** aus: Der Dialog **Zugriff** zeigt **Passwort
+  verborgen** und nur Server und Benutzername, ohne das Passwort und ohne die
+  Playlist-Links und den QR-Code, die es enthalten. Auch die API gibt kein
+  Passwort. Setzt der Reseller ein Passwort (neue Line, **Bearbeiten**), liest
+  er es einmal nach dem Speichern („Kopiere das Passwort jetzt. Es wird nicht
+  noch einmal angezeigt.“). Die Portal-Adresse einer MAG-Line enthält kein
+  Passwort und bleibt sichtbar. **Als Kunde ansehen** öffnet einem solchen
+  Reseller weiterhin den Kundenbereich, aber ohne das Passwort, die
+  Playlist-Links, den QR-Code und den Button **Im Browser ansehen** („Das
+  Passwort und die Links, die es enthalten, werden in dieser Ansicht nicht
+  angezeigt.“). Von der Bestellung einer neuen Line sieht er die ersten acht
+  Zeichen der Referenz, die Bestellnummer, die Kunden nennen, unter
+  **Bestellungen** und in den Ereignissen, die seine Webhooks erhalten: Die
+  ganze Referenz öffnet die Bestellseite, die dem Käufer die Zugangsdaten
+  zeigt.
+- **Line-Einschränkungen ändern** aus: Der Reseller kann **Zugriff
+  einschränken** (IP-Adressen, Länder, Apps) und die **ISP-Sperre** einer Line
+  nicht ändern und bei einer neuen nicht setzen, ebenso wenig die
+  Server-Adressen einer Restream-Line. Dasselbe gilt für **Zugriff
+  einschränken** in der Massenbearbeitung und für **In MAG-Line umwandeln**,
+  wenn die Line erlaubte Apps hat, die damit enden („Ihr Konto darf die
+  Einschränkungen einer Line nicht ändern (Länder, Apps, Adressen, ISP-Sperre,
+  VPN).“). Was an einer Line gesetzt ist, bleibt und wirkt weiter.
+- **Zweiten Faktor verlangen**: Nach der nächsten Anmeldung sieht das Konto nur
+  **Zweiten Faktor einrichten**, bis es eine Authenticator-App oder einen
+  Passkey hat; alles andere lehnt das Panel ab. Seinen letzten zweiten Schritt
+  kann es nicht wieder entfernen, weder die Authenticator-App noch seinen
+  letzten Passkey („Richten Sie eine Authenticator-App ein oder fügen Sie einen
+  weiteren Passkey hinzu, bevor Sie diesen entfernen.“). **2FA zurücksetzen**
+  in der Liste geht weiterhin, z. B. bei verlorenem Handy: Das Konto richtet
+  ihn dann bei der nächsten Anmeldung neu ein. API-Schlüssel, die es schon hat,
+  funktionieren weiter; dein **Als {name} anmelden** wird nicht aufgehalten.
+  Der Link **Im Panel öffnen** eines Abrechnungssystems fragt nicht nach dem
+  zweiten Schritt (der API-Schlüssel steht dafür), öffnet das Panel aber nur
+  für ein Konto, das einen eingerichtet hat: Das Konto meldet sich einmal mit
+  Benutzername und Passwort an, richtet ihn ein, und von da an geht der Link.
+  Bis dahin führt er auf eine Seite, die das sagt.
+
+Unter den Berechtigungen hat das Formular den **Hinweis für die Gruppe**:
+„Einfacher Text, den die Konten der Gruppe oben in ihrem Panel sehen. Leer:
+keiner.“ Mit einem Text legst du auch **Anzeigen bis** fest („Leer: bis du ihn
+entfernst.“) und **Kann ausgeblendet werden** („Jedes Konto kann ihn für sich
+ausblenden. Ein geänderter Text wird wieder angezeigt.“). Nur die Konten dieser
+Gruppe lesen ihn, nicht die Konten darunter in anderen Gruppen.
 
 Die Vorgaben eines neuen Panels:
 
@@ -104,6 +173,13 @@ Die Vorgaben eines neuen Panels:
 | **Eigene Marke und DNS** | Ja | Ja | Nein |
 | **API-Schlüssel** | Ja | Ja | Nein |
 | **Lines löschen** | Ja | Ja | Ja |
+| **Line-Passwörter sehen** | Ja | Ja | Ja |
+| **Line-Einschränkungen ändern** | Ja | Ja | Ja |
+| **Zweiten Faktor verlangen** | Nein | Nein | Nein |
+
+Die Vorgaben verlangen keine Credits vor Testlines und keine Gebühr für einen
+Sub-Reseller. Gruppen, die du vor diesen Berechtigungen angelegt hast, verhalten
+sich wie bisher.
 
 **Löschen** im Menü **Aktionen** einer Zeile entfernt eine Gruppe; Gruppen, die
 darin Konten anlegen durften, können das nicht mehr. Eine Gruppe, in der noch
@@ -117,6 +193,22 @@ Konto darüber hat**. Eine Paketauswahl wird auf die Pakete des Kontos darüber
 gekürzt, eine Zahl auf seine Grenze, und eine Berechtigung, die das Konto
 darüber nicht hat, ist aus. Änderst du eine Gruppe, ändern sich sofort alle
 Konten darin, außer wo ein Konto einen eigenen Wert hat.
+
+Drei Berechtigungen sind Pflichten und wirken umgekehrt: **Zweiten Faktor
+verlangen** gilt, sobald das Konto oder ein Konto darüber sie hat, und bei
+**Nötige Credits für Testlines** und **Gebühr für einen Sub-Reseller** zählt der
+höchste Wert des Kontos und der Konten darüber. Der eigene Wert eines Kontos
+kann mehr verlangen als seine Gruppe, egal wer ihn setzt. Weniger, als die
+Gruppe verlangt, setzt nur dein Team: Setzt ein Reseller für einen seiner
+Sub-Reseller einen niedrigeren Wert, gilt weiter der Wert der Gruppe
+(„Niedriger setzt sie nur das Team des Panels.“). Ein niedrigerer Wert, den
+dein Team gesetzt hat, bleibt, bis dein Team oder der Reseller diesen Wert
+ändert.
+
+Eine Berechtigung gilt ab dem nächsten Klick oder der nächsten API-Anfrage.
+Verliert eine Gruppe eine, ändert sich an Bestehendem nichts: Lines behalten
+ihre Einschränkungen und Passwörter, Sub-Reseller bleiben, API-Schlüssel
+arbeiten im verbliebenen Rahmen weiter.
 
 ---
 
@@ -231,6 +323,20 @@ darunter, seine Lines und seine Credits ziehen mit um, die Gruppe bleibt.
   eine Pause aller Lines.
 - Ein Konto mit eigenem Unlimited-Plan bleibt auf der obersten Ebene. Beende
   zuerst den Plan. Unter einem Konto mit Plan kosten seine Lines keine Credits.
+
+### Mehrere Konten verschieben
+
+Hake in der Liste die Konten an und klicke in der Leiste unten **Verschieben…**.
+Wähle das **Übergeordnete Konto** (oder **Keines (oberste Ebene)**). Bevor etwas
+verschoben wird, listet der Dialog jedes angehakte Konto mit dem, was mit
+umzieht, z. B. „Konten: 3 · Lines: 12 · Credits: 40“, und wie viele Sonderpreise
+gelöscht werden. Ein Konto, das nicht dorthin kann, ist mit dem Grund markiert
+und bleibt, wo es ist: **Ist schon dort**, **Hat einen eigenen Unlimited-Plan**,
+**Kann nicht unter sich selbst oder ein Konto unter ihm**.
+
+**Verschieben ({n})** verschiebt die übrigen in einem Schritt: alle oder keines.
+Es gelten die Regeln des einzelnen Verschiebens. Hakst du ein Konto und ein
+Konto darunter an, liegen danach beide direkt unter dem neuen Konto.
 
 ### Reseller, die sich selbst registrieren
 

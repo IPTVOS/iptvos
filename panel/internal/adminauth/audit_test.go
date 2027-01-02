@@ -18,6 +18,11 @@ func TestActionOf(t *testing.T) {
 		{"POST", "/api/admin/reseller-groups", "/api/admin/reseller-groups", "reseller_groups", "create", ""},
 		{"POST", "/api/auth/2fa/enable", "/api/auth/2fa/enable", "auth", "2fa_enable", ""},
 		{"POST", "/api/auth/password", "/api/auth/password", "auth", "password", ""},
+		// made, changed and removed on one path below another resource: the action says which
+		{"POST", "/api/admin/vod/watch-folders", "/api/admin/vod/watch-folders", "vod", "watch_folders_create", ""},
+		{"PUT", "/api/admin/vod/watch-folders/{id}", "/api/admin/vod/watch-folders/5", "vod", "watch_folders_update", "5"},
+		{"DELETE", "/api/admin/vod/watch-folders/{id}", "/api/admin/vod/watch-folders/5", "vod", "watch_folders_delete", "5"},
+		{"POST", "/api/admin/vod/watch-folders/scan", "/api/admin/vod/watch-folders/scan", "vod", "watch_folders_scan", ""},
 	}
 	for _, c := range cases {
 		mux := http.NewServeMux()

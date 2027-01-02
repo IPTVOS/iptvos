@@ -175,6 +175,9 @@ func (h *Handler) bulkRules(w http.ResponseWriter, r *http.Request, in *bulkIn) 
 		h.fail(w, r, err)
 		return bulkResult{}, false
 	}
+	if len(change) > 0 && !h.mayRestrictLines(w, r) {
+		return bulkResult{}, false
+	}
 	body, box := rs.body(), rs.forKind("mag").body()
 	// ids that are no lines of the caller go through the line's PATCH too: it refuses them like any other action
 	return h.each(r, append(change, unknown...), http.MethodPatch, h.updateLine, func(id int64) (any, error) {
@@ -216,5 +219,28 @@ func (h *Handler) bulkLinesPreview(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	if len(change) > 0 && !h.mayRestrictLines(w, r) {
+		return
+	}
 	httpx.JSON(w, http.StatusOK, map[string]int{"change": len(change), "unchanged": unchanged, "refused_count": len(unknown)})
+}
+
+// mayRestrictLines: the caller may change the restrictions of lines at all
+// (mayRestrict decides for each line again). It writes the refusal, so a
+// mass edit of an account without the permission says so before it starts.
+func (h *Handler) mayRestrictLines(w http.ResponseWriter, r *http.Request) bool {
+	p := principal(r)
+	if p.IsStaff() {
+		return true
+	}
+	rights, err := h.guard.Rights(r.Context(), p)
+	if err != nil {
+		h.fail(w, r, err)
+		return false
+	}
+	if !rights.EditRestrictions {
+		httpx.Error(w, r, h.b, http.StatusForbidden, "error.restrictions_off")
+		return false
+	}
+	return true
 }

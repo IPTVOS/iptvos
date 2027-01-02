@@ -100,10 +100,18 @@ type session struct {
 	// By is the panel account that opened the customer area as this customer
 	// ("view as customer"); such a session only looks, it changes nothing.
 	By string
+	// NoPasswords: that panel account may not read line passwords. The
+	// session gets no password, no link or address that carries a login and
+	// no reference that opens one (hidden()).
+	NoPasswords bool
 }
 
 func accountKey(tok string) string   { return "acc:s:" + stbHash(tok) }
 func accountByKey(tok string) string { return "acc:by:" + stbHash(tok) }
+
+// noPasswordsMark ends the value of accountByKey for a session without
+// passwords (a user name holds no tab).
+const noPasswordsMark = "\tno-passwords"
 
 // pwStamp ties a session to the password it was signed in with.
 func pwStamp(hash string) string { return stbHash(hash)[:12] }
@@ -128,8 +136,9 @@ func lineValue(u *store.User) string {
 const viewAsTTL = time.Hour
 
 // OpenAs signs the caller's browser in to the customer area as a customer
-// ("c:<id>") or a line ("l:<id>") for the panel account by: view only, an hour.
-func (h *Handler) OpenAs(w http.ResponseWriter, r *http.Request, value, by string) error {
+// ("c:<id>") or a line ("l:<id>") for the panel account by: view only, an
+// hour; noPasswords: without anything that signs in to a line.
+func (h *Handler) OpenAs(w http.ResponseWriter, r *http.Request, value, by string, noPasswords bool) error {
 	kind, idStr, _ := strings.Cut(value, ":")
 	id, _ := strconv.ParseInt(idStr, 10, 64)
 	switch kind {
@@ -149,6 +158,9 @@ func (h *Handler) OpenAs(w http.ResponseWriter, r *http.Request, value, by strin
 	tok, err := h.newSession(r.Context(), value, viewAsTTL)
 	if err != nil {
 		return err
+	}
+	if noPasswords {
+		by += noPasswordsMark
 	}
 	if err := h.c.KVSet(r.Context(), accountByKey(tok), by, viewAsTTL); err != nil {
 		return err
@@ -207,7 +219,7 @@ func (h *Handler) session(r *http.Request) (*session, error) {
 		return nil, nil
 	}
 	if by, ok, _ := h.c.KVGet(ctx, accountByKey(c.Value)); ok {
-		s.By = by // fixed lifetime: not extended
+		s.By, s.NoPasswords = strings.CutSuffix(by, noPasswordsMark) // fixed lifetime: not extended
 		return s, nil
 	}
 	// The storefront closed its customer area (PanelLogin off): the session ends.
@@ -728,7 +740,7 @@ func (h *Handler) customerMailBase(ctx context.Context, requestBase string) stri
 	return ""
 }
 
-func (h *Handler) accountAccess(w http.ResponseWriter, r *http.Request, _ *session, u *store.User) {
+func (h *Handler) accountAccess(w http.ResponseWriter, r *http.Request, s *session, u *store.User) {
 	if h.bill == nil {
 		http.NotFound(w, r)
 		return
@@ -737,6 +749,9 @@ func (h *Handler) accountAccess(w http.ResponseWriter, r *http.Request, _ *sessi
 	if err != nil {
 		h.authError(w, r, err)
 		return
+	}
+	if s.NoPasswords {
+		a.WithoutLogin()
 	}
 	httpx.JSON(w, http.StatusOK, a)
 }
@@ -911,6 +926,9 @@ func (h *Handler) accountOrders(w http.ResponseWriter, r *http.Request, s *sessi
 	}
 	out := make([]map[string]any, len(list))
 	for i := range list {
+		if s.NoPasswords {
+			list[i] = list[i].WithoutAccess()
+		}
 		out[i] = h.payable(r.Context(), &list[i], orderView(&list[i]))
 	}
 	httpx.JSON(w, http.StatusOK, out)
@@ -924,6 +942,10 @@ func (h *Handler) accountOrder(w http.ResponseWriter, r *http.Request, s *sessio
 	}
 	if h.bill != nil {
 		o = h.bill.CheckOrder(r.Context(), o)
+	}
+	if s.NoPasswords {
+		short := o.WithoutAccess()
+		o = &short
 	}
 	out := orderView(o)
 	if o.Method == "manual" && o.Status == "pending" && h.bill != nil {
@@ -1002,6 +1024,9 @@ func (h *Handler) accountRewards(w http.ResponseWriter, r *http.Request, s *sess
 	}
 	for i := range log {
 		log[i].OtherMail = maskMail(log[i].OtherMail)
+		if s.NoPasswords { // the order's number, not what opens its page
+			log[i].OrderRef = log[i].OrderRef[:min(store.OrderRefShown, len(log[i].OrderRef))]
+		}
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"stats": st, "log": log, "rewards": h.bill.RewardsOf(r.Context(), s.Customer)})
 }

@@ -553,7 +553,10 @@ depth. Also:
 - Resellers can change: username, password, notes, language, status
   (**Active** / **Disabled**), adult content with PIN, the parental PIN of a box, **Content
   language**, **A title in several languages**, the limits under
-  **Restrict access** and the **ISP lock**.
+  **Restrict access** and the **ISP lock**. The last two only with the
+  permission **Change line restrictions**, and a reseller without **See line
+  passwords** reads a password only once, when it sets it (chapter
+  [Resellers and Credits](./resellers-and-credits.md), section 2).
 - **Send message** reaches their own lines and those of the accounts below them.
 - The form shows the cost and the balance afterwards. If the balance is too low,
   the line cannot be saved.

@@ -8,13 +8,15 @@ export interface StatusDay { date: string; state: CompState; degraded?: number; 
 export interface StatusComponentView { key: string; name: string; state: CompState; uptime: number; days: StatusDay[] }
 export interface MaintenanceView {
   id: number; title: string; body: string; state: 'scheduled' | 'running'; starts_at: string; ends_at: string; components: string[]; emergency?: boolean;
+  /** While it runs the reseller panel changes nothing. */
+  reseller_read_only?: boolean;
 }
 export interface IncidentUpdate { id: number; incident_id: number; body: string; created_by?: string; created_at: string }
 
 /** Maintenance as the team sees it. */
 export interface Maintenance {
   id: number; title: string; body: string; components: string[]; starts_at: string; ends_at: string; announce_from?: string | null;
-  state: 'scheduled' | 'running' | 'done' | 'cancelled'; broadcast: boolean; emergency: boolean; created_by: string; created_at: string;
+  state: 'scheduled' | 'running' | 'done' | 'cancelled'; broadcast: boolean; reseller_read_only: boolean; emergency: boolean; created_by: string; created_at: string;
   started_at?: string | null; ended_at?: string | null;
 }
 

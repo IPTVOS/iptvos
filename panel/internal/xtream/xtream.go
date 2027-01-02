@@ -256,6 +256,9 @@ func (h *Handler) gate(w http.ResponseWriter, r *http.Request) bool {
 		httpx.Text(w, r, h.b, http.StatusForbidden, "error.client_blocked")
 		return false
 	}
+	if h.edgeHeld(w, r, ip) {
+		return false
+	}
 	if v.APIPerMinute > 0 {
 		if n, err := h.c.Hit(ctx, "rl:api:"+clientip.RateKey(ip), time.Minute); err == nil && n > int64(v.APIPerMinute) {
 			h.auth.RefusedRequest(refusals.RateLimit, ip)
@@ -281,12 +284,59 @@ func (h *Handler) failedLogin(r *http.Request, username string) {
 	}
 	n, err := h.c.Hit(r.Context(), "bf:"+clientip.RateKey(ip), 15*time.Minute)
 	if err == nil && n >= int64(v.BruteforceMax) {
+		if h.holdEdge(r.Context(), ip) {
+			return
+		}
 		_ = h.c.BanIP(r.Context(), ip, "bruteforce", time.Duration(v.BruteforceBanMinutes)*time.Minute)
 		h.log.Warn("log.ip_banned", "ip", ip, "user", username, "count", strconv.FormatInt(n, 10))
 		alert.Send(h.notify, alert.Event{Type: alert.TypeSecurity, Level: alert.LevelWarning, Key: "notify.ip_banned", Link: "/settings#bans",
 			Args:   map[string]string{"ip": ip, "user": username, "count": strconv.FormatInt(n, 10), "minutes": strconv.Itoa(v.BruteforceBanMinutes)},
 			Dedupe: "ip_banned:" + ip})
 	}
+}
+
+// An address of Cloudflare's networks is the address of a request that came
+// from there without a visitor the panel takes Cloudflare's word for
+// (clientip.From). It is not one viewer's, so no ban is written for it. Such
+// requests are limited by that address instead, tightly: edgePerMinute of
+// them a minute, and none for edgeHold once wrong sign-ins from it reached
+// the limit.
+const (
+	edgePerMinute = 30
+	edgeHold      = 15 * time.Minute
+)
+
+// holdEdge holds back the unnamed requests from ip when it is one of
+// Cloudflare's addresses (true: no ban is to be written).
+func (h *Handler) holdEdge(ctx context.Context, ip string) bool {
+	if !clientip.EdgeAddr(ip) {
+		return false
+	}
+	if set, _ := h.c.KVSetNX(ctx, "bf:edge:"+clientip.RateKey(ip), "1", edgeHold); set {
+		h.log.Warn("log.edge_held", "ip", ip, "minutes", strconv.Itoa(int(edgeHold/time.Minute)))
+	}
+	return true
+}
+
+// edgeHeld refuses a request whose address is one of Cloudflare's while such
+// requests are held back or come too fast (true: answered).
+func (h *Handler) edgeHeld(w http.ResponseWriter, r *http.Request, ip string) bool {
+	if !clientip.EdgeAddr(ip) || h.set.Allowed(ip) {
+		return false
+	}
+	ctx, key := r.Context(), clientip.RateKey(ip)
+	_, held, _ := h.c.KVGet(ctx, "bf:edge:"+key)
+	if !held && clientip.EdgeLooked() { // before the first look at the names nothing says which requests name nobody for good
+		n, err := h.c.Hit(ctx, "rl:edge:"+key, time.Minute)
+		held = err == nil && n > edgePerMinute
+	}
+	if !held {
+		return false
+	}
+	h.auth.RefusedRequest(refusals.RateLimit, ip)
+	w.Header().Set("Retry-After", "60")
+	httpx.Text(w, r, h.b, http.StatusTooManyRequests, "error.rate_limited")
+	return true
 }
 
 // lineLocked: a username with BruteforceMax wrong passwords in 15 minutes

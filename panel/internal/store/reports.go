@@ -9,8 +9,8 @@ import (
 
 // usedReasons are the bookings that count as "credits used", on every page:
 // lines made, extended and moved to another package, less what came back, and
-// the fees of unlimited plans.
-const usedReasons = `('line_create', 'line_extend', 'line_package', 'line_refund', 'plan_fee')`
+// the fees of unlimited plans and for sub-resellers.
+const usedReasons = `('line_create', 'line_extend', 'line_package', 'line_refund', 'plan_fee', 'sub_fee')`
 
 // ResellerReport sums up one reseller account over a period.
 type ResellerReport struct {
