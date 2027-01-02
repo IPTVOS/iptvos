@@ -536,7 +536,7 @@ func vendorName(pci string) string {
 	return ""
 }
 
-// cores is how many processors the agent and its FFmpeg may use: the
+// coreCount is how many processors the agent and its FFmpeg may use: the
 // server's, or fewer when its container has a quota (Go reads the cgroup).
 func (r *Runner) coreCount() float64 {
 	if r.cores > 0 {
