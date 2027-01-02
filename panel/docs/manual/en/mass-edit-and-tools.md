@@ -191,6 +191,7 @@ else changed this in the meantime."; run the mass edit for it again.
 | **Connections** | Sets **Max connections** (0 = unlimited). |
 | **Expiry date** | "Every selected line expires at the end of this day." |
 | **Bouquets** | **Add**, **Remove** or **Replace**. |
+| **Restrict access** | Countries, addresses, apps, ISP lock and VPN of the lines. See below. |
 | **18+** | **Show**, **Lock with PIN** or **Hide completely**. |
 | **Set-top box** | A message on the screen of the set-top boxes, or a command: reload the portal, restart, open a channel. Lines without a box are passed over and counted; the boxes take a command in turns, ten a second. |
 | **Owner** | Moves the lines to a reseller. |
@@ -199,6 +200,24 @@ else changed this in the meantime."; run the mass edit for it again.
 The line actions match those in **Customers & sales › Lines** (chapter
 [Lines](./lines.md)). **Connections**, **Expiry date**, **Bouquets** and
 **Owner** are for the team only.
+
+### Restrict access
+
+Every field of the window is on **Leave as is**; only what you change is set.
+
+| Field | Choices |
+|---|---|
+| **Allowed countries** | **Set to…** with the countries, or **Any country**. |
+| **Allowed IPs / networks** | **Set to…** with one address or network per line, or **Any address**. |
+| **Allowed apps (user agent)** | **Set to…** with one per line, or **Any app**. MAG lines in the selection are left without apps. |
+| **ISP lock** | **On**, **Off**, or **Reset the provider**: locked lines forget their provider, and the next use locks them again. |
+| **Allow VPN** (team only) | **On** or **Off**. |
+
+Under the fields the window counts: "{n} of {total} change." and how many have
+all of it already. The button **Apply to {n}** carries the same number. What is
+set here counts as set on the line itself: a later change of its package leaves
+it alone (chapter [Packages](./packages.md), section 5). Resellers change their
+own lines this way.
 
 ### Example: bouquet "Austria" for a package
 

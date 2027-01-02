@@ -301,6 +301,9 @@ or the TV guide does not.
    at 1: a MAG line is one box.
 4. **Create**.
 
+Packages whose **Line types** is **Lines** are not offered for a MAG line, and
+those for **MAG lines** not for a normal line.
+
 The panel makes up the username and password itself. Instead of playlist links,
 the **Access** dialog shows the **Portal URL of this line**. The customer enters
 this address as "Portal 1" on the box (Settings › Servers › Portals) or in Smart
@@ -321,6 +324,34 @@ Emulators (Stb Emulator for Windows, StbEmu) and apps with a Stalker portal
 (TiviMate, Formuler / MYTVOnline and others) use the same portal URL and MAC.
 Setup and troubleshooting: section "Emulators and older boxes" in chapter
 [Settings](./settings.md) (10.1).
+
+### Turning a line into a MAG line and back
+
+**Actions › Turn into a MAG line…** in the list, or the button of the same name
+at the top of the form. The line stays the same line: its package, expiry,
+bouquets, owner, customer and history are kept. The window first lists **What
+stops working** and how many open sessions end:
+
+- **Turn into a MAG line…** asks for the **MAC address** of the box; a MAC that
+  another line has is refused. The user name and the password stop working, and
+  with them every playlist and app that uses them. Apps paired with the line are
+  signed out, and its allowed apps are cleared: a box is not an app. **Max
+  connections** becomes 1: a MAG line is one box.
+- **Turn into a line…** removes the box and its binding to the line, its portal
+  URL and its parental PIN. The line gets a new user name and a new password,
+  which the **Access** dialog shows right after. Its connections are again those
+  of its package, and it takes the package's allowed apps.
+
+Nothing is charged and nothing is paid back. The panel refuses where money
+would be lost: a line with extra connections cannot become a MAG line, because
+a MAG line has one connection; neither can a line while an open order buys extra
+connections for it (cancel the order first); and a restream line cannot be
+changed at all.
+
+If the line's package is for the other kind only (**Line types** of the
+package), the team has to tick **Change the line anyway**. Resellers can change
+their own lines only when the package is for **All** line types. The change is
+listed in the **Audit Log**.
 
 ---
 
@@ -369,7 +400,9 @@ Unlimited plan pay nothing. Resellers cannot use trial packages to extend.
 
 **Actions › Change package…** in the list, or **Change package…** in the card
 **Package** of the form. The line gets the connections and bouquets of the new
-package at once; its expiry stays. The window shows the price before you
+package at once; its expiry stays. Of the package's line defaults it takes those
+it has no value of its own for (chapter [Packages](./packages.md), section 5).
+The window shows the price before you
 confirm: a bigger package costs resellers the difference for the time left, a
 smaller one costs nothing and gives nothing back. Changes by the team are free.
 Test lines have no such action: they change the package when they are extended.
@@ -392,7 +425,16 @@ Under **IP, country and app limits**:
 | **Allowed countries** | Countries by IP address. Empty = **Any country**. |
 | **Allowed apps (user agent)** | One per line, part of the user agent, case does not matter (e.g. `TiviMate`). Not on MAG lines. |
 
-Each list takes at most 50 entries.
+Each list takes at most 50 entries. A line's own countries win over the panel's
+country rule (**Settings › Countries**).
+
+A new line starts with the **Line defaults** of its package: **Allowed
+countries**, **Allowed apps (user agent)**, **ISP lock** and **Allow VPN**. The
+form fills them in when you choose the package, and you change what this line
+should have differently. On an existing line the card names what is still "From
+the package, not set on this line itself". As soon as you give the line another
+value, it is the line's own and a later change of package leaves it alone
+(chapter [Packages](./packages.md), section 5).
 
 Also:
 
@@ -500,7 +542,7 @@ message to many lines counts as one. Entries disappear after 30 days.
 ### Many lines at once
 
 Select lines in the list. The bar shows **Activate**, **Deactivate**, **Extend**,
-**18+**, **Set-top box** and **Delete**; for the team also **Connections**, **Expiry date**,
+**Restrict access**, **18+**, **Set-top box** and **Delete**; for the team also **Connections**, **Expiry date**,
 **Bouquets** and **Owner** (move lines to a reseller). Each action asks first and
 ends with **Apply to {n}**. With **Delete**, credits go back within the refund
 window, as with a single delete. **Extend** starts with **Each line's own
@@ -516,6 +558,12 @@ set-top box. The others are passed over, and the result counts them. The boxes
 take a command in turns, ten a second, so that many boxes do not load or
 restart in the same moment. For **Open a channel** you choose among the channels
 of the first selected line; lines that do not have it are listed as failed.
+
+**Restrict access** sets **Allowed countries**, **Allowed IPs / networks**,
+**Allowed apps (user agent)**, **ISP lock** and, for the team, **Allow VPN** for
+all selected lines. Every field is on **Leave as is** until you change it. The
+window counts how many lines change before you apply (chapter
+[Mass edit and tools](./mass-edit-and-tools.md), section 4).
 
 For even bigger changes there is **Customers & sales › Mass Edit**.
 

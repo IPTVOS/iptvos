@@ -314,6 +314,19 @@ type channelState struct {
 	LowBitrate bool `json:"low_bitrate,omitempty"`
 	// TranscodeSlow: its server converts it more slowly than it plays.
 	TranscodeSlow bool `json:"transcode_slow,omitempty"`
+	// Input: the source's packets were damaged in the last minute (nil: not
+	// worth telling).
+	Input *damagedInput `json:"input,omitempty"`
+}
+
+// damagedInput is what a stream server counted wrong in the packets of a
+// channel's source in the last minute.
+type damagedInput struct {
+	Seconds   int    `json:"seconds"` // of the last 60 in which something was wrong
+	Lost      uint64 `json:"lost"`
+	Dropped   uint64 `json:"dropped"`
+	Flagged   uint64 `json:"flagged"`
+	Realigned uint64 `json:"realigned"`
 }
 
 func (h *Handler) stats(w http.ResponseWriter, r *http.Request) {

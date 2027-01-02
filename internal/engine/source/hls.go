@@ -35,6 +35,13 @@ package source
 //     once: twice in a row is a restart)
 //   - with Reader.HLSTLSInWorker, a session over HTTP that needs an HTTPS
 //     request ends with ErrNeedsWorker (the worker reads it)
+//   - addresses that ran out (a token in them): when a media playlist, or a
+//     segment, its key or its EXT-X-MAP twice in a row, is answered 401, 403,
+//     404 or 410, the source's address is asked again inside the session and
+//     the track goes on with the addresses it gets for the same media
+//     sequence numbers: no joint, no gap (hlsTrack.renew). Each track does it
+//     for itself, at most once in hlsRenewGap; a refusal sooner after it
+//     ends the session as before
 //   - User-Agent, cookie and headers of the source go with every request
 //     (playlists, keys, segments); cookies the server sets are kept for the
 //     session; redirects are followed and relative URIs resolve against
@@ -70,6 +77,7 @@ const (
 	hlsMinIdle      = 2 * time.Second  // a segment body silent this long (at least) fails
 	hlsMaxReload    = 10 * time.Second // the longest wait between two reloads
 	hlsResumeFor    = 3                // target durations: a new session continues after the last segment played this recently
+	hlsRenewGap     = 10 * time.Second // a track asks for its addresses again at most this often (or every three target durations, when that is longer)
 )
 
 // hlsResume is the last segment a session of a media playlist began to
@@ -202,6 +210,7 @@ func (r *Reader) hlsTransport(spec Spec) (http.RoundTripper, error) {
 type hlsFetched struct {
 	url  *url.URL // the address that answered
 	body []byte
+	jar  http.CookieJar // the cookies set on the way to it
 }
 
 type hlsSession struct {
@@ -216,6 +225,9 @@ type hlsSession struct {
 
 	keysMu sync.Mutex
 	keys   map[string][]byte // AES-128 keys by URI (both tracks)
+
+	renewMu sync.Mutex // one track at a time asks the source again (renew)
+	variant hlsVariant // the one chosen from the master playlist (renewMu once the tracks run)
 
 	remuxed atomic.Bool // segments that are not MPEG-TS were read (deliver)
 }
@@ -236,9 +248,11 @@ func (s *hlsSession) liveSegments() int {
 type hlsTrack struct {
 	s     *hlsSession
 	audio bool
-	url   *url.URL // reloads go here
 
 	mu      sync.Mutex
+	url     *url.URL  // reloads go here
+	renewed int       // how often it got new addresses (renew)
+	fresh   *hlsMedia // the playlist of the last time
 	queue   []hlsSegment
 	lastSeq int64
 	last    *hlsMedia     // the last playlist taken (a media sequence that went back is checked against it)
@@ -249,9 +263,11 @@ type hlsTrack struct {
 	wake    chan struct{}
 
 	// the producer's own
+	al        *counting // for segments that are MPEG-TS
 	remux     *hlsRemux // for segments that are not MPEG-TS
 	initID    string    // the EXT-X-MAP initData is from
 	initData  []byte
+	renewAt   time.Time     // when it last asked for new addresses (renewMu)
 	joints    int           // joints of this track so far
 	starts    *videoStarts  // with an audio rendition (both tracks)
 	wantStart bool          // the video's next first picture goes to starts
@@ -281,7 +297,12 @@ type hlsOpened struct {
 // runHLS reads an HLS source; first is the playlist when the TS reader
 // already fetched it.
 func (r *Reader) runHLS(ctx context.Context, spec Spec, stall func() time.Duration, sink func([]byte), batchN int, first *hlsFetched) error {
-	jar, _ := cookiejar.New(nil)
+	var jar http.CookieJar
+	if first != nil {
+		jar = first.jar
+	} else {
+		jar, _ = cookiejar.New(nil)
+	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	s := &hlsSession{r: r, spec: spec, ctx: ctx, end: cancel, stall: stall, batchN: batchN, keys: map[string][]byte{}}
@@ -524,6 +545,7 @@ func (s *hlsSession) open(first *hlsFetched) (video, audio *hlsOpened, err error
 	var rendition *hlsRendition
 	if vs != nil {
 		v := chooseVariant(vs, s.spec.HLSMaxBandwidth)
+		s.variant = v
 		reload, rendition = v.uri, v.audio
 		var again []hlsVariant
 		if again, m, err = s.load(reload, 0); err != nil {
@@ -723,6 +745,137 @@ func (t *hlsTrack) signal() {
 	}
 }
 
+// addr is where the track's playlist is reloaded now, and how often the
+// track got new addresses so far.
+func (t *hlsTrack) addr() (*url.URL, int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.url, t.renewed
+}
+
+// ranOut tells whether a request was refused the way an address that ran
+// out is.
+func ranOut(err error) bool {
+	var e *Error
+	if !errors.As(err, &e) {
+		return false
+	}
+	switch e.Status {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusGone:
+		return true
+	}
+	return false
+}
+
+// renew asks the source's address again for the track's playlist, whose
+// addresses ran out (seen: how often the track had new ones when the
+// refused request was made), and returns the playlist it got; false: it may
+// not ask now, or got none. The master playlist (or whatever the source's
+// address answers with) is read again like at the start, with the session's
+// client: its redirects, cookies, proxy and worker rule.
+func (t *hlsTrack) renew(seen int) (*hlsMedia, bool) {
+	s := t.s
+	s.renewMu.Lock()
+	defer s.renewMu.Unlock()
+	t.mu.Lock()
+	renewed, fresh, target := t.renewed, t.fresh, t.target
+	t.mu.Unlock()
+	if renewed != seen {
+		return fresh, true // the track's other half asked meanwhile
+	}
+	if !t.renewAt.IsZero() && time.Since(t.renewAt) < max(hlsRenewGap, 3*target) {
+		return nil, false // it asked a moment ago and is refused again: the source means it
+	}
+	t.renewAt = time.Now()
+	u, err := url.Parse(s.spec.URL)
+	if err != nil {
+		return nil, false
+	}
+	vs, m, err := s.load(u, target)
+	if err == nil && vs != nil {
+		v := s.sameVariant(vs)
+		s.variant = v
+		u = v.uri
+		if t.audio {
+			if v.audio == nil || v.audio.uri == nil {
+				return nil, false
+			}
+			u = v.audio.uri
+		}
+		if vs, m, err = s.load(u, target); err == nil && vs != nil {
+			return nil, false
+		}
+	} else if err == nil && t.audio {
+		return nil, false // no master playlist: nothing names the rendition
+	}
+	if err != nil || m.refuse != "" {
+		return nil, false
+	}
+	t.mu.Lock()
+	t.url, t.fresh = u, m
+	t.renewed++
+	if len(m.segs) > 0 && m.segs[len(m.segs)-1].seq >= t.lastSeq { // the numbering goes on: the queued segments by their new addresses
+		for i, q := range t.queue {
+			if n, ok := m.find(q.seq); ok {
+				n.disc = q.disc
+				t.queue[i] = n
+			}
+		}
+	}
+	t.mu.Unlock()
+	return m, true
+}
+
+// sameVariant finds the variant that plays in a master playlist that was
+// read again: the one at the same place apart from the query (where a token
+// sits), else the one with the same bandwidth; only when it is gone the
+// choice is made anew. A picture of another size in the middle of a session
+// is a joint that nobody asked for.
+func (s *hlsSession) sameVariant(vs []hlsVariant) hlsVariant {
+	was := s.variant
+	if was.uri != nil {
+		for _, v := range vs {
+			if v.uri != nil && v.uri.Host == was.uri.Host && v.uri.Path == was.uri.Path && v.bandwidth == was.bandwidth {
+				return v
+			}
+		}
+		for _, v := range vs {
+			if v.bandwidth == was.bandwidth {
+				return v
+			}
+		}
+	}
+	return chooseVariant(vs, s.spec.HLSMaxBandwidth)
+}
+
+// sameAddresses tells whether two segments are read from the same places.
+func (seg hlsSegment) sameAddresses(o hlsSegment) bool {
+	addr := func(u *url.URL) string {
+		if u == nil {
+			return ""
+		}
+		return u.String()
+	}
+	key := func(k *hlsKey) *url.URL {
+		if k == nil {
+			return nil
+		}
+		return k.uri
+	}
+	if addr(seg.uri) != addr(o.uri) || addr(key(seg.key)) != addr(key(o.key)) || (seg.init == nil) != (o.init == nil) {
+		return false
+	}
+	return seg.init == nil || addr(seg.init.uri) == addr(o.init.uri) && addr(key(seg.init.key)) == addr(key(o.init.key))
+}
+
+// find returns the segment with a media sequence number.
+func (m *hlsMedia) find(seq int64) (hlsSegment, bool) {
+	if len(m.segs) == 0 || seq < m.segs[0].seq || seq > m.segs[len(m.segs)-1].seq {
+		return hlsSegment{}, false
+	}
+	return m.segs[seq-m.segs[0].seq], true
+}
+
 // refresh reloads the media playlist and applies the stall rule.
 func (t *hlsTrack) refresh(m *hlsMedia) {
 	s := t.s
@@ -741,7 +894,14 @@ func (t *hlsTrack) refresh(m *hlsMedia) {
 			return
 		case <-tm.C:
 		}
-		vs, m, err := s.load(t.url, t.targetNow())
+		u, seen := t.addr()
+		vs, m, err := s.load(u, t.targetNow())
+		if err != nil && s.ctx.Err() == nil && KindOf(err) == KindDead && ranOut(err) {
+			// the session would end here: its addresses may have run out
+			if again, ok := t.renew(seen); ok {
+				vs, m, err = nil, again, nil
+			}
+		}
 		switch {
 		case err != nil:
 			if s.ctx.Err() != nil {
@@ -780,6 +940,21 @@ func (t *hlsTrack) refresh(m *hlsMedia) {
 		poll := t.reloadNow()
 		if unchanged >= 2 && (poll == target || time.Since(changed) >= target*3/2) {
 			if lastErr != nil {
+				// refused twice. Not after the first time: a reload that
+				// fails once goes on by itself, and a provider with one
+				// connection may take a request more amiss than a late one
+				if ranOut(lastErr) {
+					if again, ok := t.renew(seen); ok {
+						lastErr = nil
+						if t.add(again) > 0 {
+							unchanged, wait, changed = 0, again.reload(), time.Now()
+						}
+						if again.ended {
+							return
+						}
+						continue
+					}
+				}
 				s.fail(lastErr)
 			} else {
 				s.fail(&Error{Kind: KindStall, Err: errors.New(t.what() + " did not advance in two reloads")})
@@ -858,9 +1033,24 @@ func (t *hlsTrack) produce(out chan<- hlsChunk) error {
 		if !t.audio && !s.send(out, hlsChunk{start: true, seq: seg.seq}) {
 			return nil
 		}
+		_, seen := t.addr()
 		started, err := t.segment(seg, out)
 		if err != nil && !started && s.ctx.Err() == nil && KindOf(err) == KindTransient && !errors.Is(err, ErrNeedsWorker) {
 			started, err = t.segment(seg, out) // once more, at once
+		}
+		if err != nil && !started && s.ctx.Err() == nil && ranOut(err) {
+			// refused twice: its address ran out. With the source's new
+			// addresses the same segment is read, so nothing is missing
+			if m, ok := t.renew(seen); ok {
+				again, ok := m.find(seg.seq)
+				switch {
+				case !ok: // the new playlist no longer has it: the next one is a joint
+					t.skipped()
+					continue
+				case !again.sameAddresses(seg): // (the same ones were refused just now)
+					started, err = t.segment(again, out)
+				}
+			}
 		}
 		if err != nil {
 			if s.ctx.Err() != nil {
@@ -882,6 +1072,17 @@ func (t *hlsTrack) produce(out chan<- hlsChunk) error {
 			return nil
 		}
 		sent = sent || started
+	}
+}
+
+// skipped notes that a segment was left out: the next one is a joint.
+func (t *hlsTrack) skipped() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.queue) > 0 {
+		t.queue[0].disc = true
+	} else {
+		t.gap = true
 	}
 }
 
@@ -1085,24 +1286,30 @@ func (t *hlsTrack) segment(seg hlsSegment, out chan<- hlsChunk) (started bool, e
 	}
 	buf := make([]byte, 64*1024)
 	have := 0
-	for {
-		n, rerr := r.Read(buf[have:])
-		have += n
-		start := 0
-		for start < have && !(buf[start] == ts.SyncByte && (start+ts.PacketSize >= have || buf[start+ts.PacketSize] == ts.SyncByte)) {
-			start++
-		}
-		whole := (have - start) / ts.PacketSize
-		data := buf[start : start+whole*ts.PacketSize]
+	al := t.aligner()
+	send := func(data []byte) bool {
+		al.tell()
 		for len(data) > 0 {
 			k := min(len(data)/ts.PacketSize, s.batchN)
 			if !t.batch(out, append(GetBatch(s.batchN), data[:k*ts.PacketSize]...)) {
-				return started, s.ctx.Err()
+				return false
 			}
 			started = true
 			data = data[k*ts.PacketSize:]
 		}
-		have = copy(buf, buf[start+whole*ts.PacketSize:have])
+		return true
+	}
+	for {
+		n, rerr := r.Read(buf[have:])
+		have += n
+		data, used := al.Align(buf[:have])
+		if !send(data) {
+			return started, s.ctx.Err()
+		}
+		have = copy(buf, buf[used:have])
+		if rerr == io.EOF && !send(al.End(buf[:have])) {
+			return started, s.ctx.Err()
+		}
 		if rerr != nil {
 			if rerr == io.EOF {
 				select {
@@ -1120,6 +1327,17 @@ func (t *hlsTrack) segment(seg hlsSegment, out chan<- hlsChunk) (started bool, e
 			return started, segErr(body.failed(rerr))
 		}
 	}
+}
+
+// aligner is the track's aligner, ready for a new segment: every segment is
+// found and counted on its own (packagers that start the continuity counters
+// again with each segment lose nothing; a segment that is missing is a joint).
+func (t *hlsTrack) aligner() *counting {
+	if t.al == nil {
+		t.al = newCounting(t.s.ctx)
+	}
+	t.al.Reset()
+	return t.al
 }
 
 // remuxer is the track's converter for segments that are not MPEG-TS.

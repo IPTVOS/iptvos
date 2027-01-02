@@ -203,6 +203,13 @@ type packageView struct {
 	Credits        credit.Amount `json:"credits"`         // charged per line and per renewal (a reseller: its own price); one decimal place
 	IsTrial        bool          `json:"is_trial"`
 	Enabled        bool          `json:"enabled"` // resellers only see the enabled packages they may sell
+	// What a line made with the package starts with (its access rules), and
+	// the kinds of line the package is for: all | line | mag.
+	AllowedCountries []string `json:"allowed_countries"`
+	AllowedUAs       []string `json:"allowed_uas"`
+	ISPLock          bool     `json:"isp_lock"`
+	AllowVPN         bool     `json:"allow_vpn"`
+	LineKinds        string   `json:"line_kinds"`
 }
 
 func (a *API) packages(w http.ResponseWriter, r *http.Request) {
@@ -221,7 +228,9 @@ func (a *API) packages(w http.ResponseWriter, r *http.Request) {
 	out := make([]packageView, 0, len(list))
 	for _, p := range list {
 		out = append(out, packageView{ID: p.ID, Name: p.Name, DurationDays: p.DurationDays, TrialHours: p.TrialHours,
-			MaxConnections: p.MaxConnections, Credits: p.Credits, IsTrial: p.IsTrial, Enabled: p.Enabled})
+			MaxConnections: p.MaxConnections, Credits: p.Credits, IsTrial: p.IsTrial, Enabled: p.Enabled,
+			AllowedCountries: nonNil(p.Rules.AllowedCountries), AllowedUAs: nonNil(p.Rules.AllowedUAs),
+			ISPLock: p.Rules.ISPLock, AllowVPN: p.Rules.AllowVPN, LineKinds: p.LineKinds})
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"packages": out})
 }
@@ -235,4 +244,12 @@ func (a *API) credits(w http.ResponseWriter, r *http.Request) {
 		out["credits"], out["credits_low_at"] = p.Admin.Credits, p.Admin.CreditsLowAt
 	}
 	httpx.JSON(w, http.StatusOK, out)
+}
+
+// nonNil: a list for JSON, never null.
+func nonNil(l []string) []string {
+	if l == nil {
+		return []string{}
+	}
+	return l
 }

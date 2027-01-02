@@ -305,7 +305,7 @@ func (p *Pool) connect(dir, id string, wait time.Duration) (*proc, Msg, error) {
 		return nil, Msg{}, err
 	}
 	conn := NewConn(c)
-	if err := conn.Send(Msg{Op: OpHello, Version: Version}); err != nil {
+	if err := conn.Send(Msg{Op: OpHello, Version: Version, Counts: true}); err != nil {
 		c.Close()
 		return nil, Msg{}, err
 	}
@@ -779,6 +779,7 @@ func (p *Pool) Run(ctx context.Context, channel string, spec source.Spec, stall 
 	}()
 
 	const batchN = 64
+	in := source.CountersOf(ctx)
 	buf := make([]byte, batchN*ts.PacketSize)
 	have := 0
 	for {
@@ -786,14 +787,24 @@ func (p *Pool) Run(ctx context.Context, channel string, spec source.Spec, stall 
 		have += n
 		if whole := have / ts.PacketSize * ts.PacketSize; whole > 0 {
 			from := 0
-			for i := 0; i < whole; i += ts.PacketSize { // joints come as a marker packet
-				if buf[i+1] == 0x1F && buf[i+2] == 0xFF && source.IsJoinMark(buf[i:]) {
-					if i > from {
-						sink(append(source.GetBatch(batchN), buf[from:i]...))
-					}
-					sink(source.GetBatch(1))
-					from = i + ts.PacketSize
+			for i := 0; i < whole; i += ts.PacketSize { // joints and the reader's counts come as marker packets
+				if buf[i+1] != 0x1F || buf[i+2] != 0xFF {
+					continue
 				}
+				joint := source.IsJoinMark(buf[i:])
+				f, counts := source.IsInputMark(buf[i:])
+				if !joint && !counts {
+					continue
+				}
+				if i > from {
+					sink(append(source.GetBatch(batchN), buf[from:i]...))
+				}
+				if joint {
+					sink(source.GetBatch(1))
+				} else if in != nil {
+					in.Tell(f)
+				}
+				from = i + ts.PacketSize
 			}
 			if whole > from {
 				sink(append(source.GetBatch(batchN), buf[from:whole]...))
