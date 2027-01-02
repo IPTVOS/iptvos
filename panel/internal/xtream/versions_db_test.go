@@ -94,6 +94,7 @@ type versionsAnswer struct {
 			HDR        bool
 		}
 		Default, Current bool
+		Adult            string `json:"is_adult"`
 		Episodes         map[string][]struct {
 			Num int `json:"episode_num"`
 			ID  string
@@ -173,6 +174,36 @@ func TestListModes(t *testing.T) {
 		if a := r.info(one, id, ""); len(a.Versions) != 3 || a.def() != r.en {
 			t.Errorf("one per title: info of version %d: %+v", id, a)
 		}
+	}
+	// the entry of a work names the versions its list leaves out; a list of every language names none
+	for _, m := range r.h.libraryVODStreams(r.ctx, "", one, "", 0) {
+		got, _ := m["other_versions"].([]int64)
+		want := []int64(nil)
+		if m["stream_id"].(int64) == movieOffset+r.en {
+			want = []int64{movieOffset + r.de, movieOffset + r.fr}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("one per title: other_versions of %v = %v, want %v", m["stream_id"], got, want)
+		}
+	}
+	// a version with a title of its own is found under it
+	r.exec(`UPDATE vod_items SET title = 'Lumières du port' WHERE id = $1`, r.fr)
+	r.fresh()
+	for _, m := range r.h.libraryVODStreams(r.ctx, "", one, "", 0) {
+		got, _ := m["other_titles"].([]string)
+		if want := m["stream_id"].(int64) == movieOffset+r.en; want != slices.Equal(got, []string{"Lumières du port"}) {
+			t.Errorf("one per title: other_titles of %v = %v", m["stream_id"], got)
+		}
+	}
+	r.exec(`UPDATE vod_items SET title = 'Harbour Lights' WHERE id = $1`, r.fr)
+	r.fresh()
+	for _, m := range r.h.libraryVODStreams(r.ctx, "", each, "", 0) {
+		if _, ok := m["other_versions"]; ok {
+			t.Errorf("each language: entry %v names other versions", m["stream_id"])
+		}
+	}
+	if r.h.listing(one) != "work" || r.h.listing(each) != "each" {
+		t.Errorf("listing: one per title %q, each language %q", r.h.listing(one), r.h.listing(each))
 	}
 	// the playlist names the work once as well
 	req := httptest.NewRequest("GET", "http://panel.example/get.php", nil)
@@ -413,6 +444,78 @@ func TestVersionRights(t *testing.T) {
 	}
 }
 
+// TestVersionPIN: on a line that asks for its PIN before adult titles, a
+// version behind the PIN and the others stay apart: two list entries, none
+// naming the other, the adult one never the default of a title that is not,
+// its watch position never the title's. Every version says whether it is an
+// adult one, so a player that knows versions asks for the PIN.
+func TestVersionPIN(t *testing.T) {
+	r := newWorkRig(t)
+	adult := r.category("XX", "vod", true, nil)
+	if _, err := r.st.SetItemsCategory(r.ctx, []int64{r.fr}, adult); err != nil {
+		t.Fatal(err)
+	}
+	r.exec(`UPDATE vod_items SET title = 'Lumières du port' WHERE id = $1`, r.fr)
+	r.fresh()
+	pin := r.perWorkLine("pin", "fr-FR", r.all) // wants French, which is behind the PIN
+	r.exec(`UPDATE users SET adult_mode = 'pin' WHERE id = $1`, pin.ID)
+	pin.AdultMode = "pin"
+	for _, m := range r.h.libraryVODStreams(r.ctx, "", pin, "", 0) {
+		id := m["stream_id"].(int64) - movieOffset
+		others, _ := m["other_versions"].([]int64)
+		switch id {
+		case r.de:
+			if !slices.Equal(others, []int64{movieOffset + r.en}) || m["other_titles"] != nil || m["is_adult"] != "0" {
+				t.Errorf("the entry in front of the PIN: other_versions %v, other_titles %v, is_adult %v", others, m["other_titles"], m["is_adult"])
+			}
+		case r.fr:
+			if others != nil || m["is_adult"] != "1" {
+				t.Errorf("the entry behind the PIN: other_versions %v, is_adult %v", others, m["is_adult"])
+			}
+		case r.alone:
+		default:
+			t.Errorf("listed %d", id)
+		}
+	}
+	if got := r.listed(pin); !sameIDs(got, []int64{r.de, r.fr, r.alone}) {
+		t.Errorf("listed %v, want %v", got, []int64{r.de, r.fr, r.alone})
+	}
+	// the French one was watched last: still not the default of the German title
+	key := func(id int64) string { return "movie:" + strconv.FormatInt(movieOffset+id, 10) }
+	for i, id := range []int64{r.de, r.fr} {
+		if err := r.st.SaveProgress(r.ctx, pin.ID, key(id), 100, 6000); err != nil {
+			t.Fatal(err)
+		}
+		r.exec(`UPDATE line_progress SET at = now() - make_interval(mins => $3) WHERE user_id = $1 AND key = $2`, pin.ID, key(id), 10-5*i)
+	}
+	a := r.info(pin, r.de, "")
+	if !sameIDs(a.ids(), []int64{r.de, r.en, r.fr}) || a.def() != r.de {
+		t.Errorf("versions of the German title: %+v", a)
+	}
+	for _, v := range a.Versions {
+		if want := map[bool]string{true: "1", false: "0"}[v.StreamID == movieOffset+r.fr]; v.Adult != want {
+			t.Errorf("version %d: is_adult %q, want %q", v.StreamID-movieOffset, v.Adult, want)
+		}
+	}
+	if a := r.info(pin, r.fr, ""); a.def() != r.fr {
+		t.Errorf("asked behind the PIN, watched last: default %d", a.def())
+	}
+	rec := httptest.NewRecorder()
+	r.h.lineProgress(rec, httptest.NewRequest("GET", "http://panel.example/api/line/progress", nil), pin)
+	var got map[string]progressEntry
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err, rec.Body.String())
+	}
+	if len(got) != 2 || got[key(r.de)].Pos != 100 || got[key(r.fr)].Latest != "" || got[key(r.fr)].WorkKey != "" {
+		t.Errorf("positions: %+v", got)
+	}
+	// without a PIN on the line they are one title again
+	each := r.perWorkLine("nopin", "fr-FR", r.all)
+	if got := r.listed(each); !sameIDs(got, []int64{r.fr, r.alone}) {
+		t.Errorf("no PIN: listed %v", got)
+	}
+}
+
 // TestWorkProgress: positions keep their keys and carry their work; of one
 // work only the newest is answered, and never one of a version the line may
 // not see when it may see another.
@@ -541,8 +644,15 @@ func TestSeriesVersions(t *testing.T) {
 		t.Fatalf("each language: %d series listed", got)
 	}
 	one := r.perWorkLine("one", "de-DE", all)
-	if list := r.h.seriesList(r.ctx, "", one, ""); len(list) != 1 || list[0]["series_id"] != de {
-		t.Fatalf("one per title: listed %+v", list)
+	shows := r.h.seriesList(r.ctx, "", one, "")
+	if len(shows) != 1 || shows[0]["series_id"] != de {
+		t.Fatalf("one per title: listed %+v", shows)
+	}
+	if _, ok := shows[0]["other_titles"]; ok {
+		t.Errorf("one per title: other_titles %v of versions with the same title", shows[0]["other_titles"])
+	}
+	if o, _ := shows[0]["other_versions"].([]int64); !slices.Equal(o, []int64{en}) {
+		t.Errorf("one per title: other_versions %v, want the English series", shows[0]["other_versions"])
 	}
 	a = info(one, de)
 	s1, s2 := a.Episodes["1"], a.Episodes["2"]
@@ -557,6 +667,31 @@ func TestSeriesVersions(t *testing.T) {
 	if !r.h.libraryAccess(r.ctx, one, 0, id-episodeOffset) {
 		t.Error("an episode filled in from the other version does not play")
 	}
+	// An episode the German series lacks was watched in English after the series was marked in German:
+	// the series stays German. Without a mark the episode watched last decides.
+	def := func(a versionsAnswer) int64 {
+		for _, v := range a.Versions {
+			if v.Default {
+				return v.SeriesID
+			}
+		}
+		return 0
+	}
+	if err := r.st.SaveProgress(r.ctx, one.ID, "series:"+strconv.FormatInt(de, 10), 31, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.st.SaveProgress(r.ctx, one.ID, "episode:"+s1[2].ID, 400, 2400); err != nil {
+		t.Fatal(err)
+	}
+	r.exec(`UPDATE line_progress SET at = now() + interval '1 minute' WHERE user_id = $1 AND key LIKE 'episode:%'`, one.ID)
+	if got := def(info(one, de)); got != de {
+		t.Errorf("a series marked in German with an episode watched in English: default %d, want the German %d", got, de)
+	}
+	r.exec(`DELETE FROM line_progress WHERE user_id = $1 AND key LIKE 'series:%'`, one.ID)
+	if got := def(info(one, de)); got != en {
+		t.Errorf("no mark, an episode watched in English: default %d, want the English %d", got, en)
+	}
+	r.exec(`DELETE FROM line_progress WHERE user_id = $1`, one.ID)
 	// the playlist of such a line holds every episode once
 	if n := len(r.h.libraryM3U(httptest.NewRequest("GET", "http://panel.example/get.php", nil), one)); n != 4 {
 		t.Errorf("playlist of a line with one per title: %d episodes, want 4", n)
@@ -628,4 +763,35 @@ func TestSeriesVersions(t *testing.T) {
 func (r *workRig) fresh() {
 	r.h.vod.Invalidate()
 	r.h.vod.ForgetWorks()
+}
+
+// The panel's player preview lists as the line does and names the languages
+// a title's page offers.
+func TestPreviewVersions(t *testing.T) {
+	r := newWorkRig(t)
+	preview := func(l PreviewListing) map[int64][]string {
+		t.Helper()
+		cats, err := LibraryPreview(r.ctx, r.st, r.h.vod, []int{r.all}, false, "movie", l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[int64][]string{}
+		for _, c := range cats {
+			for _, s := range c.Samples {
+				out[s.ItemID] = s.Languages
+			}
+		}
+		return out
+	}
+	one := preview(PreviewListing{PerWork: true, Languages: []string{"", "en-US"}})
+	if len(one) != 2 || !slices.Equal(one[r.en], []string{"en", "de", "fr"}) || one[r.alone] != nil {
+		t.Errorf("one per title, English: %v", one)
+	}
+	if one = preview(PreviewListing{PerWork: true}); len(one) != 2 || !slices.Equal(one[r.de], []string{"de", "en", "fr"}) {
+		t.Errorf("one per title, no language: %v, want the main version %d", one, r.de)
+	}
+	each := preview(PreviewListing{})
+	if len(each) != 4 || !slices.Equal(each[r.fr], []string{"fr", "de", "en"}) || !slices.Equal(each[r.de], []string{"de", "en", "fr"}) || each[r.alone] != nil {
+		t.Errorf("each language: %v", each)
+	}
 }

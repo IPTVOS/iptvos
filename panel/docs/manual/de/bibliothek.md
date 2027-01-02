@@ -1041,7 +1041,54 @@ eine Line sehen darf, mit Sprache, Qualität und Untertiteln und öffnen eine
 davon zuerst, der erste Treffer gilt: die Version, die der Zuschauer zuletzt
 gesehen hat, die Inhaltssprache der Line, die ihrer Bouquets, die Sprache des
 Players oder Geräts, wenn es sie nennt, die Sprache der Kategorie, aus der der
-Titel geöffnet wurde, die Hauptversion.
+Titel geöffnet wurde, die Hauptversion. Eine Serie gilt als in der Version
+gesehen, in der ein Player sie markiert hat; eine Folge, die der Serie in
+dieser Sprache fehlt und in einer anderen gesehen wurde, ändert das nicht.
+
+**Im Web-Player.** Auf einer Line mit **Einmal pro Titel** steht ein Film oder
+eine Serie einmal in den Listen, unter **Weiterschauen**, unter **Favoriten**
+und in der Suche, egal welche Version gesehen oder markiert wurde; die Suche
+findet den Titel auch unter dem Namen, den eine andere Version trägt. Seine
+Seite zeigt die Sprachen als Schaltflächen unter der Beschreibung: „Deutsch“,
+„English“, und mit der Bildqualität, wo zwei dieselbe Sprache haben („English
+(1080p)“, „English (4K)“). Die Seite öffnet mit der Version, die oben zuerst
+genannt ist. Wo weder die Line noch ihre Bouquets eine Inhaltssprache haben,
+zählt als Sprache des Players die, die der Zuschauer in diesem Browser zuletzt
+gewählt hat, sonst die Sprache des Browsers. Was ein Zuschauer auf der Seite
+eines Titels wählt, bleibt für diesen Titel in diesem Browser. Titel,
+Beschreibung und Folgenliste folgen der gewählten Sprache.
+
+Während ein Titel läuft, führt **Ton & Untertitel** unter **Ton** die Tonspuren
+der Datei und die anderen Versionen in einer Liste. Eine Sprache, die die Datei
+als Spur hat, steht kein zweites Mal darin, und eine Version mit anderer
+Bildqualität nennt sie („Deutsch (1080p)“), weil sich das Bild mit ändert. Eine
+andere Version läuft an derselben Stelle weiter; ist sie kürzer, höchstens zwei
+Minuten vor ihrem Ende, und läuft sie rund 4 % schneller oder langsamer (25
+statt 24 Bilder pro Sekunde), an der entsprechenden Stelle. Spielt sie nicht, kehrt der
+Player zur Version davor zurück und sagt es: „Français ließ sich nicht
+abspielen. Es geht in Deutsch weiter.“
+
+Eine Serie behält ihre Sprache, auch für die nächste Folge. Eine Folge, die es
+in dieser Sprache nicht gibt, läuft in einer anderen: Ihre Zeile nennt diese
+Sprache, und der Player sagt „Diese Folge gibt es nicht in Deutsch. Sie läuft
+in English.“ Während eine Folge läuft, führt die Liste die Versionen, die diese
+Folge haben.
+
+Auf einer Line mit **Jede Sprache** bleiben die Listen, wie sie sind: Jede
+Sprache ist ein eigener Eintrag, mit eigener Position und eigenem Favoriten.
+Die Seite eines Eintrags bietet die anderen Versionen trotzdem als
+Schaltflächen an und beginnt mit der geöffneten; so wechselt ein Zuschauer die
+Sprache, ohne den anderen Eintrag zu suchen.
+
+**Die eigene Sprache des Kunden.** Im Kundenbereich, auf der Seite einer Line,
+hat **Self-Service** für Lines mit **Einmal pro Titel** die
+**Inhaltssprache**: eine der Inhaltssprachen oder **Vom Anbieter**. Es ist
+derselbe Wert wie die **Inhaltssprache** der Line im Panel; wer zuletzt
+speichert, bestimmt ihn. Mit **Vom Anbieter** hat die Line keine eigene, und
+die Sprachen ihrer Bouquets zählen. Eine Line darf sie zwanzigmal am Tag
+ändern, und jede Änderung steht im **Audit-Log** (`lines.vod_language`). Eine
+Einstellung für eine bevorzugte Untertitelsprache gibt es nicht: Der Web-Player
+merkt sich die zuletzt gewählten Untertitel pro Browser.
 
 **Dieselbe Sprache doppelt.** Zwei Versionen in einer Sprache sind meist
 derselbe Film in anderer Qualität (1080p und 4K) oder einer anderen
@@ -1060,6 +1107,16 @@ Hintergrund.
 Versionen, die ihre Bouquets enthalten; die Regeln für Erwachseneninhalte gelten
 für jede Version. Eine Line nur mit der englischen Bibliothek sieht die deutsche
 Version nie, auch nicht als Auswahl.
+
+Auf einer Line mit **Mit PIN sperren** bleiben eine Version, die als
+Erwachseneninhalt gilt, und eine, die es nicht tut, zwei Einträge, auch mit
+**Einmal pro Titel**: Keine nennt die andere, die Erwachsenenversion ist nie
+der Standard der anderen, und ihre Position ist nicht die der anderen. Im
+Web-Player und im Portal einer Box steht die Erwachsenenversion nicht zur
+Auswahl, weder auf der Seite noch während der Titel läuft, bis die PIN
+eingegeben ist. Jede Version in den
+Details eines Titels sagt, ob sie Erwachseneninhalt ist (`is_adult`), für Apps
+mit eigener Kindersicherung.
 
 **Ansehen.** Mit **Jede Sprache** hat jede Version ihre eigene Position, wie
 bisher, und aus **Weiterschauen** entfernen entfernt diese eine. Mit **Einmal
@@ -1121,6 +1178,13 @@ Fehlt einer Line eine Bibliothek, nennt die Seite sie: „Von diesen Bouquets
 nicht erreicht: …“. Jede Kategorie trägt **automatisch** (aus der
 Kategorie-Einstellung der Bibliothek) oder **manuell**. Die Seite ändert
 nichts.
+
+Titel in mehreren Sprachen (Abschnitt 5.5) stehen so da, wie die Line sie
+listet: auf einer Line mit **Einmal pro Titel** einmal, nach ihrer
+Inhaltssprache, sonst jede Sprache. Unter einem solchen Titel stehen die
+Sprachen, die seine Seite im Web-Player anbietet, die eigene zuerst
+(„DE · EN“). Für **Bouquets** und **Ohne Bouquets** zählen die Einstellung des
+Panels und die Sprachen der gewählten Bouquets.
 
 ---
 

@@ -640,6 +640,20 @@ func (h *Handler) accountRemoveLine(w http.ResponseWriter, r *http.Request, s *s
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// vodListing: how the line's players list a title that is there in several
+// languages, "work" (once) or "each"; the content language counts for the
+// first only, so the page offers it there.
+func (h *Handler) vodListing(u *store.User) string {
+	mode := u.VODListing
+	if mode == "" {
+		mode = h.set.Get().VODListing
+	}
+	if mode != "work" {
+		return "each"
+	}
+	return mode
+}
+
 func (h *Handler) accountMe(w http.ResponseWriter, r *http.Request, _ *session, u *store.User) {
 	ctx := r.Context()
 	out := h.lineSummary(ctx, u)
@@ -651,7 +665,7 @@ func (h *Handler) accountMe(w http.ResponseWriter, r *http.Request, _ *session, 
 	}
 	for k, v := range map[string]any{
 		"created_at": u.CreatedAt, "active_connections": h.auth.ActiveConnections(ctx, u.ID),
-		"lang": u.LangPreference, "allowed_countries": nonNilStrings(u.AllowedCountries),
+		"lang": u.LangPreference, "vod_language": u.VODLanguage, "vod_listing": h.vodListing(u), "allowed_countries": nonNilStrings(u.AllowedCountries),
 		"ip_restricted": len(u.AllowedIPs) > 0, "ip": h.ipCheck(r), "server_name": h.serverName(),
 		"currency": off.Currency, "can_renew": h.canRenew(ctx, u) && ((u.Kind != "restream" && off.RenewEnabled) || (u.Kind == "restream" && off.Restream)),
 	} {

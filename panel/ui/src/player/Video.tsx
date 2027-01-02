@@ -10,10 +10,11 @@ import type { PlayTracks } from './api';
 import { Retries } from './retries';
 import { useExtTracks } from './extSubs';
 import { SPEEDS, stepSpeed } from './titles';
+import { carryPosition, choiceLabel, langCode, languageChoices, shortLang, type LangChoice, type Version } from './versions';
 
 /** hls: the film's HLS address, when url is a plain file (used when tracks.hls says there is one). */
-export interface Source { url: string; hls?: string; live: boolean; title: string; subtitle?: string; startAt?: number; /** another number: asked for again, the same film plays on or from startAt 0 */ play?: number; /** poster or logo, for the lock screen */ image?: string; /** a radio station: its logo stands where the picture would be */ radio?: boolean }
-export interface VideoHandle { toggleFullscreen(): void; toggleMute(): void; togglePlay(): void; seek(delta: number): void; toggleStats(): void; speed(dir: 1 | -1): void }
+export interface Source { url: string; hls?: string; live: boolean; title: string; subtitle?: string; startAt?: number; /** startAt was kept in another version of the film, or may have been: the length of that one in seconds (0 = not known) */ startOf?: number; /** another number: asked for again, the same film plays on or from startAt 0 */ play?: number; /** poster or logo, for the lock screen */ image?: string; /** a radio station: its logo stands where the picture would be */ radio?: boolean }
+export interface VideoHandle { toggleFullscreen(): void; toggleMute(): void; togglePlay(): void; seek(delta: number): void; toggleStats(): void; speed(dir: 1 | -1): void; /** where the film is, in seconds */ position(): number; /** how long it is, 0 = not known */ length(): number }
 
 const fmtTime = (s: number) => {
   if (!isFinite(s)) return '';
@@ -21,16 +22,15 @@ const fmtTime = (s: number) => {
   return `${h ? `${h}:` : ''}${String(m).padStart(h ? 2 : 1, '0')}:${String(sec).padStart(2, '0')}`;
 };
 
-// ISO 639-2/B codes Intl does not know.
-const BIBLIO: Record<string, string> = { ger: 'de', fre: 'fr', dut: 'nl', chi: 'zh', cze: 'cs', gre: 'el', per: 'fa', rum: 'ro', slo: 'sk', alb: 'sq', arm: 'hy', baq: 'eu', bur: 'my', geo: 'ka', ice: 'is', mac: 'mk', mao: 'mi', may: 'ms', tib: 'bo', wel: 'cy' };
+// The languages the viewer chose last, in this browser: audio also decides which version of a title opens first.
 type Prefs = { audio?: string; sub?: string };
 const PREFS = 'iptvos.player.langs';
-const readPrefs = (): Prefs => { try { return JSON.parse(localStorage.getItem(PREFS) ?? '{}'); } catch { return {}; } };
+export const readPrefs = (): Prefs => { try { return JSON.parse(localStorage.getItem(PREFS) ?? '{}'); } catch { return {}; } };
 // The speed of films and catch-up lasts for the browser tab.
 const SPEED = 'iptvos.player.speed';
 const readSpeed = () => { try { const n = Number(sessionStorage.getItem(SPEED)); return SPEEDS.includes(n) ? n : 1; } catch { return 1; } };
 const saveSpeed = (n: number) => { try { sessionStorage.setItem(SPEED, String(n)); } catch { /* ignore */ } };
-const savePrefs = (p: Prefs) => { try { localStorage.setItem(PREFS, JSON.stringify({ ...readPrefs(), ...p })); } catch { /* ignore */ } };
+export const savePrefs = (p: Prefs) => { try { localStorage.setItem(PREFS, JSON.stringify({ ...readPrefs(), ...p })); } catch { /* ignore */ } };
 
 /** An audio or subtitle track the film's HLS offers (index: hls.js's). */
 interface Track { index: number; name: string; lang: string }
@@ -47,9 +47,14 @@ const isHLS = (u: string) => /\.m3u8($|\?)/i.test(u);
  * and previous keys of a keyboard, headset or lock screen.
  *
  * tracks: what the file has (undefined = still loading, null = unknown).
+ *
+ * versions: the title in its languages, the one that plays marked current. They
+ * stand in the language list beside the file's own audio tracks; onVersion is
+ * asked for one of them (with the language chosen) and gives another src.
+ * onFailed: what was asked for does not play.
  */
-export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: PlayTracks | null; onTime?: (pos: number, dur: number) => void; onEnded?: () => void; onPlaying?: () => void; onNext?: () => void; onPrev?: () => void; overlay?: ReactNode; className?: string }>(
-  function Video({ src, tracks, onTime, onEnded, onPlaying, onNext, onPrev, overlay, className }, ref) {
+export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: PlayTracks | null; versions?: Version[]; onVersion?: (id: number, lang: string) => void; onFailed?: () => void; onTime?: (pos: number, dur: number) => void; onEnded?: () => void; onPlaying?: () => void; onNext?: () => void; onPrev?: () => void; overlay?: ReactNode; className?: string }>(
+  function Video({ src, tracks, versions, onVersion, onFailed, onTime, onEnded, onPlaying, onNext, onPrev, overlay, className }, ref) {
     const { t, languageName } = useI18n();
     const box = useRef<HTMLDivElement>(null);
     const video = useRef<HTMLVideoElement>(null);
@@ -109,6 +114,8 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
       seek: (d) => seekTo(now() + d),
       toggleStats: () => setStats((s) => !s),
       speed: (dir) => { if (src && !src.live) { chooseSpeed(stepSpeed(speed, dir)); wake(); } },
+      position: () => now() || at.current.pos,
+      length: () => { const d = total(); return isFinite(d) ? d : 0; },
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }), [src?.live, src?.url, tracks, speed]);
 
@@ -176,12 +183,17 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
       setSub(-1);
       setAudio(-1);
       setLists({ audio: [], subs: [] });
-      if (at.current.url !== src.url) at.current = { url: src.url, pos: src.startAt ?? 0 };
+      // a position from another version goes on where that is in this one (its length is known with its tracks, else with the file)
+      const carried = src.startOf !== undefined && !src.live;
+      if (at.current.url !== src.url) at.current = { url: src.url, pos: carried ? carryPosition(src.startAt ?? 0, src.startOf ?? 0, tracks?.duration ?? 0) : src.startAt ?? 0 };
       const hlsURL = src.live || isHLS(src.url) ? src.url : tracks?.hls ? src.hls : undefined;
       /** The browser's own player, from where the film was. */
       const playNative = (url: string) => {
         v.src = url;
-        if (at.current.pos > 0) v.addEventListener('loadedmetadata', () => { v.currentTime = at.current.pos; }, { once: true, signal: gone.signal });
+        if (at.current.pos > 0) v.addEventListener('loadedmetadata', () => {
+          if (carried && !tracks?.duration && isFinite(v.duration)) at.current.pos = carryPosition(at.current.pos, src.startOf ?? 0, v.duration);
+          v.currentTime = at.current.pos;
+        }, { once: true, signal: gone.signal });
         begin(v);
       };
       const start = async () => {
@@ -199,13 +211,13 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
           const p = readPrefs();
           h.on(HlsCtor.Events.AUDIO_TRACKS_UPDATED, (_, d) => {
             setLists((l) => ({ ...l, audio: d.audioTracks.map((a, index) => ({ index, name: a.name, lang: a.lang ?? '' })) }));
-            const want = p.audio ? d.audioTracks.findIndex((a) => a.lang === p.audio) : -1;
+            const want = p.audio ? d.audioTracks.findIndex((a) => shortLang(a.lang) === shortLang(p.audio)) : -1;
             if (want >= 0) h.audioTrack = want;
           });
           h.on(HlsCtor.Events.AUDIO_TRACK_SWITCHED, () => setAudio(h.audioTrack));
           h.on(HlsCtor.Events.SUBTITLE_TRACKS_UPDATED, (_, d) => {
             setLists((l) => ({ ...l, subs: d.subtitleTracks.map((x, index) => ({ index, name: x.name, lang: x.lang ?? '' })) }));
-            const want = p.sub ? d.subtitleTracks.findIndex((x) => x.lang === p.sub) : -1;
+            const want = p.sub ? d.subtitleTracks.findIndex((x) => shortLang(x.lang) === shortLang(p.sub)) : -1;
             h.subtitleDisplay = want >= 0;
             h.subtitleTrack = want;
             setSub(want);
@@ -273,6 +285,9 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
 
     // The connection is back, or the tab is looked at again: what it stopped starts once more, where it was.
     const failed = state === 'error';
+    const whenFailed = useRef(onFailed);
+    whenFailed.current = onFailed;
+    useEffect(() => { if (failed) whenFailed.current?.(); }, [failed]);
     useEffect(() => {
       if (!failed) return;
       const again = () => { if (lost.current && navigator.onLine !== false && !document.hidden) { lost.current = false; setAttempt((a) => a + 1); } };
@@ -293,10 +308,22 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
       if (hls.current) { hls.current.subtitleDisplay = !!x; hls.current.subtitleTrack = x ? x.index : -1; }
     };
     const trackName = (tr: Track) => {
-      const code = BIBLIO[tr.lang] ?? tr.lang;
-      return code && code !== 'und' ? languageName(code) : tr.name || t('ui.track_n', { n: tr.index + 1 });
+      const code = langCode(tr.lang);
+      return code ? languageName(code) : tr.name || t('ui.track_n', { n: tr.index + 1 });
     };
-    const choice = lists.audio.length > 1 || lists.subs.length > 0;
+    // One list of languages: the tracks of the file and the title's other versions.
+    const spoken: LangChoice[] = src && !src.live && versions && versions.length > 1
+      ? languageChoices(lists.audio, audio, versions)
+      : lists.audio.map((a) => ({ key: `t${a.index}`, langs: [], quality: '', name: trackName(a), on: audio === a.index, track: a.index }));
+    const spokenName = (c: LangChoice) => (!c.langs.length && c.track != null && lists.audio[c.track] ? trackName(lists.audio[c.track]) : choiceLabel(c, languageName, t('ui.language_unknown')));
+    const chooseSpoken = (c: LangChoice) => {
+      if (c.track != null) { chooseAudio(lists.audio[c.track]); return; }
+      setMenu(null);
+      if (c.version == null) return;
+      if (c.langs[0]) savePrefs({ audio: c.langs[0] });
+      onVersion?.(c.version, c.langs[0] ?? '');
+    };
+    const choice = spoken.length > 1 || lists.subs.length > 0;
 
     // Stats + resume position.
     useEffect(() => {
@@ -396,7 +423,7 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
               </div>
               <div className="pointer-events-auto flex gap-1">
                 {src.live && <span className="rounded bg-red-600 px-1.5 py-0.5 text-[11px] font-bold tracking-wide text-white">LIVE</span>}
-                {choice && <CtlButton label={t('ui.languages')} onClick={() => setMenu((m) => (m === 'tracks' ? null : 'tracks'))}><Languages /></CtlButton>}
+                {choice && <CtlButton label={t('ui.languages')} expanded={menu === 'tracks'} onClick={() => setMenu((m) => (m === 'tracks' ? null : 'tracks'))}><Languages /></CtlButton>}
                 {!src.live && <CtlButton label={t('ui.speed')} expanded={menu === 'speed'} onClick={() => setMenu((m) => (m === 'speed' ? null : 'speed'))}><span className="text-xs font-semibold tabular">{speedText(speed)}</span></CtlButton>}
                 <CtlButton label={t('ui.stats')} onClick={() => setStats((s) => !s)}><Info /></CtlButton>
                 {src.live && <CtlButton label={muted ? t('ui.unmute') : t('ui.mute')} onClick={() => setMuted((m) => !m)}>{muted ? <VolumeX /> : <Volume2 />}</CtlButton>}
@@ -414,9 +441,9 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
         )}
         {src && menu === 'tracks' && choice && (
           <div className="absolute right-3 top-14 z-10 max-h-[70%] w-64 overflow-y-auto rounded-lg bg-black/85 p-2 text-sm text-white shadow-pop">
-            {lists.audio.length > 1 && <>
+            {spoken.length > 1 && <>
               <div className="px-2 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-white/50">{t('ui.audio')}</div>
-              {lists.audio.map((a) => <MenuRow key={a.index} on={audio === a.index} onClick={() => chooseAudio(a)} label={trackName(a)} />)}
+              {spoken.map((c) => <MenuRow key={c.key} on={c.on} onClick={() => chooseSpoken(c)} label={spokenName(c)} />)}
             </>}
             {lists.subs.length > 0 && <>
               <div className="px-2 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-white/50">{t('ui.subtitles')}</div>

@@ -382,6 +382,11 @@ type Channel struct {
 	// is left for a better one. Main sets it under the same conditions, for
 	// all of the channel's sources.
 	LeavePoor bool `json:"leave_poor,omitempty"`
+	// StartBuffer (protocol 28): a new viewer of the running channel begins
+	// at a keyframe this many seconds behind live and gets them at once; -1:
+	// automatic (the agent's value, by player). 0, and
+	// an older agent: the newest keyframe as before.
+	StartBuffer int `json:"start_buffer,omitempty"`
 }
 
 // PushTarget is a place a channel is sent to.

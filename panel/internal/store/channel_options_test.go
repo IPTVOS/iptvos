@@ -29,6 +29,7 @@ func TestChannelOptions(t *testing.T) {
 		"direct":    func(o *ChannelOptions) { o.DirectSource, o.DirectStream = true, true },
 		"sid":       func(o *ChannelOptions) { o.CustomSID = strings.Repeat("1", 65) },
 		"transcode": func(o *ChannelOptions) { o.Transcode = "4k" },
+		"start":     func(o *ChannelOptions) { o.StartBuffer = "4" },
 		"control":   func(o *ChannelOptions) { o.CustomSID = "a\nb" },
 		"keep half": func(o *ChannelOptions) { o.KeepRunning, o.KeepFrom = true, "18:00" },
 		"keep same": func(o *ChannelOptions) { o.KeepRunning, o.KeepFrom, o.KeepTo = true, "18:00", "18:00" },
@@ -38,6 +39,12 @@ func TestChannelOptions(t *testing.T) {
 		change(&o)
 		if o.Clean() == nil {
 			t.Errorf("%s passed", name)
+		}
+	}
+	for _, v := range append([]string{""}, StartBuffers...) {
+		o := DefaultChannelOptions()
+		if o.StartBuffer = v; o.Clean() != nil {
+			t.Errorf("start buffer %q refused", v)
 		}
 	}
 	o = DefaultChannelOptions()

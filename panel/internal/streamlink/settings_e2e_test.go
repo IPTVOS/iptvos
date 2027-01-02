@@ -3,6 +3,7 @@ package streamlink
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -78,9 +79,35 @@ func TestChannelSettingsRoundTrip(t *testing.T) {
 	}
 	msg := r.message(ch)
 	want := uplink.Channel{ID: msg.ID, Num: uint64(ch), Sources: msg.Sources, AllStreams: true, GenPTS: true, NativeFrames: true,
-		Probesize: 1_000_000, FPSRestart: true, FPSThreshold: 70, AutoRestart: "05:30", LLOD: "v3", RestartOnEdit: true, Race: true, LeavePoor: true, Transcode: "720p"}
+		Probesize: 1_000_000, FPSRestart: true, FPSThreshold: 70, AutoRestart: "05:30", LLOD: "v3", RestartOnEdit: true, Race: true, LeavePoor: true, Transcode: "720p", StartBuffer: -1}
 	if fmt.Sprint(msg) != fmt.Sprint(want) || len(msg.Sources) != 2 {
 		t.Fatalf("channels message\n%+v\nwant\n%+v", msg, want)
+	}
+
+	// the start buffer: automatic unless the panel's setting says otherwise,
+	// and a channel's own setting before the panel's
+	off, five, auto, odd := "off", "5", "auto", "4"
+	if err := r.e.SetSettings(r.ctx, SettingsIn{StartBuffer: &off}); err != nil || r.e.GetSettings().StartBuffer != "off" {
+		t.Fatalf("start buffer off: %v, %+v", err, r.e.GetSettings())
+	}
+	if msg = r.message(ch); msg.StartBuffer != 0 {
+		t.Fatalf("the panel's setting is off, the channel gets %d", msg.StartBuffer)
+	}
+	o.StartBuffer = five
+	if _, err = r.st.UpdateStream(r.ctx, ch, store.StreamPatch{EngineOptions: &o}); err != nil {
+		t.Fatal(err)
+	}
+	if msg = r.message(ch); msg.StartBuffer != 5 {
+		t.Fatalf("the channel's own 5 s: it gets %d", msg.StartBuffer)
+	}
+	if err := r.e.SetSettings(r.ctx, SettingsIn{StartBuffer: &odd}); !errors.Is(err, errBadSetting) {
+		t.Fatalf("a start buffer that is not offered: %v", err)
+	}
+	if err := r.e.SetSettings(r.ctx, SettingsIn{StartBuffer: &auto}); err != nil {
+		t.Fatal(err)
+	}
+	if msg = r.message(ch); msg.StartBuffer != 5 {
+		t.Fatalf("the panel's setting changed the channel's own: %d", msg.StartBuffer)
 	}
 
 	// Direct Stream: the first source only, through a stream server, bytes untouched
