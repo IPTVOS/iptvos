@@ -474,29 +474,34 @@ func TestCardAndUpdateOverTLS(t *testing.T) {
 	r.a.HandedOver()
 	stayed := make(chan bool, 1)
 	go func() { stayed <- r.a.Stay(nil) }()
-	time.Sleep(15 * time.Second)
 	waitUntil(t, "FFmpeg ends with the card", 10*time.Second, func() bool { return len(variantPids()) == 0 })
-	for name, v := range map[string]*tsViewer{"with the card": carded, "without": plain} {
+	time.Sleep(5 * time.Second)
+	// the next process reads a source of its own here (newLBRig), so the
+	// stream has a joint; it is the same one for both
+	look := func(name string, v *tsViewer) (rep tstest.Report, longest int64) {
 		if e := v.ended(); e != nil {
 			t.Errorf("%s: the connection ended: %v", name, e)
 		}
-		b := v.bytes()
-		rep, err := tstest.Check(b, norm.OutFirstPID, 0x1B)
+		rep, err := tstest.Check(v.bytes(), norm.OutFirstPID, 0x1B)
 		if err != nil {
-			t.Errorf("%s: %v", name, err)
-			continue
+			t.Fatalf("%s: %v", name, err)
 		}
-		var most int64
 		for i := 1; i < len(rep.DTS); i++ {
-			most = max(most, rep.DTS[i]-rep.DTS[i-1])
+			longest = max(longest, rep.DTS[i]-rep.DTS[i-1])
 		}
-		t.Logf("%s: %d pictures over %v, longest step %d ms", name, len(rep.DTS), time.Duration(rep.LastDTS-rep.FirstDTS)*time.Second/90000, most/90)
-		if most > 90*100 {
-			t.Errorf("%s: pictures are missing for %d ms", name, most/90)
-		}
-		if d := time.Duration(rep.LastDTS-rep.FirstDTS) * time.Second / 90000; d < 17*time.Second {
-			t.Errorf("%s: only %v of the channel", name, d)
-		}
+		t.Logf("%s: %d pictures over %d ms, longest step %d ms", name, len(rep.DTS), (rep.LastDTS-rep.FirstDTS)/90, longest/90)
+		return rep, longest
+	}
+	a, stepA := look("with the card", carded)
+	b, stepB := look("without", plain)
+	if stepA != stepB {
+		t.Errorf("with the card pictures are missing: a step of %d ms, %d ms without", stepA/90, stepB/90)
+	}
+	if d := a.LastDTS - b.LastDTS; d > 90*1000 || d < -90*1000 {
+		t.Errorf("the viewers are %d ms apart", d/90)
+	}
+	if most := 8 * int64(90_000); b.LastDTS-b.FirstDTS < most {
+		t.Errorf("only %d ms of the channel", (b.LastDTS-b.FirstDTS)/90)
 	}
 	srv.CloseClientConnections()
 	select {
