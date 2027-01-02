@@ -39,9 +39,10 @@ func TestKeptNow(t *testing.T) {
 		return v.UTC() // the engine's clock is not the panel's
 	}
 	var waits map[string]bool
+	old := "" // a channel whose server has an older agent
 	kept := func(s string) []string {
 		var on map[string]bool
-		on, waits = e.keptNow(list, e.chanInfo, at(s))
+		on, waits = e.keptNow(list, e.chanInfo, func(ch string) bool { return ch != old }, at(s))
 		return slices.Sorted(maps.Keys(on))
 	}
 	want := func(when string, ids ...string) {
@@ -60,6 +61,12 @@ func TestKeptNow(t *testing.T) {
 	now := time.Now()
 	e.slots[slotKey{5, "c3/1"}] = &poolSlot{ch: "c3", prov: 1, at: now}
 	want("2027-01-15 19:00", "c1")
+	old = "c1" // its server cannot keep it running: it is in nobody's way
+	want("2027-01-15 19:00", "c2")
+	if len(waits) != 0 {
+		t.Errorf("waiting: %v", waits)
+	}
+	old = ""
 	// it runs: it keeps its connection, and there is none for the next
 	e.slots[slotKey{5, "c1/1"}] = &poolSlot{ch: "c1", prov: 1, acct: 7, at: now}
 	want("2027-01-15 19:00", "c1")

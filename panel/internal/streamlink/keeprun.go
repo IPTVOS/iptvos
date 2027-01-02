@@ -90,14 +90,16 @@ func (f *poolFree) take(srcs []uplink.Source) bool {
 }
 
 // keptNow is the channels of list to keep running at now, and those of them
-// that wait for a provider connection (e.mu held).
-func (e *Engine) keptNow(list []uplink.Channel, chans map[string]liveChannel, now time.Time) (kept, waits map[string]bool) {
+// that wait for a provider connection. can: the channel has a server that
+// could keep it running; for another one no connection is kept free, and none
+// taken (e.mu held).
+func (e *Engine) keptNow(list []uplink.Channel, chans map[string]liveChannel, can func(ch string) bool, now time.Time) (kept, waits map[string]bool) {
 	at := e.clockNow(now)
 	kept, waits = map[string]bool{}, map[string]bool{}
 	var holding map[string]bool // channels with a connection of a pool
 	room := poolFree{e: e, free: map[int64][]int{}}
 	for _, lc := range list {
-		if len(lc.Sources) == 0 || !chans[lc.ID].Opts.KeepsAt(at) {
+		if len(lc.Sources) == 0 || !chans[lc.ID].Opts.KeepsAt(at) || !can(lc.ID) {
 			continue
 		}
 		if !slices.ContainsFunc(lc.Sources, func(s uplink.Source) bool { return !s.Pool || e.pools[s.Provider] == nil }) && e.poolReady() {

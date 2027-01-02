@@ -456,14 +456,14 @@ func (e *Engine) route(ctx context.Context) {
 	e.mu.Lock()
 	pushes := e.planPushes(plans, orders, carry, up, now)
 	// kept: the channels to keep running now; keeping: those a server gets the order for
-	kept, waits := e.keptNow(list, chans, now)
-	keeping, idle := map[string]bool{}, e.idleForLive(waits, now)
 	keeper := func(ch string) uint32 { // the source server, while no plan is in force the one before
 		if id, ok := sources[ch]; ok {
 			return id
 		}
 		return e.sources[ch]
 	}
+	kept, waits := e.keptNow(list, chans, func(ch string) bool { return keepsOn(e.live[keeper(ch)]) }, now)
+	keeping, idle := map[string]bool{}, e.idleForLive(waits, now)
 	for id, c := range carry {
 		l := e.live[id]
 		if l == nil || e.hmac[id] == nil {
