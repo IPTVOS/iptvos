@@ -108,3 +108,17 @@ func TestLineDelivery(t *testing.T) {
 		t.Errorf("preview of the same again: %d %s", code, body)
 	}
 }
+
+// The list of connections tells only the team why a viewer is not on the
+// server his line prefers.
+func TestConnectionsOfAReseller(t *testing.T) {
+	list := func() []connectionView {
+		return []connectionView{{ID: "a", UserID: 1, NotPreferred: "room"}, {ID: "b", UserID: 2, NotPreferred: "away"}}
+	}
+	if got := scopedConnections(list(), nil); len(got) != 2 || got[0].NotPreferred != "room" {
+		t.Errorf("the team: %+v", got)
+	}
+	if got := scopedConnections(list(), map[int64]bool{2: true}); len(got) != 1 || got[0].ID != "b" || got[0].NotPreferred != "" {
+		t.Errorf("a reseller: %+v", got)
+	}
+}
