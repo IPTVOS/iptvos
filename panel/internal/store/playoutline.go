@@ -230,9 +230,9 @@ const pastKept = 7 * 24 * time.Hour
 // what is on air stays where it is, and what follows it follows on.
 //
 // here: the same server plays it on (else another one begins with its own
-// file of the title, at the same place). leads: that server plays what is on air to its end, also when that
-// is no longer in the list, and cuts it at a fixed time; an older one starts
-// again with the new list.
+// file of the title, at the same place). leads: that server plays what is on
+// air to its end, also when that is no longer in the list, and cuts it at a
+// fixed time; an older one starts again with the new list.
 func (l *PlayoutLine) then(list []PlayingTitle, zone string, here, leads bool, at time.Time) PlayoutLine {
 	n := PlayoutLine{Epoch: l.Epoch, Zone: zone, List: list, Since: l.Since, Past: l.Past}
 	i, start, _, ok := l.at(at)
