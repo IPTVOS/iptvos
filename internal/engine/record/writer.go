@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"hash/crc32"
+	"sync/atomic"
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/buffer"
@@ -21,6 +22,8 @@ type writer struct {
 	a   *Archive
 	opt *Options
 	ok  func() bool // the disk allows writing
+	// leaves: the recording goes on in another process (Store.Leave)
+	leaves *atomic.Bool
 
 	first     bool // nothing written in this session yet
 	lastSkips int
@@ -43,6 +46,10 @@ type writer struct {
 	pmtRaw []byte
 	keyPID uint16
 }
+
+// lateStart: a start point read more than this many ms after it came counts
+// from when it came.
+const lateStart = 100
 
 func newWriter(a *Archive, ok func() bool) *writer {
 	_, _, last := a.seqs()
@@ -72,8 +79,12 @@ func (w *writer) run(ctx context.Context, rd *buffer.Reader) error {
 	}
 }
 
-// stop commits the open GOP and closes the chunk.
+// stop commits the open GOP and closes the chunk. At an update of the agent
+// the next process records that GOP from its start on (Store.Leave).
 func (w *writer) stop() {
+	if w.open && w.leaves != nil && w.leaves.Load() && w.a.cutData(w.gop.Off) == nil {
+		w.open = false
+	}
 	if w.open {
 		if err := w.closeGOP(w.lastData, true); err != nil {
 			w.opt.Log.Warn("record: last GOP not committed", "channel", w.a.id, "err", err)
@@ -107,7 +118,11 @@ func (w *writer) write(b []byte, mark buffer.Mark, skips int, now int64) error {
 		w.disc = true
 	}
 	if mark.Start {
-		if err := w.startGOP(mark, now); err != nil {
+		start := now
+		if at := mark.At.UnixMilli(); !mark.At.IsZero() && now-at > lateStart && now-at < w.opt.MaxGOP.Milliseconds() {
+			start = at // it was in the buffer already
+		}
+		if err := w.startGOP(mark, start); err != nil {
 			return err
 		}
 	}

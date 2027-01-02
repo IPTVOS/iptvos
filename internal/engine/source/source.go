@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"os"
 	"path"
 	"strings"
 	"sync"
@@ -305,7 +306,7 @@ type Reader struct {
 func NewReader() *Reader {
 	r := &Reader{Resolver: NewResolver(30 * time.Second), ConnectTimeout: 5 * time.Second}
 	tr := &http.Transport{
-		DialContext:           icyDial(r.Resolver.DialContext),
+		DialContext:           wired(icyDial(r.Resolver.DialContext)),
 		TLSHandshakeTimeout:   r.ConnectTimeout,
 		ResponseHeaderTimeout: r.ConnectTimeout,
 		ForceAttemptHTTP2:     false,
@@ -443,8 +444,41 @@ func (r *Reader) proxySession(spec Spec, pool *srcproxy.Pool) (*way, error) {
 // batches to sink (the sink owns a batch and gives it back with PutBatch).
 // stall returns the current stall time (it may change while running: a
 // channel with viewers is stricter). Run always returns an *Error.
+//
+// With a Handoff in ctx the session may end with ErrHanded, or go on with a
+// source of the process before.
 func (r *Reader) Run(ctx context.Context, spec Spec, stall func() time.Duration, sink func([]byte)) error {
-	return r.runRouted(ctx, spec, r.Proxies, nil, stall, sink)
+	h := handoffOf(ctx)
+	if h == nil {
+		return r.runRouted(ctx, spec, r.Proxies, nil, stall, sink)
+	}
+	if Routed(spec) { // the proxies' connections are counted in each process
+		h.Drop()
+		return r.runRouted(WithoutHandoff(ctx), spec, r.Proxies, nil, stall, sink)
+	}
+	hash := SpecHash(spec)
+	defer h.offer(nil)
+	from := h.take(hash)
+	var err error
+	switch {
+	case from == nil:
+		err = r.runRouted(ctx, spec, nil, nil, stall, sink)
+	case from.State.Kind == kindHLS:
+		err = r.runHLS(ctx, spec, stall, sink, r.batchPackets(), nil, nil, from)
+	default:
+		err = r.runHanded(ctx, from, stall, sink)
+	}
+	if errors.Is(err, ErrHanded) {
+		h.Handed().State.Spec = hash
+	}
+	return err
+}
+
+func (r *Reader) batchPackets() int {
+	if r.BatchPackets <= 0 {
+		return 64
+	}
+	return r.BatchPackets
 }
 
 // RunVia is Run for a session whose proxy was chosen elsewhere (a worker
@@ -484,10 +518,7 @@ func (r *Reader) runRouted(ctx context.Context, spec Spec, pool *srcproxy.Pool, 
 // run is Run with the way out of a routed session (w; nil: none); hops counts
 // the station lists (radio.go) that led here.
 func (r *Reader) run(ctx context.Context, spec Spec, stall func() time.Duration, sink func([]byte), w *way, hops int) error {
-	batchN := r.BatchPackets
-	if batchN <= 0 {
-		batchN = 64
-	}
+	batchN := r.batchPackets()
 	if IsRTSP(spec.URL) {
 		return r.runRTSP(ctx, spec, stall, sink, batchN)
 	}
@@ -498,7 +529,7 @@ func (r *Reader) run(ctx context.Context, spec Spec, stall func() time.Duration,
 		return &Error{Kind: KindDead, Err: errors.New("this source is read by FFmpeg, not here")}
 	}
 	if IsHLS(spec.URL) {
-		return r.runHLS(ctx, spec, stall, sink, batchN, nil, w)
+		return r.runHLS(ctx, spec, stall, sink, batchN, nil, w, nil)
 	}
 	if IsDASH(spec.URL) {
 		return r.runDASH(ctx, spec, stall, sink, batchN, nil, w)
@@ -506,7 +537,8 @@ func (r *Reader) run(ctx context.Context, spec Spec, stall func() time.Duration,
 	outer := ctx
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, spec.URL, nil)
+	var conn net.Conn
+	req, err := http.NewRequestWithContext(connOf(ctx, &conn), http.MethodGet, spec.URL, nil)
 	if err != nil {
 		return &Error{Kind: KindDead, Err: err}
 	}
@@ -557,7 +589,7 @@ func (r *Reader) run(ctx context.Context, spec Spec, stall func() time.Duration,
 		} else if station && !bytes.Contains(body, []byte("#EXT-X-")) {
 			return &Error{Kind: KindDead, Err: errors.New("the list names no address")}
 		}
-		return r.runHLS(ctx, spec, stall, sink, batchN, &hlsFetched{url: resp.Request.URL, body: body, jar: session.Jar}, w)
+		return r.runHLS(ctx, spec, stall, sink, batchN, &hlsFetched{url: resp.Request.URL, body: body, jar: session.Jar}, w, nil)
 	}
 	if isManifestType(resp.Header.Get("Content-Type")) { // a DASH manifest behind a URL without .mpd
 		body, err := io.ReadAll(io.LimitReader(resp.Body, mpdMaxBytes+1))
@@ -567,8 +599,45 @@ func (r *Reader) run(ctx context.Context, spec Spec, stall func() time.Duration,
 		return r.runDASH(ctx, spec, stall, sink, batchN, &hlsFetched{url: resp.Request.URL, body: body, jar: session.Jar}, w)
 	}
 
+	metaint := icyInterval(resp.Header.Get("icy-metaint"))
+	return r.stream(ctx, cancel, stall, sink, &answer{body: bodyOf(resp, conn), status: resp.StatusCode, audio: audioType(ct), metaint: metaint})
+}
+
+// runHanded goes on with an MPEG-TS source of the process before.
+func (r *Reader) runHanded(ctx context.Context, from *Handed, stall func() time.Duration, sink func([]byte)) error {
+	body, err := newHandedBody(from)
+	if err != nil {
+		return &Error{Kind: KindTransient, Err: err}
+	}
+	defer body.Close()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	stop := context.AfterFunc(ctx, func() { body.Close() }) // net/http does this for its own
+	defer stop()
+	return r.stream(ctx, cancel, stall, sink, &answer{body: body, status: http.StatusOK, from: &from.State})
+}
+
+// answer is a source's answer to be read as a stream.
+type answer struct {
+	body    io.ReadCloser
+	status  int
+	audio   audioKind    // what its type says
+	metaint int          // ICY metadata every so many bytes (0: none)
+	from    *HandedState // it began in the process before
+}
+
+// carriedFor is how long a handed source's head start counts that it had in
+// the process before: by then it has sent its next burst.
+const carriedFor = 30 * time.Second
+
+// stream hands on an answer's packets until it ends.
+func (r *Reader) stream(ctx context.Context, cancel context.CancelCauseFunc, stall func() time.Duration, sink func([]byte), ans *answer) error {
+	batchN := r.batchPackets()
 	began := time.Now() // monotonic: a step of the server's clock is no silence
 	var last, burst atomic.Int64
+	if ans.from != nil {
+		burst.Store(int64(ans.from.Burst))
+	}
 	errStall := errors.New("stall")
 	go func() { // stall watchdog
 		t := time.NewTicker(100 * time.Millisecond)
@@ -580,7 +649,7 @@ func (r *Reader) run(ctx context.Context, spec Spec, stall func() time.Duration,
 			case <-t.C:
 				if time.Since(began)-time.Duration(last.Load()) > quiet(stall(), time.Duration(burst.Load())) {
 					cancel(errStall)
-					resp.Body.Close()
+					ans.body.Close()
 					return
 				}
 			}
@@ -598,7 +667,7 @@ func (r *Reader) run(ctx context.Context, spec Spec, stall func() time.Duration,
 		case errors.As(rerr, &known):
 			return known
 		case rerr == io.EOF && empty:
-			return &Error{Kind: KindTransient, Status: resp.StatusCode, Err: errEmpty}
+			return &Error{Kind: KindTransient, Status: ans.status, Err: errEmpty}
 		case rerr == io.EOF:
 			return &Error{Kind: KindTransient, Err: io.ErrUnexpectedEOF}
 		}
@@ -606,10 +675,10 @@ func (r *Reader) run(ctx context.Context, spec Spec, stall func() time.Duration,
 	}
 
 	// A radio station: MP3 or AAC frames, not MPEG-TS (radio.go).
-	var body io.Reader = resp.Body
-	metaint := icyInterval(resp.Header.Get("icy-metaint"))
-	if kind := audioType(ct); kind != notAudio || metaint > 0 {
-		br := audioBody(resp.Body, metaint)
+	var body io.Reader = ans.body
+	mv, _ := ans.body.(movable)
+	if kind := ans.audio; kind != notAudio || ans.metaint > 0 {
+		br := audioBody(ans.body, ans.metaint)
 		body = br
 		head, _ := br.Peek(audioSniff)
 		if len(head) > 0 {
@@ -629,6 +698,36 @@ func (r *Reader) run(ctx context.Context, spec Spec, stall func() time.Duration,
 			rerr := runAudio(ctx, br, batchN, touchAt(began, &last), sink)
 			return ended(rerr, false)
 		}
+		if ans.metaint > 0 {
+			mv = nil // the metadata between the bytes has a state of its own
+		} else if mv != nil {
+			ahead, _ := br.Peek(br.Buffered())
+			looked := &lookedAt{movable: mv, ahead: bytes.Clone(ahead), read: int64(len(ahead))}
+			mv, body = looked, looked
+		}
+	}
+
+	h := handoffOf(ctx)
+	var file *os.File            // the connection's copy, once the session is asked to leave
+	leave := make(chan struct{}) // closed then
+	if h != nil && mv != nil {
+		h.offer(func() bool {
+			f, err := mv.detach()
+			if err != nil {
+				return false
+			}
+			file = f
+			close(leave)
+			return true
+		})
+	}
+	leaving := func() bool {
+		select {
+		case <-leave:
+			return true
+		default:
+			return false
+		}
 	}
 
 	bufSize := r.ReadBuffer
@@ -637,20 +736,32 @@ func (r *Reader) run(ctx context.Context, spec Spec, stall func() time.Duration,
 	}
 	buf := make([]byte, bufSize)
 	have := 0
+	var consumed int64 // of the body
 	var lead ts.Lead
 	var rate governor
 	al := newCounting(ctx)
-	empty := true // nothing came yet
+	if ans.from != nil {
+		al.Resume(ans.from.Grid)
+	}
+	empty := ans.from == nil // nothing came yet
 	for {
 		n, rerr := body.Read(buf[have:])
+		if errors.Is(rerr, os.ErrDeadlineExceeded) {
+			h.settle() // Ask ended the read, a moment before leave is closed
+		}
 		have += n
+		consumed += int64(n)
 		empty = empty && have == 0
 		data, used := al.Align(buf[:have])
 		al.tell()
 		if len(data) > 0 {
 			now := time.Now()
 			lead.Add(data, now)
-			burst.Store(int64(lead.Burst()))
+			ahead := lead.Burst()
+			if ans.from != nil && now.Sub(began) < carriedFor {
+				ahead = max(ahead, ans.from.Burst)
+			}
+			burst.Store(int64(ahead))
 			last.Store(int64(now.Sub(began)))
 			for len(data) > 0 {
 				k := min(len(data)/ts.PacketSize, batchN)
@@ -660,11 +771,19 @@ func (r *Reader) run(ctx context.Context, spec Spec, stall func() time.Duration,
 			}
 		}
 		have = copy(buf, buf[used:have])
-		for d := rate.hold(&lead); d > 0 && ctx.Err() == nil; { // steps: the watchdog must not take the wait for silence
+		for d := rate.hold(&lead); d > 0 && ctx.Err() == nil && !leaving(); { // steps: the watchdog must not take the wait for silence
 			step := min(d, 200*time.Millisecond)
 			sleepCtx(ctx, step)
 			last.Store(int64(time.Since(began)))
 			d -= step
+		}
+		if leaving() {
+			if rest, f, ok := mv.rest(consumed); ok && ctx.Err() == nil && (rerr == nil || errors.Is(rerr, os.ErrDeadlineExceeded)) {
+				h.give(&Handed{File: file, State: HandedState{Kind: kindTS, Rest: append(append([]byte(nil), buf[:have]...), rest...),
+					Framing: f, Grid: al.Grid(), Burst: time.Duration(burst.Load())}})
+				return &Error{Kind: KindStopped, Err: ErrHanded}
+			}
+			file.Close() // it ended, or nobody knows where it stands
 		}
 		if rerr != nil {
 			return ended(rerr, empty)

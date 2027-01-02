@@ -18,8 +18,15 @@ import (
 // countedSource serves the test pattern and counts its requests.
 func countedSource(t *testing.T) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
+	return countedEvery(t, 4*time.Millisecond)
+}
+
+// countedEvery sends a picture (40 ms) every so often. One that stays more
+// than 30 s ahead is slowed down to real time (source/quiet.go).
+func countedEvery(t *testing.T, every time.Duration) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
 	var hits atomic.Int32
-	h := tstest.Serve(&tstest.Gen{}, -1, 4*time.Millisecond)
+	h := tstest.Serve(&tstest.Gen{}, -1, every)
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits.Add(1); h(w, r) }))
 	t.Cleanup(s.Close)
 	return s, &hits
@@ -112,12 +119,12 @@ func TestBackupChangeThenHandover(t *testing.T) {
 	send(src.URL, backup.URL)
 
 	r.srv.Listener.Close()
-	res, err := r.a.Freeze(false)
+	res, err := r.a.Freeze(Freezing{Sources: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Conns) != 1 {
-		t.Fatalf("handed %d connections", len(res.Conns))
+	if res.Viewers != 1 || len(res.Conns) != 2 {
+		t.Fatalf("handed %d viewers, %d connections; want the viewer's and the source's", res.Viewers, len(res.Conns))
 	}
 	a2 := New(Config{BufferBudgetMB: 256}, channel.Timing{}, nil)
 	defer a2.Close()
@@ -215,7 +222,7 @@ func TestOldListThenHandover(t *testing.T) {
 		eventually(t, "viewer data", 10*time.Second, func() bool { return v.videoFrames() > 20 })
 
 		r.srv.Listener.Close()
-		res, err := r.a.Freeze(false)
+		res, err := r.a.Freeze(Freezing{Sources: true})
 		if err != nil {
 			t.Fatal(err)
 		}

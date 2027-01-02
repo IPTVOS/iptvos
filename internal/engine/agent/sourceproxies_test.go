@@ -56,7 +56,7 @@ func TestProxyLimitAskedOfMainAndKeptOverAnUpgrade(t *testing.T) {
 	}
 
 	v.cancel()
-	res, err := r.a.Freeze(false)
+	res, err := r.a.Freeze(Freezing{})
 	if err != nil {
 		t.Fatal(err)
 	}

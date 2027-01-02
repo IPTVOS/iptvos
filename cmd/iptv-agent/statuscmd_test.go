@@ -47,6 +47,22 @@ func TestStatusCmd(t *testing.T) {
 	if code, _, _ = run("-field", "nope"); code != 2 {
 		t.Fatalf("unknown field: %d", code)
 	}
+	if _, out, _ = run(); strings.Contains(out, "Old process") {
+		t.Fatalf("an old process without one:\n%s", out)
+	}
+	if code, out, _ = run("-field", "previous.pid"); code != 0 || out != "\n" {
+		t.Fatalf("no old process: %d %q", code, out)
+	}
+	st.Previous = &agent.KeptView{PID: 4711, Viewers: 2}
+	if code, out, _ = run("-field", "previous.pid"); code != 0 || out != "4711\n" {
+		t.Fatalf("old process: %d %q", code, out)
+	}
+	if code, out, _ = run("-field", "previous.viewers"); code != 0 || out != "2\n" {
+		t.Fatalf("its viewers: %d %q", code, out)
+	}
+	if _, out, _ = run(); !strings.Contains(out, "Old process") || !strings.Contains(out, "4711") {
+		t.Fatalf("summary without the old process:\n%s", out)
+	}
 	var out2, errOut bytes.Buffer
 	if code := runStatus([]string{"-addr", "127.0.0.1:1"}, &out2, &errOut); code != 3 {
 		t.Fatalf("no agent: %d", code)

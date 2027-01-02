@@ -107,8 +107,10 @@ type LB struct {
 	parts sync.Map                // session → *atomic.Uint64: the parts of its title's file that went out (protocol 28)
 	gone  map[string]bool         // sessions missing from the last report's snapshot (their entries go at the next)
 	// how well the viewers keep up (viewquality.go): session → its MPEG-TS
-	// connection's *tsReader, session → *segQuality (HLS)
+	// connection's *tsReader, session → *segQuality (HLS), session →
+	// keptQuality
 	readers sync.Map
+	keptq   sync.Map
 	segq    sync.Map
 	// quality: session → string: the lower quality an HLS viewer gets (protocol 28)
 	quality sync.Map
@@ -449,6 +451,16 @@ func (l *LB) noteSkips(sid string, n int) {
 		return
 	}
 	l.skips.Store(sid, n)
+}
+
+// skipsOf is what noteSkips kept last.
+func (l *LB) skipsOf(sid string) int {
+	if l == nil {
+		return 0
+	}
+	n, _ := l.skips.Load(sid)
+	v, _ := n.(int)
+	return v
 }
 
 // noteAgent keeps the user agent of a session's newest request.

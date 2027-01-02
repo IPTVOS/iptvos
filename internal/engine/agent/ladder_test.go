@@ -271,7 +271,7 @@ func TestQualitiesHandover(t *testing.T) {
 	oldSegs, oldSeq, _ := uris(before)
 
 	s1.Listener.Close()
-	res, err := a1.Freeze(false)
+	res, err := a1.Freeze(everything)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,10 +282,11 @@ func TestQualitiesHandover(t *testing.T) {
 	if err := a2.ResumeFrom(res.State, res.Conns); err != nil {
 		t.Fatal(err)
 	}
+	a1.HandedOver()
 	s2 := httptest.NewServer(a2.Handler())
 	defer s2.Close()
 	s1.Close()
-	a1.Close()
+	defer a1.Close() // it stays for viewers over HTTPS
 
 	media = strings.Replace(media, s1.URL, s2.URL, 1)
 	r, after := get(t, http.DefaultClient, media)
@@ -296,6 +297,16 @@ func TestQualitiesHandover(t *testing.T) {
 	if r, seg := get(t, http.DefaultClient, resolve(t, media, oldSegs[len(oldSegs)-1])); r.StatusCode != http.StatusOK || len(seg) == 0 || seg[0] != 0x47 {
 		t.Errorf("a segment from before the update: %d, %d bytes", r.StatusCode, len(seg))
 	}
+	eventually(t, "the old process to make none any more", 10*time.Second, func() bool {
+		a1.hls.mu.Lock()
+		defer a1.hls.mu.Unlock()
+		for _, o := range a1.hls.outs {
+			if o.current() != nil {
+				return false
+			}
+		}
+		return true
+	})
 	eventually(t, "the quality again", 10*time.Second, func() bool { get(t, http.DefaultClient, media); return own(a2) })
 	if n := src.conns.Load(); n != 1 {
 		t.Errorf("%d connections to the source", n)

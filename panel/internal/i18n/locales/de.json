@@ -9538,7 +9538,7 @@
   "admin.srv_cores_one": "{n} Kern",
   "admin.srv_restart_dots": "Agent neu starten…",
   "admin.srv_restart_title": "Agent auf {name} neu starten?",
-  "admin.srv_restart_desc": "Ein neuer Agent-Prozess übernimmt, wie bei einem Update. Zuschauer schauen weiter; Zuschauer über HTTPS verbinden sich einmal neu.",
+  "admin.srv_restart_desc": "Ein neuer Agent-Prozess übernimmt, wie bei einem Update. Zuschauer schauen weiter; einzelne über HTTPS verbinden sich vielleicht einmal neu.",
   "admin.srv_restart": "Agent neu starten",
   "admin.srv_restart_sent": "Der Agent auf {name} startet neu.",
   "admin.es_settings_sub": "Wie neue Zuschauer auf die Server eines Kanals verteilt werden.",

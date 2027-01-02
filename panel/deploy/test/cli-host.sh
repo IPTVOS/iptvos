@@ -392,6 +392,30 @@ lb() { bash /opt/iptvos/lib/lbinstall.sh cli "$@"; }
   apt-get() { case "$*" in *install*) echo x >> "$T/apt"; [ "$(wc -l < "$T/apt")" -ge 3 ] || { echo "E: Could not get lock /var/cache/apt/archives/lock. It is held by process 1 (apt-get)" >&2; return 100; } ;; esac; }
   rm -f $T/apt; apt_get curl && [ "$(wc -l < $T/apt)" = 3 ]
 ) || bad "the load balancer's packages while apt's lock is held"
+# an update whose new program does not fit on the disk stops there, with the program of before in place
+cat > $T/update-disk.sh <<'EOF'
+set -euo pipefail
+eval "$(sed -n -e '/^fail() {/p' -e '/^put_bin() {/p' -e '/^same_file() {/p' -e '/^update_programs() {/,/^}/p' /l/lbinstall.sh)"
+WORK="$1/upd"; BIN="$1/upd/bin"; CONF=/dev/null
+mkdir -p "$BIN" "$WORK/new"
+for p in iptv-agent iptv-worker; do printf 'old %s' "$p" > "$BIN/$p"; printf 'new %s' "$p" > "$WORK/new/$p"; chmod 755 "$BIN/$p" "$WORK/new/$p"; done
+runuser() { echo "handed over"; }
+new_workers() { :; }
+if [ "$2" = full ]; then install() { echo "install: No space left on device" >&2; return 1; }; fi
+if [ "$2" = nocopy ]; then cp() { echo "cp: No space left on device" >&2; return 1; }; fi
+update_programs 0
+echo "$HOW"
+EOF
+for how in full nocopy; do
+  rm -rf $T/upd
+  if out="$(bash $T/update-disk.sh $T $how 2>&1)"; then bad "an update without room on the disk ($how) passes: $out"; fi
+  hasnt "$out" "handed over" "no handover without the new program ($how)"
+  [ "$(cat $T/upd/bin/iptv-agent)" = "old iptv-agent" ] || bad "the old agent stays ($how)"
+done
+rm -rf $T/upd
+[ "$(bash $T/update-disk.sh $T room 2>&1)" = updated ] || bad "an update with room on the disk"
+[ "$(cat $T/upd/bin/iptv-agent)" = "new iptv-agent" ] || bad "the new agent is in place"
+[ "$(bash -c "sed 's/^for p in.*//' $T/update-disk.sh > $T/u2.sh; bash $T/u2.sh $T room" 2>&1)" = current ] || bad "the same programs again are current"
 out="$(lb help 2>&1)"
 for c in "iptvos status" "iptvos check" "iptvos update" "iptvos drain on|off" "iptvos enroll <code>" "iptvos test <channel>" "iptvos uninstall"; do has "$out" "$c" "lb help"; done
 hasnt "$out" $'\033[' "lb help off a terminal is plain text"

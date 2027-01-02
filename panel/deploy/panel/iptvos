@@ -1226,6 +1226,8 @@ EOF
   # source workers outlive the agent (KillMode=process) and keep their sockets
   # in the preserved runtime directory. Panel and database updates never
   # restart it; a new agent comes by `iptv-agent upgrade`.
+  # ExecStop: systemd does not wait for a main process it did not start itself
+  # (the one after an update) and would kill it at once.
   cat > /etc/systemd/system/iptvos-agent.service <<EOF
 [Unit]
 Description=IPTV OS stream agent
@@ -1239,6 +1241,7 @@ User=iptvos
 Group=iptvos
 ExecStart=$BIN/iptv-agent -config $AGENT_CONF
 ExecReload=/bin/kill -HUP \$MAINPID
+ExecStop=/bin/sh -c 'if kill -TERM "\$\$1" 2>/dev/null; then while kill -0 "\$\$1" 2>/dev/null; do sleep 0.1; done; fi' sh \$MAINPID
 KillMode=process
 OOMPolicy=continue
 RuntimeDirectory=iptvos-agent
@@ -1295,8 +1298,10 @@ install_agent_bins() {
 }
 
 # agent_sync: bring $BIN to the current release's agent and worker. A running
-# agent hands over to the new program (viewers stay); a changed worker drains
-# the agent and restarts it with new workers (sources reconnect once).
+# agent hands over to the new program once (viewers stay). The sources stay
+# with the workers that read them, and the new agent opens the next ones in new
+# workers (docs/stream-engine.md). Only an agent that cannot do that (an older
+# release) is drained and restarted with new workers.
 cmd_agent_sync() {
   need_root agent-sync
   agent_lock
@@ -1409,7 +1414,16 @@ address_changed() {
   agent_unlock
 }
 
-# WORKERS_NEW: from before the new workers are put in place until the agent drained
+# workers_follow: the agent that runs takes a new worker program by itself
+workers_follow() {
+  [ "$(runuser -u iptvos -- "$BIN/iptv-agent" status -config "$AGENT_CONF" -field workers.follow 2>/dev/null)" = true ]
+}
+# keep_old REL NAME: a copy of the program that runs, to go back to (what a run
+# that was cut off kept is that program)
+keep_old() {
+  same_file "$1/bin/$2" "$BIN/$2" && [ -f "$BIN/$2.old" ] || cp -p "$BIN/$2" "$BIN/$2.old"
+}
+# WORKERS_NEW: from before the new workers are put in place until the agent uses them
 WORKERS_NEW="$APP/agent-workers.new"
 agent_bins_sync() {
   local rel="$CUR" changed_agent=0 changed_worker=0
@@ -1421,26 +1435,32 @@ agent_bins_sync() {
   if [ "$changed_agent" = 0 ] && [ "$changed_worker" = 0 ]; then return 0; fi
   if ! systemctl is-active -q iptvos-agent; then
     install_agent_bins
-    rm -f "$WORKERS_NEW"
+    rm -f "$WORKERS_NEW" "$BIN/iptv-agent.old" "$BIN/iptv-worker.old"
     return 0
+  fi
+  # both programs are in place before the handover: there is only one
+  if [ "$changed_worker" = 1 ]; then
+    : > "$WORKERS_NEW"
+    if [ -f "$BIN/iptv-worker" ]; then keep_old "$rel" iptv-worker; fi
+    put_bin "$rel/bin/iptv-worker" iptv-worker
   fi
   if [ "$changed_agent" = 1 ]; then
     say "Stream agent: handing over to the new program (viewers stay connected)"
-    # (what a run that was cut off kept is the program that still runs)
-    same_file "$rel/bin/iptv-agent" "$BIN/iptv-agent" && [ -f "$BIN/iptv-agent.old" ] || cp -p "$BIN/iptv-agent" "$BIN/iptv-agent.old"
+    keep_old "$rel" iptv-agent
     put_bin "$rel/bin/iptv-agent" iptv-agent
     if ! runuser -u iptvos -- "$BIN/iptv-agent" upgrade -config "$AGENT_CONF"; then
       mv -f "$BIN/iptv-agent.old" "$BIN/iptv-agent"
+      if [ -f "$BIN/iptv-worker.old" ]; then mv -f "$BIN/iptv-worker.old" "$BIN/iptv-worker"; fi
+      rm -f "$WORKERS_NEW"
       warn "the stream agent's upgrade failed – the old agent goes on; its program is back in place"
       return 0
     fi
-    rm -f "$BIN/iptv-agent.old"
     HANDED=1
   fi
-  if [ "$changed_worker" = 1 ]; then
+  rm -f "$BIN/iptv-agent.old" "$BIN/iptv-worker.old"
+  if [ "$changed_worker" = 1 ] && workers_follow; then rm -f "$WORKERS_NEW"
+  elif [ "$changed_worker" = 1 ]; then
     say "Stream agent: new source workers (draining, at most about 2 minutes)"
-    : > "$WORKERS_NEW"
-    put_bin "$rel/bin/iptv-worker" iptv-worker
     if runuser -u iptvos -- "$BIN/iptv-agent" drain -config "$AGENT_CONF" -then restart; then rm -f "$WORKERS_NEW"
     else warn "the drain did not finish – the new workers start with the next agent restart, or with: sudo iptvos agent-sync"; fi
   fi

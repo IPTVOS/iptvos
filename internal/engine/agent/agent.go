@@ -53,6 +53,18 @@ type Config struct {
 	// AdminSocket is the Unix socket of the admin calls (drain, upgrade;
 	// drain.go); default admin.sock in the workers' runtime directory.
 	AdminSocket string `json:"admin_socket,omitempty"`
+	// UpgradeKeepSeconds: after an update the old process stays at most this
+	// long for the viewers whose connection cannot move (TLS, films,
+	// recordings; kept.go). Default and most 3600; -1: they reconnect.
+	UpgradeKeepSeconds int `json:"upgrade_keep_seconds,omitempty"`
+}
+
+// UpgradeKeep is UpgradeKeepSeconds with its default.
+func (c Config) UpgradeKeep() time.Duration {
+	if c.UpgradeKeepSeconds == 0 {
+		return UpgradeKeep
+	}
+	return max(0, min(time.Duration(c.UpgradeKeepSeconds)*time.Second, UpgradeKeep))
 }
 
 // AdminSocketPath is the admin socket: admin_socket, or admin.sock in the
@@ -206,6 +218,8 @@ type Agent struct {
 	vodPace      vodPace                   // films at about watching speed (vodpace.go)
 	vodErr       string                    // why the configured VOD did not start (reported, #71)
 	ho           handover                  // agent upgrade: viewers and state handed to the new process (handover.go)
+	kept         answers                   // the answers an upgrade leaves in the old process (kept.go)
+	past         pasts                     // what the channels held at an upgrade (past.go)
 	drain        drainState                // no new viewers before a restart (drain.go)
 	chans        atomic.Pointer[chanTable] // the channels: from the config, in LB mode Main's list (channels.go)
 	// RecordTuning is the recording's timing (StartRecording; tests shorten it).
@@ -269,6 +283,9 @@ func New(cfg Config, t channel.Timing, log *slog.Logger) *Agent {
 	a.ingest.OnPublish = a.encoderArrived
 	a.chans.Store(newChanTable(cfg.Channels, nil))
 	a.syncIngest()
+	if a.pool != nil {
+		go a.renewWorkers(renewEvery, renewAfter)
+	}
 	a.HLSSession, a.HLSReadyWait = 60*time.Second, 20*time.Second
 	a.hls = newHLSServer(a, cfg.HLS)
 	a.ov = newOverlayMgr(a, cfg.Fingerprint)
@@ -342,6 +359,7 @@ func (a *Agent) StopWorkers() { a.pool.Shutdown() }
 // Close stops every channel. Worker processes and their source connections
 // stay up for the next agent (see Resume); StopWorkers ends them.
 func (a *Agent) Close() {
+	a.stopOlder()
 	a.pool.Detach()
 	a.pushP.Load().close()
 	a.recr().close()
@@ -496,8 +514,8 @@ func (a *Agent) channel(id string) (*channel.Channel, error) {
 		return nil, err
 	}
 	var c *channel.Channel
-	if tl, ok := a.ho.timeline(id); ok { // the same channel's output before an agent upgrade
-		c = a.failures.StartAt(a.ctx, cfg, a.timing, a.relayRunner(cfg.ID, a.converted(cfg)), a.log, tl)
+	if tl, from := a.ho.from(id); tl != nil || from != nil { // the same channel before an agent upgrade
+		c = a.failures.StartAt(a.ctx, cfg, a.timing, a.relayRunner(cfg.ID, a.converted(cfg)), a.log, tl, from)
 	} else {
 		c = a.failures.Start(a.ctx, cfg, a.timing, a.relayRunner(cfg.ID, a.converted(cfg)), a.log)
 	}
@@ -551,7 +569,7 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 			r = r.WithContext(ctx)
 		}
 	}
-	if a.serveDelayed(w, r, id, sid, master) { // minute_delay: from the recording
+	if a.serveDelayed(w, r, id, pass, master) { // minute_delay: from the recording
 		return
 	}
 	if master {
@@ -582,10 +600,10 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	behind := a.startBehind(id, r)
-	rd, release, err := a.attachViewer(r.Context(), ch, id, pass.line, behind)
+	rd, release, own, err := a.attachViewer(r.Context(), ch, id, pass.line, playerBehind(ch, behind))
 	if errors.Is(err, channel.ErrStopped) { // it went idle just now: start it again
 		if ch, err = a.channel(id); err == nil {
-			rd, release, err = a.attachViewer(r.Context(), ch, id, pass.line, behind)
+			rd, release, own, err = a.attachViewer(r.Context(), ch, id, pass.line, playerBehind(ch, behind))
 		}
 	}
 	if err != nil {
@@ -593,7 +611,16 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	ctx, leave, ok := a.ho.enter(r.Context()) // an agent upgrade takes the connection over
+	ctx := r.Context()
+	var kept *keptAnswer
+	if r.TLS != nil && own { // an agent upgrade leaves it here
+		var end func()
+		ctx, end = context.WithCancel(ctx)
+		kept = a.keepAnswer(keptView{Kind: keptLive, Channel: id, SID: sid, Num: pass.num, IP: ipString(pass.ip)}, ch, end)
+		defer kept.drop()
+	}
+	rc := http.NewResponseController(w)
+	ctx, leave, ok := a.ho.enter(ctx, kept != nil, rc.SetWriteDeadline) // an agent upgrade takes any other connection over
 	if !ok {
 		w.Header().Set("Retry-After", "1")
 		http.Error(w, "upgrading", http.StatusServiceUnavailable)
@@ -607,7 +634,6 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "video/mp2t")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
-	rc := http.NewResponseController(w)
 	var renew time.Time // the write deadline is set about once a second, not for every piece
 	write := func(b []byte) error {
 		if now := time.Now(); now.After(renew) {
@@ -619,6 +645,7 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = rc.Flush()
 		out.Add(uint64(len(b)))
+		kept.sent(len(b))
 		if sid != "" {
 			a.lb.addSent(sid, int64(len(b)))
 		}
@@ -657,6 +684,7 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 		if s := cv.skips(); s != skips {
 			skips = s
 			a.lb.noteSkips(sid, skips)
+			kept.skipped(skips)
 		}
 		if write((*bp)[:n]) != nil {
 			return
