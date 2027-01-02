@@ -839,6 +839,10 @@ Off for every channel until you choose one.
 - A player reads the list of qualities when it opens the channel: who is watching
   when you switch them on gets them the next time. When you switch them off, the
   viewers go on with the original.
+- They need room in the server's memory for the HLS segments (`/dev/shm`, usually
+  half of the server's memory): three qualities up to 1.7 times what the original
+  takes there, on top of it. When the room runs short, the lower qualities go and the
+  channels keep theirs.
 - Update your stream servers for this (**Servers → Update agent**); an older
   agent offers only the original, and the channel's **Status** card says so.
 
@@ -854,6 +858,7 @@ offered says why:
 | "The server makes this quality more slowly than it plays, so the channel is offered without it. …" | Choose a smaller one, or a faster server. |
 | "The conversion failed. …" | With the last line of the encoder. |
 | "The channel's picture has no complete keyframes …" | The source refreshes its picture bit by bit. Ask the provider for a stream with keyframes, or convert the channel with a **Transcoding profile**; the lower qualities are then made from the converted picture. |
+| "The server's memory for the HLS segments has no room left …" | Choose fewer or smaller qualities, or a server with more memory. The server tries again every two minutes. |
 | "The channel's own picture is not larger than this quality, so it is not needed." | Nothing to do. |
 | "This server's software does not make lower qualities yet and offers only the original. Update the server." | **Servers → Update agent**. |
 

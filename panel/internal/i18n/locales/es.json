@@ -4770,6 +4770,7 @@
   "admin.q_note_not_smaller": "La imagen del canal no es mayor que esta calidad, así que no hace falta.",
   "admin.q_note_no_picture": "El canal no tiene imagen.",
   "admin.q_note_keyframes": "La imagen del canal no tiene fotogramas clave completos en los que pueda empezar una calidad inferior. El canal se ofrece sin esta calidad.",
+  "admin.q_note_space": "La memoria del servidor para los segmentos HLS no tiene más sitio aparte de los propios canales. El canal se ofrece sin esta calidad.",
   "admin.q_note_old_agent": "El software de este servidor aún no crea calidades inferiores y solo ofrece el original. Actualice el servidor.",
   "admin.adv_start_buffer": "Búfer de inicio",
   "admin.adv_start_buffer_hint": "Los segundos que un espectador nuevo de este canal recibe de una vez. Se aplica desde el siguiente espectador; el canal no se reinicia.",

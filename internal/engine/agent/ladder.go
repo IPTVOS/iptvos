@@ -13,6 +13,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/hls"
 	"github.com/IPTVOS/iptvos/internal/engine/ladder"
 	"github.com/IPTVOS/iptvos/internal/engine/probe"
+	"github.com/IPTVOS/iptvos/internal/engine/record"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 )
 
@@ -115,7 +116,10 @@ func (a *Agent) ladder(id string, o *hlsOutput) *ladder.Ladder {
 	x.asked = time.Now()
 	if x.l == nil && !outputDone(o.out) && a.ctx.Err() == nil {
 		x.qs = qs
-		x.l = ladder.Start(ladder.Options{Out: o.out, Runner: a.ff, Channel: id, Log: a.log.With("channel", id)}, qs)
+		x.l = ladder.Start(ladder.Options{Out: o.out, Runner: a.ff, Channel: id, Log: a.log.With("channel", id), Free: func() (free, total int64, ok bool) {
+			u, err := record.DiskUsage(o.out.Dir())
+			return int64(u.Free), int64(u.Total), err == nil
+		}}, qs)
 	}
 	return x.l
 }

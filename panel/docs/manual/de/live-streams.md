@@ -876,6 +876,10 @@ jeden Kanal aus, bis du eine wählst.
 - Ein Player liest die Liste der Qualitäten, wenn er den Kanal öffnet: Wer schon
   schaut, wenn du sie einschaltest, bekommt sie beim nächsten Mal. Schaltest du sie
   aus, geht es für die Zuschauer mit dem Original weiter.
+- Sie brauchen Platz im Speicher des Servers für die HLS-Segmente (`/dev/shm`, meist die
+  Hälfte des Arbeitsspeichers): drei Qualitäten bis zum 1,7-Fachen dessen, was das
+  Original dort belegt, zusätzlich zu ihm. Wird der Platz knapp, fallen die niedrigeren
+  Qualitäten weg, und die Kanäle behalten ihren.
 - Aktualisiere dafür deine Stream-Server (**Server → Agent aktualisieren**); ein
   älterer Agent bietet nur das Original an, und die Karte **Status** des Kanals sagt
   das.
@@ -892,6 +896,7 @@ bekommt. Eine Qualität, die nicht angeboten wird, nennt den Grund:
 | „Der Server erzeugt diese Qualität langsamer, als sie läuft; der Kanal wird deshalb ohne sie angeboten. …“ | Wähle eine kleinere oder einen schnelleren Server. |
 | „Die Umwandlung ist fehlgeschlagen. …“ | Mit der letzten Zeile des Encoders. |
 | „Das Bild des Kanals hat keine vollständigen Keyframes …“ | Die Quelle erneuert ihr Bild Stück für Stück. Bitte den Anbieter um einen Stream mit Keyframes oder wandle den Kanal mit einem **Transcoding-Profil** um; die niedrigeren Qualitäten entstehen dann aus dem umgewandelten Bild. |
+| „Im Speicher des Servers für die HLS-Segmente ist … kein Platz mehr. …“ | Wähle weniger oder kleinere Qualitäten oder einen Server mit mehr Arbeitsspeicher. Der Server versucht es alle zwei Minuten wieder. |
 | „Das Bild des Kanals ist selbst nicht größer als diese Qualität, sie wird also nicht gebraucht.“ | Nichts zu tun. |
 | „Die Software dieses Servers erzeugt noch keine niedrigeren Qualitäten und bietet nur das Original an. Aktualisiere den Server.“ | **Server → Agent aktualisieren**. |
 

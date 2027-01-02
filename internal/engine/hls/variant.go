@@ -135,13 +135,22 @@ func (v *Variant) Prune() {
 // Remove ends the quality and deletes its files.
 func (v *Variant) Remove() {
 	v.mu.Lock()
+	v.gone = true
+	v.mu.Unlock()
+	v.Clear()
+}
+
+// Clear deletes the quality's files: the channel itself needs the room. What
+// stood for a number is decided anew.
+func (v *Variant) Clear() {
+	v.mu.Lock()
 	defer v.mu.Unlock()
 	for seq, f := range v.own {
 		_ = os.Remove(f.path)
 		delete(v.own, seq)
 	}
 	clear(v.choice)
-	v.gone = true
+	v.peak = 0
 }
 
 // Again forgets the highest bit rate: from now on the quality is made with
@@ -327,6 +336,28 @@ func (o *Output) Rate(span int64) (bps, dur int64, from uint64) {
 	}
 	return size * 8 * ts.ClockHz / dur, dur, o.joint
 }
+
+// Needs is how many more bytes the channel's own segments may come to take,
+// with the one being written and one that is not deleted yet.
+func (o *Output) Needs() int64 {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	var size, largest int64
+	for _, s := range o.segs {
+		size, largest = size+s.Size, max(largest, s.Size)
+	}
+	return max(0, int64(o.opt.Window+o.opt.Linger+2)*largest-size)
+}
+
+// Keeps is how much of the channel its segments come to hold (90 kHz).
+func (o *Output) Keeps() int64 {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return int64(o.opt.Window+o.opt.Linger) * o.maxDur
+}
+
+// Dir is where the segments are.
+func (o *Output) Dir() string { return o.opt.Dir }
 
 // Age is how long ago the segment was published.
 func (s Segment) Age() time.Duration { return time.Since(s.at) }

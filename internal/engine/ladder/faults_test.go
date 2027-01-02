@@ -275,6 +275,51 @@ func TestMissedKeyframes(t *testing.T) {
 	}
 }
 
+// The channel itself goes first in the segments' directory: a quality starts
+// only with room to spare and gives its own back when it runs short.
+func TestNoRoomForSegments(t *testing.T) {
+	r := newRig(t, short)
+	r.playing(&tstest.Gen{ADTS: true, KeySize: 100_000, FrameSize: 20_000}) // about 5 Mbit/s, 600 kB a segment
+	r.ready()
+	soon(t, "the channel has all its segments", 10*time.Second, func() bool { return r.out.Needs() < 2_000_000 })
+	var free atomic.Int64
+	start := func() *Ladder {
+		l := Start(Options{Out: r.out, Runner: script(t, "exec cat"), Channel: "test", Retry: 100 * time.Millisecond,
+			Free: func() (int64, int64, bool) { return free.Load(), 100 << 20, true }}, []Quality{q720(), q480()})
+		t.Cleanup(l.Close)
+		return l
+	}
+	free.Store(7_500_000) // what the channel needs, a twentieth, and a little
+	l := start()
+	for _, s := range l.States() {
+		if s.On || s.Note != NoteSpace {
+			t.Errorf("without room: %+v", s)
+		}
+	}
+	free.Store(10_500_000) // for the smaller one
+	soon(t, "the smaller one runs", 10*time.Second, func() bool { s := l.States(); return !s[0].On && s[1].Measured })
+	free.Store(90 << 20)
+	soon(t, "both run", 10*time.Second, func() bool { s := l.States(); return s[0].Measured && s[1].Measured })
+	free.Store(5 << 20)
+	soon(t, "their files are gone", 3*time.Second, func() bool {
+		ents, _ := os.ReadDir(r.out.Dir())
+		for _, e := range ents {
+			if qualityOf(e.Name()) != "" {
+				return false
+			}
+		}
+		return true
+	})
+	for _, s := range l.States() {
+		if s.On || s.Note != NoteSpace {
+			t.Errorf("the room is gone: %+v", s)
+		}
+	}
+	if b, ok := l.Variant("480p").Playlist(""); !ok || !sameButNames(r.out.Playlist(""), b, "480p") {
+		t.Errorf("its viewers do not go on with the channel\n%s", b)
+	}
+}
+
 func qualityOf(name string) string {
 	for i := range name {
 		if name[i] == '-' {

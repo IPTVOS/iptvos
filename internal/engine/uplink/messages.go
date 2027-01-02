@@ -1422,6 +1422,7 @@ const (
 	QualityNotSmaller = "not_smaller" // the channel's own picture is not larger
 	QualityNoPicture  = "no_picture"  // the channel has no picture
 	QualityKeyframes  = "keyframes"   // the channel's picture has no point where a quality's segments can begin
+	QualitySpace      = "space"       // the segments' directory has no room beside the channel's own ones
 )
 
 // ChannelRendition is a lower quality of a running channel (protocol 28).

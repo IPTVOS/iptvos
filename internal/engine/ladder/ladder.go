@@ -69,6 +69,7 @@ const (
 	NoteNotSmaller = "not_smaller" // the channel's picture is not larger than it
 	NoteNoPicture  = "no_picture"  // the channel has no picture
 	NoteKeyframes  = "keyframes"   // no picture of it can begin where the channel's segments do
+	NoteSpace      = "space"       // the segments' directory has no room beside the channel's own ones
 )
 
 // Quality is one lower quality a channel is set to have.
@@ -85,6 +86,9 @@ type Options struct {
 	Log     *slog.Logger
 	Retry   time.Duration // 0: DefaultRetry
 	Tune    time.Duration // 0: DefaultTune
+	// Free is the room of the file system the segments are in; nil, or false:
+	// it is not known and never a reason.
+	Free func() (free, total int64, ok bool)
 }
 
 // Source is the channel's own picture and sound.
@@ -295,7 +299,46 @@ func (l *Ladder) tryLocked(now time.Time, first bool) []*rung {
 		}
 		g.mu.Unlock()
 	}
+	// the smallest gets the room in the segments' directory first
+	need := int64(0)
+	for i := len(out) - 1; i >= 0; i-- {
+		g := out[i]
+		g.mu.Lock()
+		size := (int64(g.p.MaxKbps)*1030 + l.other) / 8 * (l.o.Out.Keeps() / ts.ClockHz)
+		if l.room(need + size) {
+			need += size
+		} else {
+			g.outLocked(NoteSpace, "")
+			out = slices.Delete(out, i, i+1)
+		}
+		g.mu.Unlock()
+	}
 	return out
+}
+
+// room tells whether the segments' directory has n bytes to spare beside what
+// the channel itself may still need and a twentieth of it for other channels.
+func (l *Ladder) room(n int64) bool {
+	if l.o.Free == nil {
+		return true
+	}
+	free, total, ok := l.o.Free()
+	return !ok || free-n >= l.o.Out.Needs()+total/20
+}
+
+// shed gives the room of every quality back: the channel itself goes first.
+func (l *Ladder) shed() {
+	l.mu.Lock()
+	rungs := slices.Clone(l.rungs)
+	l.mu.Unlock()
+	for _, g := range rungs {
+		g.mu.Lock()
+		if g.state != stateOut {
+			g.outLocked(NoteSpace, "")
+		}
+		g.mu.Unlock()
+		g.v.Clear()
+	}
 }
 
 // measure follows the channel's own bit rate, which limits the qualities', and
@@ -364,6 +407,9 @@ func (l *Ladder) run() {
 			for _, g := range rungs {
 				g.watch(now)
 				g.v.Prune()
+			}
+			if !l.room(0) {
+				l.shed()
 			}
 			l.measure(now)
 			for i := len(started) - 1; i >= 0; i-- {

@@ -445,6 +445,10 @@ func (j *job) segment(b *bound, pics []hls.Picture) {
 		g.l.o.Log.Warn("a segment of a lower quality could not be written", "quality", g.q.Key, "err", err)
 		return
 	}
+	if !g.l.room(int64(out.Len())) {
+		g.l.shed()
+		return
+	}
 	seg, ok := g.v.Put(b.seq, out.Bytes())
 	if !ok {
 		return

@@ -1208,6 +1208,12 @@ what the quality above it takes. For the first one that is the channel's own rat
 five minutes of the playing source, without the slate. When the limit changes by three tenths or more, another FFmpeg
 goes on at the next segment, at most every 30 s.
 
+**Room for the segments.** The files of the qualities are beside the channel's in the work directory (usually
+`/dev/shm`), up to three quarters of its size for the first one and less for each further one. A quality starts only
+if the directory has room for all its segments beside what the channel may still need and a twentieth of the
+directory. When it runs short, every quality ends and its files go at once (`space`); the channel's own segments are
+never the ones that find no room because of them.
+
 **The master playlist.** `BANDWIDTH` and `AVERAGE-BANDWIDTH` are measured from the segments; until a quality has
 one, they are what its encoder is held to plus the channel's sound. `RESOLUTION`, `FRAME-RATE`, and `CODECS` when the
 picture is H.264 or HEVC and the sound AAC or none: with a sound the browser does not know, a list that names it
