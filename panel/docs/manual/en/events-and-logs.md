@@ -46,8 +46,8 @@ thresholds**.
 **Now** shows only what is open, with the count next to the tab. **All events**
 shows everything that was there in the chosen time: what is still open stands
 first, however long ago it began, then the rest, the newest first. Four tiles
-above the table count the rows: **Problems now** (or **Events**), **Critical**, **Warning**
-and **Info**.
+above the table count the rows: **Problems now** (or **Events**), **Critical**,
+**Warning** and **Info**.
 
 | Column | Content |
 |---|---|
@@ -246,13 +246,18 @@ Making and downloading a bundle are recorded in the **Audit Log**.
 | Verdict | Meaning |
 |---|---|
 | **Good** | The connection keeps up with the channel. |
-| **Fair** | It falls behind now and then: the server skipped ahead once in the last minute, it reads 6 seconds or more further behind live than it began, takes less than 93 % of the data the channel sends, or asked for 2 or more HLS segments late in the last minute. |
-| **Poor** | It does not keep up: the server skipped ahead at least twice in the last minute, it reads 15 seconds or more further behind live than it began, it takes less than 80 % of the data the channel sends, or it left out 3 or more HLS segments in the last minute. |
+| **Fair** | It falls behind now and then: the server skipped ahead once in the last minute, it reads 6 seconds or more further behind live than where it began, takes less than 93 % of the data the channel sends, or asked for 2 or more HLS segments late in the last minute. |
+| **Poor** | It does not keep up: the server skipped ahead at least twice in the last minute, it reads 15 seconds or more further behind live than where it began, it takes less than 80 % of the data the channel sends, or it left out 3 or more HLS segments in the last minute. |
 
 The reason stands below the verdict in words, for example "Reads 8 s behind
 live". "–" means not judged: the first half minute of a connection, a paused
-player and the first seconds after it goes on, a channel with **Direct stream**, a movie or a recording. To see one line only, click its username, or
-open **Live Connections** from the line.
+player and the first seconds after it goes on, a channel with **Direct stream**,
+a movie or a recording. To see one line only, click its username, or open **Live
+Connections** from the line.
+
+"Where it began" takes the channel's **Start buffer** into account: a viewer that
+gets its first 5 seconds at once stays 5 seconds behind live, and nothing is
+wrong with that. After a pause it counts from where the player went on.
 
 The verdict comes from what the stream server sees of the connection; it does
 not measure the viewer's device. The card **Connection quality** above the

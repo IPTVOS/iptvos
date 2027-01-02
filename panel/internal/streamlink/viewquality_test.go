@@ -26,6 +26,7 @@ func qualityOf(t *testing.T, steps []qualStep) ViewQuality {
 	s := uplink.ReportSession{Session: "a", Line: 5, Channel: 7, Started: at.Add(-time.Minute)}
 	// the source sends a third more than the output carries (null packets, more audio tracks)
 	states := []uplink.ChannelState{{ID: "c7", State: uplink.ChannelRunning, InBps: 4_000_000 * 4 / 3}}
+	s.StartMS = steps[0].startMS
 	e.qualityReport(1, uplink.Report{Protocol: uplink.ProtocolVersion, At: at, Sessions: []uplink.ReportSession{s}, ChannelStates: states}, at)
 	for _, st := range steps {
 		at = at.Add(5 * time.Second)
@@ -78,6 +79,8 @@ func TestViewQuality(t *testing.T) {
 		{"5 s with a keyframe every 4 s neither", steps(12, qualStep{bytes: full, lagMS: 9_200, startMS: 8_900}), QualityGood, ""},
 		{"behind more than it began with", steps(12, qualStep{bytes: full, lagMS: 15_000, startMS: 8_000}), QualityFair, QReasonBehind},
 		{"far behind where it began", steps(12, qualStep{bytes: full, lagMS: 24_000, startMS: 8_000}), QualityPoor, QReasonBehind},
+		{"took the start into its own buffer, then fell behind", append(steps(3, qualStep{bytes: full, lagMS: 200, startMS: 8_000}), steps(9, qualStep{bytes: full, lagMS: 7_500, startMS: 8_000})...), QualityFair, QReasonBehind},
+		{"goes on 20 s later after a pause", append(append(steps(6, play), steps(4, qualStep{lagMS: 20_000})...), steps(6, qualStep{bytes: full, lagMS: 20_000})...), QualityGood, ""},
 		{"takes three quarters", steps(8, qualStep{bytes: full * 3 / 4}), QualityPoor, QReasonRate},
 		{"takes nine tenths", steps(8, qualStep{bytes: full * 9 / 10}), QualityFair, QReasonRate},
 		{"a copy of the channel with fewer bytes", steps(8, qualStep{bytes: full / 4, need: full / 4}), QualityGood, ""},
