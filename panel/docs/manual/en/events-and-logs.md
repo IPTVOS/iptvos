@@ -44,8 +44,9 @@ In short:
 thresholds**.
 
 **Now** shows only what is open, with the count next to the tab. **All events**
-shows everything in the chosen time, the newest first. Four tiles above the
-table count the rows: **Problems now** (or **Events**), **Critical**, **Warning**
+shows everything that was there in the chosen time: what is still open stands
+first, however long ago it began, then the rest, the newest first. Four tiles
+above the table count the rows: **Problems now** (or **Events**), **Critical**, **Warning**
 and **Info**.
 
 | Column | Content |
@@ -76,7 +77,7 @@ The kinds:
 
 Above the table you filter by **Kind**, **Severity**, server and provider, and,
 under **All events**, by time (**Last hour**, **Last 24 hours**, **Last 7 days**,
-**Last 14 days**). The search finds channel, server, provider and the text of
+**Last 14 days**; what is open is in every one of them). The search finds channel, server, provider and the text of
 the cause. Filters are part of the page's address. The table shows the newest
 200 rows; narrow the time or the filters to see older ones.
 
@@ -112,7 +113,7 @@ Notifications**. A threshold you switch on adds its own alert.
 | Threshold | Sends when | Default |
 |---|---|---|
 | **Channel down** | a started channel plays on no server for this long | 5 minutes |
-| **Many channels of one provider down** | this many channels of one provider are down at once. You get one message for the provider, not one per channel. | 10 channels, for 2 minutes |
+| **Many channels of one provider down** | this many channels of one provider are down at once. You get one message for the provider, not one per channel. It lasts until fewer than half of this number are down. | 10 channels, for 2 minutes |
 | **Provider connections nearly used up** | a provider with a connection limit uses this share of it | 90 percent, for 5 minutes |
 | **Processor load** | a server's processor is this busy | 90 percent, for 10 minutes |
 | **Memory** | a server's memory is this full | 90 percent, for 10 minutes |
@@ -131,15 +132,39 @@ The card **Sending** applies to the thresholds of this page only:
 
 | Setting | Effect |
 |---|---|
-| **Quiet hours** | Between **From** and **Until** no alert of these thresholds is sent. What is still wrong when they end is sent then. The times are in the panel's time zone. |
+| **Quiet hours** | Between **From** and **Until** no alert of these thresholds is sent. What is still wrong when they end is sent then, and so is the message that an earlier alert is over. The times are in the panel's time zone. |
 | **Hold critical alerts too** | Off: **Channel down** and **Many channels of one provider down** are sent at any time. |
-| **Message when it is over** | One message when the problem of an alert has ended. |
+| **Message when it is over** | One message when the problem of an alert has ended (see below). |
 | **Not again within (minutes)** | The same alert is not sent again within this time, also when the problem ended and came back. Default 60. |
 
 Every alert of a threshold is also an incident under **Monitor › Incidents**
 (chapter [Incidents & restream](./incidents-and-restream.md)); it closes by
 itself when the problem is over. When you switch a threshold off, its open
-incidents close without a message.
+incidents close without a message. A critical incident that nobody acknowledges
+is sent again every hour: to the channels of **Sent to**, and not in the
+**Quiet hours** when **Hold critical alerts too** is on.
+
+### When an alert is over
+
+A problem is over when it has stayed away for as long as it had to last before
+the alert, at most five minutes. A short dip ends nothing. A renewed
+certificate is over at once.
+
+The message says what the panel knows:
+
+- A channel "plays again" when a server shows it playing. When its server
+  stopped it because nobody watches it any more, the message says that it is no
+  longer started.
+- The message for a provider says how many of its channels are still down. Until
+  then its channels send nothing of their own.
+- While a stream server does not report, nobody knows how its channels do:
+  their alerts stay open until it reports again or you remove it. The alerts of
+  channels on other servers go on as usual.
+- When what an alert was about is gone (a channel, a server, a provider's
+  limit), the incident closes without a message.
+
+A restart of the panel changes none of this: open alerts stay open, are not sent
+again, and end as described.
 
 **Save** applies the changes within half a minute.
 
@@ -148,8 +173,8 @@ incidents close without a message.
 You switch on **Channel down** (5 minutes) and **Many channels of one provider
 down** (10 channels). When "Muster 1" fails, you get one message after two
 minutes: "Provider Muster 1: 40 channels are down at once." The 40 channels
-send no message of their own. When they play again: "Provider Muster 1: its
-channels play again."
+send no message of their own. When they play again: "Provider Muster 1: the
+outage is over. Channels still down: 0."
 
 ---
 
@@ -167,10 +192,10 @@ agent restarts: for older lines you still need the server's own log. A server
 that is "not connected" or "needs an update" has no lines here.
 
 Before a line is kept, the panel and the agents remove from it: passwords,
-tokens and keys, the access data in a source's address (the host stays), the
-user name and password in a player's address, everything after a `?`, e-mail
-addresses and the addresses of set-top boxes. `[removed]` stands in their
-place. Names of lines and accounts and network addresses are shown only to the
+tokens and keys, the access data in a source's address (the host stays), what
+stands in a player's or a portal's address (user name, password, token),
+everything after a `?`, e-mail addresses and the addresses of set-top boxes.
+`[removed]` stands in their place. A very long line is cut and ends with "…". Names of lines and accounts and network addresses are shown only to the
 roles in section 7.
 
 ---
@@ -195,14 +220,19 @@ channels and providers exist.
 
 **What is not in it:** passwords, tokens, keys and certificates; customers'
 names and e-mail addresses, and the names of the panel's accounts; lines' user
-names and passwords and providers' access data; network addresses of viewers
-and servers; settings that hold a name, an address, a path or a text (they read
+names and passwords and the access data of providers and sources; network
+addresses and host names, the panel's own, the viewers' and the sources' (only
+the names of public services stay; `README.txt` in the bundle lists them);
+settings that hold a name, an address, a path or a text (they read
 `[not included]`).
 
 Where a name, access data or an address stood, a placeholder stands, such as
-`line-3fa2b1c9` or `ip-5c01d2aa`: the same one for the same value, so support
+`line-3fa2b1c9`, `ip-5c01d2aa` or `host-77b0c3e1`: the same one for the same value, so support
 can follow one line through the file without knowing who it is. The
-placeholders of another panel are different.
+placeholders of another panel are different. Names and passwords that are common
+words or short numbers, such as `admin` or `8080`, are replaced only where they
+stand as access data. What somebody typed into a free text the panel cannot
+know: read the files before you hand them on.
 
 The panel sends the bundle nowhere: you download it and decide who gets it.
 Making and downloading a bundle are recorded in the **Audit Log**.
@@ -216,12 +246,12 @@ Making and downloading a bundle are recorded in the **Audit Log**.
 | Verdict | Meaning |
 |---|---|
 | **Good** | The connection keeps up with the channel. |
-| **Fair** | It falls behind now and then: it reads 6 seconds or more behind live, takes less than 93 % of the data the channel needs, or asked for 2 or more HLS segments late in the last minute. |
-| **Poor** | It does not keep up: the server skipped ahead at least twice in the last minute, it reads 15 seconds or more behind live, it takes less than 80 % of the data the channel needs, or it left out 3 or more HLS segments in the last minute. |
+| **Fair** | It falls behind now and then: the server skipped ahead once in the last minute, it reads 6 seconds or more further behind live than it began, takes less than 93 % of the data the channel sends, or asked for 2 or more HLS segments late in the last minute. |
+| **Poor** | It does not keep up: the server skipped ahead at least twice in the last minute, it reads 15 seconds or more further behind live than it began, it takes less than 80 % of the data the channel sends, or it left out 3 or more HLS segments in the last minute. |
 
 The reason stands below the verdict in words, for example "Reads 8 s behind
 live". "–" means not judged: the first half minute of a connection, a paused
-player, a movie or a recording. To see one line only, click its username, or
+player and the first seconds after it goes on, a channel with **Direct stream**, a movie or a recording. To see one line only, click its username, or
 open **Live Connections** from the line.
 
 The verdict comes from what the stream server sees of the connection; it does

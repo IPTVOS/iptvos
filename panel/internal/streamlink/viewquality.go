@@ -153,7 +153,9 @@ func (e *Engine) qualityReport(id uint32, rep uplink.Report, now time.Time) {
 		// paused: no connection, an MPEG-TS player that took nothing at all, an HLS
 		// player that asked for nothing. What it left out meanwhile says nothing of
 		// its line: it is judged anew from the report after it went on
-		still := s.Idle || s.Archive || isTitle(s.Channel) || (need > 0 && sent == 0) || s.QuietMS > qualQuiet.Milliseconds()
+		sq.hls = s.QuietMS > 0 || s.Late > 0 || s.Missed > 0 || sq.hls
+		still := s.Idle || s.Archive || isTitle(s.Channel) || (need > 0 && sent == 0) || s.QuietMS > qualQuiet.Milliseconds() ||
+			(s.NeedBytes == 0 && !sq.hls) // an older agent, a Direct Stream: nothing to judge by
 		if still || sq.still {
 			sq.n = 0
 		} else {
@@ -163,7 +165,6 @@ func (e *Engine) qualityReport(id uint32, rep uplink.Report, now time.Time) {
 			sq.n++
 		}
 		sq.still, sq.startDs = still, deci(s.StartMS)
-		sq.hls = s.QuietMS > 0 || s.Late > 0 || s.Missed > 0 || sq.hls
 		sq.bytes, sq.need, sq.skips, sq.late, sq.missed, sq.at, sq.seen = s.Bytes, s.NeedBytes, s.Skips, s.Late, s.Missed, rep.At, now
 	}
 	// sessions that ended: forgotten once the reports left them out for a while

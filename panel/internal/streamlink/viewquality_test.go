@@ -36,6 +36,7 @@ func qualityOf(t *testing.T, steps []qualStep) ViewQuality {
 		s.LagMS, s.StartMS, s.Idle, s.Archive = st.lagMS, st.startMS, st.idle, st.archive
 		if st.hls {
 			s.QuietMS = max(st.quietMS, 1500)
+		} else if st.need < 0 { // not reported
 		} else if st.need > 0 {
 			s.NeedBytes += st.need
 		} else if !st.idle {
@@ -89,6 +90,7 @@ func TestViewQuality(t *testing.T) {
 		{"HLS: paused for a short while", append(steps(6, hls), qualStep{hls: true, quietMS: 14_000}), "", ""},
 		{"HLS: goes on after a pause", append(append(steps(6, hls), qualStep{hls: true, idle: true}), append([]qualStep{{bytes: full, hls: true, miss: 10}}, steps(3, hls)...)...), QualityGood, ""},
 		{"HLS: and leaves segments out again", append(append(steps(6, hls), qualStep{hls: true, idle: true}), steps(5, qualStep{bytes: full, hls: true, miss: 1})...), QualityPoor, QReasonSegments},
+		{"nothing to compare with (an older agent, a Direct Stream)", steps(8, qualStep{bytes: full, need: -1}), "", ""},
 		{"a recording", steps(8, qualStep{bytes: full / 10, archive: true}), "", ""},
 	}
 	for _, c := range cases {

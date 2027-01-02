@@ -46,7 +46,8 @@ Kurz gesagt:
 **Alarmschwellen**.
 
 **Jetzt** zeigt nur, was offen ist, mit der Anzahl neben dem Reiter. **Alle
-Ereignisse** zeigt alles im gewählten Zeitraum, das neueste zuerst. Vier
+Ereignisse** zeigt alles, was es im gewählten Zeitraum gab: Was noch offen ist,
+steht zuerst, egal wann es begann, danach der Rest, das neueste zuerst. Vier
 Kacheln über der Tabelle zählen die Zeilen: **Probleme jetzt** (oder
 **Ereignisse**), **Kritisch**, **Warnung** und **Info**.
 
@@ -78,7 +79,8 @@ Die Arten:
 
 Über der Tabelle filterst du nach **Art**, **Schwere**, Server und Provider und,
 unter **Alle Ereignisse**, nach Zeitraum (**Letzte Stunde**, **Letzte 24
-Stunden**, **Letzte 7 Tage**, **Letzte 14 Tage**). Die Suche findet Kanal,
+Stunden**, **Letzte 7 Tage**, **Letzte 14 Tage**; was offen ist, steht in
+jedem davon). Die Suche findet Kanal,
 Server, Provider und den Text der Ursache. Filter sind Teil der Seitenadresse.
 Die Tabelle zeigt die neuesten 200 Zeilen; grenze den Zeitraum oder die Filter
 ein, um ältere zu sehen.
@@ -118,7 +120,7 @@ ihre eigene Meldung hinzu.
 | Schwelle | Sendet, wenn | Vorgabe |
 |---|---|---|
 | **Kanal ausgefallen** | ein gestarteter Kanal so lange auf keinem Server läuft | 5 Minuten |
-| **Viele Kanäle eines Providers ausgefallen** | so viele Kanäle eines Providers gleichzeitig ausgefallen sind. Du bekommst eine Meldung für den Provider, nicht eine pro Kanal. | 10 Kanäle, für 2 Minuten |
+| **Viele Kanäle eines Providers ausgefallen** | so viele Kanäle eines Providers gleichzeitig ausgefallen sind. Du bekommst eine Meldung für den Provider, nicht eine pro Kanal. Sie dauert an, bis weniger als die Hälfte dieser Zahl ausgefallen ist. | 10 Kanäle, für 2 Minuten |
 | **Provider-Verbindungen fast aufgebraucht** | ein Provider mit Verbindungslimit diesen Anteil davon belegt | 90 Prozent, für 5 Minuten |
 | **Prozessorlast** | der Prozessor eines Servers so stark ausgelastet ist | 90 Prozent, für 10 Minuten |
 | **Arbeitsspeicher** | der Arbeitsspeicher eines Servers so voll ist | 90 Prozent, für 10 Minuten |
@@ -137,15 +139,40 @@ Die Karte **Versand** gilt nur für die Schwellen dieser Seite:
 
 | Einstellung | Wirkung |
 |---|---|
-| **Ruhezeiten** | Zwischen **Von** und **Bis** wird keine Meldung dieser Schwellen gesendet. Was danach noch gestört ist, wird dann gesendet. Die Zeiten gelten in der Zeitzone des Panels. |
+| **Ruhezeiten** | Zwischen **Von** und **Bis** wird keine Meldung dieser Schwellen gesendet. Was danach noch gestört ist, wird dann gesendet, ebenso die Meldung, dass etwas vorbei ist, das vorher gemeldet wurde. Die Zeiten gelten in der Zeitzone des Panels. |
 | **Auch kritische Meldungen zurückhalten** | Aus: **Kanal ausgefallen** und **Viele Kanäle eines Providers ausgefallen** werden jederzeit gesendet. |
-| **Meldung, wenn es vorbei ist** | Eine Meldung, wenn das Problem einer Meldung beendet ist. |
+| **Meldung, wenn es vorbei ist** | Eine Meldung, wenn das Problem einer Meldung beendet ist (siehe unten). |
 | **Nicht erneut innerhalb von (Minuten)** | Dieselbe Meldung wird innerhalb dieser Zeit nicht erneut gesendet, auch wenn das Problem vorbei war und wiederkam. Vorgabe 60. |
 
 Jede Meldung einer Schwelle ist auch ein Vorfall unter **Überwachung ›
 Vorfälle** (Kapitel [Vorfälle & Restream](./vorfaelle-und-restream.md)); er
 schließt sich von selbst, wenn das Problem vorbei ist. Schaltest du eine
-Schwelle aus, schließen sich ihre offenen Vorfälle ohne Meldung.
+Schwelle aus, schließen sich ihre offenen Vorfälle ohne Meldung. Ein kritischer
+Vorfall, den niemand bestätigt, wird jede Stunde erneut gesendet: an die Kanäle
+aus **Geht an**, und nicht in den **Ruhezeiten**, wenn **Auch kritische
+Meldungen zurückhalten** an ist.
+
+### Wann eine Meldung vorbei ist
+
+Ein Problem ist vorbei, wenn es so lange weg ist, wie es vor der Meldung dauern
+musste, höchstens fünf Minuten. Eine kurze Besserung beendet nichts. Ein
+erneuertes Zertifikat ist sofort vorbei.
+
+Die Meldung sagt, was das Panel weiß:
+
+- Ein Kanal „läuft wieder“, wenn ein Server ihn laufend zeigt. Hat sein Server
+  ihn beendet, weil ihn niemand mehr schaut, sagt die Meldung, dass er nicht
+  mehr gestartet wird.
+- Die Meldung zu einem Provider sagt, wie viele seiner Kanäle noch ausgefallen
+  sind. Bis dahin senden seine Kanäle nichts Eigenes.
+- Solange ein Stream-Server nichts meldet, weiß niemand, wie es seinen Kanälen
+  geht: Ihre Meldungen bleiben offen, bis er wieder meldet oder du ihn
+  entfernst. Die Meldungen zu Kanälen auf anderen Servern laufen normal weiter.
+- Gibt es das nicht mehr, worum es ging (einen Kanal, einen Server, das Limit
+  eines Providers), schließt sich der Vorfall ohne Meldung.
+
+Ein Neustart des Panels ändert daran nichts: Offene Meldungen bleiben offen,
+werden nicht erneut gesendet und enden wie beschrieben.
 
 **Speichern** wendet die Änderungen innerhalb einer halben Minute an.
 
@@ -155,7 +182,7 @@ Du schaltest **Kanal ausgefallen** (5 Minuten) und **Viele Kanäle eines
 Providers ausgefallen** (10 Kanäle) ein. Fällt „Muster 1“ aus, bekommst du nach
 zwei Minuten eine Meldung: „Provider Muster 1: 40 Kanäle sind gleichzeitig
 ausgefallen.“ Die 40 Kanäle senden keine eigene Meldung. Laufen sie wieder:
-„Provider Muster 1: Die Kanäle laufen wieder.“
+„Provider Muster 1: Der Ausfall ist vorbei. Noch ausgefallene Kanäle: 0.“
 
 ---
 
@@ -175,9 +202,10 @@ Update braucht“, hat hier keine Zeilen.
 
 Bevor eine Zeile aufbewahrt wird, entfernen das Panel und die Agenten daraus:
 Passwörter, Tokens und Schlüssel, die Zugangsdaten in der Adresse einer Quelle
-(der Host bleibt), Benutzername und Passwort in der Adresse eines Players,
-alles nach einem `?`, E-Mail-Adressen und die Adressen von Set-Top-Boxen. An
-ihrer Stelle steht `[removed]`. Namen von Lines und Konten und Netzwerkadressen
+(der Host bleibt), was in der Adresse eines Players oder Portals steht
+(Benutzername, Passwort, Token), alles nach einem `?`, E-Mail-Adressen und die
+Adressen von Set-Top-Boxen. An ihrer Stelle steht `[removed]`. Eine sehr lange
+Zeile wird gekürzt und endet mit „…“. Namen von Lines und Konten und Netzwerkadressen
 sehen nur die Rollen aus Abschnitt 7.
 
 ---
@@ -202,15 +230,20 @@ Lines, Kanäle und Provider es gibt.
 
 **Was nicht darin ist:** Passwörter, Tokens, Schlüssel und Zertifikate; Namen
 und E-Mail-Adressen von Kunden sowie die Namen der Konten des Panels;
-Benutzernamen und Passwörter von Lines und Zugangsdaten von Providern;
-Netzwerkadressen von Zuschauern und Servern; Einstellungen, die einen Namen,
-eine Adresse, einen Pfad oder einen Text enthalten (dort steht
-`[not included]`).
+Benutzernamen und Passwörter von Lines und Zugangsdaten von Providern und
+Quellen; Netzwerkadressen und Hostnamen, die des Panels, der Zuschauer und der
+Quellen (nur die Namen öffentlicher Dienste bleiben; `README.txt` im Paket nennt
+sie); Einstellungen, die einen Namen, eine Adresse, einen Pfad oder einen Text
+enthalten (dort steht `[not included]`).
 
 Wo ein Name, Zugangsdaten oder eine Adresse standen, steht ein Platzhalter, etwa
-`line-3fa2b1c9` oder `ip-5c01d2aa`: derselbe für denselben Wert, sodass der
+`line-3fa2b1c9`, `ip-5c01d2aa` oder `host-77b0c3e1`: derselbe für denselben Wert, sodass der
 Support eine Line durch die Datei verfolgen kann, ohne zu wissen, wer es ist.
-Die Platzhalter eines anderen Panels sind andere.
+Die Platzhalter eines anderen Panels sind andere. Namen und Passwörter, die
+gewöhnliche Wörter oder kurze Zahlen sind, etwa `admin` oder `8080`, werden nur
+ersetzt, wo sie als Zugangsdaten stehen. Was jemand in einen freien Text
+getippt hat, kann das Panel nicht wissen: Lies die Dateien, bevor du sie
+weitergibst.
 
 Das Panel sendet das Paket nirgendwohin: Du lädst es herunter und entscheidest,
 wer es bekommt. Erstellen und Herunterladen eines Pakets stehen im
@@ -226,12 +259,13 @@ wer es bekommt. Erstellen und Herunterladen eines Pakets stehen im
 | Bewertung | Bedeutung |
 |---|---|
 | **Gut** | Die Verbindung hält mit dem Kanal mit. |
-| **Mäßig** | Sie fällt hin und wieder zurück: Sie liest 6 Sekunden oder mehr hinter live, nimmt weniger als 93 % der Daten ab, die der Kanal braucht, oder hat in der letzten Minute 2 oder mehr HLS-Segmente zu spät angefragt. |
-| **Schlecht** | Sie hält nicht mit: Der Server ist in der letzten Minute mindestens zweimal nach vorn gesprungen, sie liest 15 Sekunden oder mehr hinter live, sie nimmt weniger als 80 % der Daten ab, die der Kanal braucht, oder sie hat in der letzten Minute 3 oder mehr HLS-Segmente ausgelassen. |
+| **Mäßig** | Sie fällt hin und wieder zurück: Der Server ist in der letzten Minute einmal nach vorn gesprungen, sie liest 6 Sekunden oder mehr weiter hinter live als zu Beginn, nimmt weniger als 93 % der Daten ab, die der Kanal sendet, oder hat in der letzten Minute 2 oder mehr HLS-Segmente zu spät angefragt. |
+| **Schlecht** | Sie hält nicht mit: Der Server ist in der letzten Minute mindestens zweimal nach vorn gesprungen, sie liest 15 Sekunden oder mehr weiter hinter live als zu Beginn, sie nimmt weniger als 80 % der Daten ab, die der Kanal sendet, oder sie hat in der letzten Minute 3 oder mehr HLS-Segmente ausgelassen. |
 
 Der Grund steht in Worten unter der Bewertung, zum Beispiel „Liest 8 s hinter
 live“. „–“ heißt nicht bewertet: die erste halbe Minute einer Verbindung, ein
-pausierter Player, ein Film oder eine Aufnahme. Um nur eine Line zu sehen,
+pausierter Player und die ersten Sekunden, nachdem er weiterläuft, ein Kanal mit
+**Direkter Stream**, ein Film oder eine Aufnahme. Um nur eine Line zu sehen,
 klicke auf ihren Benutzernamen oder öffne **Live-Verbindungen** von der Line
 aus.
 

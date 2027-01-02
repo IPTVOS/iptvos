@@ -133,7 +133,9 @@ func TestNoAccessDataInLogsAndBundle(t *testing.T) {
 		for _, f := range pathForms(p) {
 			note(func(l *slog.Logger) { l.Info(f) })
 			note(func(l *slog.Logger) { l.Warn("request failed", "detail", f) })
-			note(func(l *slog.Logger) { l.Error("request failed", "err", fmt.Errorf("second try: %w", &url.Error{Op: "Get", URL: f, Err: errors.New("EOF")})) })
+			note(func(l *slog.Logger) {
+				l.Error("request failed", "err", fmt.Errorf("second try: %w", &url.Error{Op: "Get", URL: f, Err: errors.New("EOF")}))
+			})
 		}
 	}
 	rules := len(lines)
