@@ -388,7 +388,7 @@ func TestIdempotencyKey(t *testing.T) {
 		t.Fatalf("bad key: %d %v", code, body)
 	}
 	body := `{"username":"idem-g"}`
-	if _, claimed, err := e.st.ClaimIdempotency(e.ctx, r.ID, "whmcs:44:create:1", requestHash(httptest.NewRequest("POST", "/api/v1/lines", nil), []byte(body))); err != nil || !claimed {
+	if _, claimed, err := e.st.ClaimIdempotency(e.ctx, r.ID, 0, "whmcs:44:create:1", requestHash(httptest.NewRequest("POST", "/api/v1/lines", nil), []byte(body))); err != nil || !claimed {
 		t.Fatal(claimed, err)
 	}
 	if code, body, h := create("whmcs:44:create:1", body); code != 409 || errCode(body) != httpx.CodeIdempotencyInProgress || h.Get("Retry-After") == "" {
