@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,7 +24,9 @@ import (
 )
 
 // TestVODPaceMeasure prints what pacing costs and saves on this machine
-// (IPTV_VODPACE_MEASURE=1; raise the open files limit first, ulimit -n 8192):
+// (IPTV_VODPACE_MEASURE=1; raise the open files limit first, ulimit -n 8192;
+// a thousand viewers in one process need a machine with a longer listen
+// queue than a Mac's 128, or their connections are refused):
 // the throughput and the CPU time of 1, 200 and 1,000 viewers that read a
 // film as fast as they can, with and without a pace, and how long a start
 // and a seek take. The viewers run in this process, so the CPU time is the
@@ -70,7 +73,7 @@ func TestVODPaceMeasure(t *testing.T) {
 	}, nil, true)
 	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true, DialContext: (&net.Dialer{}).DialContext},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	tryOpen := func(line, num uint64) (string, error) {
+	tryOpen := func(client *http.Client, line, num uint64) (string, error) {
 		resp, err := client.Get(srv.URL + fmt.Sprintf("/vod/%d.mp4?t=", num) + m.token(21, line, uplink.VODChannel(num), "127.0.0.1"))
 		if err != nil {
 			return "", err
@@ -82,7 +85,7 @@ func TestVODPaceMeasure(t *testing.T) {
 		return srv.URL + fmt.Sprintf("/vod/%d.mp4?s=", num) + strings.SplitN(resp.Header.Get("Location"), "?s=", 2)[1], nil
 	}
 	open := func(line, num uint64) string {
-		u, err := tryOpen(line, num)
+		u, err := tryOpen(client, line, num)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -114,8 +117,13 @@ func TestVODPaceMeasure(t *testing.T) {
 	line := uint64(0)
 	t.Logf("%-8s %-8s %12s %14s %12s %14s", "viewers", "pace", "MiB/s", "MiB/s/viewer", "CPU cores", "CPU-s per GiB")
 	counts := []int{1, 200, 1000}
-	if os.Getenv("IPTV_VODPACE_MEASURE") == "1000" {
-		counts = []int{1000}
+	if v := os.Getenv("IPTV_VODPACE_MEASURE"); v != "1" { // "200,1000": these only; "0": none, the start and the skips only
+		counts = nil
+		for _, f := range strings.Split(v, ",") {
+			if n, err := strconv.Atoi(f); err == nil && n > 0 {
+				counts = append(counts, n)
+			}
+		}
 	}
 	for _, conns := range counts {
 		for _, paceN := range []int{0, 5} {
@@ -129,11 +137,13 @@ func TestVODPaceMeasure(t *testing.T) {
 				line++
 				mine := line
 				wg.Add(1)
-				time.Sleep(2 * time.Millisecond) // not a thousand connects at the same instant
+				// not a thousand connects at the same instant: this machine's listen queue holds 128
+				time.Sleep(10 * time.Millisecond)
 				go func() {
 					defer wg.Done()
 					// a connection of its own, kept for the next request
-					own := &http.Client{Transport: &http.Transport{MaxConnsPerHost: 1}}
+					own := &http.Client{Transport: &http.Transport{MaxConnsPerHost: 1},
+						CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 					defer own.CloseIdleConnections()
 					buf := make([]byte, 256<<10)
 					var read int64
@@ -149,14 +159,14 @@ func TestVODPaceMeasure(t *testing.T) {
 						select {
 						case <-stop:
 							return false
-						case <-time.After(200 * time.Millisecond):
+						case <-time.After(time.Second + time.Duration(mine%1000)*time.Millisecond):
 							return true
 						}
 					}
 					for {
 						if u == "" {
 							var err error
-							if u, err = tryOpen(mine, 5); err != nil {
+							if u, err = tryOpen(own, mine, 5); err != nil {
 								if !again(err) {
 									return
 								}
