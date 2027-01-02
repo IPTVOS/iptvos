@@ -24,7 +24,7 @@ var letters = map[string]map[string]int{
 	"BE": {"AL": 0, "KT": 0, "KNT": 16},
 	"BR": {"L": 0},
 	"PT": {"M/3": 3, "M/6": 6, "M/12": 12, "M/14": 14, "M/16": 16, "M/18": 18},
-	"TR": {"GENEL İZLEYİCİ": 0, "GENEL IZLEYICI": 0, "G": 0},
+	"TR": {"GENEL İZLEYİCİ": 0, "GENEL İZLEYICI": 0, "GENEL IZLEYICI": 0, "G": 0},
 	"SE": {"BTL": 0},
 	"DK": {"A": 0},
 	"NO": {"A": 0},

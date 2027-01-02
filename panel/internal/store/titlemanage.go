@@ -375,7 +375,7 @@ func (s *Store) TitleLanguages(ctx context.Context, itemID int64, key func(strin
 
 // splitOwn: the fields typed by hand that a title of another language keeps as
 // the operator's own (SplitTitle); title and plot are texts of one language.
-var splitOwn = []string{"year", "release_date", "genres", "actors", "director", "runtime", "rating", "country", "trailer", "poster", "backdrop"}
+var splitOwn = []string{"year", "release_date", "genres", "actors", "director", "runtime", "rating", "country", "age", "trailer", "poster", "backdrop"}
 
 // SplitTitle gives every language of a title but the kept one a title of its
 // own, with its sources and episodes; TMDB is asked in that language. An
@@ -428,13 +428,13 @@ func (s *Store) SplitTitle(ctx context.Context, itemID int64, key func(string) s
 		// the operator's in the new title, with what was found for it; a typed title or plot is in
 		// the kept language and is the new title's only until its own is fetched.
 		if err := tx.QueryRow(ctx, `INSERT INTO vod_items (library_id, kind, folder, title, original_title, year, tmdb_id, imdb_id, tvdb_id, overview, poster, backdrop,
-				genres, genre_ids, rating, runtime, release_date, language, added_at, content_at, work_id, work_hand, actors, director, country, trailer, own_fields, found)
+				genres, genre_ids, rating, runtime, release_date, language, added_at, content_at, work_id, work_hand, age, age_text, actors, director, country, trailer, own_fields, found)
 			SELECT library_id, kind, $2, title, original_title, year, tmdb_id, imdb_id, tvdb_id, '', poster, backdrop, genres, genre_ids, rating, runtime, release_date,
-				$3, added_at, content_at, work_id, work_hand,
+				$3, added_at, content_at, work_id, work_hand, age, age_text, -- (the age lock holds it from the start)
 				CASE WHEN 'actors' = ANY(own_fields) THEN actors ELSE '' END, CASE WHEN 'director' = ANY(own_fields) THEN director ELSE '' END,
 				CASE WHEN 'country' = ANY(own_fields) THEN country ELSE '' END, CASE WHEN 'trailer' = ANY(own_fields) THEN trailer ELSE '' END,
 				ARRAY(SELECT f FROM unnest(own_fields) f WHERE f = ANY($4)),
-				COALESCE((SELECT jsonb_object_agg(x.key, x.value) FROM jsonb_each(found) x WHERE x.key = ANY($4) OR x.key = 'genre_ids'), '{}')
+				COALESCE((SELECT jsonb_object_agg(x.key, x.value) FROM jsonb_each(found) x WHERE x.key = ANY($4) OR x.key IN ('genre_ids', 'age_text')), '{}')
 			FROM vod_items WHERE id = $1
 			ON CONFLICT (library_id, folder) DO UPDATE SET content_at = GREATEST(vod_items.content_at, EXCLUDED.content_at) RETURNING id`,
 			itemID, base+" {"+short(l.Language)+"}", l.Language, splitOwn).Scan(&to); err != nil {
