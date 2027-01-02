@@ -4626,7 +4626,8 @@
                 "name",
                 "added_at",
                 "ends_at",
-                "refund"
+                "refund",
+                "fits_package_ids"
               ],
               "properties": {
                 "id": {
@@ -4650,6 +4651,13 @@
                 "refund": {
                   "type": "number",
                   "description": "Credits that come back if it is removed now."
+                },
+                "fits_package_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "The packages it is for; empty: every package. Renewed with another package the line loses it at once."
                 }
               }
             }

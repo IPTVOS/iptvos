@@ -441,7 +441,8 @@ charged by their days. Under **Renew the add-ons too** you untick an add-on you
 do not want to renew: it then ends on the day the line would have ended. If the
 credits are not enough for the line and its add-ons together, nothing is
 extended. Extending several lines at once renews all their add-ons. An add-on
-you left out once is listed unticked the next time and is renewed again only
+that is not for the package you extend with cannot be ticked: it ends at once.
+One you left out once is listed unticked the next time and is renewed again only
 when you tick it.
 
 **Other changes:**

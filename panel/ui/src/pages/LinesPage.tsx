@@ -511,7 +511,7 @@ function ExtendDrawer({ line, onClose }: { line: User; onClose: () => void }) {
       ) : (
         <Field label={t('admin.days')}>{(id) => <NumberInput id={id} min={1} max={3660} value={days} onChange={(v) => setDays(v)} />}</Field>
       )}
-      {hasAddons && <RenewAddons lineId={line.id} value={addonIds} onChange={setAddonIds} />}
+      {hasAddons && <RenewAddons lineId={line.id} packageId={mode === 'package' ? pkgId : line.package_id} value={addonIds} onChange={setAddonIds} />}
       <div className="space-y-2 rounded-md border border-border bg-surface-2 p-4 text-sm">
         <div className="flex justify-between gap-4"><span className="text-muted">{t('admin.current_expiry')}</span><span className="text-right">{waits ? fromFirstUse(waits, t) : dateTime(line.exp_date)}</span></div>
         <div className="flex justify-between gap-4"><span className="text-muted">{t('admin.new_expiry')}</span><span className="text-right font-medium">{waits ? fromFirstUse(waits + addDays, t) : dateTime(newExp.toISOString())}</span></div>

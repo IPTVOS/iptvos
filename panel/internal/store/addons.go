@@ -196,15 +196,17 @@ type LineAddon struct {
 	// without it and it runs out then.
 	EndsAt *time.Time `json:"ends_at"`
 	// Refund: what taking it off now gives back (its charges of the refund window).
-	Refund  credit.Amount `json:"refund"`
-	fits    []int32
-	enabled bool
+	Refund credit.Amount `json:"refund"`
+	// FitsPackageIDs: the packages it is for (empty: every one); a line that
+	// is renewed with another loses it at once.
+	FitsPackageIDs []int32 `json:"fits_package_ids"`
+	enabled        bool
 }
 
 // Fits reports whether the add-on can be on a line of package id: one that
 // cannot ends at once when the line moves to it.
 func (a *LineAddon) Fits(packageID int) bool {
-	return len(a.fits) == 0 || slices.Contains(a.fits, int32(packageID))
+	return len(a.FitsPackageIDs) == 0 || slices.Contains(a.FitsPackageIDs, int32(packageID))
 }
 
 // lineAddons reads the add-ons of a line that still run.
@@ -225,7 +227,7 @@ func lineAddons(ctx context.Context, q querier, lineID int64, refundMinutes int)
 	out := []LineAddon{}
 	for rows.Next() {
 		var a LineAddon
-		if err := rows.Scan(&a.ID, &a.Name, &a.AddedAt, &a.EndsAt, &a.fits, &a.enabled, &a.Refund); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.AddedAt, &a.EndsAt, &a.FitsPackageIDs, &a.enabled, &a.Refund); err != nil {
 			return nil, err
 		}
 		out = append(out, a)

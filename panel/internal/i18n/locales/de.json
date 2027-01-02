@@ -10418,6 +10418,7 @@
   "admin.addon_ends_on": "Endet am {date}",
   "admin.addon_ends_with_line": "Endet mit der Line",
   "admin.addon_ends_old": "Wird nicht verlängert: endet an dem Tag, an dem die Line geendet hätte.",
+  "admin.addon_ends_unfit": "Nicht für dieses Paket: endet sofort.",
   "admin.addons_title": "Zusatzpakete: {name}",
   "admin.addons_line_sub": "Zusätzliche Bouquets zum Paket. Ein Zusatzpaket endet am selben Tag wie die Line.",
   "admin.addon_add": "Hinzufügen",

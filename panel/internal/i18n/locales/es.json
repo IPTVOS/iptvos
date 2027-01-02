@@ -10418,6 +10418,7 @@
   "admin.addon_ends_on": "Termina el {date}",
   "admin.addon_ends_with_line": "Termina con la línea",
   "admin.addon_ends_old": "No se renueva: termina el día en que la línea habría terminado.",
+  "admin.addon_ends_unfit": "No es para este paquete: termina de inmediato.",
   "admin.addons_title": "Paquetes adicionales: {name}",
   "admin.addons_line_sub": "Bouquets adicionales además del paquete. Un paquete adicional termina el mismo día que la línea.",
   "admin.addon_add": "Añadir",

@@ -10418,6 +10418,7 @@
   "admin.addon_ends_on": "{date} tarihinde sona erer",
   "admin.addon_ends_with_line": "Hatla birlikte sona erer",
   "admin.addon_ends_old": "Uzatılmaz: hattın sona ereceği gün biter.",
+  "admin.addon_ends_unfit": "Bu paket için değil: hemen biter.",
   "admin.addons_title": "Ek paketler: {name}",
   "admin.addons_line_sub": "Paketin üzerine ek bouquet'ler. Ek paket hatla aynı gün sona erer.",
   "admin.addon_add": "Ekle",

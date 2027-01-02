@@ -219,9 +219,10 @@ export function LineAddonsModal({ line, onClose }: { line: User; onClose: () => 
 
 /**
  * The add-ons a renewal takes along: all ticked; one that is unticked ends with the day the line
- * would have ended. value undefined = those that run to the line's end (what the API does when addon_ids is left out).
+ * would have ended. packageId: the package the line is renewed with; an add-on that is not for it goes at once.
+ * value undefined = those that run to the line's end (what the API does when addon_ids is left out).
  */
-export function RenewAddons({ lineId, value, onChange }: { lineId: number; value: number[] | undefined; onChange: (ids: number[] | undefined) => void }) {
+export function RenewAddons({ lineId, packageId, value, onChange }: { lineId: number; packageId: number | null | undefined; value: number[] | undefined; onChange: (ids: number[] | undefined) => void }) {
   const { t, lang } = useI18n();
   const q = useLineAddons(lineId);
   const has = q.data?.has ?? [];
@@ -229,6 +230,7 @@ export function RenewAddons({ lineId, value, onChange }: { lineId: number; value
   const all = has.map((a) => a.id);
   // as the API does without addon_ids: one that was left out before stays out until it is ticked
   const ticked = value ?? has.filter((a) => !a.ends_at).map((a) => a.id);
+  const fits = (a: LineAddon) => a.fits_package_ids.length === 0 || packageId == null || a.fits_package_ids.includes(packageId);
   const set = (id: number, on: boolean) => onChange(all.filter((x) => (x === id ? on : ticked.includes(x))));
   return (
     <Field label={t('admin.addons_renew')} hint={t('admin.addons_renew_hint')}>
@@ -236,8 +238,8 @@ export function RenewAddons({ lineId, value, onChange }: { lineId: number; value
         <ul className="divide-y divide-border rounded-md border border-border">
           {has.map((a) => (
             <li key={a.id} className="px-3 py-2 text-sm">
-              <Checkbox checked={ticked.includes(a.id)} onChange={(v) => set(a.id, v)} label={a.name}
-                description={ticked.includes(a.id) ? undefined : a.ends_at ? endText(t, a, lang) : t('admin.addon_ends_old')} />
+              <Checkbox checked={fits(a) && ticked.includes(a.id)} disabled={!fits(a)} onChange={(v) => set(a.id, v)} label={a.name}
+                description={!fits(a) ? t('admin.addon_ends_unfit') : ticked.includes(a.id) ? undefined : a.ends_at ? endText(t, a, lang) : t('admin.addon_ends_old')} />
             </li>
           ))}
         </ul>

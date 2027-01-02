@@ -10418,6 +10418,7 @@
   "admin.addon_ends_on": "Prend fin le {date}",
   "admin.addon_ends_with_line": "Prend fin avec la ligne",
   "admin.addon_ends_old": "Non renouvelé : prend fin le jour où la ligne se serait terminée.",
+  "admin.addon_ends_unfit": "Pas prévu pour ce forfait : se termine immédiatement.",
   "admin.addons_title": "Packs additionnels : {name}",
   "admin.addons_line_sub": "Des bouquets en plus du forfait. Un pack additionnel prend fin le même jour que la ligne.",
   "admin.addon_add": "Ajouter",

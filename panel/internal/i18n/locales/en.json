@@ -10418,6 +10418,7 @@
   "admin.addon_ends_on": "Ends on {date}",
   "admin.addon_ends_with_line": "Ends with the line",
   "admin.addon_ends_old": "Not renewed: ends on the day the line would have ended.",
+  "admin.addon_ends_unfit": "Not for this package: ends at once.",
   "admin.addons_title": "Add-ons: {name}",
   "admin.addons_line_sub": "Extra bouquets on top of the package. An add-on ends on the same day as the line.",
   "admin.addon_add": "Add",

@@ -462,9 +462,10 @@ Zusatzpakets; andere Laufzeiten werden nach Tagen berechnet. Unter
 du nicht verlängern willst: Es endet dann an dem Tag, an dem die Line geendet
 hätte. Reichen die Credits nicht für die Line und ihre Zusatzpakete zusammen,
 wird nichts verlängert. Beim Verlängern mehrerer Lines auf einmal werden alle
-ihre Zusatzpakete mitverlängert. Ein Zusatzpaket, das du einmal ausgelassen
-hast, steht beim nächsten Mal ohne Haken da und wird erst wieder verlängert,
-wenn du es anhakst.
+ihre Zusatzpakete mitverlängert. Ein Zusatzpaket, das nicht für das Paket ist,
+mit dem du verlängerst, lässt sich nicht anhaken: Es endet sofort. Eines, das du
+einmal ausgelassen hast, steht beim nächsten Mal ohne Haken da und wird erst
+wieder verlängert, wenn du es anhakst.
 
 **Andere Änderungen:**
 

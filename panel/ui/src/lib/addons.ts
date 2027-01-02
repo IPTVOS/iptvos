@@ -11,8 +11,8 @@ export type AddonInput = {
   price_cents: number; prices: Record<string, number>; min_prices: Record<string, number>;
 };
 
-/** An add-on a line has: ends_at when it was left out of a renewal (else it runs to the line's end); refund: what comes back if it is removed now. */
-export interface LineAddon { id: number; name: string; added_at: string; ends_at: string | null; refund: number }
+/** An add-on a line has: ends_at when it was left out of a renewal (else it runs to the line's end); refund: what comes back if it is removed now; fits_package_ids: the packages it is for (empty: every one). */
+export interface LineAddon { id: number; name: string; added_at: string; ends_at: string | null; refund: number; fits_package_ids: number[] }
 
 /** An add-on a line can get: the caller's price a month, and for the days the line still runs. */
 export interface AddonOffer { id: number; name: string; bouquet_ids: number[]; monthly: number; days: number; credits: number }
