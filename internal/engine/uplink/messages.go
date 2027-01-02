@@ -368,6 +368,13 @@ type Channel struct {
 	TimeshiftDays int    `json:"timeshift_days,omitempty"` // retention, 1–365
 	MinuteDelay   int    `json:"minute_delay,omitempty"`   // live plays this many minutes behind (needs Record)
 	DelayFallback string `json:"delay_fallback,omitempty"` // "live" (default) or "stop"
+	// A planned recording on a channel without catch-up (protocol 28):
+	// RecordMinutes is how long the recording is kept, instead of
+	// TimeshiftDays (which Main still sets, to 1); RecordYields: the control
+	// `yield` pauses the recording, so a viewer's channel gets its provider
+	// connection.
+	RecordMinutes int  `json:"record_minutes,omitempty"`
+	RecordYields  bool `json:"record_yields,omitempty"`
 
 	// The channel settings of the 2.0 plan §8 (protocol 10, #102). Zero
 	// values do what an agent before them did; Main sends the panel's
@@ -406,6 +413,11 @@ type Channel struct {
 	// is left for a better one. Main sets it under the same conditions, for
 	// all of the channel's sources.
 	LeavePoor bool `json:"leave_poor,omitempty"`
+	// StartBuffer (protocol 28): a new viewer of the running channel begins
+	// at a keyframe this many seconds behind live and gets them at once; -1:
+	// automatic (the agent's value, by player). 0, and
+	// an older agent: the newest keyframe as before.
+	StartBuffer int `json:"start_buffer,omitempty"`
 }
 
 // PushTarget is a place a channel is sent to.
@@ -588,9 +600,38 @@ type VODFile struct {
 	// subtitles yet; its home node reports them (Report.VODMedia).
 	WantMedia bool        `json:"want_media,omitempty"`
 	Origins   []VODOrigin `json:"origins"` // home node first, then mirrors
+	// SubsRev (protocol 28) names the set of subtitles Main added to the file
+	// after its import ("": none); SubsURL is where its home node reads them
+	// (VODSubs, Main's link port with the link certificate).
+	SubsRev string `json:"subs_rev,omitempty"`
+	SubsURL string `json:"subs_url,omitempty"`
+	// SubsAsk: Main does not know that the home node has the set SubsRev
+	// names; it says which one it has (Report.VODSubs).
+	SubsAsk bool `json:"subs_ask,omitempty"`
 	// DurationMS (protocol 28): the file's length; with Size its bitrate,
 	// which it is paced by (Message.VODPace).
 	DurationMS int64 `json:"duration_ms,omitempty"`
+}
+
+// VODSubs are the subtitles Main added to a file (VODFile.SubsURL).
+type VODSubs struct {
+	Rev       string   `json:"rev"`
+	Subtitles []VODSub `json:"subtitles"`
+}
+
+// VODSub is one of them, as WebVTT. Key names its files on the servers.
+type VODSub struct {
+	Key      string `json:"key"`
+	Language string `json:"language,omitempty"` // ISO 639-2
+	Forced   bool   `json:"forced,omitempty"`
+	VTT      string `json:"vtt"`
+}
+
+// VODSubsState is the set of added subtitles a home node has taken for one
+// of its files ("": none), Report.VODSubs.
+type VODSubsState struct {
+	ID  string `json:"id"`
+	Rev string `json:"rev,omitempty"`
 }
 
 // VODOrigin is a node that holds a file, reached over the LBs' mutual TLS.
@@ -680,6 +721,9 @@ type VODRecord struct {
 	Num     uint64 `json:"num"`     // Channel.Num: finds the recording of a channel the server no longer carries
 	From    int64  `json:"from"`    // unix ms
 	To      int64  `json:"to"`
+	// Partial (a planned recording): what there is of the time is kept, also
+	// when its start or a part in between is missing.
+	Partial bool `json:"partial,omitempty"`
 }
 
 // VODStatus is a server's VOD part in its report: what it can do, its
@@ -999,6 +1043,7 @@ type Report struct {
 	VODAlarms       []VODAlarm      `json:"vod_alarms,omitempty"`
 	VODReady        []VODReady      `json:"vod_ready,omitempty"`
 	VODMedia        []VODMedia      `json:"vod_media,omitempty"` // protocol 26
+	VODSubs         []VODSubsState  `json:"vod_subs,omitempty"`  // protocol 28: added subtitles this home node has taken (VODFile.SubsAsk)
 	Relays          []RelayHop      `json:"relays,omitempty"`    // protocol 4: this LB's hops to its parents
 	VOD             *VODStatus      `json:"vod,omitempty"`       // nil: VOD is off on this server
 	Record          *RecordReport   `json:"record,omitempty"`    // protocol 5: the recording disk and recorders (nil: nothing recorded here)

@@ -65,7 +65,7 @@ func (h *Handler) lineGuide(w http.ResponseWriter, r *http.Request, u *store.Use
 	}
 	out := map[string][]guideProg{}
 	if len(epgIDs) > 0 {
-		progs, err := h.play.Programmes(r.Context(), epgIDs, from, to, 0)
+		progs, err := h.play.Programmes(h.viewer(r.Context(), u), epgIDs, from, to, 0)
 		if err != nil {
 			h.authError(w, r, err)
 			return

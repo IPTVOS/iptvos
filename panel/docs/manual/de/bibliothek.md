@@ -505,6 +505,9 @@ einer anderen Kodierung wird nach der Sprache in ihrem Namen umgewandelt.
 Dateien über 2 MB, solche ohne lesbare Zeiten und mehr als 32 je Film bleiben
 weg; der Film wird trotzdem importiert.
 
+Untertitel lassen sich einem Titel auch **nach** dem Import hinzufügen, per
+Upload oder von OpenSubtitles: Abschnitt 5.2, „Untertitel“.
+
 ### 4.7 Watch Folder
 
 Ein **Watch Folder** ist ein Verzeichnis auf einem Stream-Server, das der
@@ -798,6 +801,53 @@ prüfen** und **Datei löschen** (Abschnitt 4.6, „Fehlerhafte Dateien“).
 **Spielt von** nennt die Server. **Server…** ändert sie für alle Links des
 Titels: Server anhaken, oder keinen für Main (Abschnitt 4.2).
 
+**Untertitel** listet die Untertitel eines Films; bei einer Serie öffnet die
+Schaltfläche mit dem Untertitel-Symbol neben einer Episode dieselbe Liste für
+diese Episode. Ein Untertitel, der mit der Datei kam (in ihr oder beim Import
+als Datei daneben), zeigt **Aus der Datei** und lässt sich hier nicht ändern.
+Die hinzugefügten zeigen **Hochgeladen** oder **OpenSubtitles**. Je Sprache hat
+ein Titel höchstens einen hinzugefügten Untertitel mit dem ganzen Text und
+einen mit **Erzwungen** (nur die fremdsprachigen Stellen); ein neuer derselben
+Art ersetzt ihn. Ein Film oder eine Episode nimmt höchstens 32 hinzugefügte
+Untertitel; darüber sagt das Panel „Dieser Titel hat bereits 32 hinzugefügte
+Untertitel, mehr kann ein Titel nicht haben. Löschen Sie zuerst einen.“
+
+- **Hochladen**: eine `.srt`- oder `.vtt`-Datei mit höchstens 1 MB, mit ihrer
+  **Sprache**; hak **Nur die fremdsprachigen Stellen (erzwungen)** oder **Für
+  Hörgeschädigte** an, wenn sie das ist. Das Panel liest UTF-8, UTF-16 und den
+  älteren Zeichensatz der Sprache, behält fett, kursiv und unterstrichen und
+  entfernt jedes andere Markup. Archive, HTML-Seiten und Dateien ohne lesbare
+  Zeiten werden mit dem Grund abgelehnt.
+- **Untertitel suchen**: braucht das OpenSubtitles-Konto (Kapitel
+  [Einstellungen](./einstellungen.md), Abschnitt 4) und einen Titel mit TMDB-
+  oder IMDb-Nummer. Wähle die **Sprache**; die Liste zeigt zu jeder Datei den
+  Release-Namen, ihre Downloads und die Marken
+  **Vertrauenswürdiger Uploader**, **Für Hörgeschädigte**, **Erzwungen** und
+  **Maschinell übersetzt** (diese nur mit **Auch maschinelle Übersetzungen**).
+  Suchen kostet nichts; **Nehmen** verbraucht einen Download deines Kontos. Das
+  Fenster sagt, wie viele übrig sind. Sagt das Panel „OpenSubtitles hat den
+  Download gezählt, aber die Datei kam nicht an“, versuch es ein paar Minuten
+  später erneut: Das Panel liest zuerst denselben Link noch einmal, das kostet
+  keinen Download.
+- Im Menü eines Untertitels: **Durch Datei ersetzen**, **Anderen suchen** und
+  **Löschen**.
+- Bei einer Serie hat die Karte **Fehlende Untertitel holen**: Wähle die
+  **Staffel**, und jede ihrer Episoden ohne Untertitel in einer der gewünschten
+  Sprachen bekommt einen, eine nach der anderen, soweit die Downloads des
+  Kontos reichen. Was noch nicht zu finden war, wird später wieder angefragt.
+
+Wie ein hinzugefügter Untertitel zu den Zuschauern kommt:
+
+| Der Titel spielt von | Was passiert |
+|---|---|
+| einer Datei auf deinen Stream-Servern | Die Datei bekommt den Untertitel innerhalb von etwa einer Minute, auf ihrem Server und danach auf jedem Server mit einer Kopie; der Film wird nicht neu konvertiert. Er bleibt bei **Datei ersetzen** und geht, wenn du ihn löschst. Die Karte sagt, welche Player ihn sehen: „Apps zeigen hinzugefügte Untertitel, wenn sie die HLS-Adresse (.m3u8) abspielen; die reine Dateiadresse (.mp4) trägt keine.“ Hat die Datei selbst einen Untertitel in derselben Sprache, steht der hinzugefügte mit einer Nummer dahinter („ger 2“); ein Player, der nach Sprache wählt, nimmt den aus der Datei, der Zuschauer kann den anderen wählen. |
+| einem Link eines Providers | „Dieser Titel spielt von einem Link, nicht von einer Datei auf deinen Stream-Servern. Hinzugefügte Untertitel erscheinen nur im Web-Player; Apps und andere Player bekommen den Link, wie er ist, ohne sie.“ Der Web-Player zeigt sie auch, wenn er unter einer anderen Adresse läuft als das Panel. Für solche Titel holt das Panel von selbst nichts. |
+
+Steht auf der Karte **Aktualisiere diesen Stream-Server**, läuft dieser Server
+mit einer älteren Version; aktualisiere ihn (Kapitel [Server](./server.md)),
+dann folgen die Untertitel. Titel aus Erwachsenen-Bibliotheken bekommen hier
+keine Untertitel.
+
 **In den Apps** zeigt die Kategorien und Bouquets. Unter **Kategorie in den
 Apps** ordnest du den Titel von Hand einer Kategorie zu; **Automatisch (Genre)**
 folgt der Einstellung der Bibliothek. Ein späterer Import lässt eine von dir
@@ -991,7 +1041,54 @@ eine Line sehen darf, mit Sprache, Qualität und Untertiteln und öffnen eine
 davon zuerst, der erste Treffer gilt: die Version, die der Zuschauer zuletzt
 gesehen hat, die Inhaltssprache der Line, die ihrer Bouquets, die Sprache des
 Players oder Geräts, wenn es sie nennt, die Sprache der Kategorie, aus der der
-Titel geöffnet wurde, die Hauptversion.
+Titel geöffnet wurde, die Hauptversion. Eine Serie gilt als in der Version
+gesehen, in der ein Player sie markiert hat; eine Folge, die der Serie in
+dieser Sprache fehlt und in einer anderen gesehen wurde, ändert das nicht.
+
+**Im Web-Player.** Auf einer Line mit **Einmal pro Titel** steht ein Film oder
+eine Serie einmal in den Listen, unter **Weiterschauen**, unter **Favoriten**
+und in der Suche, egal welche Version gesehen oder markiert wurde; die Suche
+findet den Titel auch unter dem Namen, den eine andere Version trägt. Seine
+Seite zeigt die Sprachen als Schaltflächen unter der Beschreibung: „Deutsch“,
+„English“, und mit der Bildqualität, wo zwei dieselbe Sprache haben („English
+(1080p)“, „English (4K)“). Die Seite öffnet mit der Version, die oben zuerst
+genannt ist. Wo weder die Line noch ihre Bouquets eine Inhaltssprache haben,
+zählt als Sprache des Players die, die der Zuschauer in diesem Browser zuletzt
+gewählt hat, sonst die Sprache des Browsers. Was ein Zuschauer auf der Seite
+eines Titels wählt, bleibt für diesen Titel in diesem Browser. Titel,
+Beschreibung und Folgenliste folgen der gewählten Sprache.
+
+Während ein Titel läuft, führt **Ton & Untertitel** unter **Ton** die Tonspuren
+der Datei und die anderen Versionen in einer Liste. Eine Sprache, die die Datei
+als Spur hat, steht kein zweites Mal darin, und eine Version mit anderer
+Bildqualität nennt sie („Deutsch (1080p)“), weil sich das Bild mit ändert. Eine
+andere Version läuft an derselben Stelle weiter; ist sie kürzer, höchstens zwei
+Minuten vor ihrem Ende, und läuft sie rund 4 % schneller oder langsamer (25
+statt 24 Bilder pro Sekunde), an der entsprechenden Stelle. Spielt sie nicht, kehrt der
+Player zur Version davor zurück und sagt es: „Français ließ sich nicht
+abspielen. Es geht in Deutsch weiter.“
+
+Eine Serie behält ihre Sprache, auch für die nächste Folge. Eine Folge, die es
+in dieser Sprache nicht gibt, läuft in einer anderen: Ihre Zeile nennt diese
+Sprache, und der Player sagt „Diese Folge gibt es nicht in Deutsch. Sie läuft
+in English.“ Während eine Folge läuft, führt die Liste die Versionen, die diese
+Folge haben.
+
+Auf einer Line mit **Jede Sprache** bleiben die Listen, wie sie sind: Jede
+Sprache ist ein eigener Eintrag, mit eigener Position und eigenem Favoriten.
+Die Seite eines Eintrags bietet die anderen Versionen trotzdem als
+Schaltflächen an und beginnt mit der geöffneten; so wechselt ein Zuschauer die
+Sprache, ohne den anderen Eintrag zu suchen.
+
+**Die eigene Sprache des Kunden.** Im Kundenbereich, auf der Seite einer Line,
+hat **Self-Service** für Lines mit **Einmal pro Titel** die
+**Inhaltssprache**: eine der Inhaltssprachen oder **Vom Anbieter**. Es ist
+derselbe Wert wie die **Inhaltssprache** der Line im Panel; wer zuletzt
+speichert, bestimmt ihn. Mit **Vom Anbieter** hat die Line keine eigene, und
+die Sprachen ihrer Bouquets zählen. Eine Line darf sie zwanzigmal am Tag
+ändern, und jede Änderung steht im **Audit-Log** (`lines.vod_language`). Eine
+Einstellung für eine bevorzugte Untertitelsprache gibt es nicht: Der Web-Player
+merkt sich die zuletzt gewählten Untertitel pro Browser.
 
 **Dieselbe Sprache doppelt.** Zwei Versionen in einer Sprache sind meist
 derselbe Film in anderer Qualität (1080p und 4K) oder einer anderen
@@ -1010,6 +1107,16 @@ Hintergrund.
 Versionen, die ihre Bouquets enthalten; die Regeln für Erwachseneninhalte gelten
 für jede Version. Eine Line nur mit der englischen Bibliothek sieht die deutsche
 Version nie, auch nicht als Auswahl.
+
+Auf einer Line mit **Mit PIN sperren** bleiben eine Version, die als
+Erwachseneninhalt gilt, und eine, die es nicht tut, zwei Einträge, auch mit
+**Einmal pro Titel**: Keine nennt die andere, die Erwachsenenversion ist nie
+der Standard der anderen, und ihre Position ist nicht die der anderen. Im
+Web-Player und im Portal einer Box steht die Erwachsenenversion nicht zur
+Auswahl, weder auf der Seite noch während der Titel läuft, bis die PIN
+eingegeben ist. Jede Version in den
+Details eines Titels sagt, ob sie Erwachseneninhalt ist (`is_adult`), für Apps
+mit eigener Kindersicherung.
 
 **Ansehen.** Mit **Jede Sprache** hat jede Version ihre eigene Position, wie
 bisher, und aus **Weiterschauen** entfernen entfernt diese eine. Mit **Einmal
@@ -1072,6 +1179,13 @@ nicht erreicht: …“. Jede Kategorie trägt **automatisch** (aus der
 Kategorie-Einstellung der Bibliothek) oder **manuell**. Die Seite ändert
 nichts.
 
+Titel in mehreren Sprachen (Abschnitt 5.5) stehen so da, wie die Line sie
+listet: auf einer Line mit **Einmal pro Titel** einmal, nach ihrer
+Inhaltssprache, sonst jede Sprache. Unter einem solchen Titel stehen die
+Sprachen, die seine Seite im Web-Player anbietet, die eigene zuerst
+(„DE · EN“). Für **Bouquets** und **Ohne Bouquets** zählen die Einstellung des
+Panels und die Sprachen der gewählten Bouquets.
+
 ---
 
 ## 8. Wer darf was?
@@ -1079,6 +1193,9 @@ nichts.
 | Rolle | Bibliothek |
 |---|---|
 | **Owner**, **Admin** | alles |
+| **Mitarbeiter** | nach der Berechtigung für **Filme & Serien**: lesen oder auch ändern; dazu gehört, die Datei eines Titels zu prüfen und zu löschen und seine Untertitel hinzuzufügen oder zu löschen. Dateien importieren und ersetzen braucht die Berechtigung für **Server**. **Anfragen** hängen an der Berechtigung **Anfragen & Meldungen**. |
+| **Betrachter** | alles sehen, nichts ändern. |
+
 | **Mitarbeiter** | nach der Berechtigung für **Filme & Serien**: lesen oder auch ändern; dazu gehört, die Datei eines Titels zu prüfen und zu löschen. Dateien importieren und ersetzen braucht die Berechtigung für **Server**. Die Karte **Watch Folder** (Abschnitt 4.7) richtet sich allein nach **Filme & Serien**. **Anfragen** hängen an der Berechtigung **Anfragen & Meldungen**. |
 | **Betrachter** | alles sehen, nichts ändern. Die Karte **Watch Folder** wird nicht gezeigt: Sie nennt Verzeichnisse auf deinen Servern. |
 | **Reseller** | nur **Anfragen**: eigene Anfragen stellen und sehen (Kapitel [Das Reseller-Panel](./reseller-panel.md)) |

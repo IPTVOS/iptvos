@@ -159,8 +159,37 @@ func (a *Agent) EnableVOD(cfg vod.Config) error {
 		}
 		return noIdentity
 	})
+	n.SetSubsFetch(a.vodSubsFetch)
 	n.Start()
 	return nil
+}
+
+// vodSubsFetch reads a file's added subtitles from Main's link port
+// (uplink.VODFile.SubsURL); an address elsewhere is not asked.
+func (a *Agent) vodSubsFetch(ctx context.Context, src string) ([]byte, error) {
+	l := a.lb
+	if l == nil || l.id == nil || l.client.MainURL() == "" || !strings.HasPrefix(src, strings.TrimRight(l.client.MainURL(), "/")+"/") {
+		return nil, errors.New("not an address of Main, or no link identity yet")
+	}
+	c := &http.Client{Timeout: 2 * time.Minute, Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13,
+		Certificates: []tls.Certificate{l.id.TLS}, RootCAs: l.id.CAs}, TLSHandshakeTimeout: 15 * time.Second, DisableKeepAlives: true}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, errors.New(resp.Status)
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, vod.MaxSubsBody+1))
+	if err == nil && len(b) > vod.MaxSubsBody {
+		err = errors.New("the answer is too large")
+	}
+	return b, err
 }
 
 // sameDisk: both directories take their room from one file system.
@@ -520,6 +549,7 @@ func (l *LB) vodMessage(m uplink.Message) {
 	files := make([]vod.File, 0, len(v.Files))
 	for _, f := range v.Files {
 		vf := vod.File{ID: f.ID, Num: f.Num, Size: f.Size, ETag: f.ETag, NeedsVariant: f.NeedsVariant, Pinned: f.Pinned, HLS: f.HLS, WantMedia: f.WantMedia,
+			SubsRev: f.SubsRev, SubsURL: f.SubsURL, SubsAsk: f.SubsAsk,
 			DurationMS: f.DurationMS}
 		for _, o := range f.Origins {
 			if o.LB == l.id.LB {
@@ -560,6 +590,9 @@ func (a *Agent) vodReport(rep *uplink.Report) {
 	rep.VOD = a.vodStatus()
 	for _, al := range n.TakeAlarms() {
 		rep.VODAlarms = append(rep.VODAlarms, uplink.VODAlarm{Key: al.Key, At: al.At, Error: al.Error, Origins: al.Origins})
+	}
+	for _, x := range n.SubsTaken(maxMedia) {
+		rep.VODSubs = append(rep.VODSubs, uplink.VODSubsState{ID: x.ID, Rev: x.Rev})
 	}
 	for _, m := range n.WantedMedia(maxMedia) {
 		rep.VODMedia = append(rep.VODMedia, uplink.VODMedia{ID: m.ID, Probe: m.Probe})

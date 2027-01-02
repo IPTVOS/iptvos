@@ -924,7 +924,7 @@ func (h *Handler) applyProviderEntry(w http.ResponseWriter, r *http.Request) {
 		s, err := h.st.CreateStream(ctx, store.NewStream{
 			Name: name, Slug: slug, SourceURL: e.URL, StreamType: e.Type,
 			CategoryIDs: in.Create.CategoryIDs, LogoURL: e.Logo, EPGChannelID: e.TvgID, ProviderID: &pid,
-			NameSync: in.Create.NameSync, SourceUserAgent: e.UserAgent, SourceReferer: e.Referer,
+			NameSync: in.Create.NameSync, SourceUserAgent: e.UserAgent, SourceReferer: e.Referer, Radio: e.Radio,
 		})
 		if err != nil {
 			h.fail(w, r, err)

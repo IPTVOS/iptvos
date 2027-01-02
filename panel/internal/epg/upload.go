@@ -195,5 +195,5 @@ func (s *Service) readUpload(url string, emit func([]store.EPGChannel, []store.E
 	}
 	defer f.Close()
 	now := time.Now()
-	return ParseEach(f, now.Add(-keepPast), now.Add(keepFuture), emit)
+	return ParseEachIn(f, now.Add(-keepPast), now.Add(keepFuture), s.languages(), emit)
 }

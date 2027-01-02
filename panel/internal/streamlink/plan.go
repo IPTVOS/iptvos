@@ -255,7 +255,7 @@ func (e *Engine) route(ctx context.Context) {
 		info := chans[ch]
 		conf := confs[info.ID]
 		in := seed.Input{Channel: ch, Mode: conf.Mode, MaxConn: info.MaxConn, Broken: broken[ch],
-			Timeshift: info.Timeshift || conf.Timeshift != 0, ParentPins: map[string][]string{}}
+			Timeshift: info.Timeshift || conf.Timeshift != 0 || info.Plan.on(), ParentPins: map[string][]string{}}
 		// only servers of these protocols can carry it (sources.go)
 		need, needFirst := needProtocol(lc), needProtocol(asFirst(lc, chanFirst))
 		var order []uint32
@@ -317,7 +317,7 @@ func (e *Engine) route(ctx context.Context) {
 		}
 		orders[ch] = prio
 		dists[ch] = conf.Dist
-		if conf.Timeshift == 0 && info.Rec.Days > 0 {
+		if conf.Timeshift == 0 && (info.Rec.Days > 0 || info.Plan.on()) {
 			preferred := uint32(0) // the source server: is_source, else the first of the list
 			if len(conf.Servers) > 0 {
 				preferred = prio[0]
@@ -483,6 +483,9 @@ func (e *Engine) route(ctx context.Context) {
 				}
 				if timeshiftOf(plans, e.planView, lc.ID) == id { // only the timeshift server records (recording.go)
 					lc = withRecording(lc, chans[lc.ID].Rec)
+					if l.rep.Protocol >= planProtocol { // a planned recording (planned.go)
+						lc = withPlan(lc, chans[lc.ID].Plan)
+					}
 				}
 				// only the source server keeps it running (keeprun.go)
 				if lc.KeepRunning = kept[lc.ID] && keeper(lc.ID) == id && keepsOn(l); lc.KeepRunning {

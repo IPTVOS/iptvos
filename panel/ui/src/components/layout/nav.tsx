@@ -1,6 +1,6 @@
 import { useCallback, type ReactNode } from 'react';
 import {
-  Activity, ArrowUpDown, Boxes, Briefcase, Cable, CalendarClock, ChartLine, Clapperboard, Coins, Store, Contact, Flag, FolderTree, HardDrive, History, Inbox,
+  Activity, ArrowUpDown, Boxes, Briefcase, Cable, CalendarClock, CalendarPlus, ChartLine, Clapperboard, Coins, Store, Contact, Flag, FolderTree, HardDrive, History, Inbox,
   ArrowRightLeft, BarChart3, DatabaseBackup, PackageCheck, Puzzle, Eye, LayoutTemplate, FileBarChart, LayoutDashboard, Layers, Megaphone, Library, LifeBuoy, MonitorPlay, Package, Receipt, Server, Settings, ShieldX, ShoppingBag, Siren, Sparkles, Truck, Tv, UserCog, Users, Wrench } from 'lucide-react';
 import type { Accent } from '../ui';
 import { useAuth } from '../../lib/auth';
@@ -90,6 +90,7 @@ export const staffNav: NavSection[] = [
       { to: '/channels', icon: <Tv />, label: 'admin.nav_streams', also: ['/import'], add: { label: 'admin.new_stream', to: '/channels/new' } },
       // VOD streams are listed under Library › Movies with their source (#450); /vod-streams stays for their bulk actions
       { to: '/playout', icon: <MonitorPlay />, label: 'admin.nav_playout', add: { label: 'admin.playout_new', to: '/playout/new' } },
+      { to: '/recordings', icon: <CalendarPlus />, label: 'admin.nav_recordings' },
       { to: '/providers', icon: <Server />, label: 'admin.nav_providers', add: { label: 'admin.new_provider', to: '/providers?new=1' } },
       { to: '/epg', icon: <CalendarClock />, label: 'admin.nav_epg', add: { label: 'admin.epg_add_source', to: '/epg?new=1' } },
       // how the channels are arranged for the viewers – each its own entry (a "Lineup" group hid Bouquets)

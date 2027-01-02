@@ -1,6 +1,8 @@
 // Xtream Codes client for the web player. The player talks to the same
 // player_api.php a native app uses; credentials stay in the browser.
 
+import type { Version } from './versions';
+
 export interface Account { server: string; username: string; password: string; label?: string; savedAt?: number }
 
 export interface UserInfo {
@@ -9,26 +11,36 @@ export interface UserInfo {
   broadcast?: string; expiry_warning?: boolean;
   /** From server_info: the playlist link form of the panel (xui /playlist/… or legacy get.php). */
   playlist_url_style?: 'xui' | 'legacy';
+  /** How the line's lists name a title that is there in several languages: once ("work") or every language ("each"). */
+  vod_listing?: 'work' | 'each';
 }
 export interface Category { category_id: string; category_name: string }
-export interface LiveStream { stream_id: number; num: number; name: string; stream_icon: string; category_id: string; epg_channel_id: string | null; is_adult?: string; tv_archive?: number; tv_archive_duration?: number }
+export interface LiveStream { stream_id: number; num: number; name: string; stream_icon: string; /** 1: a radio station */ radio?: number; category_id: string; epg_channel_id: string | null; is_adult?: string; tv_archive?: number; tv_archive_duration?: number }
 export interface VodStream {
   stream_id: number; name: string; title?: string; year?: string; stream_icon: string; category_id: string; category_ids?: number[]; container_extension: string; rating: string; added: string; is_adult?: string;
+  /** The versions of the film the list leaves out (a line that lists every title once), and what they are called where not as this one. */
+  other_versions?: number[]; other_titles?: string[];
 }
-export interface Series { series_id: number; name: string; cover: string; plot: string; genre: string; rating: string; releaseDate?: string; category_id: string; category_ids?: number[]; backdrop_path?: string[]; last_modified?: string; is_adult?: string }
+export interface Series { series_id: number; name: string; cover: string; plot: string; genre: string; rating: string; releaseDate?: string; category_id: string; category_ids?: number[]; backdrop_path?: string[]; last_modified?: string; is_adult?: string; other_versions?: number[]; other_titles?: string[] }
 export interface VodInfo {
   info: { name?: string; description?: string; plot?: string; genre?: string; releasedate?: string; duration?: string; rating?: string; cast?: string; director?: string; backdrop_path?: string[]; cover_big?: string; youtube_trailer?: string };
   movie_data: { stream_id: number; name: string; container_extension: string };
+  /** "" = the film is alone; else the key its versions share. */
+  work_key?: string;
+  versions?: Version[];
 }
-export interface Episode { id: string; episode_num: number; title: string; container_extension: string; season: number; info?: { plot?: string; duration?: string; movie_image?: string; rating?: string } }
+export interface Episode { id: string; episode_num: number; title: string; container_extension: string; season: number; /** filled in from this version: the one asked for lacks the episode */ version?: number; info?: { plot?: string; duration?: string; movie_image?: string; rating?: string } }
 export interface SeriesInfo {
   info: { name: string; plot?: string; cover?: string; genre?: string; releaseDate?: string; rating?: string; cast?: string; backdrop_path?: string[]; youtube_trailer?: string };
   seasons: { season_number: number; name: string; episode_count?: number }[];
   episodes: Record<string, Episode[]>;
+  work_key?: string;
+  versions?: Version[];
 }
 /** Audio / subtitle track of the file a library title plays (index = among its kind). */
 export interface PlayTrack { index: number; lang: string; codec: string; channels?: number; default?: boolean; forced?: boolean; text?: boolean }
-export interface PlayTracks { duration: number; audio: PlayTrack[]; subs: PlayTrack[]; container?: string; video?: string; /** its stream server has it as HLS too, with the subtitles */ hls?: boolean }
+export interface PlayTracks { duration: number; audio: PlayTrack[]; subs: PlayTrack[]; container?: string; video?: string; /** its stream server has it as HLS too, with the subtitles */ hls?: boolean; /** subtitles added to the title, loaded beside a film that plays without that HLS */ ext?: ExtSub[] }
+export interface ExtSub { id: number; lang: string; forced?: boolean; url?: string }
 export interface GuideProg { start: number; stop: number; title: string; desc?: string; archive?: boolean }
 export interface EPGEntry { title: string; description: string; start_timestamp: string; stop_timestamp: string; has_archive?: number }
 
@@ -60,12 +72,15 @@ export class XC {
   live = () => this.call<LiveStream[]>('get_live_streams');
   vodCategories = () => this.call<Category[]>('get_vod_categories');
   vod = () => this.call<VodStream[]>('get_vod_streams');
-  vodInfo = (id: number) => this.call<VodInfo>('get_vod_info', `&vod_id=${id}`);
+  /** language: the one the viewer chose last (two letters); without it the panel goes by the browser's. */
+  vodInfo = (id: number, language = '') => this.call<VodInfo>('get_vod_info', `&vod_id=${id}${language ? `&vod_language=${enc(language)}` : ''}`);
   /** Languages of a library movie or episode (empty lists for channels and old VOD). */
   tracks = (id: number | string) => this.call<PlayTracks>('get_play_tracks', `&stream_id=${id}`);
+  /** Where a subtitle added to the title is read from (tracks.ext). */
+  subtitleURL = (id: number | string, sub: number) => `${this.acc.server}/player_api.php?${this.q()}&action=get_subtitle&stream_id=${id}&sub=${sub}`;
   seriesCategories = () => this.call<Category[]>('get_series_categories');
   series = () => this.call<Series[]>('get_series');
-  seriesInfo = (id: number) => this.call<SeriesInfo>('get_series_info', `&series_id=${id}`);
+  seriesInfo = (id: number, language = '') => this.call<SeriesInfo>('get_series_info', `&series_id=${id}${language ? `&vod_language=${enc(language)}` : ''}`);
   /** Whole guide window of a channel (incl. past programmes with has_archive). */
   async fullEPG(id: number): Promise<EPGEntry[]> {
     const r = await this.call<{ epg_listings: EPGEntry[] }>('get_simple_data_table', `&stream_id=${id}`);

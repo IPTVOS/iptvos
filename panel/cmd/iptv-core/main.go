@@ -69,6 +69,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/storefront/site"
 	"github.com/IPTVOS/iptvos/panel/internal/streamhealth"
 	"github.com/IPTVOS/iptvos/panel/internal/streamlink"
+	"github.com/IPTVOS/iptvos/panel/internal/subtitles"
 	"github.com/IPTVOS/iptvos/panel/internal/sysmon"
 	"github.com/IPTVOS/iptvos/panel/internal/tickets"
 	"github.com/IPTVOS/iptvos/panel/internal/titlesync"
@@ -272,6 +273,9 @@ func run() error {
 	guide := epg.New(st, log)
 	guide.SetUploadDir(filepath.Join(cfg.DataDir, "epg"))
 	guide.SetAutoMap(func() bool { return set.Get().EPGAutoMap })
+	guide.SetLanguages(func() []string { return set.Get().GuideLanguages() })
+	play.SetGuideLanguages(func() []string { return set.Get().GuideLanguages() })
+	play.SetGuideZone(func() *time.Location { return set.Get().Location() })
 	library := vod.New(st, box, log)
 	library.SetUses(uses)
 	library.SetLimits(func() (int, int) { v := set.Get(); return v.TMDBRate, v.MetadataRefreshDays }) // TMDB rate, periodic refresh
@@ -508,6 +512,16 @@ func run() error {
 	adm.SetDNS(records)
 	orig.SetToken(records.DNSConnected)
 	adm.SetUses(uses)
+	// Subtitles added to movies and episodes later: uploaded, or from OpenSubtitles with the operator's own account.
+	subs := subtitles.New(st, box, log, uses, version)
+	var subsOld func(itemID, episodeID int64) string // set with the stream engine
+	adm.SetSubtitles(subs, func(itemID, episodeID int64) string {
+		if subsOld == nil {
+			return ""
+		}
+		return subsOld(itemID, episodeID)
+	})
+	workers.Go("subtitles", subs.Run)
 	workers.Go("domains", doms.Run)
 	brands.SetExtraDomains(doms.Known)
 	brands.SetOperator(func() (string, string) { v := set.Get(); return v.ServerName, v.ServerLogo })
@@ -601,6 +615,8 @@ func run() error {
 		// tracks, start / stop / restart, start history, stream health,
 		// statistics and the lines' connection counts from the servers' reports
 		adm.SetStreamEngine(engine2)
+		subs.OnChange(engine2.SubsChanged) // the stream servers take a title's added subtitles
+		subsOld = engine2.SubtitlesNeedUpdate
 		health.SetEngine(engine2)
 		engine2.SetHealth(health)
 		usage.SetEngine(engine2)
