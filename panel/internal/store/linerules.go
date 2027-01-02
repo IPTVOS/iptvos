@@ -9,7 +9,9 @@ import (
 
 // A package carries defaults for the access rules of its lines: the
 // countries and apps (user agents) a line may be used from, the ISP lock and
-// the exemption from the VPN block.
+// the exemption from the VPN block; and for how a line is served: the stream
+// server its viewers go to first, the output formats its players may ask for
+// and what happens when all its connections are in use (linedelivery.go).
 //
 //	a line is made      it takes its package's defaults for every rule its
 //	                    maker did not give (createUserTx: every way a line is
@@ -35,6 +37,10 @@ type LineRules struct {
 	AllowedUAs       []string `json:"allowed_uas"`       // user agent substrings (empty = any)
 	ISPLock          bool     `json:"isp_lock"`
 	AllowVPN         bool     `json:"allow_vpn"`
+	// How the line is served (linedelivery.go).
+	PreferServer int      `json:"prefer_server"` // a stream server (0 = none)
+	OutFormats   []string `json:"out_formats"`   // OutFormats (empty = all)
+	ConnRule     string   `json:"conn_rule"`     // ConnRules
 }
 
 // The rules by their names in users.package_rules.
@@ -43,10 +49,13 @@ const (
 	RuleApps      = "apps"
 	RuleISPLock   = "isp_lock"
 	RuleVPN       = "vpn"
+	RuleServer    = "server"
+	RuleFormats   = "formats"
+	RuleConn      = "conn_rule"
 )
 
 // RuleKeys are the rules a line can have from its package.
-var RuleKeys = []string{RuleCountries, RuleApps, RuleISPLock, RuleVPN}
+var RuleKeys = []string{RuleCountries, RuleApps, RuleISPLock, RuleVPN, RuleServer, RuleFormats, RuleConn}
 
 // PackageLineKinds are the values of a package's line_kinds.
 var PackageLineKinds = []string{"all", "line", "mag"}
@@ -74,17 +83,22 @@ func sameSet(a, b []string) bool {
 func startLineRules(ctx context.Context, tx pgx.Tx, u *User, in NewUser) (*User, error) {
 	var def LineRules
 	if in.PackageID != nil {
-		err := tx.QueryRow(ctx, `SELECT allowed_countries, allowed_uas, isp_lock, allow_vpn FROM packages WHERE id = $1`, *in.PackageID).
-			Scan(&def.AllowedCountries, &def.AllowedUAs, &def.ISPLock, &def.AllowVPN)
+		err := tx.QueryRow(ctx, `SELECT allowed_countries, allowed_uas, isp_lock, allow_vpn, COALESCE(prefer_server, 0), out_formats, conn_rule
+			FROM packages WHERE id = $1`, *in.PackageID).
+			Scan(&def.AllowedCountries, &def.AllowedUAs, &def.ISPLock, &def.AllowVPN, &def.PreferServer, &def.OutFormats, &def.ConnRule)
 		if err != nil {
 			return nil, mapErr(err)
 		}
+	}
+	if def.ConnRule == "" {
+		def.ConnRule = ConnRefuse // no package
 	}
 	if u.Kind == "mag" {
 		def.AllowedUAs = nil // a box is no app (see above)
 	}
 	take := in.PackageID != nil && !in.OwnRules
-	now := LineRules{AllowedCountries: u.AllowedCountries, AllowedUAs: u.AllowedUAs, ISPLock: u.ISPLock, AllowVPN: u.AllowVPN}
+	now := LineRules{AllowedCountries: u.AllowedCountries, AllowedUAs: u.AllowedUAs, ISPLock: u.ISPLock, AllowVPN: u.AllowVPN,
+		PreferServer: u.PreferServer, OutFormats: u.OutFormats, ConnRule: u.ConnRule}
 	if take && in.AllowedCountries == nil {
 		now.AllowedCountries = def.AllowedCountries
 	}
@@ -96,6 +110,15 @@ func startLineRules(ctx context.Context, tx pgx.Tx, u *User, in NewUser) (*User,
 	}
 	if take && (in.Also == nil || in.Also.AllowVPN == nil) {
 		now.AllowVPN = def.AllowVPN
+	}
+	if take && (in.Also == nil || in.Also.PreferServer == nil) {
+		now.PreferServer = def.PreferServer
+	}
+	if take && (in.Also == nil || in.Also.OutFormats == nil) {
+		now.OutFormats = def.OutFormats
+	}
+	if take && (in.Also == nil || in.Also.ConnRule == nil) {
+		now.ConnRule = def.ConnRule
 	}
 	follows := []string{}
 	if sameSet(now.AllowedCountries, def.AllowedCountries) {
@@ -110,13 +133,24 @@ func startLineRules(ctx context.Context, tx pgx.Tx, u *User, in NewUser) (*User,
 	if now.AllowVPN == def.AllowVPN {
 		follows = append(follows, RuleVPN)
 	}
+	if now.PreferServer == def.PreferServer {
+		follows = append(follows, RuleServer)
+	}
+	if sameSet(now.OutFormats, def.OutFormats) {
+		follows = append(follows, RuleFormats)
+	}
+	if now.ConnRule == def.ConnRule {
+		follows = append(follows, RuleConn)
+	}
 	if sameSet(now.AllowedCountries, u.AllowedCountries) && sameSet(now.AllowedUAs, u.AllowedUAs) && now.ISPLock == u.ISPLock &&
-		now.AllowVPN == u.AllowVPN && sameSet(follows, u.PackageRules) {
+		now.AllowVPN == u.AllowVPN && now.PreferServer == u.PreferServer && sameSet(now.OutFormats, u.OutFormats) && now.ConnRule == u.ConnRule &&
+		sameSet(follows, u.PackageRules) {
 		return u, nil
 	}
 	return scanUser(tx.QueryRow(ctx, `UPDATE users SET allowed_countries = COALESCE($2::text[], '{}'), allowed_uas = COALESCE($3::text[], '{}'),
-		isp_lock = $4, allow_vpn = $5, package_rules = $6 WHERE id = $1 RETURNING `+userCols,
-		u.ID, now.AllowedCountries, now.AllowedUAs, now.ISPLock, now.AllowVPN, follows))
+		isp_lock = $4, allow_vpn = $5, package_rules = $6, prefer_server = NULLIF($7::int, 0), out_formats = COALESCE($8::text[], '{}'),
+		conn_rule = $9 WHERE id = $1 RETURNING `+userCols,
+		u.ID, now.AllowedCountries, now.AllowedUAs, now.ISPLock, now.AllowVPN, follows, now.PreferServer, now.OutFormats, now.ConnRule))
 }
 
 // pkgApps: the apps package p gives line u – none for a MAG line.
@@ -133,6 +167,9 @@ const rulesFromPackage = `
 	isp_asn           = CASE WHEN 'isp_lock' = ANY(u.package_rules) AND NOT p.isp_lock THEN 0 ELSE u.isp_asn END,
 	isp_name          = CASE WHEN 'isp_lock' = ANY(u.package_rules) AND NOT p.isp_lock THEN '' ELSE u.isp_name END,
 	allow_vpn         = CASE WHEN 'vpn' = ANY(u.package_rules) THEN p.allow_vpn ELSE u.allow_vpn END,
+	prefer_server     = CASE WHEN 'server' = ANY(u.package_rules) THEN p.prefer_server ELSE u.prefer_server END,
+	out_formats       = CASE WHEN 'formats' = ANY(u.package_rules) THEN p.out_formats ELSE u.out_formats END,
+	conn_rule         = CASE WHEN 'conn_rule' = ANY(u.package_rules) THEN p.conn_rule ELSE u.conn_rule END,
 	updated_at        = now()`
 
 // rulesDiffer: a line u has a rule from its package p that is not the
@@ -141,14 +178,20 @@ const rulesDiffer = `(
 	('countries' = ANY(u.package_rules) AND NOT (u.allowed_countries <@ p.allowed_countries AND u.allowed_countries @> p.allowed_countries))
 	OR ('apps' = ANY(u.package_rules) AND NOT (u.allowed_uas <@ ` + pkgApps + ` AND u.allowed_uas @> ` + pkgApps + `))
 	OR ('isp_lock' = ANY(u.package_rules) AND u.isp_lock <> p.isp_lock)
-	OR ('vpn' = ANY(u.package_rules) AND u.allow_vpn <> p.allow_vpn))`
+	OR ('vpn' = ANY(u.package_rules) AND u.allow_vpn <> p.allow_vpn)
+	OR ('server' = ANY(u.package_rules) AND u.prefer_server IS DISTINCT FROM p.prefer_server)
+	OR ('formats' = ANY(u.package_rules) AND NOT (u.out_formats <@ p.out_formats AND u.out_formats @> p.out_formats))
+	OR ('conn_rule' = ANY(u.package_rules) AND u.conn_rule <> p.conn_rule))`
 
 // rulesOwn: a line u has a rule of its own that is not its package p's default.
 const rulesOwn = `(
 	(NOT 'countries' = ANY(u.package_rules) AND NOT (u.allowed_countries <@ p.allowed_countries AND u.allowed_countries @> p.allowed_countries))
 	OR (NOT 'apps' = ANY(u.package_rules) AND NOT (u.allowed_uas <@ ` + pkgApps + ` AND u.allowed_uas @> ` + pkgApps + `))
 	OR (NOT 'isp_lock' = ANY(u.package_rules) AND u.isp_lock <> p.isp_lock)
-	OR (NOT 'vpn' = ANY(u.package_rules) AND u.allow_vpn <> p.allow_vpn))`
+	OR (NOT 'vpn' = ANY(u.package_rules) AND u.allow_vpn <> p.allow_vpn)
+	OR (NOT 'server' = ANY(u.package_rules) AND u.prefer_server IS DISTINCT FROM p.prefer_server)
+	OR (NOT 'formats' = ANY(u.package_rules) AND NOT (u.out_formats <@ p.out_formats AND u.out_formats @> p.out_formats))
+	OR (NOT 'conn_rule' = ANY(u.package_rules) AND u.conn_rule <> p.conn_rule))`
 
 // followPackageRules: a line that moves to another package takes that
 // package's defaults for the rules it has none of its own for. With the
@@ -239,12 +282,16 @@ type LineRuleState struct {
 	ISPLock          bool
 	ISPASN           int64
 	AllowVPN         bool
+	PreferServer     int
+	OutFormats       []string
+	ConnRule         string
 }
 
 // LineRuleStates are the access rules of the lines ids of the owners (nil =
 // any owner's).
 func (s *Store) LineRuleStates(ctx context.Context, owners, ids []int64) ([]LineRuleState, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, kind, allowed_ips, allowed_countries, allowed_uas, isp_lock, isp_asn, allow_vpn FROM users
+	rows, err := s.pool.Query(ctx, `SELECT id, kind, allowed_ips, allowed_countries, allowed_uas, isp_lock, isp_asn, allow_vpn,
+		COALESCE(prefer_server, 0), out_formats, conn_rule FROM users
 		WHERE id = ANY($2) AND ($1::bigint[] IS NULL OR owner_id = ANY($1))`, owners, ids)
 	if err != nil {
 		return nil, err
