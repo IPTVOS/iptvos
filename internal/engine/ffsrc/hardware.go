@@ -946,7 +946,7 @@ func (r *Runner) KeepLogos(logos [][]byte) {
 	for _, png := range logos {
 		keep[logoName(png)] = true
 	}
-	files, _ := filepath.Glob(filepath.Join(r.Dir, "logo-*.png*"))
+	files, _ := filepath.Glob(filepath.Join(r.Dir, "logo-*.png"))
 	for _, f := range files {
 		if !keep[filepath.Base(f)] {
 			_ = os.Remove(f)
