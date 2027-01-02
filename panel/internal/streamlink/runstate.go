@@ -2,7 +2,6 @@ package streamlink
 
 import (
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
@@ -10,13 +9,11 @@ import (
 
 // What a live channel does now, run_state in the API.
 const (
-	RunRunning      = "running"       // a source plays on a server, with or without viewers
-	RunStarting     = "starting"      // also a Live channel that waits for its turn
-	RunDown         = "down"          // with the reason (Reason…, as on the dashboard)
-	RunNoConnection = "no_connection" // its provider has no connection free; a Live channel takes the next one
-	RunAgentOld     = "agent_old"     // Live, and its server's agent cannot keep channels running
-	RunIdle         = "idle"          // on demand, nobody watches
-	RunStopped      = "stopped"
+	RunRunning  = "running"  // a source plays on a server, with or without viewers
+	RunStarting = "starting" // also a Live channel that waits for its turn
+	RunDown     = "down"     // with the reason (Reason…, as on the dashboard)
+	RunIdle     = "idle"     // on demand, nobody watches
+	RunStopped  = "stopped"
 )
 
 // RunState is a channel's state and, for some, why.
@@ -39,7 +36,7 @@ func (e *Engine) RunStates() map[int64]RunState {
 	// these maps and lists are replaced, never changed: with many channels the
 	// states are put together without holding up the viewers' starts
 	e.mu.Lock()
-	chans, sources, waits, pushTo, provOff, stopped := e.chanInfo, e.sources, e.keepWait, e.pushTo, e.provOff, e.stoppedNow
+	chans, sources, pushTo, provOff, stopped := e.chanInfo, e.sources, e.pushTo, e.provOff, e.stoppedNow
 	at, fresh := e.clockNow(now), now.Sub(e.poolSince) < reportFresh
 	servers := make([]server, 0, len(e.live))
 	for id, l := range e.live {
@@ -72,9 +69,6 @@ func (e *Engine) RunStates() map[int64]RunState {
 			s := seen{state: cs.State, source: source}
 			if cs.State == uplink.ChannelDown {
 				s.reason = cs.Reason
-				if providerBusy(cs.LastFailure) {
-					s.state, s.reason = RunNoConnection, ""
-				}
 			}
 			if had && !source && rankOf(old.state) >= rankOf(s.state) {
 				continue
@@ -91,9 +85,6 @@ func (e *Engine) RunStates() map[int64]RunState {
 		case s.state == RunRunning:
 			out[c.ID] = RunState{State: RunRunning}
 			continue
-		case live && waits[key]:
-			out[c.ID] = RunState{State: RunNoConnection}
-			continue
 		case had:
 			out[c.ID] = RunState{s.state, s.reason}
 			continue
@@ -104,7 +95,7 @@ func (e *Engine) RunStates() map[int64]RunState {
 		case c.Rec.Days > 0 || c.Plan.on() || len(pushTo[key]) > 0: // runs all the time anyway
 			out[c.ID] = RunState{State: RunStarting}
 		case live && there && proto < keepRunProtocol:
-			out[c.ID] = RunState{State: RunAgentOld}
+			out[c.ID] = RunState{RunDown, ReasonUpdateAgent} // it cannot keep a channel running
 		case live:
 			out[c.ID] = RunState{State: RunStarting}
 		default:
@@ -134,15 +125,9 @@ func (e *Engine) RunStates() map[int64]RunState {
 func rankOf(state string) int {
 	switch state {
 	case RunRunning:
-		return 3
-	case RunStarting:
 		return 2
-	case RunNoConnection:
+	case RunStarting:
 		return 1
 	}
 	return 0
 }
-
-// providerBusy: a source was not read as its provider has no connection free (the
-// agent's words, errProviderFull).
-func providerBusy(msg string) bool { return strings.Contains(msg, "provider are in use") }

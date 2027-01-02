@@ -336,6 +336,7 @@ func (e *Engine) route(ctx context.Context) {
 		wants = append(wants, wantPlan{ch, info, seed.Compute(in, seed.Params{})})
 	}
 	e.takeLeases(ctx, wants, now)
+	kept := e.keptNow(list, chans, now) // the channels to keep running now (keeprun.go)
 	for _, w := range wants {
 		ch, info, plan := w.ch, w.info, e.lead(w)
 		if plan == nil {
@@ -361,8 +362,13 @@ func (e *Engine) route(ctx context.Context) {
 		tok := e.plans[ch].grant.Token
 		// a relay whose parent cannot be reached may read the provider itself
 		// until the next plan (#188), when the provider has a connection to
-		// spare for it (a pooled provider: its slot grant decides)
-		fallback := plan.Mode == seed.Single && (info.MaxConn <= 0 || plan.ProviderConns < info.MaxConn)
+		// spare for it (a pooled provider: its slot grant decides). A Live
+		// channel's servers do so whatever the limit says
+		maxConn := info.MaxConn
+		if kept[ch] {
+			maxConn = 0
+		}
+		fallback := plan.Mode == seed.Single && (maxConn <= 0 || plan.ProviderConns < maxConn)
 		for child, parent := range plan.Parent {
 			id := uint32(lbNum(child))
 			if !up[id] { // a previous plan in force may name a server that is no longer usable
@@ -383,13 +389,13 @@ func (e *Engine) route(ctx context.Context) {
 		// reads the provider itself while the provider has a connection to
 		// spare, instead of losing the channel and its viewers (#188); the
 		// hop is tried again after hopRetry as before
-		spare := info.MaxConn - plan.ProviderConns
+		spare := maxConn - plan.ProviderConns
 		for _, d := range plan.Detached {
 			id := uint32(lbNum(d))
 			if !fallback || !up[id] {
 				continue
 			}
-			if info.MaxConn > 0 {
+			if maxConn > 0 {
 				if spare <= 0 {
 					continue
 				}
@@ -455,15 +461,13 @@ func (e *Engine) route(ctx context.Context) {
 	var sends []send
 	e.mu.Lock()
 	pushes := e.planPushes(plans, orders, carry, up, now)
-	// kept: the channels to keep running now; keeping: those a server gets the order for
+	keeping := map[string]bool{}       // of kept: those a server gets the order for
 	keeper := func(ch string) uint32 { // the source server, while no plan is in force the one before
 		if id, ok := sources[ch]; ok {
 			return id
 		}
 		return e.sources[ch]
 	}
-	kept, waits := e.keptNow(list, chans, func(ch string) bool { return keepsOn(e.live[keeper(ch)]) }, now)
-	keeping, idle := map[string]bool{}, e.idleForLive(waits, now)
 	for id, c := range carry {
 		l := e.live[id]
 		if l == nil || e.hmac[id] == nil {
@@ -516,12 +520,9 @@ func (e *Engine) route(ctx context.Context) {
 	}
 	e.orders, e.dists, e.sources, e.planView, e.fellBack = orders, dists, sources, plans, fellBack
 	e.srcNeed = nil // the source proxies each server needs follow the servers of the channels (sourceproxies.go)
-	e.kept, e.keepWait = keeping, waits
+	e.kept = keeping
 	e.noServer = noServer
 	e.mu.Unlock()
-	for _, c := range idle {
-		e.hub.Send(c.lb, uplink.Message{Type: uplink.MsgControl, Controls: []uplink.ChannelControl{{Channel: c.ch, Action: uplink.ControlYield}}})
-	}
 	e.sourceProxyTick(now) // ahead of the channels that go through them
 	sort.Slice(sends, func(i, j int) bool { return sends[i].id < sends[j].id })
 	sendRoutes := func(s send, rs []uplink.Route) bool {

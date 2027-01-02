@@ -551,7 +551,7 @@ func (e *Engine) planWatch(p *plannedRec, now time.Time) {
 				continue
 			}
 			code = planErrSource
-			if info := e.chanInfo[ch]; info.Provider != 0 && e.pools[info.Provider] != nil && e.poolRoom(info.Provider) <= 0 {
+			if info := e.chanInfo[ch]; info.Provider != 0 && e.pools[info.Provider] != nil && !e.isLive(ch, now) && e.poolRoom(info.Provider) <= 0 {
 				code = planErrProvider
 			}
 		}

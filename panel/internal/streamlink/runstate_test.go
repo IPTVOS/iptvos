@@ -24,11 +24,10 @@ func TestRunStates(t *testing.T) {
 		}
 		return cs
 	}
-	busy := "All connections of this channel's provider are in use. Try again later."
 	e := &Engine{poolSince: now.Add(-time.Hour), servers: map[uint32]Server{}, chanInfo: map[string]liveChannel{}, sources: map[string]uint32{}}
 	e.live = map[uint32]*lbLive{
 		1: server(uplink.ProtocolVersion, st("c1", uplink.ChannelRunning, ""), st("c2", uplink.ChannelDown, "404"), st("c3", uplink.ChannelDown, "404"),
-			st("c4", uplink.ChannelStarting, ""), st("c5", uplink.ChannelDown, busy), st("c6", uplink.ChannelDown, busy), st("c14", uplink.ChannelDown, "404")),
+			st("c4", uplink.ChannelStarting, ""), st("c14", uplink.ChannelDown, "404")),
 		2: server(uplink.ProtocolVersion, st("c1", uplink.ChannelDown, "relay"), st("c2", uplink.ChannelRunning, ""), st("c3", uplink.ChannelStarting, "")),
 		3: server(keepRunProtocol-1, st("c11", uplink.ChannelRunning, "")),
 		4: {repAt: now, rep: uplink.Report{Protocol: uplink.ProtocolVersion, ChannelStates: []uplink.ChannelState{st("c13", uplink.ChannelRunning, "")}}}, // away
@@ -43,16 +42,13 @@ func TestRunStates(t *testing.T) {
 			e.live[src].carry[key] = true
 		}
 	}
-	for id := int64(1); id <= 6; id++ {
+	for id := int64(1); id <= 4; id++ {
 		add(id, 1, live)
 	}
-	add(6, 1, demand)
 	add(7, 1, live)   // not reported: its turn has not come
 	add(8, 1, demand) // nobody watches
-	add(9, 1, live)   // no connection: it was not ordered
-	e.keepWait = map[string]bool{"c9": true, "c2": true}
-	add(10, 3, live) // an older agent
-	add(11, 3, live) // the same, while a viewer has it
+	add(10, 3, live)  // an older agent
+	add(11, 3, live)  // the same, while a viewer has it
 	add(12, 3, demand)
 	add(13, 4, live) // its only server is away
 	add(14, 1, demand)
@@ -63,8 +59,8 @@ func TestRunStates(t *testing.T) {
 	want := map[int64]RunState{
 		1: {State: RunRunning}, 2: {State: RunRunning}, // a relay's trouble, and a server that reads it while the source server cannot
 		3: {RunDown, uplink.ReasonSourceFailed}, // the source server's word counts
-		4: {State: RunStarting}, 5: {State: RunNoConnection}, 6: {State: RunNoConnection}, 7: {State: RunStarting}, 8: {State: RunIdle},
-		9: {State: RunNoConnection}, 10: {State: RunAgentOld}, 11: {State: RunRunning}, 12: {State: RunIdle}, 13: {RunDown, ReasonNoServer},
+		4: {State: RunStarting}, 7: {State: RunStarting}, 8: {State: RunIdle},
+		10: {RunDown, ReasonUpdateAgent}, 11: {State: RunRunning}, 12: {State: RunIdle}, 13: {RunDown, ReasonNoServer},
 		14: {RunDown, uplink.ReasonSourceFailed}, 15: {State: RunStarting}, 20: {RunDown, ReasonProviderDisabled}, 21: {State: RunStopped},
 	}
 	got := e.RunStates()

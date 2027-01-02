@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,13 +18,21 @@ import (
 type liveRig struct {
 	*rig
 	src   *httptest.Server
+	deny  atomic.Bool // the source refuses everybody
 	prov  int64
 	stamp int64
 }
 
 func newLiveRig(t *testing.T, max int) *liveRig {
 	r := &liveRig{rig: newRig(t), stamp: time.Now().UnixNano() % 1e9}
-	r.src = httptest.NewServer(tstest.Serve(&tstest.Gen{FPS: 100, ADTS: true}, -1, 10*time.Millisecond))
+	play := tstest.Serve(&tstest.Gen{FPS: 100, ADTS: true}, -1, 10*time.Millisecond)
+	r.src = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		if r.deny.Load() {
+			http.Error(w, "too many connections", http.StatusForbidden)
+			return
+		}
+		play(w, q)
+	}))
 	t.Cleanup(r.src.Close)
 	r.prov = r.provider("live", max, true)
 	return r
@@ -87,11 +96,10 @@ func (r *liveRig) readsOn(l *testLB, id int64) bool {
 }
 
 // TestLiveChannels: Live channels start on their server without a viewer,
-// also where the provider's limit is not handed out; a viewer of another
-// channel does not get their connection. With more of them than connections
-// one waits, says so and takes the next one that is free, also from a channel
-// on demand nobody watches. Stop holds over restarts, and a start brings the
-// channel back.
+// however many connections their provider allows; a viewer of another channel
+// is refused and ends none of them. Stop holds over restarts, and a start
+// brings the channel back beside a viewer's. A provider that refuses is a
+// source that is down, and the channel comes back when it gives again.
 func TestLiveChannels(t *testing.T) {
 	r := newLiveRig(t, 1)
 	first, second, other := r.channel("first", r.prov, true), r.channel("second", r.prov, true), r.channel("other", r.prov, false)
@@ -99,9 +107,10 @@ func TestLiveChannels(t *testing.T) {
 	lb := r.addServer("live")
 	r.is("the first Live channel", first, RunRunning, 20*time.Second)
 	r.is("a Live channel where the limit is not handed out", loose, RunRunning, 10*time.Second)
-	r.is("the second, without a connection", second, RunNoConnection, 10*time.Second)
+	r.is("the second, over the limit", second, RunRunning, 10*time.Second)
+	waitUntil(t, "both count", 10*time.Second, func() bool { p := r.e.ProviderPool(r.prov); return len(p) == 1 && p[0].InUse == 2 })
 	r.is("a channel on demand", other, RunIdle, 10*time.Second)
-	if k := r.e.KeptRunning(); !k[first] || !k[loose] || k[second] || k[other] {
+	if k := r.e.KeptRunning(); !k[first] || !k[loose] || !k[second] || k[other] {
 		t.Fatalf("kept running: %v", k)
 	}
 	if _, done := r.e.CheckIdle(r.ctx, second); done {
@@ -112,13 +121,13 @@ func TestLiveChannels(t *testing.T) {
 	if code, _ := r.panelPlay(u.Username, "live-pass", other, "127.0.0.1"); code == http.StatusFound {
 		t.Fatal("a viewer of another channel got the connection of a Live one")
 	}
-	if s := r.e.RunStates()[first]; s.State != RunRunning {
-		t.Fatalf("the Live channel: %+v", s)
+	if s := r.e.RunStates(); s[first].State != RunRunning || s[second].State != RunRunning {
+		t.Fatalf("the Live channels: %+v, %+v", s[first], s[second])
 	}
 
 	r.stop(first, true)
 	r.is("stopped", first, RunStopped, 5*time.Second)
-	r.is("the second takes the connection", second, RunRunning, 20*time.Second)
+	r.is("the second goes on", second, RunRunning, 5*time.Second)
 	if code, _ := r.panelPlay(u.Username, "live-pass", first, "127.0.0.1"); code == http.StatusFound {
 		t.Fatal("a stopped channel starts for a viewer")
 	}
@@ -155,12 +164,17 @@ func TestLiveChannels(t *testing.T) {
 	v := r.play(loc, false)
 	v.playing(t)
 	r.stop(first, false)
-	r.is("started again, without a connection", first, RunNoConnection, 10*time.Second)
-	time.Sleep(liveTakes + time.Second)
+	r.is("started again, beside the viewer's", first, RunRunning, 20*time.Second)
 	v.playing(t)
-	v.leave()
-	r.is("it takes that of the channel nobody watches any more", first, RunRunning, 40*time.Second)
-	r.is("which waits for its next viewer", other, RunIdle, 10*time.Second)
+
+	r.deny.Store(true)
+	r.src.CloseClientConnections()
+	r.is("the provider refuses", first, RunDown, 40*time.Second)
+	if s := r.e.RunStates()[first]; s.Reason == "" {
+		t.Fatalf("down without a reason: %+v", s)
+	}
+	r.deny.Store(false)
+	r.is("the provider gives again", first, RunRunning, 60*time.Second)
 }
 
 // TestLiveChannelMovesWithItsServer: when the server of a Live channel is
