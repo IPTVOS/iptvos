@@ -2,7 +2,7 @@ import { isResellerRole, PLAY_SCHEMES, type LineAccess, type PlayScheme, type Us
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { ArrowLeft, ChevronDown, CalendarPlus, CirclePause, CirclePlay, Globe, Coins, Download, Eye, EyeOff, History, KeyRound, Link2, Lock, Minus, MonitorCog, MonitorPlay, Package as PackageIcon, Pencil, Plus, RefreshCw, Server, Trash2, Tv, Fingerprint, FlaskConical, Ticket } from 'lucide-react';
+import { ArrowLeft, ChevronDown, CalendarPlus, CirclePause, CirclePlay, Globe, Coins, Download, Eye, EyeOff, History, KeyRound, Link2, Lock, Minus, MonitorCog, MonitorPlay, Package as PackageIcon, Pencil, Plus, Puzzle, RefreshCw, Server, Trash2, Tv, Fingerprint, FlaskConical, Ticket } from 'lucide-react';
 import { SavedViews } from '../components/SavedViews';
 import { WhitelistEditor } from '../components/WhitelistEditor';
 import { DeviceLinks } from '../components/DeviceLinks';
@@ -13,6 +13,7 @@ import { api, ApiError, openCustomerArea } from '../lib/api';
 import { denialTone } from '../lib/tickets';
 import { dateField, endOfDay, lineFields, linePatch, ownerInput, ownerKeyOf } from '../lib/linePatch';
 import { ChangePackageModal, LinePrice, packageLabel, quoteReady } from './LinePrice';
+import { LineAddonsModal, RenewAddons } from './Addons';
 import { useI18n } from '../lib/i18n';
 import { LineFingerprint } from './Fingerprint';
 import { BulkActions } from './BulkActions';
@@ -30,6 +31,8 @@ import { LANGUAGES } from '../lib/languages';
 import { StbDevicesSection, StbDeviceList } from './StbDevices';
 import { BoxActionsModal } from './BoxMessages';
 import { LineConnections } from './StreamViewers';
+import { DeliveryFields, deliveryBody, deliveryOf, deliveryPatch, deliveryRuleNames, sameDelivery } from './LineDelivery';
+import { AccessTextBox } from './AccessText';
 import { LineBouquetOrder } from '../components/LineBouquetOrder';
 import { CountryPicker, sameList } from './LineRules';
 import { ConvertLineModal, canConvert } from './LineConvert';
@@ -104,6 +107,7 @@ export function LinesPage() {
   const [connsOf, setConnsOf] = useState<User | null>(null); // the line's connections right now
   const [extending, setExtending] = useState<User | null>(null);
   const [changing, setChanging] = useState<User | null>(null);
+  const [addonsOf, setAddonsOf] = useState<User | null>(null);
   const [converting, setConverting] = useState<User | null>(null);
   const [ipsOf, setIpsOf] = useState<User | null>(null);
   const [historyOf, setHistoryOf] = useState<User | null>(null);
@@ -220,7 +224,7 @@ export function LinesPage() {
     },
     {
       key: 'package', header: t('admin.col_package'), hideBelow: 'md',
-      cell: (u) => u.package_id ? <span className="text-text-2">{packageName.get(u.package_id) ?? '–'}</span>
+      cell: (u) => u.package_id ? <span className="inline-flex items-center gap-1.5 text-text-2">{packageName.get(u.package_id) ?? '–'}{(u.addon_ids ?? []).length > 0 && <span title={t('admin.addons')}><Badge tone="info">{t('admin.addons_badge', { n: (u.addon_ids ?? []).length })}</Badge></span>}</span>
         : u.bouquet_ids.length === 0 ? <span className="text-muted">{t('admin.all_channels')}</span>
           // no package: just how many bouquets, the names on hover
           : <span title={u.bouquet_ids.map((id) => bouquetName.get(id) ?? '#' + id).join(', ')}><Badge tone="info">{t(u.bouquet_ids.length === 1 ? 'admin.pkg_bouquets_count_one' : 'admin.pkg_bouquets_count', { n: u.bouquet_ids.length })}</Badge></span>,
@@ -242,6 +246,7 @@ export function LinesPage() {
             <Menu label={t('admin.actions')} items={[
               ...(canExtend(u, isStaff) ? [{ label: t('admin.extend'), icon: <CalendarPlus />, onSelect: () => setExtending(u) }] : []),
               ...(canChangePackage(u, isStaff) ? [{ label: `${t('admin.change_package')}…`, icon: <PackageIcon />, onSelect: () => setChanging(u) }] : []),
+              ...(u.kind !== 'restream' && u.package_id ? [{ label: `${t('admin.addons')}…`, icon: <Puzzle />, onSelect: () => setAddonsOf(u) }] : []),
               ...(canConvert(u) ? [{ label: `${t(u.kind === 'mag' ? 'admin.convert_to_line' : 'admin.convert_to_mag')}…`, icon: u.kind === 'mag' ? <KeyRound /> : <MonitorPlay />, onSelect: () => setConverting(u) }] : []),
               { label: t('admin.ip_history'), icon: <Globe />, onSelect: () => setIpsOf(u) },
               { label: t('admin.watch_history'), icon: <History />, onSelect: () => setHistoryOf(u) },
@@ -329,6 +334,7 @@ export function LinesPage() {
       {connsOf && <LineConnections line={connsOf} onClose={() => setConnsOf(null)} />}
       {extending && <ExtendDrawer line={extending} onClose={() => setExtending(null)} />}
       {changing && <ChangePackageModal line={changing} onClose={() => setChanging(null)} />}
+      {addonsOf && <LineAddonsModal line={addonsOf} onClose={() => setAddonsOf(null)} />}
       {/* a line that got a user name and a password shows them like a new line does */}
       {converting && <ConvertLineModal line={converting} onClose={() => setConverting(null)}
         onDone={(u) => { setConverting(null); if (u.kind === 'line') setAccessId(u.id); }} />}
@@ -360,6 +366,7 @@ function AccessDrawer({ id, line, onClose }: { id: number; line?: User; onClose:
       footer={<Button variant="primary" onClick={onClose}>{t('admin.done')}</Button>}>
       {access.isLoading && <div className="space-y-3"><Skeleton className="h-4 w-32" /><Skeleton className="h-10" /><Skeleton className="h-10" /><Skeleton className="h-10 w-2/3" /></div>}
       {access.isError && <Alert tone="danger">{access.error.message}</Alert>}
+      {a?.text && <AccessTextBox text={a.text} />}
       {a && a.kind === 'mag' && <MagAccess id={id} access={a} />}
       {a && a.kind !== 'mag' && a.password_hidden && <>
         <Alert tone="info" title={t('admin.password_hidden_title')}>{t('admin.password_hidden_desc')}</Alert>
@@ -478,11 +485,14 @@ function ExtendDrawer({ line, onClose }: { line: User; onClose: () => void }) {
   const newExp = new Date(base.getTime() + addDays * 86400000);
   const never = !line.exp_date; // nothing to extend
   const waits = waitingDays(line); // an activation code nobody has played yet gets more time
-  const quote = useLineQuote([line.id], 'extend', pkgId, mode === 'package' && !never);
+  // the line's add-ons are renewed with it; one that is unticked ends with the old end date
+  const [addonIds, setAddonIds] = useState<number[] | undefined>(undefined);
+  const hasAddons = (line.addon_ids ?? []).length > 0 && !restream;
+  const quote = useLineQuote([line.id], 'extend', pkgId, mode === 'package' && !never, addonIds);
 
   const submit = async () => {
     try {
-      const u = await extend.mutateAsync({ id: line.id, body: mode === 'package' ? { package_id: pkgId } : { days } });
+      const u = await extend.mutateAsync({ id: line.id, body: { ...(mode === 'package' ? { package_id: pkgId } : { days }), ...(addonIds ? { addon_ids: addonIds } : {}) } });
       toast(u.start_hours ? fromFirstUse(waitingDays(u), t) : t('admin.extended', { date: fmtDate(u.exp_date, lang) }));
       onClose();
     } catch (e) { setError((e as Error).message); }
@@ -504,6 +514,7 @@ function ExtendDrawer({ line, onClose }: { line: User; onClose: () => void }) {
       ) : (
         <Field label={t('admin.days')}>{(id) => <NumberInput id={id} min={1} max={3660} value={days} onChange={(v) => setDays(v)} />}</Field>
       )}
+      {hasAddons && <RenewAddons lineId={line.id} packageId={mode === 'package' ? pkgId : line.package_id} value={addonIds} onChange={setAddonIds} />}
       <div className="space-y-2 rounded-md border border-border bg-surface-2 p-4 text-sm">
         <div className="flex justify-between gap-4"><span className="text-muted">{t('admin.current_expiry')}</span><span className="text-right">{waits ? fromFirstUse(waits, t) : dateTime(line.exp_date)}</span></div>
         <div className="flex justify-between gap-4"><span className="text-muted">{t('admin.new_expiry')}</span><span className="text-right font-medium">{waits ? fromFirstUse(waits + addDays, t) : dateTime(newExp.toISOString())}</span></div>
@@ -534,6 +545,7 @@ const searchCustomers = (q: string) =>
 interface PasswordOnce { username: string; password: string; done: () => void }
 
 function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPackage, onConvert, onPassword }: { line?: User; kind: 'line' | 'mag'; onClose: () => void; onCreated: (id: number) => void; onAccess?: () => void; onMessage?: () => void; onPackage?: () => void; onConvert?: () => void; onPassword?: (p: PasswordOnce) => void }) {
+  const [addonsOpen, setAddonsOpen] = useState(false);
   const { t, lang, supported, languageName } = useI18n();
   const { isStaff, admin } = useAuth();
   const unlimited = useMyPlan(!isStaff).data?.plan?.status === 'active' && !isStaff;
@@ -621,6 +633,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
   const [resetIsp, setResetIsp] = useState(false);
   const [allowVpn, setAllowVpn] = useState(line?.allow_vpn ?? false);
   const [playScheme, setPlayScheme] = useState<PlayScheme>(line?.play_scheme ?? 'auto');
+  const [delivery, setDelivery] = useState(() => deliveryOf(line)); // the team's: how the line is served
   const [showLimits, setShowLimits] = useState(!!(line?.allowed_ips?.length || line?.allowed_countries?.length || line?.allowed_uas?.length));
   const [showOrder, setShowOrder] = useState(false);
   const limitCount = [ips.trim(), countries.length, !mag && uas.trim()].filter(Boolean).length;
@@ -628,10 +641,14 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
   const [error, setError] = useState<string | null>(null);
   // the rules the line has from its package (not set on the line itself), by their names in this card
   const fromPackage = (line?.package_rules ?? []).filter((r) => !(mag && r === 'apps') && (isStaff || r !== 'vpn'))
+    .filter((r) => !deliveryRuleNames[r])
     .map((r) => t(({ countries: 'admin.restrict_countries', apps: 'admin.restrict_uas', isp_lock: 'admin.isp_lock', vpn: 'admin.allow_vpn' } as Record<string, string>)[r] ?? r));
+  const deliveryFromPackage = (line?.package_rules ?? []).filter((r) => deliveryRuleNames[r]).map((r) => t(deliveryRuleNames[r]));
 
   // the line's own time while its date is not changed, else the end of the chosen day
   const expAt = line && exp === dateField(line.exp_date) ? line.exp_date : exp ? endOfDay(exp) : null;
+  // an end set by hand takes the line's add-ons along
+  const addonsFollow = !!line && (line.addon_ids ?? []).length > 0 && exp !== dateField(line.exp_date);
   const pkg = choices.find((p) => p.id === pkgId);
   // A new line starts with its package's access rules; they are shown here and can be changed before it is made.
   const pkgUas = useMemo(() => (mag ? [] : pkg?.allowed_uas ?? []), [mag, pkg]); // a MAG line takes no apps: the field is not shown
@@ -644,9 +661,11 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
     setUas(pkgUas.join('\n'));
     setIspLock(pkg.isp_lock ?? false);
     setAllowVpn(pkg.allow_vpn ?? false);
+    setDelivery(deliveryOf(pkg));
     if (pkgCountries.length > 0 || pkgUas.length > 0) setShowLimits(true);
   }, [edit, pkg, rulesOf, pkgCountries, pkgUas]);
-  const rulesEntered = !sameList(countries, pkgCountries) || (!mag && !sameList(listOf(uas), pkgUas)) || ispLock !== (pkg?.isp_lock ?? false) || (isStaff && allowVpn !== (pkg?.allow_vpn ?? false));
+  const rulesEntered = !sameList(countries, pkgCountries) || (!mag && !sameList(listOf(uas), pkgUas)) || ispLock !== (pkg?.isp_lock ?? false) || (isStaff && allowVpn !== (pkg?.allow_vpn ?? false))
+    || (isStaff && !sameDelivery(delivery, deliveryOf(pkg)));
   // A reseller chooses among the bouquets of the line's package (new line: the chosen package; edit: the line's own):
   // all ticked on a new line, the line's own on edit (all when it has none of them, i.e. sees everything).
   const bqPkg = isStaff ? undefined : edit ? (packages.data ?? []).find((p) => p.id === line?.package_id) : pkg;
@@ -683,6 +702,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
       allowed_ips: listOf(ips), allowed_countries: countries, allowed_uas: mag ? line.allowed_uas ?? [] : listOf(uas), isp_lock: ispLock, allow_vpn: isStaff ? allowVpn : line.allow_vpn, play_scheme: playScheme, parent_pin: parentPin,
       ...(isStaff ? { admin_notes: adminNotes.trim(), vod_mode: vodMode, max_connections: mag ? line.max_connections : maxConn, exp, is_trial: trial, bouquet_ids: bouquetIds, owner: ownerKey } : {}),
     }));
+    if (isStaff) Object.assign(patch, deliveryPatch(line, delivery));
     if (password && !mag) patch.password = password;
     if (resetIsp) patch.reset_isp = true;
     if (adultPin) patch.adult_pin = adultPin;
@@ -730,6 +750,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
       if (isStaff) {
         if (adminNotes.trim()) body.admin_notes = adminNotes.trim();
         if (vodMode !== 'auto') body.vod_mode = vodMode;
+        if (pkg || !sameDelivery(delivery, deliveryOf())) Object.assign(body, deliveryBody(delivery)); // with a package as the form shows them, like the access rules
         Object.assign(body, { max_connections: mag ? 1 : maxConn, is_trial: trial, bouquet_ids: bouquetIds, exp_date: exp ? endOfDay(exp) : null }, ownerInput(ownerKey));
       }
     }
@@ -818,6 +839,13 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
             <Button icon={<PackageIcon />} disabled={dirty} onClick={onPackage}>{t('admin.change_package')}…</Button>
           </div>
           <p className="text-[13px] text-muted">{t(dirty ? 'admin.change_package_save_first' : isStaff ? 'admin.change_package_hint_staff' : 'admin.change_package_hint')}</p>
+          {line.package_id != null && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+              <span className="min-w-0 truncate">{t('admin.addons')}: <span className="font-medium">{(line.addon_ids ?? []).length}</span></span>
+              <Button icon={<Puzzle />} disabled={dirty} onClick={() => setAddonsOpen(true)}>{t('admin.addons')}…</Button>
+            </div>
+          )}
+          {addonsOpen && <LineAddonsModal line={line} onClose={() => setAddonsOpen(false)} />}
         </CardBody></Card>
       )}
 
@@ -853,6 +881,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
               )}
             </Field>}
           </div>
+          {addonsFollow && <Alert tone="info">{t(exp ? 'admin.addons_follow_end' : 'admin.addons_follow_no_end')}</Alert>}
           <Switch checked={trial} onChange={setTrial} label={t('admin.f_trial')} description={t('admin.trial_desc')} />
           <Field label={t('admin.col_owner')} hint={t('admin.owner_hint')}>
             {(id) => (
@@ -1008,6 +1037,12 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
           )}
         </Field>
       </CardBody></Card>
+      {isStaff && (
+        <Card><CardHeader title={t('admin.ld_title')} description={t('admin.ld_sub')} /><CardBody className="space-y-4">
+          {edit && !!line?.package_id && deliveryFromPackage.length > 0 && <p className="text-[13px] text-muted">{t('admin.line_rules_from_package', { rules: deliveryFromPackage.join(', ') })}</p>}
+          <DeliveryFields value={delivery} onChange={setDelivery} mag={mag} />
+        </CardBody></Card>
+      )}
 
       </div>
       </div>

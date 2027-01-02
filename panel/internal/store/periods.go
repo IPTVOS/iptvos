@@ -25,6 +25,9 @@ type SFPeriods map[string]map[string]map[string]int
 type SFOfferPeriods struct {
 	Line     SFPeriods `json:"line,omitempty"`
 	Restream SFPeriods `json:"restream,omitempty"`
+	// LineAddons: add-on id -> the storefront's own price for a month by
+	// currency (none = the panel's; addonshop.go).
+	LineAddons map[string]map[string]int `json:"line_addons,omitempty"`
 }
 
 // DefaultRestreamPeriods are the periods of a restream package a storefront

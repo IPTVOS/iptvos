@@ -162,6 +162,7 @@ type bulkIn struct {
 	PackageID      *int    `json:"package_id"`
 	OwnPackage     bool    `json:"own_package"` // extend: each line with the package it has
 	Days           int     `json:"days"`
+	AddonIDs       *[]int  `json:"addon_ids"` // extend: the add-ons renewed with the lines (absent: all they have)
 	MaxConnections *int    `json:"max_connections"`
 	AdultMode      string  `json:"adult_mode"`
 	VODLanguage    *string `json:"vod_language"` // lines: the content language ("" = none of its own)
@@ -252,8 +253,14 @@ func (h *Handler) bulkLines(w http.ResponseWriter, r *http.Request) {
 	case "delete":
 		res = h.each(r, in.IDs, http.MethodDelete, h.deleteLine, nil)
 	case "extend":
+		with := func(body map[string]any) map[string]any {
+			if in.AddonIDs != nil {
+				body["addon_ids"] = *in.AddonIDs
+			}
+			return body
+		}
 		body := func(int64) (any, error) {
-			return map[string]any{"package_id": in.PackageID, "days": in.Days}, nil
+			return with(map[string]any{"package_id": in.PackageID, "days": in.Days}), nil
 		}
 		if in.OwnPackage { // each line with the package it has
 			own, err := h.st.LinePackages(r.Context(), nil, in.IDs) // extendLine checks whose line it is
@@ -265,7 +272,7 @@ func (h *Handler) bulkLines(w http.ResponseWriter, r *http.Request) {
 				if own[id] == 0 {
 					return nil, errors.New(h.b.T(i18n.LangFrom(r.Context()), "error.line_no_package"))
 				}
-				return map[string]any{"package_id": own[id]}, nil
+				return with(map[string]any{"package_id": own[id]}), nil
 			}
 		}
 		res = h.each(r, in.IDs, http.MethodPost, h.extendLine, body)
@@ -415,6 +422,9 @@ func (h *Handler) bulkStreams(w http.ResponseWriter, r *http.Request) {
 		c, err := advancedOf(in)
 		if err != nil {
 			h.badRequest(w, r, err.Error())
+			return
+		}
+		if h.advancedProfileKnown(w, r, c) {
 			return
 		}
 		if res, err = h.bulkAdvanced(r, in, c); err != nil {

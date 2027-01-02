@@ -8,7 +8,6 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/credit"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
-	"github.com/IPTVOS/iptvos/panel/internal/webhooks"
 	"github.com/IPTVOS/iptvos/panel/internal/words"
 )
 
@@ -30,6 +29,11 @@ func (l PanelLines) Extend(w http.ResponseWriter, r *http.Request)  { l.h.extend
 func (l PanelLines) Delete(w http.ResponseWriter, r *http.Request)  { l.h.deleteLine(w, r) }
 func (l PanelLines) Access(w http.ResponseWriter, r *http.Request)  { l.h.lineAccess(w, r) }
 func (l PanelLines) Package(w http.ResponseWriter, r *http.Request) { l.h.changeLinePackage(w, r) }
+
+// A line's add-ons (addons.go).
+func (l PanelLines) Addons(w http.ResponseWriter, r *http.Request)      { l.h.lineAddons(w, r) }
+func (l PanelLines) AddAddons(w http.ResponseWriter, r *http.Request)   { l.h.addLineAddons(w, r) }
+func (l PanelLines) RemoveAddon(w http.ResponseWriter, r *http.Request) { l.h.removeLineAddon(w, r) }
 
 // FreeUsername is a username no line has yet ("harbor42").
 func (l PanelLines) FreeUsername(ctx context.Context) (string, error) {
@@ -87,8 +91,10 @@ func crossedLow(balance, charged, threshold credit.Amount) bool {
 // pay store.UpgradeCredits – the difference of their prices of the packages
 // (K-245) per day over the time left, rounded up; a downgrade costs nothing and gives
 // nothing back. Lines of an unlimited plan and the team's changes are free.
+// Add-ons of the line that do not fit the new package end with the change
+// (store/addons.go).
 //
-//	{package_id} → {line, charged}
+//	{package_id} → {line, charged, addons_ended}
 func (h *Handler) changeLinePackage(w http.ResponseWriter, r *http.Request) {
 	u0, _, ok := h.scopedLine(w, r)
 	if !ok {
@@ -125,7 +131,7 @@ func (h *Handler) changeLinePackage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if u0.PackageID != nil && *u0.PackageID == pkg.ID {
-		httpx.JSON(w, http.StatusOK, map[string]any{"line": h.viewOne(r, u0), "charged": 0})
+		httpx.JSON(w, http.StatusOK, map[string]any{"line": h.viewOne(r, u0), "charged": 0, "addons_ended": []store.EndedAddon{}})
 		return
 	}
 	if !pkg.AllowsKind(u0.Kind) { // a package for the other kind of line only
@@ -143,7 +149,12 @@ func (h *Handler) changeLinePackage(w http.ResponseWriter, r *http.Request) {
 			bill = &store.LineCharge{AccountID: p.ID(), Reason: "line_package", ActorID: &actor}
 		}
 	}
-	u, err := h.st.ChangeUserPackage(r.Context(), u0.ID, pkg, bill)
+	minutes, _, err := h.addonRefundMinutes(r) // for add-ons that do not fit the new package
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	u, ended, err := h.st.ChangeUserPackage(r.Context(), u0.ID, pkg, bill, minutes, principalID(r))
 	if err != nil {
 		h.failCredits(w, r, err)
 		return
@@ -151,12 +162,16 @@ func (h *Handler) changeLinePackage(w http.ResponseWriter, r *http.Request) {
 	h.creditsCharged(r.Context(), bill)
 	_ = h.c.DropUser(r.Context(), u)
 	h.c.FlushAccessCache(r.Context()) // the package's bouquets
-	h.hooks.Publish(r.Context(), "line.updated", u.OwnerID, webhooks.LineData(u))
+	h.hooks.Publish(r.Context(), "line.updated", u.OwnerID, h.lineData(r, u))
 	var charged credit.Amount
 	if bill != nil {
 		charged = bill.Credits
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"line": h.viewOne(r, u), "charged": charged})
+	if ended == nil {
+		ended = []store.EndedAddon{}
+	}
+	// addons_ended: the line's add-ons that do not fit the package and went with the change
+	httpx.JSON(w, http.StatusOK, map[string]any{"line": h.viewOne(r, u), "charged": charged, "addons_ended": ended})
 }
 
 // Connections lists the viewers' connections the caller may see (GET

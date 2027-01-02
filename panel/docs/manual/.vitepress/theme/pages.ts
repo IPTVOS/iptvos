@@ -22,6 +22,7 @@ export const pages: Record<string, Partial<Record<Exclude<Lang, 'en'>, string>>>
   'getting-started': { de: 'erste-schritte', tr: 'baslarken', fr: 'premiers-pas', es: 'primeros-pasos' },
   'installation': { de: 'installation' },
   'live-streams': { de: 'live-streams' },
+  'own-encoder': { de: 'eigener-encoder' },
   'import-and-providers': { de: 'import-und-provider' },
   'xui-migration': { de: 'umzug-von-xui' },
   'epg-and-logos': { de: 'epg-und-logos' },

@@ -15,6 +15,7 @@
 //
 //	GET    /api/v1/ping                         account, role, credits, key scopes, panel and API version, whmcs_module
 //	GET    /api/v1/packages                     the packages lines can be made with
+//	GET    /api/v1/addons                       the add-ons lines can get on top (addons.go), with /lines/{id}/addons
 //	GET    /api/v1/credits                      balance and credits.low threshold
 //	GET    /api/v1/lines?external_ref=&username=&status=&updated_since=&after=&limit=  list and find lines, a page at a time
 //	POST   /api/v1/lines                        create
@@ -89,6 +90,7 @@ func (a *API) Register(mux Router) {
 	mux.HandleFunc("GET /api/v1/ping", a.read(a.ping))
 	mux.HandleFunc("GET /api/v1/openapi.json", a.openAPI)
 	mux.HandleFunc("GET /api/v1/packages", a.read(a.packages))
+	mux.HandleFunc("GET /api/v1/addons", a.read(a.addons))
 	mux.HandleFunc("GET /api/v1/credits", a.read(a.credits))
 	if a.lines != nil {
 		a.registerLines(mux)
@@ -210,6 +212,13 @@ type packageView struct {
 	ISPLock          bool     `json:"isp_lock"`
 	AllowVPN         bool     `json:"allow_vpn"`
 	LineKinds        string   `json:"line_kinds"`
+	// … and how it is served: the stream server its viewers go to first
+	// (0 = none), the output formats its players may ask for (ts, hls,
+	// player; empty = all) and the rule when all connections are in use.
+	// for the team's keys only
+	PreferServer *int      `json:"prefer_server,omitempty"`
+	OutFormats   *[]string `json:"out_formats,omitempty"`
+	ConnRule     *string   `json:"conn_rule,omitempty"`
 }
 
 func (a *API) packages(w http.ResponseWriter, r *http.Request) {
@@ -226,11 +235,16 @@ func (a *API) packages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]packageView, 0, len(list))
+	staff := p.IsStaff()
 	for _, p := range list {
-		out = append(out, packageView{ID: p.ID, Name: p.Name, DurationDays: p.DurationDays, TrialHours: p.TrialHours,
+		v := packageView{ID: p.ID, Name: p.Name, DurationDays: p.DurationDays, TrialHours: p.TrialHours,
 			MaxConnections: p.MaxConnections, Credits: p.Credits, IsTrial: p.IsTrial, Enabled: p.Enabled,
 			AllowedCountries: nonNil(p.Rules.AllowedCountries), AllowedUAs: nonNil(p.Rules.AllowedUAs),
-			ISPLock: p.Rules.ISPLock, AllowVPN: p.Rules.AllowVPN, LineKinds: p.LineKinds})
+			ISPLock: p.Rules.ISPLock, AllowVPN: p.Rules.AllowVPN, LineKinds: p.LineKinds}
+		if staff {
+			v.PreferServer, v.OutFormats, v.ConnRule = &p.Rules.PreferServer, new(nonNil(p.Rules.OutFormats)), &p.Rules.ConnRule
+		}
+		out = append(out, v)
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"packages": out})
 }

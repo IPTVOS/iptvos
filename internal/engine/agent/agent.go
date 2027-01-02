@@ -26,6 +26,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/channel"
 	"github.com/IPTVOS/iptvos/internal/engine/ffsrc"
 	"github.com/IPTVOS/iptvos/internal/engine/hls"
+	"github.com/IPTVOS/iptvos/internal/engine/ingest"
 	"github.com/IPTVOS/iptvos/internal/engine/source"
 	"github.com/IPTVOS/iptvos/internal/engine/ts"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
@@ -45,6 +46,7 @@ type Config struct {
 	VOD            *vod.Config       `json:"vod,omitempty"`  // VOD files (vod.go)
 	Record         RecordConfig      `json:"record"`         // recording, catch-up, Minute Delay (timeshift.go)
 	FFmpeg         ffsrc.Config      `json:"ffmpeg"`         // RTMP, SRT, MP4/FLV over HTTP and playout lists (sources.go)
+	Ingest         ingest.Config     `json:"ingest"`         // the ports own encoders send to (ingest.go)
 	Fingerprint    FingerprintConfig `json:"fingerprint"`    // visible fingerprints (overlay.go)
 	// AdminSocket is the Unix socket of the admin calls (drain, upgrade;
 	// drain.go); default admin.sock in the workers' runtime directory.
@@ -114,6 +116,9 @@ func LoadConfig(path string) (Config, error) {
 		if err := ch.Settings.Validate(); err != nil {
 			return c, fmt.Errorf("%s: channel %q: %w", path, ch.ID, err)
 		}
+		if err := checkIngest(ch); err != nil {
+			return c, fmt.Errorf("%s: channel %q: %w", path, ch.ID, err)
+		}
 	}
 	for _, ch := range c.Channels { // a path id must name one channel
 		if n, err := strconv.ParseUint(ch.ID, 10, 64); err == nil && nums[n] != "" && nums[n] != ch.ID {
@@ -149,17 +154,26 @@ func LoadConfig(path string) (Config, error) {
 
 // Agent runs channels and serves viewers.
 type Agent struct {
-	peers  peerGate
-	ctx    context.Context
-	cancel context.CancelFunc
-	log    *slog.Logger
-	rd     *source.Reader
-	pool   *worker.Pool  // nil when workers are disabled
-	ff     *ffsrc.Runner // the sources FFmpeg reads (sources.go)
+	peers     peerGate
+	ctx       context.Context
+	cancel    context.CancelFunc
+	log       *slog.Logger
+	rd        *source.Reader
+	pool      *worker.Pool   // nil when workers are disabled
+	ff        *ffsrc.Runner  // the sources FFmpeg reads (sources.go)
+	ingest    *ingest.Server // own encoders (ingest.go)
+	ingestCfg ingest.Config
 	// transcodeSlow: the sessions of a channel this server converts too slowly
 	transcodeSlow counts
-	adm           *admission.Controller
-	timing        channel.Timing
+	// profiles: Main's own transcoding profiles by name; tcs: the converters
+	// of the channels started here, by channel (sources.go)
+	profiles atomic.Pointer[map[string]ffsrc.Profile]
+	// transcoding: what Main sent last, for the process that takes over
+	transcoding atomic.Pointer[uplink.Transcoding]
+	tcs         sync.Map
+	profileGap  time.Duration
+	adm         *admission.Controller
+	timing      channel.Timing
 	// failures: the sources that brought nothing, across the channels' runs
 	failures channel.Failures
 	// mainUp overrides whether Main is connected (tests of the relay's
@@ -237,8 +251,12 @@ func New(cfg Config, t channel.Timing, log *slog.Logger) *Agent {
 	}
 	cfg.FFmpeg.RuntimeDir = ffmpegDir(cfg.FFmpeg.RuntimeDir, cfg.Workers.RuntimeDir)
 	a.ff = ffsrc.New(cfg.FFmpeg, log)
+	a.profileGap = profileGap
 	a.ff.Library = a.libraryFile
+	a.ingest, a.ingestCfg = ingest.New(cfg.Ingest, log), cfg.Ingest
+	a.ingest.OnPublish = a.encoderArrived
 	a.chans.Store(newChanTable(cfg.Channels, nil))
+	a.syncIngest()
 	a.HLSSession, a.HLSReadyWait = 60*time.Second, 20*time.Second
 	a.hls = newHLSServer(a, cfg.HLS)
 	a.ov = newOverlayMgr(a, cfg.Fingerprint)
@@ -323,6 +341,7 @@ func (a *Agent) Close() {
 	for _, c := range chs {
 		c.Stop()
 	}
+	a.ingest.Close()
 	a.ov.stopAll()
 	a.ff.StopAll() // a stopped channel ends its FFmpeg in the background: wait for them here
 	a.hls.close()

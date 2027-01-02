@@ -130,6 +130,10 @@ type Message struct {
 	VODWatch *VODWatchOrder `json:"vod_watch,omitempty"` // MsgVODWatch
 
 	Channels []Channel `json:"channels,omitempty"`
+	// Transcoding (MsgChannels, protocol 28): the operator's own profiles the
+	// channels name and the server's limits. Whole, as the channels are: nil
+	// means no own profile and no limit but the agent's own.
+	Transcoding *Transcoding `json:"transcoding,omitempty"`
 
 	Routes []Route `json:"routes,omitempty"`
 
@@ -362,6 +366,7 @@ type Channel struct {
 	// Transcode (protocol 28): the channel's picture becomes H.264 of at most
 	// this height ("1080p", "720p", "480p") and its sound AAC on the server
 	// that reads the source ("": passed as they are, as an older agent does).
+	// Any other name is an own profile of the message's Transcoding.
 	Transcode string `json:"transcode,omitempty"`
 
 	// KeepRunning (protocol 28): the server starts the channel and keeps it
@@ -369,6 +374,13 @@ type Channel struct {
 	// only, and only while the channel is to run; a channel that is only kept
 	// running stops for Main's yield. An older agent starts it on demand.
 	KeepRunning bool `json:"keep_running,omitempty"`
+
+	// Ingest (protocol 28): the channel's first source is the operator's own
+	// encoder (URL "ingest:srt" or "ingest:rtmp"), and this is what the
+	// encoder must show. Main sends it to the channel's home server only, and
+	// only to an agent whose report has Ingest; on every other server the
+	// source fails at once and the next one plays.
+	Ingest *Ingest `json:"ingest,omitempty"`
 
 	// Fingerprint (protocol 11, #108): every viewer's output carries the
 	// invisible mark of its line (signed with Fingerprint.Key).
@@ -387,6 +399,93 @@ type Channel struct {
 	// automatic (the agent's value, by player). 0, and
 	// an older agent: the newest keyframe as before.
 	StartBuffer int `json:"start_buffer,omitempty"`
+}
+
+// Transcoding is what a server needs to convert channels beyond the
+// built-in profiles (MsgChannels, protocol 28).
+type Transcoding struct {
+	Profiles []TranscodeProfile `json:"profiles,omitempty"` // those its channels name
+	// MaxChannels: conversions at once (0: no limit of its own). MaxCPU: the
+	// percent of the processor they may take together (0: the agent's 80).
+	// Beyond them a channel is passed on as it is, and says so.
+	MaxChannels int `json:"max_channels,omitempty"`
+	MaxCPU      int `json:"max_cpu,omitempty"`
+}
+
+// TranscodeProfile is an own profile: numbers and words of short lists only
+// (ffsrc.Profile checks them again), never an argument for FFmpeg.
+type TranscodeProfile struct {
+	ID            string         `json:"id"`                       // what Channel.Transcode names
+	Codec         string         `json:"codec,omitempty"`          // "h264" ("" too) or "hevc"
+	Height        int            `json:"height,omitempty"`         // at most; 0: the source's
+	FPS           int            `json:"fps,omitempty"`            // 0: the source's
+	Quality       int            `json:"quality,omitempty"`        // 16 (best) to 35; 0: 23
+	MaxKbps       int            `json:"max_kbps"`                 // the picture's highest bit rate
+	Keyframe      int            `json:"keyframe,omitempty"`       // seconds; 0: 2
+	Deinterlace   bool           `json:"deinterlace,omitempty"`    // interlaced pictures become progressive
+	AudioCodec    string         `json:"audio_codec,omitempty"`    // "aac" ("" too), "mp2", "ac3"
+	AudioKbps     int            `json:"audio_kbps,omitempty"`     // 0: 160
+	AudioChannels int            `json:"audio_channels,omitempty"` // 1, 2, 6; 0: 2
+	Normalize     bool           `json:"normalize,omitempty"`      // even out the loudness
+	Hardware      string         `json:"hardware,omitempty"`       // "" the card if there is one, "card" the same and told when not, "cpu"
+	Logo          *TranscodeLogo `json:"logo,omitempty"`
+}
+
+// TranscodeLogo is a picture put on a converted channel's.
+type TranscodeLogo struct {
+	PNG     []byte `json:"png"`     // written by the panel's own encoder, at most 512 pixels a side
+	Corner  string `json:"corner"`  // "tl", "tr", "bl", "br"
+	Size    int    `json:"size"`    // percent of the picture's width
+	Margin  int    `json:"margin"`  // percent of the picture's width
+	Opacity int    `json:"opacity"` // percent
+}
+
+// Ingest is what a channel's own encoder must show (source.Ingest).
+type Ingest struct {
+	Key        string   `json:"key"`                  // SRT: the streamid; RTMP: the stream key
+	Passphrase string   `json:"passphrase,omitempty"` // SRT: encrypts the stream ("": not encrypted)
+	LatencyMS  int      `json:"latency_ms,omitempty"` // SRT: the receive latency (0: the server's default)
+	Allow      []string `json:"allow,omitempty"`      // only senders from these addresses or networks (empty: all)
+}
+
+// IngestReport is a server's ingest (Report.Ingest).
+type IngestReport struct {
+	SRTPort  int `json:"srt_port,omitempty"`  // UDP: where encoders send SRT to
+	RTMPPort int `json:"rtmp_port,omitempty"` // TCP: and RTMP
+	// Errors: per protocol ("srt", "rtmp") why its port does not listen
+	// though a channel needs it.
+	Errors   map[string]string `json:"errors,omitempty"`
+	Channels []IngestState     `json:"channels,omitempty"`
+	// Refused: the last attempt with a key that is no channel's.
+	Refused *IngestRefusal `json:"refused,omitempty"`
+}
+
+// IngestState is a channel's encoder as its home server sees it.
+type IngestState struct {
+	Channel   string     `json:"channel"`
+	Receiving bool       `json:"receiving,omitempty"`
+	Since     *time.Time `json:"since,omitempty"` // Receiving: since when
+	Addr      string     `json:"addr,omitempty"`  // the encoder's IP address
+	Bps       int64      `json:"bps,omitempty"`
+	Tracks    *Tracks    `json:"tracks,omitempty"` // what it sends (nil: not known yet)
+	// SRT: the round trip, the packets lost on the way and those of them
+	// that did not come again in time.
+	RTTMS   int    `json:"rtt_ms,omitempty"`
+	Lost    uint64 `json:"lost,omitempty"`
+	Dropped uint64 `json:"dropped,omitempty"`
+	// Refused: the last refused attempt with this channel's key.
+	Refused *IngestRefusal `json:"refused,omitempty"`
+}
+
+// IngestRefusal is a refused attempt of an encoder. Why: "key" (no channel
+// has it), "passphrase", "address" (not among the allowed), "busy" (the
+// channel's encoder is sending) or "stream" (not a live stream the server
+// reads). The sender was not told.
+type IngestRefusal struct {
+	At    time.Time `json:"at"`
+	Addr  string    `json:"addr"`
+	Proto string    `json:"proto"`
+	Why   string    `json:"why"`
 }
 
 // PushTarget is a place a channel is sent to.
@@ -955,6 +1054,10 @@ type ReportSession struct {
 	// QuietMS (protocol 27): how long ago its player asked last (live HLS).
 	// Main tells by it which channel of an address was left, before Idle does.
 	QuietMS int64 `json:"quiet_ms,omitempty"`
+	// Away (protocol 28): that is longer than a player that watches pauses
+	// between two pieces of this channel (AwayAfter). An older agent does not
+	// say it; Main goes by QuietMS then.
+	Away bool `json:"away,omitempty"`
 	// Skips: how often its connection was too slow for the channel, so that it
 	// lost a piece (MPEG-TS, since the connection began). Additive.
 	Skips int `json:"skips,omitempty"`
@@ -966,6 +1069,13 @@ type ReportSession struct {
 	// went out to it, one bit each (FileParts). Bytes counts a part read
 	// twice twice; this does not. 0 for HLS and from an older agent.
 	Parts uint64 `json:"parts,omitempty"`
+}
+
+// AwayAfter is how long a live HLS player may ask for nothing while it
+// watches a channel whose longest piece takes target seconds: it asks for the
+// playlist once a piece, and a slow connection takes as long for the piece.
+func AwayAfter(target int) time.Duration {
+	return max(12*time.Second, 2*time.Duration(target)*time.Second)
 }
 
 // FileParts is the bits of the 64 equal parts of a file of size bytes that
@@ -1048,6 +1158,55 @@ type Report struct {
 	// Pictures: the agent can make live pictures (MsgPictures): it knows the
 	// message and its FFmpeg is there. Additive.
 	Pictures bool `json:"pictures,omitempty"`
+	// Ingest (protocol 28): the agent takes own encoders (Channel.Ingest):
+	// its ports and what the encoders do. nil: it does not know them.
+	Ingest *IngestReport `json:"ingest,omitempty"`
+	// Transcode (protocol 28): what the server can convert with and what its
+	// conversions take (nil: an agent before it).
+	Transcode *TranscodeReport `json:"transcode,omitempty"`
+}
+
+// TranscodeReport is a server's conversion of channels (protocol 28).
+type TranscodeReport struct {
+	Detected bool            `json:"detected,omitempty"` // the cards were looked for (false: the look is still running)
+	Cards    []TranscodeCard `json:"cards,omitempty"`    // none: the server has no graphics card
+	Running  int             `json:"running,omitempty"`  // channels being converted now
+	PassedOn int             `json:"passed_on,omitempty"`
+	CPUPct   float64         `json:"cpu_pct,omitempty"` // 0–100 of all cores: what the conversions take
+}
+
+// TranscodeCard is one way of encoding on the server's graphics card, found
+// by a short real encode when the agent started.
+type TranscodeCard struct {
+	Kind   string   `json:"kind"`             // "nvenc", "qsv" or "vaapi"
+	Name   string   `json:"name,omitempty"`   // the card
+	Driver string   `json:"driver,omitempty"` // its driver
+	Codecs []string `json:"codecs,omitempty"` // "h264", "hevc": what it encoded
+	Why    string   `json:"why,omitempty"`    // it cannot be used, because …
+	// MaxSessions: encodes the driver takes at once (0: no limit found).
+	// InUse: this agent's now. Sessions, LoadPct: the driver's count of all
+	// programs' and the card's load (nil: the driver does not say).
+	MaxSessions int  `json:"max_sessions,omitempty"`
+	InUse       int  `json:"in_use,omitempty"`
+	Sessions    *int `json:"sessions,omitempty"`
+	LoadPct     *int `json:"load_pct,omitempty"`
+}
+
+// Notes of a channel's conversion (ChannelTranscode.Note).
+const (
+	TranscodeNoCard     = "no_card"     // its profile wants a card, the server has none that can: the processor converts
+	TranscodeCardFull   = "card_full"   // every session of the card is taken: the processor converts
+	TranscodeCardFailed = "card_failed" // the card's encoder failed: the processor converts
+	TranscodeLimit      = "limit"       // the server's limit is reached: passed on as it is
+	TranscodeFailed     = "failed"      // the conversion failed: passed on as it is
+)
+
+// ChannelTranscode is a running channel's conversion (protocol 28).
+type ChannelTranscode struct {
+	Encoder string  `json:"encoder,omitempty"` // "cpu", a card's kind, "": passed on as it is
+	Note    string  `json:"note,omitempty"`    // why it does not run as its profile says
+	Detail  string  `json:"detail,omitempty"`  // FFmpeg's last line (card_failed, failed)
+	CPUPct  float64 `json:"cpu_pct,omitempty"` // 0–100 of all cores
 }
 
 // Update states of an agent (UpdateStatus.State).
@@ -1183,6 +1342,9 @@ type ChannelState struct {
 	// Protocol 28: the server converts the channel (Channel.Transcode) more
 	// slowly than it plays.
 	TranscodeSlow bool `json:"transcode_slow,omitempty"`
+	// Transcode: how it is converted here (nil: it is not, or another server
+	// converts it).
+	Transcode *ChannelTranscode `json:"transcode,omitempty"`
 
 	// Protocol 28: the playing source's packets were damaged often enough in
 	// the last minute to tell (nil: they were not, or an older agent).

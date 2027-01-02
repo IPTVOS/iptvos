@@ -22,6 +22,7 @@ import { IPLine } from './ServerParts';
 import { CertificateCard, ServerIssueList } from './ServerIssues';
 import { AddressesTab } from './ServerAddresses';
 import { PreferCard } from './ServerPrefer';
+import { TranscodingCard } from './ServerTranscoding';
 import { MoveChannelsCard } from './ServerMoveChannels';
 import { ServerVitalsRow, stateTone, useStateWord } from './ServerVitals';
 import {
@@ -190,11 +191,11 @@ function CarriedCard({ s }: { s: EngineServer }) {
 }
 
 /** A server's part in a channel's tree, in words. */
-export function CarriedRole({ c }: { c: Pick<CarriedChannel, 'role' | 'parent_name' | 'parent'> }) {
+export function CarriedRole({ c }: { c: Pick<CarriedChannel, 'role' | 'parent_name' | 'parent' | 'encoder'> }) {
   const { t } = useI18n();
   if (c.role === 'relay') return <span className="text-text-2">{t('admin.srv_ch_role_relay', { name: c.parent_name || `#${c.parent}` })}</span>;
   if (c.role === 'fallback') return <Badge tone="warning">{t('admin.srv_ch_role_fallback')}</Badge>;
-  return <Badge tone="neutral">{t('admin.srv_ch_role_source')}</Badge>;
+  return <Badge tone="neutral">{c.encoder ? t('admin.srv_ch_role_encoder') : t('admin.srv_ch_role_source')}</Badge>;
 }
 
 /** The link to the panel (#188): drops in the last hour, since when it is up, the last report, the ping. */
@@ -215,6 +216,15 @@ function LinkCard({ s }: { s: EngineServer }) {
           <KeyValue label={t('admin.srv2_col_ping')}><span className="tabular-nums">{s.ping_ms != null ? `${s.ping_ms} ms` : '–'}</span></KeyValue>
           <KeyValue label={t('admin.srv_link_relay')}><span className="tabular-nums">{l?.relay_rtt_ms != null ? `${l.relay_rtt_ms} ms` : '–'}</span></KeyValue>
           <KeyValue label={t('admin.srv_link_last_drop')}>{l?.last_drop ? fmtRelative(l.last_drop, lang) : '–'}</KeyValue>
+          {l?.ingest && (
+            <KeyValue label={t('admin.srv_ingest')}>
+              <span className="block tabular-nums whitespace-normal">{t('admin.srv_ingest_ports', { srt: l.ingest.srt_port, rtmp: l.ingest.rtmp_port })}</span>
+              {l.ingest.receiving > 0 && <span className="block text-xs text-muted">{t('admin.srv_ingest_receiving', { n: l.ingest.receiving })}</span>}
+              {Object.entries(l.ingest.errors ?? {}).map(([proto, error]) => (
+                <span key={proto} className="block text-xs break-words whitespace-normal text-danger">{t('admin.srv_ingest_error', { proto: proto.toUpperCase(), error })}</span>
+              ))}
+            </KeyValue>
+          )}
         </KeyValueList>
       </CardBody>
     </Card>
@@ -267,6 +277,7 @@ function Overview({ s }: { s: EngineServer }) {
         </Card>
       </>} />
     <Row main={<CarriedCard s={s} />} side={<LinkCard s={s} />} />
+    {s.role !== 'proxy' && <TranscodingCard s={s} />}
     </div>
   );
 }

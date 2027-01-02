@@ -31,9 +31,16 @@ func wantRules(t *testing.T, what string, u *store.User, countries, uas []string
 	if !sameList(u.AllowedCountries, countries) || !sameList(u.AllowedUAs, uas) || u.ISPLock != lock || u.AllowVPN != vpn {
 		t.Errorf("%s: countries %v apps %v lock %v vpn %v, want %v %v %v %v", what, u.AllowedCountries, u.AllowedUAs, u.ISPLock, u.AllowVPN, countries, uas, lock, vpn)
 	}
-	if !sameList(u.PackageRules, follows) {
+	if !sameList(accessRules(u.PackageRules), accessRules(follows)) {
 		t.Errorf("%s: from the package %v, want %v", what, u.PackageRules, follows)
 	}
+}
+
+// accessRules leaves out how a line is served (linedelivery_db_test.go).
+func accessRules(keys []string) []string {
+	return slices.DeleteFunc(slices.Clone(keys), func(k string) bool {
+		return k == store.RuleServer || k == store.RuleFormats || k == store.RuleConn
+	})
 }
 
 func lineOf(t *testing.T, ctx context.Context, st *store.Store, id int64) *store.User {
@@ -134,7 +141,7 @@ func TestPackageChangeKeepsOwnRules(t *testing.T) {
 		t.Errorf("a renewal forgot the provider of the ISP lock")
 	}
 	// another package
-	if u, err = st.ChangeUserPackage(ctx, l.ID, world, nil); err != nil {
+	if u, _, err = st.ChangeUserPackage(ctx, l.ID, world, nil, 0, nil); err != nil {
 		t.Fatal(err)
 	}
 	wantRules(t, "moved to World", u, nil, hand, false, true, store.RuleCountries, store.RuleISPLock, store.RuleVPN)
@@ -293,7 +300,7 @@ func TestBoxesTakeNoApps(t *testing.T) {
 		t.Errorf("the apply did not move updated_at: %s, before %s", b.UpdatedAt, before)
 	}
 	// another package, by a change and by a renewal
-	if b, err = st.ChangeUserPackage(ctx, b.ID, world, nil); err != nil {
+	if b, _, err = st.ChangeUserPackage(ctx, b.ID, world, nil, 0, nil); err != nil {
 		t.Fatal(err)
 	}
 	wantRules(t, "the box in another package", b, []string{"FR"}, nil, false, false, all...)

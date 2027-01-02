@@ -84,6 +84,12 @@ type User struct {
 	// PackageRules: the access rules the line has no value of its own for
 	// (RuleKeys); they follow its package (linerules.go).
 	PackageRules []string `json:"package_rules"`
+	// How the line is served (linedelivery.go): the stream server its viewers
+	// go to first (0 = none), the output formats its players may ask for
+	// (empty = all) and the rule when all its connections are in use.
+	PreferServer int      `json:"prefer_server"`
+	OutFormats   []string `json:"out_formats"`
+	ConnRule     string   `json:"conn_rule"`
 }
 
 type Stream struct {
@@ -223,7 +229,8 @@ const userCols = `id, username, password, status, exp_date, max_connections,
 	active_connections, lang_preference, is_trial, created_at, owner_id, password_enc, package_id, notes,
 	adult_mode, adult_pin_hash, allowed_ips, allowed_countries, allowed_uas, kind, customer_id,
 	isp_lock, isp_asn, isp_name, allow_vpn, restream_package_id, extra_connections, COALESCE(portal_token, ''), external_ref, COALESCE(updated_at, created_at),
-	play_scheme, parent_pin, start_hours, started_at, vod_language, vod_listing, package_rules`
+	play_scheme, parent_pin, start_hours, started_at, vod_language, vod_listing, package_rules || package_delivery,
+	COALESCE(prefer_server, 0), out_formats, conn_rule`
 
 func scanUser(row pgx.Row) (*User, error) {
 	var u User
@@ -231,7 +238,8 @@ func scanUser(row pgx.Row) (*User, error) {
 		&u.MaxConnections, &u.ActiveConnections, &u.LangPreference, &u.IsTrial, &u.CreatedAt,
 		&u.OwnerID, &u.PasswordEnc, &u.PackageID, &u.Notes, &u.AdultMode, &u.AdultPinHash, &u.AllowedIPs, &u.AllowedCountries, &u.AllowedUAs, &u.Kind, &u.CustomerID,
 		&u.ISPLock, &u.ISPASN, &u.ISPName, &u.AllowVPN, &u.RestreamPackageID, &u.ExtraConnections, &u.PortalToken, &u.ExternalRef, &u.UpdatedAt,
-		&u.PlayScheme, &u.ParentPin, &u.StartHours, &u.StartedAt, &u.VODLanguage, &u.VODListing, &u.PackageRules)
+		&u.PlayScheme, &u.ParentPin, &u.StartHours, &u.StartedAt, &u.VODLanguage, &u.VODListing, &u.PackageRules,
+		&u.PreferServer, &u.OutFormats, &u.ConnRule)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -489,33 +497,53 @@ func createUserTx(ctx context.Context, tx pgx.Tx, in NewUser, charge *LineCharge
 // still has (Renewal.Upgrade) is added to it here, in the same transaction.
 // A line that never expires is refused (ErrNeverExpires).
 func (s *Store) ExtendUser(ctx context.Context, id int64, days int, pkg *Package, charge *LineCharge) (*User, error) {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return nil, err
+	return s.ExtendUserWith(ctx, id, days, pkg, charge, nil)
+}
+
+// ExtendUserWith is ExtendUser with the line's add-ons: those addons names
+// are renewed for the same time and charged in the same transaction, the
+// others run to the line's old end (nil: none is renewed; addons.go).
+func (s *Store) ExtendUserWith(ctx context.Context, id int64, days int, pkg *Package, charge *LineCharge, addons *AddonRenewal) (*User, error) {
+	var u *User
+	var period credit.Amount
+	if charge != nil {
+		period = charge.Credits
 	}
-	defer tx.Rollback(ctx)
-	if charge != nil && !charge.Free && pkg != nil {
-		t, err := oneTerm(ctx, tx, id, pkg, charge.AccountID)
-		if err != nil {
-			return nil, err
+	// A deletion of the line, or another charge of the account, at the same
+	// moment can make Postgres stop one of the two: it is tried again, from
+	// what the caller passed in.
+	err := retryDeadlock(func() error {
+		if charge != nil {
+			charge.Credits, charge.Upgrade = period, 0
 		}
-		charge.Upgrade = t.renewUpgrade(pkg, charge.Credits)
-		charge.Credits += charge.Upgrade
-	}
-	u, err := extendUserTx(ctx, tx, id, days, pkg, charge)
+		if addons != nil {
+			addons.Renewed, addons.Ended, addons.Charged = nil, nil, 0
+		}
+		return s.inTx(ctx, func(tx pgx.Tx) error {
+			if charge != nil && !charge.Free && pkg != nil {
+				t, err := oneTerm(ctx, tx, id, pkg, charge.AccountID)
+				if err != nil {
+					return err
+				}
+				charge.Upgrade = t.renewUpgrade(pkg, charge.Credits)
+				charge.Credits += charge.Upgrade
+			}
+			var err error
+			u, err = extendUserTx(ctx, tx, id, days, pkg, charge, addons)
+			return err
+		})
+	})
 	if err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	s.lists.invalidate()
 	return u, nil
 }
 
-func extendUserTx(ctx context.Context, tx pgx.Tx, id int64, days int, pkg *Package, charge *LineCharge) (*User, error) {
-	if err := lockLine(ctx, tx, id); err != nil {
-		return nil, err
+func extendUserTx(ctx context.Context, tx pgx.Tx, id int64, days int, pkg *Package, charge *LineCharge, addons *AddonRenewal) (*User, error) {
+	var oldExp *time.Time // locks the line
+	if err := tx.QueryRow(ctx, `SELECT exp_date FROM users WHERE id = $1 FOR UPDATE`, id).Scan(&oldExp); err != nil {
+		return nil, mapErr(err)
 	}
 	var pkgID *int
 	var maxConn *int
@@ -571,6 +599,9 @@ func extendUserTx(ctx context.Context, tx pgx.Tx, id int64, days int, pkg *Packa
 	if err := charge.book(ctx, tx, u.ID); err != nil {
 		return nil, err
 	}
+	if err := renewAddons(ctx, tx, u, oldExp, days, addons); err != nil {
+		return nil, err
+	}
 	return u, nil
 }
 
@@ -599,10 +630,28 @@ func (c *LineCharge) book(ctx context.Context, tx pgx.Tx, lineID int64) error {
 // account (reseller_prices, else the packages' credits), in the same transaction;
 // bill.Credits is set to the credits charged. Too few credits: nothing changes
 // (ErrInsufficientCredits). A line that never expires counts as having one
-// full period of pkg left.
-func (s *Store) ChangeUserPackage(ctx context.Context, id int64, pkg *Package, bill *LineCharge) (*User, error) {
+// full period of pkg left. Add-ons of the line that do not fit pkg end at
+// once (refundMinutes: the refund window for their charges, booked by
+// actorID) and are returned.
+func (s *Store) ChangeUserPackage(ctx context.Context, id int64, pkg *Package, bill *LineCharge, refundMinutes int, actorID *int64) (*User, []EndedAddon, error) {
 	var u *User
+	var ended []EndedAddon
+	err := retryDeadlock(func() error { // with a deletion of the line at the same moment
+		return s.changeUserPackage(ctx, id, pkg, bill, refundMinutes, actorID, &u, &ended)
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	s.lists.invalidate()
+	return u, ended, nil
+}
+
+// changeUserPackage is one try of ChangeUserPackage, in a transaction.
+func (s *Store) changeUserPackage(ctx context.Context, id int64, pkg *Package, bill *LineCharge, refundMinutes int, actorID *int64, out **User, gone *[]EndedAddon) error {
+	var u *User
+	var ended []EndedAddon
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		ended = nil
 		if bill != nil {
 			t, err := oneTerm(ctx, tx, id, pkg, bill.AccountID)
 			if err != nil {
@@ -627,13 +676,14 @@ func (s *Store) ChangeUserPackage(ctx context.Context, id int64, pkg *Package, b
 		if err := setUserBouquets(ctx, tx, id, pkg.BouquetIDs); err != nil {
 			return err
 		}
-		return bill.book(ctx, tx, id)
+		if err := bill.book(ctx, tx, id); err != nil {
+			return err
+		}
+		ended, err = dropUnfitAddons(ctx, tx, id, pkg.ID, refundMinutes, actorID)
+		return err
 	})
-	if err != nil {
-		return nil, err
-	}
-	s.lists.invalidate()
-	return u, nil
+	*out, *gone = u, ended
+	return err
 }
 
 func (s *Store) DeleteUser(ctx context.Context, id int64) (*User, error) {
@@ -683,10 +733,10 @@ const streamSelect = `SELECT s.id, s.name, s.stream_slug, s.source_url, s.stream
 // adult channels are dropped for lines in adult_mode 'hide').
 const visibleTo = ` s.enabled AND (
 	NOT EXISTS (SELECT 1 FROM user_bouquets ub WHERE ub.user_id = $1)
-	OR EXISTS (SELECT 1 FROM user_bouquets ub
+	OR EXISTS (SELECT 1 FROM line_bouquets ub
 	           JOIN bouquet_streams bs ON bs.bouquet_id = ub.bouquet_id
 	           WHERE ub.user_id = $1 AND bs.stream_id = s.id)
-	OR EXISTS (SELECT 1 FROM user_bouquets ub
+	OR EXISTS (SELECT 1 FROM line_bouquets ub
 	           JOIN bouquet_categories bc ON bc.bouquet_id = ub.bouquet_id
 	           JOIN stream_categories sc ON sc.category_id = bc.category_id
 	           WHERE ub.user_id = $1 AND sc.stream_id = s.id))
@@ -984,6 +1034,10 @@ type UserPatch struct {
 	VODLanguage      *string // the content language ("" = its bouquets', then the player's)
 	VODListing       *string // "" | each | work (VODListings)
 	BouquetIDs       *[]int  // the line's bouquets, saved together with the rest
+	// How the line is served (linedelivery.go).
+	PreferServer *int      // a stream server (0 = none)
+	OutFormats   *[]string // empty = all
+	ConnRule     *string
 }
 
 func (s *Store) UpdateUser(ctx context.Context, id int64, p UserPatch) (*User, error) {
@@ -1039,19 +1093,26 @@ func updateUser(ctx context.Context, q interface {
 			parent_pin      = COALESCE($28, parent_pin),
 			vod_language    = COALESCE($29, vod_language),
 			vod_listing     = COALESCE($30, vod_listing),
+			prefer_server   = CASE WHEN $31::int IS NULL THEN prefer_server ELSE NULLIF($31, 0) END,
+			out_formats     = COALESCE($32::text[], out_formats),
+			conn_rule       = COALESCE($33, conn_rule),
 			-- a rule given another value is the line's own from now on (linerules.go)
 			package_rules   = ARRAY(SELECT x FROM unnest(package_rules) x WHERE NOT (
 				(x = 'countries' AND $15::text[] IS NOT NULL AND NOT ($15::text[] <@ allowed_countries AND $15::text[] @> allowed_countries))
 				OR (x = 'apps' AND $16::text[] IS NOT NULL AND NOT ($16::text[] <@ allowed_uas AND $16::text[] @> allowed_uas))
 				OR (x = 'isp_lock' AND $17::boolean IS NOT NULL AND $17 <> isp_lock)
 				OR (x = 'vpn' AND $19::boolean IS NOT NULL AND $19 <> allow_vpn))),
+			package_delivery = ARRAY(SELECT x FROM unnest(package_delivery) x WHERE NOT (
+				(x = 'server' AND $31::int IS NOT NULL AND $31 <> COALESCE(prefer_server, 0))
+				OR (x = 'formats' AND $32::text[] IS NOT NULL AND NOT ($32::text[] <@ out_formats AND $32::text[] @> out_formats))
+				OR (x = 'conn_rule' AND $33::text IS NOT NULL AND $33 <> conn_rule))),
 			updated_at      = now()
 		WHERE id = $1
 		RETURNING `+userCols,
 		id, p.PasswordHash, p.Status, p.SetExpDate, p.ExpDate, p.MaxConnections, p.LangPreference, p.IsTrial,
 		p.PasswordEnc, p.Notes, p.OwnerID, p.AdultMode, p.AdultPinHash, p.AllowedIPs, p.AllowedCountries, p.AllowedUAs,
 		p.ISPLock, p.ResetISP, p.AllowVPN, p.SetOwner, p.SetCustomer, p.CustomerID, p.Username, p.ExternalRef, p.AdminNotes, p.VODMode,
-		p.PlayScheme, p.ParentPin, p.VODLanguage, p.VODListing))
+		p.PlayScheme, p.ParentPin, p.VODLanguage, p.VODListing, p.PreferServer, p.OutFormats, p.ConnRule))
 }
 
 // VODModes: how a line's devices get movies and series on the 2.0 stream
@@ -1148,6 +1209,9 @@ func (s *Store) UpdateStream(ctx context.Context, id int64, p StreamPatch) (*Str
 	}
 	defer tx.Rollback(ctx)
 
+	if err := holdTranscodeProfile(ctx, tx, p.EngineOptions); err != nil {
+		return nil, err
+	}
 	var curType string
 	if err := tx.QueryRow(ctx, `SELECT stream_type FROM streams WHERE id = $1 FOR UPDATE`, id).Scan(&curType); err != nil {
 		return nil, mapErr(err)
@@ -1324,7 +1388,7 @@ func (s *Store) LinkUsage(ctx context.Context) (lines, active, resellers, server
 
 func (s *Store) SetupCounts(ctx context.Context) (SetupCounts, error) {
 	var c SetupCounts
-	err := s.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM streams), (SELECT count(*) FROM packages),
+	err := s.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM streams), (SELECT count(*) FROM packages WHERE NOT is_addon),
 		(SELECT count(*) FROM users), (SELECT count(*) FROM nodes), (SELECT count(*) FROM vod_items),
 		(SELECT count(*) FROM categories), (SELECT count(*) FROM bouquets), (SELECT count(*) FROM providers),
 		EXISTS (SELECT 1 FROM stat_samples WHERE viewers > 0 OR lines > 0 OR vod > 0) OR EXISTS (SELECT 1 FROM stat_channels WHERE viewer_minutes > 0 OR peak > 0)`).

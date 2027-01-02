@@ -86,14 +86,19 @@ function Act({ icon, children, onClick, danger, title, count }: { icon: ReactNod
 const Sep = () => <span aria-hidden className="mx-1 h-5 w-px self-center bg-border" />;
 
 /** What the selected channels are like, so the bar offers only what changes something. */
-export interface StreamSelection { enabled: number; disabled: number; running: number; stopped: number }
+/** encoders: those whose source is the operator's own encoder (it sends to the first server of the channel's list). */
+export interface StreamSelection { enabled: number; disabled: number; running: number; stopped: number; encoders?: number }
 
 /**
  * Action bar + dialogs for selected channels or lines; vod: the VOD titles' list (playback instead of the live actions).
  * onSelect replaces the selection: after a partial failure only the records not changed stay in it, so doing the
  * action again never does it twice for the others.
  */
-export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selection }: { kind: Kind; vod?: boolean; ids: number[]; onClear: () => void; onSelect: (ids: number[]) => void; selection?: StreamSelection }) {
+export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selection, encoders }: {
+  kind: Kind; vod?: boolean; ids: number[]; onClear: () => void; onSelect: (ids: number[]) => void; selection?: StreamSelection;
+  /** of the selected channels, those with an own encoder, where there is no `selection` */
+  encoders?: number;
+}) {
   const { t } = useI18n();
   const { isStaff } = useAuth();
   const bulk = useBulk(kind);
@@ -276,6 +281,7 @@ export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selecti
   };
 
   // Mass Edit › Servers (#143; tree #146): the stream servers of many live channels at once (replace, add, remove)
+  const ownEncoders = encoders ?? selection?.encoders ?? 0;
   const serversDialog = (list: EngineServer[]) => {
     let mode = 'set';
     let rows: TreeRow[] = [];
@@ -289,6 +295,7 @@ export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selecti
         <div className="space-y-4">
           <Field label={t('admin.bulk_mode')}>{() => <ModeSwitch value={m} onChange={(x) => { setM(x); if (x === 'set') setV(normaliseTree(v, sm)); }} />}</Field>
           <p className="text-[13px] text-muted">{t(`admin.bulk_servers_${m}_hint`)}</p>
+          {m !== 'add' && ownEncoders > 0 && <Alert tone="warning">{t('admin.bulk_servers_encoders', { n: ownEncoders })}</Alert>}
           <ServerTree servers={list} rows={v} onChange={setV} mode={sm} kind={m === 'set' ? 'tree' : m === 'add' ? 'list' : 'pick'}
             onMode={(x) => { setSm(x); setV(normaliseTree(v, x)); }} />
         </div>
@@ -530,7 +537,7 @@ function DateBody({ set, onBlocked }: { set: (v: Record<string, unknown>) => voi
   const at = endOfPickedDay(v);
   set({ exp_date: at });
   useEffect(() => { onBlocked(!at); }, [at]); // eslint-disable-line react-hooks/exhaustive-deps -- without a date there is nothing to apply
-  return <Field label={t('admin.bulk_expiry')} hint={t('admin.bulk_expiry_hint')}>{(id) => <Input id={id} type="date" value={v} onChange={(e) => setV(e.target.value)} />}</Field>;
+  return <Field label={t('admin.bulk_expiry')} hint={`${t('admin.bulk_expiry_hint')} ${t('admin.bulk_expiry_addons')}`}>{(id) => <Input id={id} type="date" value={v} onChange={(e) => setV(e.target.value)} />}</Field>;
 }
 
 function AdultBody({ set }: { set: (v: Record<string, unknown>) => void }) {

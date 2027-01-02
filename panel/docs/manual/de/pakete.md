@@ -32,8 +32,8 @@ Die Kurzform:
 
 ## 2. Die Liste
 
-**Kunden & Verkauf › Pakete** hat zwei Tabs: **Line-Pakete** und
-**Restream-Pakete**. Die Liste der Line-Pakete zeigt pro Paket:
+**Kunden & Verkauf › Pakete** hat drei Tabs: **Line-Pakete**, **Zusatzpakete**
+(Abschnitt 7) und **Restream-Pakete**. Die Liste der Line-Pakete zeigt pro Paket:
 
 | Spalte | Inhalt |
 |---|---|
@@ -130,6 +130,9 @@ Alles darin ist optional.
 | **Erlaubte Apps (User-Agent)** | Einer pro Zeile, ein Teil des User-Agents. MAG-Lines übernehmen sie nicht: Eine Box ist keine App. |
 | **ISP-Sperre** | Eine Line funktioniert nur über den Internetanbieter, über den sie zuerst genutzt wird. |
 | **VPN erlauben** | Von der VPN-/Proxy-Sperre in den Einstellungen ausgenommen. |
+| **Bevorzugter Stream-Server** | Der Stream-Server, zu dem die Zuschauer einer Line gehen, wenn er sie bedienen kann; am Anfang **Keiner: die normale Auswahl**. |
+| **Ausgabeformate** | **MPEG-TS**, **HLS**, **Webplayer**: was die Player einer Line anfragen dürfen. Am Anfang alle angehakt. |
+| **Wenn alle Verbindungen belegt sind** | Am Anfang **Die neue abweisen**; die anderen Regeln lassen einen anderen Zuschauer hinein oder halten eine Line an einem Zuhause. |
 
 Was die Felder an einer Line bewirken: Kapitel [Lines](./lines.md), Abschnitt 7.
 
@@ -202,7 +205,9 @@ mit **Zu allen Paketen hinzufügen** (siehe Kapitel
 
 Das Panel merkt sich für jede Line, welche der vier Werte (**Erlaubte Länder**,
 **Erlaubte Apps (User-Agent)**, **ISP-Sperre**, **VPN erlauben**) sie noch aus
-ihrem Paket hat und welche an der Line selbst gesetzt wurden.
+ihrem Paket hat und welche an der Line selbst gesetzt wurden. Dasselbe gilt für
+**Bevorzugter Stream-Server**, **Ausgabeformate** und **Wenn alle Verbindungen
+belegt sind**.
 
 - **Verlängern mit demselben Paket** ändert keinen davon.
 - **Ein anderes Paket** (beim Verlängern oder über **Paket wechseln…**) gibt der
@@ -263,7 +268,141 @@ ihn unter **Shop › Shops**, Tab **Zahlungen**, Karte **Restream-Pakete** ein
 
 ---
 
-## 7. Häufige Fragen
+## 7. Zusatzpakete
+
+Ein **Zusatzpaket** ist ein kleines Paket zu einem Paket dazu: zusätzliche
+Bouquets wie „Sport“ oder „Kinder“ zu einem Preis pro Monat. Eine Line bekommt es
+zusätzlich zu dem Paket, das sie schon hat. Ein Zusatzpaket wird nie allein
+verkauft, und es erscheint nie dort, wo ein Paket für eine Line gewählt wird.
+
+### Ein Zusatzpaket anlegen
+
+**Kunden & Verkauf › Pakete**, Tab **Zusatzpakete**, **Neues Zusatzpaket**:
+
+| Feld | Wirkung |
+|---|---|
+| **Name** | z. B. `Sport`. Reseller sehen ihn, wenn sie es einer Line hinzufügen. |
+| **Preis pro Monat (Credits)** | Was ein Reseller für 30 Tage zahlt. 0 = kostenlos. Pro Reseller-Konto kannst du einen eigenen Preis festlegen (**Berechtigungen & Preise**, wie bei Paketen). |
+| **Preis pro Monat im Shop (EUR)** | Was ein Kunde im Kundenbereich für 30 Tage zahlt (die Beschriftung nennt deine Hauptwährung). Leer: Kunden können es nicht selbst kaufen oder verlängern. **Mindestpreis für Reseller** und **Weitere Währungen** wirken wie bei einem Paket. |
+| **Für welche Pakete** | **Alle Pakete** oder nur die Pakete, die du auswählst. Eine Line mit einem anderen Paket kann das Zusatzpaket nicht bekommen. Testpakete stehen nicht in der Liste: Testlines bekommen kein Zusatzpaket. |
+| **Aktiviert** | Aus: Reseller können es nicht mehr hinzufügen oder verlängern. Lines, die es haben, behalten es, bis es endet. |
+| **Bouquets** | Was das Zusatzpaket hinzufügt. Mindestens eines. |
+
+Die Liste zeigt **Name**, **Credits pro Monat**, **Bouquets**, **Für Pakete** und
+**Lines** (wie viele Lines es haben). Ein Zusatzpaket, das Lines haben, lässt sich
+nicht löschen: Schalte stattdessen **Aktiviert** aus.
+
+Reseller dürfen ein Zusatzpaket nutzen, wenn ihre Berechtigung **Pakete** es
+erlaubt. Mit **Alle Pakete** ist das jedes Zusatzpaket; sonst hakst du die
+Zusatzpakete in derselben Liste an wie die Pakete (sie sind mit „Zusatzpaket“
+gekennzeichnet).
+
+### Was ein Zusatzpaket kostet
+
+Die Regel ist überall dieselbe, im Panel und über die API:
+
+> **Preis pro Monat × Tage ÷ 30, aufgerundet auf 0,1 Credit**
+
+- **Tage** sind die Tage, die die Line noch läuft. Jeder angefangene Tag zählt,
+  in Abschnitten von 24 Stunden ab jetzt: 14 Tage und 1 Stunde Rest sind
+  15 Tage, eine Stunde Rest ist 1 Tag.
+- Ein Monat sind immer 30 Tage, egal was der Kalender sagt.
+- Die Credits werden sofort abgezogen, und das Zusatzpaket **endet am selben Tag
+  wie die Line**.
+
+Beispiel: „Sport“ kostet 6 Credits pro Monat, die Line läuft noch 15 Tage:
+6 × 15 ÷ 30 = 3 Credits. Bei 10 Resttagen: 6 × 10 ÷ 30 = 2 Credits.
+
+Das Team zahlt keine Credits, ein Reseller mit Unlimited-Plan auch nicht.
+
+### Zusatzpakete im Shop
+
+Ein Zusatzpaket mit einem **Preis pro Monat im Shop** wird Kunden im
+Kundenbereich verkauft, dort, wo die Line verlängert wird. Es steht nicht auf
+den Seiten des Shops und kann nicht zusammen mit einer neuen Line bestellt
+werden: Der Kunde kauft zuerst die Line.
+
+- **Kaufen.** Bei der Line zeigt die Karte **Zusatzpakete**, was die Line hat
+  („Enthalten bis <Datum>“), und unter **Zu dieser Line hinzufügen** die
+  Zusatzpakete, die zu ihrem Paket passen. Der Preis folgt derselben Regel in
+  Geld: Preis pro Monat × Tage bis zum Ende der Line ÷ 30, auf den Cent
+  aufgerundet. Bezahlt wird wie bei einer Verlängerung; gebucht wird, sobald
+  die Zahlung da ist.
+- **Verlängern.** Die Karte **Verlängern** führt **Zusatzpakete dieser Line**
+  auf, angehakt, jedes mit seinem Preis für den Zeitraum (ein Monat × die Monate
+  des Zeitraums). Ein Zusatzpaket, bei dem der Kunde den Haken entfernt, wird
+  nicht verlängert; die Zeile nennt den Tag, an dem es endet. Ein Zusatzpaket
+  ohne Shop-Preis kann der Kunde nicht verlängern; die Karte sagt das und nennt
+  den Tag, an dem es endet. Du oder der Reseller könnt es im Panel verlängern.
+  Verlängert der Kunde mit einem anderen Paket, zu dem ein Zusatzpaket nicht
+  passt, sagt die Karte, dass es endet, sobald die Verlängerung bezahlt ist. Im
+  Storefront eines Resellers wird ein Zusatzpaket, für das seine Credits nicht
+  mehr reichen, nicht zum Verlängern angeboten, die Line selbst schon.
+- **Die Bestellung behält, was vereinbart wurde.** Ein Preis, den du später
+  änderst, oder ein Zusatzpaket, das du abschaltest, ändert eine offene
+  Bestellung nicht.
+- **In Storefronts.** **Shop › (Storefront) › Angebot**, Karte
+  **Zusatzpakete**: der **Panel-Preis** und ein **Eigener Preis pro Monat** für
+  dieses Storefront. Im Storefront eines Resellers liegt der Preis nie unter
+  deinem **Mindestpreis**; jeder Verkauf kostet den Reseller die Credits des
+  Zusatzpakets für die verkaufte Zeit, und ein Reseller verkauft nur die
+  Zusatzpakete, die seine Berechtigung **Pakete** erlaubt und die Credits
+  kosten. Gutscheine gelten für Pakete und senken ein einzeln gekauftes
+  Zusatzpaket nicht.
+
+Eine Zahlung kann eintreffen, wenn das Zusatzpaket nicht mehr so geliefert
+werden kann, wie es gekauft wurde. Dann wird die Bestellung als bezahlt
+markiert, für diesen Betrag wird nichts gebucht, und **Bestellungen** zeigt den
+Grund mit dem Betrag, damit du es mit dem Kunden klären kannst. Was in welchem
+Fall geschieht:
+
+| Fall | Was geschieht |
+|---|---|
+| Bezahlt, nachdem die Laufzeit der Line zu Ende war | Es wird nichts auf die Line gebucht. |
+| Doppelt bezahlt (die Line hat das Zusatzpaket schon bis zu diesem Tag) | Es wird nicht noch einmal gebucht. |
+| Für einen Teil der Tage doppelt bezahlt (zwei Bestellungen für dasselbe Zusatzpaket, dazwischen eine Verlängerung) | Es wird bis zum späteren Tag gebucht. **Bestellungen** zeigt den Betrag für die Tage, die die Line schon hatte, und ein Reseller zahlt nur für die neuen Tage Credits. |
+| Die Line hat das Zusatzpaket nicht mehr, es passt nicht mehr zum Paket oder die Line nimmt keines an | Dafür wird nichts gebucht; die Line selbst wird verlängert. |
+| Die Line wurde verlängert, bevor das Zusatzpaket bezahlt war | Das Zusatzpaket läuft bis zu dem Tag, bis zu dem es bezahlt wurde, nicht bis zum neuen Ende. |
+| Einige Tage nach der Bestellung bezahlt | Das Zusatzpaket beginnt, sobald die Zahlung da ist, und endet an dem bestellten Tag. |
+| Eine Verlängerung wird bezahlt, nachdem die Line abgelaufen ist | Wie bei der Line: Der neue Zeitraum beginnt am Tag der Zahlung, die Zusatzpakete laufen mit. |
+
+### Welche Lines ein Zusatzpaket bekommen
+
+Ein Zusatzpaket braucht Tage, für die es bezahlt wird, und Bouquets, zu denen es
+etwas hinzufügt. Diese Lines bekommen keines, und das Fenster sagt, warum:
+
+| Line | Warum nicht |
+|---|---|
+| Ohne Paket | Ein Zusatzpaket kommt zu einem Paket dazu. |
+| Testline | Verlängere sie zuerst mit einem bezahlten Paket. |
+| Ausgeschaltet oder gesperrt | Ihre Tage würden bezahlt und nicht genutzt. |
+| Abgelaufen | Verlängere sie zuerst. |
+| Läuft nie ab | Es gibt keine Tage, die berechnet werden können. Gib der Line die Bouquets selbst. |
+| Aktivierungscode, den noch niemand abgespielt hat | Ihr letzter Tag steht noch nicht fest. |
+| Ohne eigene Bouquets (**Alle Kanäle**) | Sie sieht bereits jeden Kanal. |
+| Restream-Line | Restream-Lines haben Restream-Pakete. |
+
+Wie du ein Zusatzpaket auf einer Line hinzufügst, verlängerst und entfernst:
+Kapitel [Lines](./lines.md), Abschnitt 6.
+
+### Was die Line sieht
+
+Die eigenen Bouquets der Line bleiben, wie sie sind; die Bouquets des
+Zusatzpakets werden getrennt gespeichert und kommen dazu. Nichts, was die
+Bouquets einer Line setzt (Line bearbeiten, Massenbearbeitung, Paketwechsel,
+Import, Umwandeln in eine MAG-Line), verliert deshalb ein Zusatzpaket. Änderst
+du die Bouquets eines Zusatzpakets, folgen sofort alle Lines, die es haben.
+
+Ein Zusatzpaket endet mit seiner Line. Setzt du das **Ablaufdatum** einer Line
+von Hand (im Formular der Line oder per Massenbearbeitung), bekommen ihre
+Zusatzpakete dasselbe Ende, und niemand wird belastet – genau wie beim Paket.
+Eine Line, die du auf „läuft nie ab“ stellst, behält sie. Ein Ende, das mit
+einem Import kommt, verschiebt sie nicht: Sie enden an dem Tag, bis zu dem sie
+bezahlt wurden.
+
+---
+
+## 8. Häufige Fragen
 
 **Ein Reseller sieht mein neues Paket nicht.**
 Prüfe, ob es **Aktiviert** ist. Reseller sehen nur aktivierte Pakete, und nur

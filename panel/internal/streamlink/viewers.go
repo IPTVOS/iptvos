@@ -128,7 +128,9 @@ func (e *Engine) viewersBeside(id uint32, v viewerAt, old []sessionRef, now time
 		}
 		same := false
 		for k, u := range own {
-			gone := slices.ContainsFunc(u.refs, func(r sessionRef) bool { return slices.Contains(old, r) || e.ended(r.sid, now) })
+			gone := slices.ContainsFunc(u.refs, func(r sessionRef) bool {
+				return slices.ContainsFunc(old, func(o sessionRef) bool { return o.lb == r.lb && o.sid == r.sid && o.nonce == r.nonce }) || e.ended(r.sid, now)
+			})
 			if !gone && !mine(k.line, k.ch, k.ip) {
 				continue
 			}

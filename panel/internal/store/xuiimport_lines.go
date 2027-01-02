@@ -82,19 +82,21 @@ func (w *xuiWriter) packages(ctx context.Context) error {
 	}
 	byName := map[key]int64{}
 	taken := map[string]bool{} // names here, any kind (packages.name is unique)
-	rows, err := w.tx.Query(ctx, `SELECT id, name, is_trial FROM packages`)
+	rows, err := w.tx.Query(ctx, `SELECT id, name, is_trial, is_addon FROM packages`)
 	if err != nil {
 		return err
 	}
 	for rows.Next() {
 		var id int64
 		var n string
-		var trial bool
-		if err := rows.Scan(&id, &n, &trial); err != nil {
+		var trial, addon bool
+		if err := rows.Scan(&id, &n, &trial, &addon); err != nil {
 			rows.Close()
 			return err
 		}
-		byName[key{strings.ToLower(n), trial}] = id
+		if !addon { // an add-on of the same name is no package of a line: the import makes its own
+			byName[key{strings.ToLower(n), trial}] = id
+		}
 		taken[strings.ToLower(n)] = true
 	}
 	rows.Close()

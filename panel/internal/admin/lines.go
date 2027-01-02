@@ -150,6 +150,15 @@ type lineView struct {
 	// PackageRules: the access rules the line has from its package, not set
 	// on the line itself (countries, apps, isp_lock, vpn; store/linerules.go).
 	PackageRules []string `json:"package_rules"`
+	// AddonIDs: the add-ons the line has now (addons.go); their bouquets are
+	// not among bouquet_ids, which are the line's own.
+	AddonIDs []int `json:"addon_ids"`
+	// How the line is served (store/linedelivery.go).
+	// The team's to see and to set: a reseller's answer leaves them out
+	// (teamOnly).
+	PreferServer *int      `json:"prefer_server,omitempty"` // a stream server (0 = none)
+	OutFormats   *[]string `json:"out_formats,omitempty"`   // ts, hls, player (empty = all)
+	ConnRule     *string   `json:"conn_rule,omitempty"`
 }
 
 // view shows a line with its bouquets and open connections.
@@ -167,7 +176,8 @@ func (h *Handler) view(u *store.User, ids []int, active int) lineView {
 		Kind: u.Kind, MACs: []string{}, CustomerID: u.CustomerID,
 		ISPLock: u.ISPLock, ISPASN: u.ISPASN, ISPName: u.ISPName, AllowVPN: u.AllowVPN, PlayScheme: u.PlayScheme, ParentPinSet: u.ParentPin != "",
 		VODLanguage: u.VODLanguage, VODListing: u.VODListing,
-		ExternalRef: u.ExternalRef, StartHours: u.StartHours, PackageRules: nonNil(u.PackageRules),
+		ExternalRef: u.ExternalRef, StartHours: u.StartHours, PackageRules: nonNil(u.PackageRules), AddonIDs: []int{},
+		PreferServer: &u.PreferServer, OutFormats: new(nonNil(u.OutFormats)), ConnRule: &u.ConnRule,
 		Paused: u.OwnerID != nil && auth.SuspendedOwner != nil && auth.SuspendedOwner(*u.OwnerID),
 	}
 }
@@ -179,9 +189,25 @@ func seesPins(r *http.Request) bool {
 	return canSeeSources(r) && p.Writes("lines") && p.KeyMay(adminauth.ScopeLinesWrite)
 }
 
+// teamOnly takes out of a reseller's answer what only the team sees: how the
+// line is served (store/linedelivery.go).
+func (v *lineView) teamOnly(r *http.Request) {
+	if principal(r).IsStaff() {
+		return
+	}
+	v.PreferServer, v.OutFormats, v.ConnRule = nil, nil, nil
+	v.PackageRules = slices.DeleteFunc(v.PackageRules, func(k string) bool {
+		return k == store.RuleServer || k == store.RuleFormats || k == store.RuleConn
+	})
+}
+
 func (h *Handler) viewOne(r *http.Request, u *store.User) lineView {
 	ids, _ := h.st.LineBouquetIDs(r.Context(), u.ID)
 	v := h.view(u, ids, h.auth.ActiveConnections(r.Context(), u.ID))
+	if addons, err := h.st.AddonIDs(r.Context(), []int64{u.ID}); err == nil && addons[u.ID] != nil {
+		v.AddonIDs = addons[u.ID]
+	}
+	v.teamOnly(r)
 	if seesPins(r) {
 		v.ParentPin = &u.ParentPin
 	}
@@ -275,6 +301,11 @@ func (h *Handler) listLines(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	addons, err := h.st.AddonIDs(r.Context(), nil)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	active := h.activeCounts(r.Context())
 	pins := seesPins(r)
 	out := make([]lineView, 0, len(users))
@@ -292,6 +323,7 @@ func (h *Handler) listLines(w http.ResponseWriter, r *http.Request) {
 	}
 	for i := range users {
 		v := h.view(&users[i], bouquets[users[i].ID], active[users[i].ID])
+		v.teamOnly(r)
 		if pins {
 			v.ParentPin = &users[i].ParentPin
 		}
@@ -305,6 +337,9 @@ func (h *Handler) listLines(w http.ResponseWriter, r *http.Request) {
 		}
 		if m := macs[users[i].ID]; m != nil {
 			v.MACs = m
+		}
+		if a := addons[users[i].ID]; a != nil {
+			v.AddonIDs = a
 		}
 		if users[i].CustomerID != nil {
 			v.CustomerEmail = emails[*users[i].CustomerID]
@@ -632,7 +667,7 @@ func (h *Handler) createLine(w http.ResponseWriter, r *http.Request) {
 		Kind: in.Kind, MACs: macs, ExternalRef: strings.TrimSpace(in.ExternalRef), AdminNotes: strings.TrimSpace(in.AdminNotes),
 	}
 	// admin notes, the VOD mode and the exemption from the VPN block are the team's
-	if (nu.AdminNotes != "" || in.VODMode != "" || in.AllowVPN != nil) && !p.IsStaff() {
+	if (nu.AdminNotes != "" || in.VODMode != "" || in.AllowVPN != nil || in.Restrictions.delivery()) && !p.IsStaff() {
 		httpx.Error(w, r, h.b, http.StatusForbidden, "error.reseller_line_fields")
 		return
 	}
@@ -765,8 +800,9 @@ func (h *Handler) createLine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nu.PasswordHash = hash
-	if in.AdultPin != "" || in.ISPLock != nil || in.AllowVPN != nil || in.VODMode != "" || in.PlayScheme != nil || in.ParentPin != "" || in.VODLanguage != nil || in.VODListing != nil {
-		also := store.UserPatch{ISPLock: in.ISPLock, AllowVPN: in.AllowVPN, PlayScheme: in.PlayScheme, VODLanguage: in.VODLanguage, VODListing: in.VODListing}
+	if in.AdultPin != "" || in.ISPLock != nil || in.AllowVPN != nil || in.VODMode != "" || in.PlayScheme != nil || in.ParentPin != "" || in.VODLanguage != nil || in.VODListing != nil || in.Restrictions.delivery() {
+		also := store.UserPatch{ISPLock: in.ISPLock, AllowVPN: in.AllowVPN, PlayScheme: in.PlayScheme, VODLanguage: in.VODLanguage, VODListing: in.VODListing,
+			PreferServer: in.PreferServer, OutFormats: in.OutFormats, ConnRule: in.ConnRule}
 		if in.AdultPin != "" {
 			ph, err := auth.HashPassword(in.AdultPin)
 			if err != nil {
@@ -847,7 +883,7 @@ func (h *Handler) updateLine(w http.ResponseWriter, r *http.Request) {
 	}
 	if !p.IsStaff() {
 		_, expSet := raw["exp_date"]
-		if expSet || in.AdminNotes != nil || in.VODMode != nil || in.AllowVPN != nil || in.ExpDays != nil || in.MaxConnections != nil || in.IsTrial != nil || in.OwnerID != nil || in.CustomerID != nil ||
+		if expSet || in.AdminNotes != nil || in.VODMode != nil || in.AllowVPN != nil || in.Restrictions.delivery() || in.ExpDays != nil || in.MaxConnections != nil || in.IsTrial != nil || in.OwnerID != nil || in.CustomerID != nil ||
 			(in.Status != nil && (*in.Status == "banned" || u0.Status == "banned")) { // a ban is the staff's to lift
 			httpx.Error(w, r, h.b, http.StatusForbidden, "error.reseller_line_fields")
 			return
@@ -1004,6 +1040,7 @@ func (h *Handler) updateLine(w http.ResponseWriter, r *http.Request) {
 	patch.AllowedIPs, patch.AllowedCountries, patch.AllowedUAs = in.AllowedIPs, in.AllowedCountries, in.AllowedUAs
 	patch.ISPLock, patch.ResetISP, patch.AllowVPN, patch.PlayScheme = in.ISPLock, in.ResetISP, in.AllowVPN, in.PlayScheme
 	patch.VODLanguage, patch.VODListing = in.VODLanguage, in.VODListing
+	patch.PreferServer, patch.OutFormats, patch.ConnRule = in.PreferServer, in.OutFormats, in.ConnRule
 	patch.IsTrial = in.IsTrial
 	// Owner: a reseller account (owner_id), a customer account (customer_id) or
 	// nobody = the operator. 0 clears; the two are exclusive when one is set.
@@ -1044,6 +1081,7 @@ func (h *Handler) updateLine(w http.ResponseWriter, r *http.Request) {
 	} else {
 		_ = h.c.DropUser(r.Context(), u)
 	}
+	h.addonsMoved(r, u0, u, patch.SetExpDate)
 	h.hooks.Publish(r.Context(), "line.updated", u.OwnerID, webhooks.LineData(u))
 	if ev := statusEvent(u0.Status, u.Status); ev != "" {
 		h.hooks.Publish(r.Context(), ev, u.OwnerID, webhooks.LineData(u))
@@ -1078,18 +1116,46 @@ func (h *Handler) deleteLine(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]credit.Amount{"refunded": refunded})
 }
 
+// addonsMoved writes down that an end set by hand took the line's add-ons
+// along: they end with the line, as its package does, and nobody paid for the
+// difference. (Only the team sets an end.)
+func (h *Handler) addonsMoved(r *http.Request, before, after *store.User, set bool) {
+	if !set || h.guard == nil || before.ExpDate == after.ExpDate || before.ExpDate != nil && after.ExpDate != nil && before.ExpDate.Equal(*after.ExpDate) {
+		return
+	}
+	ids, err := h.st.AddonsToLineEnd(r.Context(), after.ID)
+	if err != nil || len(ids) == 0 {
+		return
+	}
+	details, _ := json.Marshal(map[string]any{"addon_ids": ids, "exp_date_before": before.ExpDate, "exp_date": after.ExpDate, "charged": 0})
+	h.guard.Audit(r, store.AuditEntry{Action: "line.addons_end_moved", TargetType: "line", TargetID: strconv.FormatInt(after.ID, 10), TargetName: after.Username,
+		Status: http.StatusOK, Details: details})
+}
+
 // errNeverExpires: a line without an end date is not extended.
 const errNeverExpires = "error.line_never_expires"
 
-// extendedLine is the line after a renewal and the credits it cost.
+// extendedLine is the line after a renewal and the credits it cost: Charged
+// for the line itself, AddonsCharged for its add-ons renewed with it
+// (Addons); AddonsEnded are those that were not renewed and when they end.
 type extendedLine struct {
 	lineView
-	Charged credit.Amount `json:"charged"`
+	Charged       credit.Amount      `json:"charged"`
+	AddonsCharged credit.Amount      `json:"addons_charged"`
+	ChargedTotal  credit.Amount      `json:"charged_total"` // Charged + AddonsCharged
+	Addons        []store.PaidAddon  `json:"addons"`
+	AddonsEnded   []store.EndedAddon `json:"addons_ended"`
 }
 
 // extendLine adds the days of a package (staff and unlimited plans: any
 // number of days). A bigger package applies at once: besides its price it
 // costs the difference for the time the line still has (store.Renewal).
+// The line's add-ons are renewed with it for the same time and charged in the
+// same step; addon_ids names those to renew instead (an empty list: none),
+// the others run to the old end. Too few credits for all of it: nothing
+// happens – except for a caller that names no add-ons and says so
+// (addons_if_paid, the reseller API for clients that do not know add-ons):
+// the line is renewed alone when the credits cover only it.
 func (h *Handler) extendLine(w http.ResponseWriter, r *http.Request) {
 	u0, _, ok := h.scopedLine(w, r)
 	if !ok {
@@ -1099,6 +1165,10 @@ func (h *Handler) extendLine(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		PackageID *int `json:"package_id"`
 		Days      int  `json:"days"` // staff and unlimited plans: any length (without package, or instead of its duration)
+		// AddonIDs: the add-ons to renew with the line (absent: all it has).
+		AddonIDs *[]int `json:"addon_ids"`
+		// AddonsIfPaid (without addon_ids): see above.
+		AddonsIfPaid bool `json:"addons_if_paid"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		h.badRequest(w, r, err.Error())
@@ -1152,21 +1222,38 @@ func (h *Handler) extendLine(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	u, err := h.st.ExtendUser(r.Context(), u0.ID, days, pkg, charge)
+	addons, ok := h.addonRenewal(w, r, p, plan != nil, in.AddonIDs)
+	if !ok {
+		return
+	}
+	addons.IfPaid = in.AddonsIfPaid && in.AddonIDs == nil
+	u, err := h.st.ExtendUserWith(r.Context(), u0.ID, days, pkg, charge, addons)
 	if err != nil {
 		h.failCredits(w, r, err)
 		return
 	}
-	h.creditsCharged(r.Context(), charge)
+	if addons.Charged > 0 && charge != nil && charge.Credits > 0 {
+		// one notice for the whole renewal: the balance after the add-ons
+		charge.Credits, charge.Balance = charge.Credits+addons.Charged, addons.Balance
+		h.creditsCharged(r.Context(), charge)
+		charge.Credits -= addons.Charged
+	} else {
+		h.creditsCharged(r.Context(), charge)
+		h.addonsCharged(r, &addons.AddonPayer, addons.Charged)
+	}
 	_ = h.c.DropUser(r.Context(), u)
 	h.c.FlushAccessCache(r.Context())
-	ld := webhooks.LineData(u)
+	ld := h.lineData(r, u)
 	ld["days"] = days
 	h.hooks.Publish(r.Context(), "line.extended", u.OwnerID, ld)
-	out := extendedLine{lineView: h.viewOne(r, u)}
+	out := extendedLine{lineView: h.viewOne(r, u), AddonsCharged: addons.Charged, Addons: nonNilAddons(addons.Renewed), AddonsEnded: addons.Ended}
+	if out.AddonsEnded == nil {
+		out.AddonsEnded = []store.EndedAddon{}
+	}
 	if charge != nil {
 		out.Charged = charge.Credits
 	}
+	out.ChargedTotal = out.Charged + out.AddonsCharged
 	httpx.JSON(w, http.StatusOK, out)
 }
 
@@ -1198,6 +1285,12 @@ func (h *Handler) lineAccess(w http.ResponseWriter, r *http.Request) {
 		if !v.StbPortalPerLine {
 			out["portal_shared"] = v.MagPortalBase(base) + "/c/"
 		}
+		if portal, _ := out["portal"].(string); portal != "" { // who reads the portal URL gets the text to pass on
+			if out["text"], err = h.lineAccessText(r, u, map[string]string{"server": base, "portal": portal}); err != nil {
+				h.fail(w, r, err)
+				return
+			}
+		}
 		httpx.JSON(w, http.StatusOK, out)
 		return
 	}
@@ -1216,7 +1309,11 @@ func (h *Handler) lineAccess(w http.ResponseWriter, r *http.Request) {
 			h.fail(w, r, err)
 			return
 		}
-		q := func(typ string) string { return v.PlaylistURL(base, u.Username, pw, typ, "ts") }
+		output := "ts"
+		if u.Kind == "line" && !store.Plays(u.OutFormats, store.FormatTS) { // the line's output formats (store/linedelivery.go)
+			output = "m3u8"
+		}
+		q := func(typ string) string { return v.PlaylistURL(base, u.Username, pw, typ, output) }
 		out["password"] = pw
 		out["m3u_plus"] = q("m3u_plus")
 		out["m3u"] = q("m3u")
@@ -1228,6 +1325,15 @@ func (h *Handler) lineAccess(w http.ResponseWriter, r *http.Request) {
 		out["playlist_enabled"] = v.PlaylistEnabled
 		out["links_plain"] = v.PlaylistLinks == "legacy" // a stored password means SECRET_KEY is set: the links can be sealed
 		out["devices"] = listformat.DeviceLinks(listformat.Vars{Server: v.ServerName, User: u.Username}, q)
+		// the text to pass on carries the password: only here
+		vals := map[string]string{"server": base, "username": u.Username, "password": pw}
+		if v.PlaylistEnabled {
+			vals["m3u"] = q("m3u_plus")
+		}
+		if out["text"], err = h.lineAccessText(r, u, vals); err != nil {
+			h.fail(w, r, err)
+			return
+		}
 	}
 	httpx.JSON(w, http.StatusOK, out)
 }
@@ -1313,11 +1419,16 @@ type packageRules struct {
 	AllowedUAs       []string `json:"allowed_uas"`
 	ISPLock          bool     `json:"isp_lock"`
 	AllowVPN         bool     `json:"allow_vpn"`
+	// the team's to see (listPackages leaves them out for a reseller)
+	PreferServer *int      `json:"prefer_server,omitempty"`
+	OutFormats   *[]string `json:"out_formats,omitempty"`
+	ConnRule     *string   `json:"conn_rule,omitempty"`
 }
 
 func withRules(p store.Package) packageRules {
 	return packageRules{Package: p, AllowedCountries: nonNil(p.Rules.AllowedCountries),
-		AllowedUAs: nonNil(p.Rules.AllowedUAs), ISPLock: p.Rules.ISPLock, AllowVPN: p.Rules.AllowVPN}
+		AllowedUAs: nonNil(p.Rules.AllowedUAs), ISPLock: p.Rules.ISPLock, AllowVPN: p.Rules.AllowVPN,
+		PreferServer: &p.Rules.PreferServer, OutFormats: new(nonNil(p.Rules.OutFormats)), ConnRule: &p.Rules.ConnRule}
 }
 
 type packageBouquet struct {
@@ -1346,8 +1457,12 @@ func (h *Handler) listPackages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]packageView, len(list))
+	staff := p.IsStaff()
 	for i, p := range list {
 		out[i] = packageView{packageRules: withRules(p), Bouquets: []packageBouquet{}}
+		if !staff {
+			out[i].PreferServer, out[i].OutFormats, out[i].ConnRule = nil, nil, nil
+		}
 		for _, id := range p.BouquetIDs {
 			if name, ok := names[id]; ok {
 				out[i].Bouquets = append(out[i].Bouquets, packageBouquet{ID: id, Name: name})
@@ -1393,6 +1508,10 @@ type packageInput struct {
 	ISPLock          *bool     `json:"isp_lock"`
 	AllowVPN         *bool     `json:"allow_vpn"`
 	LineKinds        *string   `json:"line_kinds"`
+	// … and of how they are served (store/linedelivery.go).
+	PreferServer *int      `json:"prefer_server"`
+	OutFormats   *[]string `json:"out_formats"`
+	ConnRule     *string   `json:"conn_rule"`
 }
 
 func (h *Handler) savePackage(w http.ResponseWriter, r *http.Request, id int) {
@@ -1449,7 +1568,8 @@ func (h *Handler) savePackage(w http.ResponseWriter, r *http.Request, id int) {
 		h.badRequest(w, r, "trial_hours must be 0-720")
 		return
 	}
-	rules := Restrictions{AllowedCountries: in.AllowedCountries, AllowedUAs: in.AllowedUAs}
+	rules := Restrictions{AllowedCountries: in.AllowedCountries, AllowedUAs: in.AllowedUAs,
+		PreferServer: in.PreferServer, OutFormats: in.OutFormats, ConnRule: in.ConnRule}
 	if msg := rules.normalize(); msg != "" {
 		h.badRequest(w, r, msg)
 		return
@@ -1501,6 +1621,7 @@ func (h *Handler) savePackage(w http.ResponseWriter, r *http.Request, id int) {
 		ExtraConnCents: in.ExtraConnCents, ExtraConnMax: in.ExtraConnMax, Translations: in.Translations, TrialHours: in.TrialHours,
 		Badge: in.Badge, Tagline: in.Tagline, CompareCents: in.CompareCents, FirstOnly: in.FirstOnly, RenewOnly: in.RenewOnly,
 		AllowedCountries: in.AllowedCountries, AllowedUAs: in.AllowedUAs, ISPLock: in.ISPLock, AllowVPN: in.AllowVPN, LineKinds: in.LineKinds,
+		PreferServer: in.PreferServer, OutFormats: in.OutFormats, ConnRule: in.ConnRule,
 	})
 	if err != nil {
 		h.fail(w, r, err)
@@ -1642,6 +1763,18 @@ type Restrictions struct {
 	// list such films ("" = the panel's setting, each, work).
 	VODLanguage *string `json:"vod_language"`
 	VODListing  *string `json:"vod_listing"`
+	// How the line is served (store/linedelivery.go), the team's to set: the
+	// stream server its viewers go to first (0 = none), the output formats
+	// its players may ask for (empty = all) and the rule when all its
+	// connections are in use.
+	PreferServer *int      `json:"prefer_server"`
+	OutFormats   *[]string `json:"out_formats"`
+	ConnRule     *string   `json:"conn_rule"`
+}
+
+// delivery: the rules name how the line is served.
+func (rs *Restrictions) delivery() bool {
+	return rs.PreferServer != nil || rs.OutFormats != nil || rs.ConnRule != nil
 }
 
 const maxRules = 50
@@ -1739,6 +1872,19 @@ func (rs *Restrictions) normalize() string {
 	}
 	if rs.VODListing != nil && !slices.Contains(store.VODListings, *rs.VODListing) {
 		return "vod_listing must be empty, each or work"
+	}
+	if rs.PreferServer != nil && *rs.PreferServer < 0 {
+		return "prefer_server must be a stream server or 0"
+	}
+	if rs.OutFormats != nil {
+		clean, ok := store.CleanFormats(*rs.OutFormats)
+		if !ok {
+			return "out_formats: ts, hls, player"
+		}
+		*rs.OutFormats = clean
+	}
+	if rs.ConnRule != nil && !slices.Contains(store.ConnRules, *rs.ConnRule) {
+		return "conn_rule must be refuse, newest, longest, home or home_move"
 	}
 	return clean(rs.AllowedUAs, func(v string) (string, bool) { return v, len(v) <= 100 }, "user agent")
 }

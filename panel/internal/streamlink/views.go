@@ -40,6 +40,12 @@ type LiveSession struct {
 	UserAgent  string
 	Skips      int  // pieces its connection was too slow for (MPEG-TS)
 	Preview    bool // a staff preview (PreviewLine), not a line's viewer
+	// NotPreferred: the line prefers another server (linerule.go), and why the
+	// viewer is not there, as far as the panel sees it now: away (that server
+	// is away or takes no viewers), channel (it does not carry the channel),
+	// room (it had no room for him), other (a title or a recording it could
+	// not give him). "": the line prefers none, or he is there.
+	NotPreferred string
 
 	vod  uint64 // the VOD title number (0: live)
 	peer string
@@ -98,6 +104,18 @@ func (e *Engine) sessions(now time.Time) []LiveSession {
 				}
 			} else {
 				ls.Channel = int64(s.Channel)
+			}
+			if want := e.snapshot[ls.Line].prefer; want != 0 && want != id && !ls.Preview {
+				switch {
+				case !e.usable(want, now):
+					ls.NotPreferred = "away"
+				case ls.Channel == 0 || ls.arch:
+					ls.NotPreferred = "other"
+				case !e.servable(want, chanID(ls.Channel), now):
+					ls.NotPreferred = "channel"
+				default:
+					ls.NotPreferred = "room"
+				}
 			}
 			out = append(out, ls)
 		}
@@ -202,6 +220,10 @@ type ChannelLive struct {
 	Quality uplink.ChannelQuality
 	// TranscodeSlow: a server converts it more slowly than it plays.
 	TranscodeSlow bool
+	// Transcode: how the server that reads its source converts it (nil: it
+	// is not converted, or an agent that does not say), and that server.
+	Transcode       *uplink.ChannelTranscode
+	TranscodeServer string
 	// Input: the playing source's packets were damaged in the last minute
 	// (nil: not worth telling), as the server that reads the provider counts
 	// them; without its word, the worst another server reports.
@@ -277,6 +299,9 @@ func (e *Engine) LiveChannels() map[int64]ChannelLive {
 				c.Quality.Loops = max(c.Quality.Loops, q.Loops)
 			}
 			c.TranscodeSlow = c.TranscodeSlow || cs.TranscodeSlow
+			if cs.Transcode != nil && (c.Transcode == nil || seed) {
+				c.Transcode, c.TranscodeServer = cs.Transcode, e.servers[id].Name
+			}
 			if in := cs.Input; in != nil && cs.State == uplink.ChannelRunning && (seed || !inputBy[sid] && (c.Input == nil || in.Seconds > c.Input.Seconds)) {
 				c.Input = in
 				inputBy[sid] = inputBy[sid] || seed

@@ -358,7 +358,7 @@ func TestResellerTree(t *testing.T) {
 	}
 	// an upgrade at mid's prices: p1 (7) → p2 (20, no row) over the time left
 	bill := &store.LineCharge{AccountID: mid.ID, Reason: "line_package", ActorID: &actor}
-	if _, err := st.ChangeUserPackage(ctx, line, p2, bill); err != nil {
+	if _, _, err := st.ChangeUserPackage(ctx, line, p2, bill, 0, nil); err != nil {
 		t.Fatal(err)
 	}
 	var exp time.Time

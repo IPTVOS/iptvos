@@ -67,6 +67,11 @@ type Config struct {
 	// KeepRunning: the agent starts the channel and keeps it running without a
 	// viewer (keep.go of the agent; the channel itself does not use it).
 	KeepRunning bool `json:"keep_running,omitempty"`
+	// Ingest: what the own encoder of the first source ("ingest:srt",
+	// "ingest:rtmp") must show to be let in (the agent's ingest.go; the
+	// channel itself does not use it). nil: the encoder does not send to this
+	// server.
+	Ingest *source.Ingest `json:"ingest,omitempty"`
 
 	record.Settings // recording, catch-up and Minute Delay (phase 5)
 	Options         // the settings of plan §8 (#102, options.go)
@@ -254,6 +259,7 @@ type Channel struct {
 	input      Input // the meter's last second
 
 	restart chan struct{} // Restart: the sources are read again
+	primary chan struct{} // PrimaryNow: the primary can be read again
 	changed chan struct{} // SetSources: the source list changed
 
 	cancel context.CancelFunc
@@ -283,7 +289,7 @@ func start(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logge
 	}
 	c := &Channel{cfg: cfg, orig: orig, t: t, rd: rd, mem: mem, log: log.With("channel", cfg.ID),
 		buf: buffer.New(t.Window, t.MaxBufferBytes), src: make([]sourceState, len(cfg.Sources)),
-		done: make(chan struct{}), started: time.Now(), restart: make(chan struct{}, 1), changed: make(chan struct{}, 1)}
+		done: make(chan struct{}), started: time.Now(), restart: make(chan struct{}, 1), primary: make(chan struct{}, 1), changed: make(chan struct{}, 1)}
 	c.buf.Lag(t.Behind, t.Spare)
 	c.buf.Prebuffer(cfg.StartKeep())
 	c.q = newQualityMeter(cfg.DirectSource)
@@ -787,6 +793,9 @@ func (c *Channel) sleep(ctx context.Context, d time.Duration) (ok, again bool) {
 		case <-c.restart:
 			c.reopen()
 			return true, true
+		case <-c.primary:
+			c.primaryBack()
+			return true, true
 		case <-c.changed:
 			return true, true
 		case <-tick.C:
@@ -806,6 +815,28 @@ func (c *Channel) Restart() {
 	case c.restart <- struct{}{}:
 	default: // one is pending
 	}
+}
+
+// PrimaryNow tells the channel that its primary source can be read again
+// now (an own encoder that began to send, internal/engine/ingest): its
+// breaker closes, and it is opened beside the source that plays and takes
+// over at its first keyframe, as when its turn comes by the clock. A channel
+// that waits for a source tries it at once. One that plays the primary, or
+// has stopped, ignores it.
+func (c *Channel) PrimaryNow() {
+	select {
+	case c.primary <- struct{}{}:
+	default: // one is pending
+	}
+}
+
+// primaryBack closes the primary's breaker and makes it the next to read.
+func (c *Channel) primaryBack() {
+	c.mu.Lock()
+	st := &c.src[0]
+	st.breakerUntil, st.fails, st.retried = time.Time{}, 0, false
+	c.cur = 0
+	c.mu.Unlock()
 }
 
 // reopen closes every breaker, forgets the failure streaks and goes back to
@@ -1273,6 +1304,19 @@ func (c *Channel) session(ctx context.Context) result {
 					}
 				}
 			}
+		case <-c.primary:
+			c.mu.Lock()
+			beside := c.cur != 0
+			if beside {
+				c.src[0].breakerUntil = time.Time{}
+			}
+			c.mu.Unlock()
+			if !beside || cand != nil {
+				continue
+			}
+			c.primaryAt = time.Now().Add(c.t.PrimaryRetry)
+			retry.Reset(c.t.PrimaryRetry)
+			openCand(0)
 		case <-retry.C:
 			c.primaryAt = time.Now().Add(c.t.PrimaryRetry)
 			retry.Reset(c.t.PrimaryRetry)

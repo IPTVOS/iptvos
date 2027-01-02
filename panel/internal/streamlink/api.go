@@ -63,6 +63,8 @@ func (e *Engine) Register(mux *http.ServeMux, protect, view func(http.HandlerFun
 	mux.HandleFunc("GET /api/admin/engine/servers/{id}", protect(a.server))
 	mux.HandleFunc("PUT /api/admin/engine/servers/{id}/drain", protect(a.drain))
 	mux.HandleFunc("PUT /api/admin/engine/servers/{id}/prefer", protect(a.prefer))
+	mux.HandleFunc("GET /api/admin/engine/servers/{id}/transcoding", protect(a.transcoding))
+	mux.HandleFunc("PUT /api/admin/engine/servers/{id}/transcoding", protect(a.setTranscoding))
 	mux.HandleFunc("GET /api/admin/engine/servers/{id}/load", protect(a.load))
 	mux.HandleFunc("GET /api/admin/engine/servers/{id}/move-channels", protect(a.moveChannels))
 	mux.HandleFunc("POST /api/admin/engine/servers/{id}/move-channels", protect(a.moveChannels))
@@ -78,6 +80,7 @@ func (e *Engine) Register(mux *http.ServeMux, protect, view func(http.HandlerFun
 	mux.HandleFunc("GET /api/admin/engine/channels/{id}/delay", protect(a.delay))
 	mux.HandleFunc("PUT /api/admin/engine/channels/{id}/delay", protect(a.setDelay))
 	a.registerPushes(mux, protect)    // push.go: channels sent to other platforms
+	a.registerIngest(mux, protect)    // ingest.go: channels from an own encoder
 	a.registerInstall(mux, protect)   // install.go: load balancers over SSH (#65)
 	a.registerAddresses(mux, protect) // addrapi.go: play addresses (#190) and proxy servers (#191)
 	a.registerDashboard(mux, protect) // dashboard.go: the 2.0 dashboard and process view (#73)
