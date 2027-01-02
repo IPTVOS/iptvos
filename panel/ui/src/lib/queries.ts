@@ -1266,6 +1266,8 @@ export type BulkResult = {
   never_expires?: number;
   /** lines without a set-top box, which a message passed over */
   no_box?: number;
+  /** channels that had the advanced options already */
+  unchanged?: number;
   /** changes that broke off without an answer: made or not */
   unclear_ids?: number[];
   /** channels started in the background: GET /api/admin/start-passes/{id} */
@@ -1285,7 +1287,7 @@ export function useBulk(kind: 'lines' | 'streams') {
 export type BulkJob = {
   id: string; kind: 'lines' | 'streams'; action: string; key?: string; state: 'running' | 'done';
   total: number; done: number; ok: number; failed_count: number; failed: BulkResult['failed'];
-  disconnected?: number; restarting?: number; never_expires?: number; no_box?: number; starting?: BulkResult['starting'];
+  disconnected?: number; restarting?: number; never_expires?: number; no_box?: number; unchanged?: number; starting?: BulkResult['starting'];
   /** once done: every record it did not change – failed, or not reached when it stopped */
   failed_ids?: number[];
   /** once done: changes that broke off without an answer, made or not – not in failed_ids */

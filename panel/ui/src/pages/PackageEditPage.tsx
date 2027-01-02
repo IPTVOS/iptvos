@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { ArrowLeft, Boxes, FlaskConical, Store, Trash2 } from 'lucide-react';
+import { ArrowLeft, Boxes, FlaskConical, ShieldCheck, Store, Trash2 } from 'lucide-react';
 import { PackageShopFields, TranslationFields } from './ShopAdmin';
 import { CurrencyPrices, pricesInput, pricesValue } from './Currencies';
 import { useI18n } from '../lib/i18n';
@@ -12,6 +12,7 @@ import {
   Alert, Badge, Button, buttonClass, Card, CardBody, CardHeader, CheckList, EmptyState, Field, FormBar, Input, CreditInput, NumberInput, PageHeader, Segmented, Skeleton, Switch, useDeleteAction, useLeaveGuard,
 } from '../components/ui';
 import { bouquetHint } from '../lib/bouquets';
+import { ApplyRulesModal, PackageRuleFields, packageRules, packageRulesBody } from './LineRules';
 
 /** Create or edit a line package on its own page: /packages/new and /packages/:id. */
 export function PackageEditPage() {
@@ -70,8 +71,10 @@ function PackageForm({ pkg, currency, onClose }: { pkg?: Package; currency: stri
   const [compare, setCompare] = useState(centsInput(pkg?.compare_cents ?? 0));
   const [firstOnly, setFirstOnly] = useState(pkg?.first_only ?? false);
   const [renewOnly, setRenewOnly] = useState(pkg?.renew_only ?? false);
+  const [rules, setRules] = useState(() => packageRules(pkg));
+  const [applying, setApplying] = useState(false);
   const [error, setError] = useState('');
-  const form = JSON.stringify([kind, enabled, name, days, unit, hours, conn, credits, bouquetIds, inShop, price, prices, minPrices, shopCat, featured, features, extraPrice, extraMax, translations, badge, tagline, compare, firstOnly, renewOnly]);
+  const form = JSON.stringify([rules, kind, enabled, name, days, unit, hours, conn, credits, bouquetIds, inShop, price, prices, minPrices, shopCat, featured, features, extraPrice, extraMax, translations, badge, tagline, compare, firstOnly, renewOnly]);
   const [initial] = useState(form);
   const dirty = form !== initial;
   const leave = useLeaveGuard(dirty);
@@ -114,7 +117,7 @@ function PackageForm({ pkg, currency, onClose }: { pkg?: Package; currency: stri
           extra_conn_cents: extraMax > 0 ? extraCents : 0, extra_conn_max: extraCents > 0 ? extraMax : 0, translations,
           badge: badge.trim(), tagline: tagline.trim(), compare_cents: compareCents, first_only: inShop && firstOnly, renew_only: inShop && renewOnly,
         };
-      await save.mutateAsync({ id: pkg?.id, body: { ...base, ...shop } });
+      await save.mutateAsync({ id: pkg?.id, body: { ...base, ...shop, ...packageRulesBody(rules) } });
       leave(onClose);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -240,8 +243,22 @@ function PackageForm({ pkg, currency, onClose }: { pkg?: Package; currency: stri
               <CheckList value={bouquetIds} onChange={setBouquetIds} maxHeight={320} emptyLabel={t('admin.no_results')} searchPlaceholder={t('admin.search')} allLabel={t('admin.select_all')} options={bouquetOptions} />
             </CardBody>
           </Card>
+
+          <Card>
+            <CardHeader icon={<ShieldCheck />} title={t('admin.pkg_rules_title')} description={t('admin.pkg_rules_sub')} />
+            <CardBody className="space-y-4">
+              <PackageRuleFields value={rules} onChange={setRules} />
+              {pkg && (
+                <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
+                  <p className="min-w-0 flex-1 text-[13px] text-text-2">{dirty ? t('admin.pkg_rules_save_first') : t('admin.pkg_rules_keep')}</p>
+                  <Button disabled={dirty || !pkg.line_count} onClick={() => setApplying(true)}>{t('admin.pkg_rules_apply')}…</Button>
+                </div>
+              )}
+            </CardBody>
+          </Card>
         </div>
       </div>
+      {applying && pkg && <ApplyRulesModal pkg={pkg} onClose={() => setApplying(false)} />}
       <FormBar dirty={dirty} onCancel={onClose} saveLabel={edit ? t('admin.save') : t('admin.create')} saving={save.isPending} info={<span className="truncate">{summary}</span>} />
     </form>
   );

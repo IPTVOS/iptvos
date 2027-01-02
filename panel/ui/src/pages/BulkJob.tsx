@@ -69,6 +69,7 @@ export function BulkJobModal({ kind, id, kept, onClose, onFinished }: { kind: 'l
           : <Alert tone="warning">{t('admin.bulkjob_partial', { ok: n(j.ok), failed: n(j.failed_count) })}</Alert>)}
         {j && !running && !!j.never_expires && <p className="text-[13px] text-muted">{t('admin.bulk_never_expires', { n: n(j.never_expires) })}</p>}
         {j && !running && !!j.no_box && <p className="text-[13px] text-muted">{t('admin.bulk_no_box', { n: n(j.no_box) })}</p>}
+        {j && !running && !!j.unchanged && <p className="text-[13px] text-muted">{t('admin.bulk_unchanged', { n: n(j.unchanged) })}</p>}
         {kept && j && !running && (j.failed_ids?.length ?? 0) > 0 && <p className="text-[13px] text-muted">{t(`admin.bulk_failed_selected_${kind}`)}</p>}
         {j && j.failed.length > 0 && (
           <div>

@@ -77,6 +77,7 @@ import (
 
 type Handler struct {
 	worksSeen      worksPreview        // what One title per film would do, counted now and then (titleworks.go)
+	toolCounts     toolCounts          // the counts of the tools that delete lines (tools.go)
 	brands         *branding.Service   // the panel's logo upload
 	clips          *statusclip.Service // videos instead of playback errors
 	cfg            *config.Config
@@ -164,6 +165,8 @@ func New(cfg *config.Config, b *i18n.Bundle, log *i18n.Logger, a *auth.Service, 
 
 func (h *Handler) Register(mux *http.ServeMux) {
 	h.registerLines(mux)
+	h.registerLineRules(mux)
+	h.registerLineConvert(mux)
 	h.registerCustomers(mux)
 	h.registerFingerprint(mux)
 	h.registerStreamControl(mux)
@@ -207,6 +210,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/admin/streams/{id}", h.protect(h.updateStream))
 	mux.HandleFunc("DELETE /api/admin/streams/{id}", h.protect(h.deleteStream))
 	mux.HandleFunc("POST /api/admin/streams/bulk", h.protect(h.bulkStreams))
+	mux.HandleFunc("POST /api/admin/streams/bulk/preview", h.protect(h.previewBulkStreams))
 	mux.HandleFunc("POST /api/admin/streams/bulk/jobs", h.protect(h.bulkJob("streams", h.bulkStreams)))
 	mux.HandleFunc("GET /api/admin/streams/bulk/jobs", h.protect(h.bulkJobsOf("streams")))
 	mux.HandleFunc("GET /api/admin/streams/bulk/jobs/{id}", h.protect(h.bulkJobStatus("streams")))
