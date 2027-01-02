@@ -105,6 +105,7 @@ type hardware struct {
 	mu       sync.Mutex
 	started  bool
 	done     chan struct{}
+	none     bool // the look found no card's device file
 	cards    []*card
 	ffmpeg   string // "" it runs; else why no card can be used at all
 	jobs     map[*conv]struct{}
@@ -156,40 +157,64 @@ func (r *Runner) SetLimits(l Limits) {
 	r.hw.mu.Unlock()
 }
 
-// Detect finds the cards once, in the background. A conversion that starts
-// meanwhile waits for the answer (awaitCards).
+// Detect finds the cards once, in the background; again when a card's device
+// file comes up later (a driver that loads after the agent started). A
+// conversion that starts meanwhile waits for the answer (awaitCards).
 //
-// The answer is kept in the runtime directory: an agent that starts again
-// (an update) on the same FFmpeg, cards and drivers knows it at once and
-// delays no channel. A card that was not usable, or one that rested since,
-// is looked at again.
+// The cards that can be used are kept in the runtime directory: an agent that
+// starts again (an update) on the same FFmpeg, cards and drivers knows them at
+// once and delays no channel. What could not be used is looked at again
+// beside that, and a card that rested too.
 func (r *Runner) Detect() {
 	h := &r.hw
 	h.mu.Lock()
-	if h.started {
+	if h.started && (!h.none || !r.cardDevice()) {
 		h.mu.Unlock()
 		return
 	}
-	h.started, h.done = true, make(chan struct{})
+	done := make(chan struct{})
+	h.started, h.none, h.done = true, false, done
 	h.mu.Unlock()
 	go func() {
-		defer close(h.done)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		none := !r.cardDevice()
 		key := r.cardsKey()
-		cards, known := r.knownCards(key)
-		why := ""
-		if !known {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			defer cancel()
-			cards, why = r.detect(ctx)
-			r.keepCards(key, cards, why)
+		kept := r.knownCards(key)
+		if len(kept) > 0 {
+			h.mu.Lock()
+			h.cards = kept
+			h.mu.Unlock()
+			close(done)
 		}
+		found, why := r.detect(ctx, kept)
+		cards := append(slices.Clone(kept), found...)
+		order := []string{EncNVENC, EncQSV, EncVAAPI}
+		slices.SortStableFunc(cards, func(a, b *card) int { return slices.Index(order, a.Kind) - slices.Index(order, b.Kind) })
+		r.keepCards(key, cards)
 		h.mu.Lock()
-		h.cards, h.ffmpeg = cards, why
+		h.cards, h.ffmpeg, h.none = cards, why, none && len(cards) == 0
 		h.mu.Unlock()
+		if len(kept) == 0 {
+			close(done)
+		}
 		for _, c := range cards {
-			r.Log.Info("graphics card", "kind", c.Kind, "card", c.Name, "driver", c.Driver, "codecs", strings.Join(c.Codecs, ","), "sessions", c.Max, "unusable", c.Why, "known", known)
+			r.Log.Info("graphics card", "kind", c.Kind, "card", c.Name, "driver", c.Driver, "codecs", strings.Join(c.Codecs, ","), "sessions", c.Max, "unusable", c.Why, "known", slices.Contains(kept, c))
 		}
 	}()
+}
+
+// cardDevice tells whether the server has a graphics card's device file.
+func (r *Runner) cardDevice() bool {
+	return len(r.glob("dev/nvidia[0-9]*")) > 0 || len(r.glob("dev/dri/renderD*")) > 0
+}
+
+// looked is closed when the look that runs, or ran last, is done.
+func (r *Runner) looked() chan struct{} {
+	r.Detect()
+	r.hw.mu.Lock()
+	defer r.hw.mu.Unlock()
+	return r.hw.done
 }
 
 // awaitCards waits until the cards are known, on a server that has a card's
@@ -199,14 +224,13 @@ func (r *Runner) awaitCards(ctx context.Context, p Profile) {
 	if p.Hardware == HardwareCPU {
 		return
 	}
-	r.Detect()
-	done := r.hw.done
+	done := r.looked()
 	select {
 	case <-done:
 		return
 	default:
 	}
-	if len(r.glob("dev/nvidia[0-9]*")) == 0 && len(r.glob("dev/dri/renderD*")) == 0 {
+	if !r.cardDevice() {
 		return
 	}
 	wait := time.NewTimer(r.cardWait)
@@ -267,42 +291,40 @@ type keptCard struct {
 	Device string   `json:"device"`
 }
 
-// knownCards reads the kept answer, if it is one for key.
-func (r *Runner) knownCards(key string) ([]*card, bool) {
+// knownCards reads the kept cards, if they were found under key (else none).
+func (r *Runner) knownCards(key string) []*card {
 	f := r.cardsFile()
 	if f == "" {
-		return nil, false
+		return nil
 	}
 	b, err := os.ReadFile(f)
 	var k keptCards
 	if err != nil || json.Unmarshal(b, &k) != nil || k.Key != key {
-		return nil, false
+		return nil
 	}
 	var cards []*card
 	for _, c := range k.Cards {
 		if !slices.Contains([]string{EncNVENC, EncQSV, EncVAAPI}, c.Kind) || len(c.Codecs) == 0 {
-			return nil, false
+			return nil
 		}
 		cards = append(cards, &card{Card: Card{Kind: c.Kind, Name: c.Name, Driver: c.Driver, Codecs: c.Codecs, Max: c.Max, Sessions: -1, Load: -1}, device: c.Device})
 	}
-	return cards, true
+	return cards
 }
 
-// keepCards writes the answer down when it found cards and every one of
-// them can be used.
-func (r *Runner) keepCards(key string, cards []*card, why string) {
+// keepCards writes down the cards that can be used.
+func (r *Runner) keepCards(key string, cards []*card) {
 	f := r.cardsFile()
 	if f == "" {
 		return
 	}
-	k := keptCards{Key: key, Cards: []keptCard{}}
+	k := keptCards{Key: key}
 	for _, c := range cards {
-		if c.Why != "" {
-			why = c.Why
+		if len(c.Codecs) > 0 {
+			k.Cards = append(k.Cards, keptCard{Kind: c.Kind, Name: c.Name, Driver: c.Driver, Codecs: c.Codecs, Max: c.Max, Device: c.device})
 		}
-		k.Cards = append(k.Cards, keptCard{Kind: c.Kind, Name: c.Name, Driver: c.Driver, Codecs: c.Codecs, Max: c.Max, Device: c.device})
 	}
-	if why != "" || len(cards) == 0 { // no card: the look cost nothing
+	if len(k.Cards) == 0 {
 		_ = os.Remove(f)
 		return
 	}
@@ -328,9 +350,8 @@ func (r *Runner) forgetCards() {
 
 // Detected waits for Detect's end (tests).
 func (r *Runner) Detected(ctx context.Context) {
-	r.Detect()
 	select {
-	case <-r.hw.done:
+	case <-r.looked():
 	case <-ctx.Done():
 	}
 }
@@ -358,10 +379,18 @@ func (r *Runner) run(ctx context.Context, d time.Duration, name string, args ...
 	return string(out), errs.String(), err
 }
 
-// detect looks for the cards. A server without a device file of a card has
-// none of that kind and nothing is said about it.
-func (r *Runner) detect(ctx context.Context) ([]*card, string) {
+// detect looks for the cards of other kinds than those known. A server
+// without a device file of a card has none of that kind and nothing is said
+// about it.
+func (r *Runner) detect(ctx context.Context, known []*card) ([]*card, string) {
 	nvidia, dri := r.glob("dev/nvidia[0-9]*"), r.glob("dev/dri/renderD*")
+	skip := map[string]bool{}
+	for _, c := range known {
+		skip[c.Kind] = true
+	}
+	if skip[EncNVENC] {
+		nvidia = nil
+	}
 	if len(nvidia) == 0 && len(dri) == 0 {
 		return nil, ""
 	}
@@ -421,6 +450,9 @@ func (r *Runner) detect(ctx context.Context) ([]*card, string) {
 		cards = append(cards, c)
 	}
 	for _, kind := range []string{EncQSV, EncVAAPI} {
+		if skip[kind] {
+			continue
+		}
 		var best *card
 		for _, node := range dri {
 			vendor, driver := r.driInfo(node)

@@ -735,6 +735,74 @@ func TestCardsAreKept(t *testing.T) {
 	}
 }
 
+// A card that cannot be used beside one that can (Intel's Quick Sync without
+// its library beside VA-API, or beside an NVIDIA card) does not make the agent
+// look at the good one again: it is known at once, the other is looked at
+// beside that.
+func TestUsableCardsAreKeptBesideOthers(t *testing.T) {
+	dir, root := t.TempDir(), t.TempDir()
+	tested := filepath.Join(t.TempDir(), "tested")
+	ffmpeg := fakeFFmpeg(t, `
+case " $* " in *" -encoders "*) echo " V h264_nvenc h264_qsv x"; exit 0 ;; esac
+case " $* " in *" h264_nvenc "*) echo nvenc >>`+tested+`; exit 0 ;; esac
+echo qsv >>`+tested+`; sleep 0.5; echo "no library" >&2; exit 1`)
+	look := func() (*Runner, string) {
+		_ = os.Remove(tested)
+		r := New(Config{RuntimeDir: dir, FFmpeg: ffmpeg}, nil)
+		r.devRoot, r.nvidiaSMI = root, fakeFFmpeg(t, "exit 1")
+		r.Detected(t.Context())
+		b, _ := os.ReadFile(tested)
+		return r, string(b)
+	}
+	for _, f := range []string{"dev/nvidia0", "dev/dri/renderD128", "sys/class/drm/renderD128/device/vendor"} {
+		f = filepath.Join(root, f)
+		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte("0x8086\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r, b := look(); !strings.Contains(b, "nvenc") || len(cardsOf(r)[EncNVENC].Codecs) != 1 || cardsOf(r)[EncQSV].Why == "" {
+		t.Fatalf("%+v, tested %q", cardsOf(r), b)
+	}
+	r, _ := look()
+	if c := cardsOf(r)[EncNVENC]; len(c.Codecs) != 1 {
+		t.Errorf("not known at once: %+v", c)
+	}
+	for end := time.Now().Add(5 * time.Second); cardsOf(r)[EncQSV].Why == ""; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("the card that cannot be used is not told: %+v", cardsOf(r))
+		}
+	}
+	if b, _ := os.ReadFile(tested); strings.Contains(string(b), "nvenc") {
+		t.Errorf("the good card was tested again: %q", b)
+	}
+}
+
+// A driver that makes its device file after the agent started (the server
+// boots): the card is found then, not only after the agent's next start.
+func TestCardThatComesLater(t *testing.T) {
+	r := testRunner(t)
+	r.FFmpeg, _ = standIn(t, "libx264 h264_nvenc", "", "")
+	r.nvidiaSMI = fakeFFmpeg(t, "exit 1")
+	devices(t, r)
+	r.Detected(t.Context())
+	if c := cardsOf(r); len(c) != 0 {
+		t.Fatalf("%+v", c)
+	}
+	if err := os.MkdirAll(filepath.Join(r.devRoot, "dev"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.devRoot, "dev/nvidia0"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.Detected(t.Context())
+	if c := cardsOf(r)[EncNVENC]; len(c.Codecs) != 1 {
+		t.Errorf("%+v", cardsOf(r))
+	}
+}
+
 // ticksOf makes every FFmpeg "take" share of the processors of r.
 func ticksOf(r *Runner, share float64) {
 	began := time.Now()
