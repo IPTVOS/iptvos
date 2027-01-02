@@ -139,6 +139,7 @@ func (t *transcoder) Run(ctx context.Context, spec source.Spec, stall func() tim
 			t.a.transcodeSlow.add(t.id, -1)
 		}
 	}
+	ctx = source.WithoutHandoff(ctx) // what FFmpeg holds of the stream cannot go to another process
 	job := ffsrc.Job{Channel: t.id, Profile: p, AllAudio: t.allAudio, Slow: slow, Tap: loop.Packet, Jumps: loop.Jumped}
 	return t.a.ff.Transcode(ctx, job, sink, func(ctx context.Context, sink func([]byte)) error {
 		return t.sourceRunner.Run(ctx, spec, stall, sink)

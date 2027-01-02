@@ -241,7 +241,7 @@ func (a *Agent) serveDirect(w http.ResponseWriter, r *http.Request, cfg channel.
 		return
 	}
 	defer release()
-	ctx, leave, ok := a.ho.enter(r.Context()) // an agent upgrade hands the connection over
+	ctx, leave, ok := a.ho.enter(r.Context(), false, http.NewResponseController(w).SetWriteDeadline) // an agent upgrade hands the connection over
 	if !ok {
 		w.Header().Set("Retry-After", "1")
 		http.Error(w, "upgrading", http.StatusServiceUnavailable)
@@ -360,7 +360,7 @@ func (a *Agent) pumpDirect(ctx context.Context, cfg channel.Config, sid string, 
 func (a *Agent) serveHandedDirect(ctx context.Context, conn net.Conn, m viewerMeta, cfg channel.Config) (handed bool) {
 	release, _ := a.prov.take(cfg.ProviderOf(cfg.SourceSpec(0)), true, false)
 	defer release()
-	vctx, leave, ok := a.ho.enter(ctx)
+	vctx, leave, ok := a.ho.enter(ctx, false, conn.SetWriteDeadline)
 	if !ok {
 		return false
 	}

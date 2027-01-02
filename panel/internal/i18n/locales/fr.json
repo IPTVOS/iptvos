@@ -9538,7 +9538,7 @@
   "admin.srv_cores_one": "{n} cœur",
   "admin.srv_restart_dots": "Redémarrer l'agent…",
   "admin.srv_restart_title": "Redémarrer l'agent sur {name} ?",
-  "admin.srv_restart_desc": "Un nouveau processus de l'agent prend le relais, comme lors d'une mise à jour. Les spectateurs continuent de regarder ; ceux en HTTPS se reconnectent une fois.",
+  "admin.srv_restart_desc": "Un nouveau processus de l'agent prend le relais, comme lors d'une mise à jour. Les spectateurs continuent de regarder ; certains en HTTPS peuvent se reconnecter une fois.",
   "admin.srv_restart": "Redémarrer l'agent",
   "admin.srv_restart_sent": "L'agent sur {name} redémarre.",
   "admin.es_settings_sub": "Comment les nouveaux spectateurs sont répartis sur les serveurs d'une chaîne.",

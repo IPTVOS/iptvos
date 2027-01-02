@@ -357,7 +357,7 @@ func (r *Reader) runDASH(ctx context.Context, spec Spec, stall func() time.Durat
 	if err != nil {
 		return s.result(err)
 	}
-	err = s.play(video, audio, sink)
+	err = s.play(video, audio, sink, nil)
 	if KindOf(err) == KindEnded {
 		r.dashNote(spec.URL, func(m *dashMemory) { m.Played = time.Time{} }) // the next session starts at its beginning, not behind what played last
 	}

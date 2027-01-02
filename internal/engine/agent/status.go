@@ -78,6 +78,12 @@ type StatusView struct {
 	Link            *LinkView     `json:"link,omitempty"` // LB mode only
 	Recording       *RecordView   `json:"recording,omitempty"`
 	Draining        bool          `json:"draining,omitempty"` // no new viewers (drain.go)
+	// Previous is the process from before the last update while it still serves
+	// viewers (kept.go); they are among Viewers
+	Previous *KeptView `json:"previous_process,omitempty"`
+	// WorkersFollow: a worker program that is installed anew gets the sources
+	// by itself (workers.go): an update needs no drain and no second restart
+	WorkersFollow bool `json:"workers_follow"`
 }
 
 // WorkerView is one worker process that reads TLS sources.
@@ -87,6 +93,7 @@ type WorkerView struct {
 	Sessions  int      `json:"sessions"`
 	Adopted   int      `json:"adopted"` // left by the last agent, not taken over yet
 	Dedicated string   `json:"dedicated,omitempty"`
+	Outdated  bool     `json:"outdated,omitempty"` // from before an update: it gets no new source (workers.go)
 	Channels  []string `json:"channels"`
 }
 
@@ -121,6 +128,8 @@ func (a *Agent) Status() StatusView {
 	now := time.Now()
 	v := StatusView{Time: now, UptimeSeconds: now.Sub(a.started).Seconds(), Viewers: a.viewers.Load(), Refused: a.refused.Load()}
 	v.Draining = a.drain.on.Load()
+	v.Previous = a.Older()
+	v.WorkersFollow = true
 	if a.lb != nil {
 		v.Link = a.lb.view()
 	}
@@ -128,7 +137,7 @@ func (a *Agent) Status() StatusView {
 	pids := map[string][]int{}
 	for _, w := range a.Workers() {
 		v.Workers = append(v.Workers, WorkerView{ID: w.ID, PID: w.PID, Sessions: w.Sessions, Adopted: w.Adopted,
-			Dedicated: w.Dedicated, Channels: w.Channels})
+			Dedicated: w.Dedicated, Outdated: w.Outdated, Channels: w.Channels})
 		for _, ch := range w.Channels {
 			pids[ch] = append(pids[ch], w.PID)
 		}
@@ -273,6 +282,7 @@ th{font-weight:600;color:var(--mute);font-size:12px;text-transform:uppercase}
 <div class="tile"><span class="mute">Buffers</span><b>{{mb .BufferBytes}}</b></div>
 <div class="tile"><span class="mute">Refused by admission</span><b>{{.Refused}}</b></div>
 <div class="tile"><span class="mute">Worker processes</span><b>{{len .Workers}}</b></div>
+{{with .Previous}}<div class="tile"><span class="mute">Old process after the update</span><b>{{.Viewers}} viewers</b><span class="mute">pid {{.PID}} · ends {{.Until.Format "15:04"}} at the latest</span></div>{{end}}
 </div>
 {{with .Link}}<h2 style="font-size:15px;margin:0 0 6px">Main</h2><div class="tiles">
 <div class="tile"><span class="mute">LB {{.LB}}</span><b class="{{if eq .State "connected"}}on{{else}}bad{{end}}">{{.State}}</b>{{if .AwaySince}}<span class="mute">since {{ago .AwaySince}}</span>{{end}}</div>

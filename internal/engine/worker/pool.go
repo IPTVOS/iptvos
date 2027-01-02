@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -119,6 +120,8 @@ type proc struct {
 	adopted            map[string]SessionInfo // sessions left by the last agent, not claimed yet
 	adoptedAt          time.Time
 	emptySince         time.Time
+	program            string    // the program it runs (program.go)
+	outdated           time.Time // since when another one is installed; zero: it is this one
 }
 
 func (w *proc) load() int { return len(w.sessions) + len(w.adopted) }
@@ -150,6 +153,7 @@ func NewPool(cfg Config, log *slog.Logger) *Pool {
 	}
 	p := &Pool{cfg: cfg, log: log.With("part", "workers"), workers: map[string]*proc{},
 		crashes: map[string][]time.Time{}, quar: map[string]bool{}, memory: map[string][]byte{}, stop: make(chan struct{})}
+	go programOf(cfg.Binary) // read before Adopt needs it
 	go p.janitor()
 	return p
 }
@@ -197,6 +201,7 @@ type WorkerInfo struct {
 	Dedicated string
 	Sessions  int
 	Adopted   int
+	Outdated  bool // another worker program is installed since: it gets no new session
 	Channels  []string
 }
 
@@ -209,7 +214,7 @@ func (p *Pool) Workers() []WorkerInfo {
 		if w.stopping {
 			continue
 		}
-		wi := WorkerInfo{ID: w.id, PID: w.pid, Dedicated: w.dedicated, Sessions: len(w.sessions), Adopted: len(w.adopted)}
+		wi := WorkerInfo{ID: w.id, PID: w.pid, Dedicated: w.dedicated, Sessions: len(w.sessions), Adopted: len(w.adopted), Outdated: !w.outdated.IsZero()}
 		seen := map[string]bool{}
 		for _, ch := range w.sessions {
 			seen[ch] = true
@@ -237,7 +242,7 @@ func (p *Pool) Adopt(known func(channel, specHash string) bool) []string {
 	if err != nil {
 		return nil
 	}
-	resume := map[string]bool{}
+	resume, program := map[string]bool{}, programOf(p.cfg.Binary)
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
@@ -261,6 +266,7 @@ func (p *Pool) Adopt(known func(channel, specHash string) bool) []string {
 			p.log.Info("closing a session not in the configuration", "worker", w.id, "channel", si.Channel)
 			_ = w.ctl.Send(Msg{Op: OpClose, ID: si.ID})
 		}
+		p.look(w, program)
 		p.mu.Lock()
 		p.workers[w.id] = w
 		adopted := len(w.adopted) // read before readCtl starts changing it
@@ -331,6 +337,7 @@ func (p *Pool) connect(dir, id string, wait time.Duration) (*proc, Msg, error) {
 	}
 	w := &proc{id: id, dir: dir, ctl: conn, ctlDone: make(chan struct{}), events: map[string]chan Msg{}, routes: m.Routes, answered: map[string]func(){},
 		sessions: map[string]string{}, adopted: map[string]SessionInfo{}, emptySince: time.Now()}
+	w.program = readMark(dir, programName)
 	return w, m, nil
 }
 
@@ -356,6 +363,10 @@ func (p *Pool) spawn(dedicated string) (*proc, error) {
 	}
 	if p.cfg.CAFile != "" {
 		args = append(args, "-ca-file", p.cfg.CAFile)
+	}
+	if err := os.WriteFile(filepath.Join(dir, programName), []byte(programOf(p.cfg.Binary)), 0o600); err != nil {
+		_ = os.RemoveAll(dir)
+		return nil, err
 	}
 	cmd := exec.Command(p.cfg.Binary, args...)
 	cmd.Stdout, cmd.Stderr = logf, logf
@@ -542,7 +553,10 @@ func (p *Pool) janitor() {
 			return
 		case <-t.C:
 		}
-		now := time.Now()
+		now, program := time.Now(), programOf(p.cfg.Binary)
+		for _, w := range p.list() {
+			p.look(w, program)
+		}
 		var idle []*proc
 		type closeReq struct {
 			w  *proc
@@ -563,7 +577,7 @@ func (p *Pool) janitor() {
 			}
 			if w.load() > 0 {
 				w.emptySince = now
-			} else if now.Sub(w.emptySince) >= WorkerIdle {
+			} else if now.Sub(w.emptySince) >= WorkerIdle || !w.outdated.IsZero() {
 				w.stopping = true
 				idle = append(idle, w)
 			}
@@ -579,15 +593,26 @@ func (p *Pool) janitor() {
 	}
 }
 
-// Detach lets go of the workers without stopping them or their sessions,
-// as when the agent exits for an upgrade: the next agent re-attaches.
-func (p *Pool) Detach() {
+// LetGo is the first half of Detach: no session is closed any more, those that
+// are read can still be handed over.
+func (p *Pool) LetGo() {
 	if p == nil {
 		return
 	}
 	p.stopped.Do(func() { close(p.stop) })
 	p.mu.Lock()
 	p.gone = true
+	p.mu.Unlock()
+}
+
+// Detach lets go of the workers without stopping them or their sessions,
+// as when the agent exits for an upgrade: the next agent re-attaches.
+func (p *Pool) Detach() {
+	if p == nil {
+		return
+	}
+	p.LetGo()
+	p.mu.Lock()
 	ws := make([]*proc, 0, len(p.workers))
 	for _, w := range p.workers {
 		ws = append(ws, w)
@@ -635,7 +660,7 @@ func (p *Pool) place(channel, id string, ev chan Msg, routed bool) (*proc, error
 		}
 		var best *proc
 		for _, w := range p.workers {
-			if w.stopping || w.dedicated != ded || w.load() >= p.cfg.PerWorker || (routed && !w.routes) {
+			if w.stopping || !w.outdated.IsZero() || w.dedicated != ded || w.load() >= p.cfg.PerWorker || (routed && !w.routes) {
 				continue // a worker of before the proxies would read a routed source directly
 			}
 			if best == nil || w.load() > best.load() || (w.load() == best.load() && w.id < best.id) { // fill the fullest first
@@ -746,8 +771,11 @@ func (p *Pool) run(ctx context.Context, channel string, spec source.Spec, via *s
 		return &source.Error{Kind: source.KindDead, Err: err}
 	}
 	ev := make(chan Msg, 4)
-	hash := SpecHash(spec)
-	w, id := p.claim(channel, hash, ev)
+	hash, h := SpecHash(spec), source.HandoffOf(ctx)
+	w, id, dc, rest := p.goOn(h.TakeWorker(hash), channel, ev)
+	if w == nil {
+		w, id = p.claim(channel, hash, ev)
+	}
 	if w == nil {
 		id = randomID(8)
 		var err error
@@ -788,12 +816,23 @@ func (p *Pool) run(ctx context.Context, channel string, spec source.Spec, via *s
 		p.log.Info("session re-attached", "channel", channel, "worker", w.id, "session", id)
 	}
 
-	dc, err := net.DialTimeout("unix", filepath.Join(w.dir, id+".sock"), 2*time.Second)
-	if err != nil {
-		p.closeSession(w, id)
-		return &source.Error{Kind: source.KindTransient, Err: fmt.Errorf("worker data socket: %w", err)}
+	if dc != nil {
+		h.Went()
+	} else {
+		var err error
+		if dc, err = net.DialTimeout("unix", filepath.Join(w.dir, id+".sock"), 2*time.Second); err != nil {
+			p.closeSession(w, id)
+			return &source.Error{Kind: source.KindTransient, Err: fmt.Errorf("worker data socket: %w", err)}
+		}
 	}
 	defer dc.Close()
+	var leaves atomic.Bool
+	h.Offer(func() bool {
+		leaves.Store(true)
+		_ = dc.SetReadDeadline(time.Now()) // what was not read stays in the socket
+		return true
+	})
+	defer h.Offer(nil)
 	stopRead := context.AfterFunc(ctx, func() { dc.Close() })
 	defer stopRead()
 
@@ -823,7 +862,7 @@ func (p *Pool) run(ctx context.Context, channel string, spec source.Spec, via *s
 	const batchN = 64
 	in := source.CountersOf(ctx)
 	buf := make([]byte, batchN*ts.PacketSize)
-	have := 0
+	have := copy(buf, rest)
 	for {
 		n, rerr := dc.Read(buf[have:])
 		have += n
@@ -855,6 +894,12 @@ func (p *Pool) run(ctx context.Context, channel string, spec source.Spec, via *s
 		}
 		if rerr != nil {
 			break
+		}
+	}
+	if leaves.Load() && ctx.Err() == nil {
+		if out := handed(dc, w.id, id, hash, buf[:have]); out != nil {
+			h.Give(out)
+			return source.ErrHanded
 		}
 	}
 	if ctx.Err() != nil {
@@ -944,7 +989,7 @@ type Runner struct {
 // moves to a worker within the same session, after a joint when the local
 // reader handed on packets already; its later sessions start there.
 func (r *Runner) Run(ctx context.Context, spec source.Spec, stall func() time.Duration, sink func([]byte)) error {
-	if r.pool != nil && (Uses(spec) || r.local.NeedsWorker(spec)) {
+	if r.pool != nil && (Uses(spec) || r.local.NeedsWorker(spec) || source.HandoffOf(ctx).FromWorker()) {
 		return r.inWorker(ctx, spec, stall, sink)
 	}
 	sent := false

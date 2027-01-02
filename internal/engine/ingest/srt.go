@@ -9,11 +9,13 @@ import (
 	"hash/maphash"
 	"net"
 	"net/netip"
+	"os"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/source"
+	"github.com/IPTVOS/iptvos/internal/engine/upgrade"
 )
 
 // The SRT side: a listener for senders in live mode (the caller sends
@@ -154,13 +156,19 @@ func listenSRT(s *Server, addr string) (listener, error) {
 		return nil, err
 	}
 	_ = pc.SetReadBuffer(4 << 20)
+	return serveSRT(s, pc), nil
+}
+
+func serveSRT(s *Server, pc *net.UDPConn) listener {
 	l := &srtListener{s: s, pc: pc, secret: make([]byte, 32), conns: map[uint32]*srtConn{}, peers: map[srtPeer]*srtConn{},
 		hs: make(chan srtHello0, srtHSQueue), hsSeed: maphash.MakeSeed()}
 	_, _ = rand.Read(l.secret)
 	go l.read()
 	go l.shake()
-	return l, nil
+	return l
 }
+
+func (l *srtListener) file() (*os.File, error) { return upgrade.File(l.pc) }
 
 func (l *srtListener) addr() string { return l.pc.LocalAddr().String() }
 

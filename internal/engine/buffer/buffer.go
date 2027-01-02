@@ -52,6 +52,10 @@ type Buffer struct {
 	window   time.Duration
 	maxBytes int
 	holdMore bool          // HoldUntilStart
+	firstTo  time.Time     // KeepFirst
+	base     int64         // the very first packet appended (past.go)
+	awaits   bool          // what was before it is on its way (AwaitPast)
+	pinned   int64         // pages before this one belong to a History too (0: none)
 	prebuf   time.Duration // Prebuffer
 
 	woken   int64       // next at the last wake
@@ -234,8 +238,41 @@ func (b *Buffer) StartAt(seq int64) bool {
 	return true
 }
 
+// KeepFirst keeps the output from its very first packet for d, within an
+// eighth of the byte limit: for readers that go on where the buffer begins
+// (NewFirstReader). Call it before the first Append.
+func (b *Buffer) KeepFirst(d time.Duration) {
+	b.mu.Lock()
+	b.firstTo = b.now().Add(d)
+	b.mu.Unlock()
+}
+
+// NewFirstReader is a reader at the very first packet, also when that is no
+// start point. When it is gone, or nothing was kept, it is NewReader with one
+// skip counted; ok is false while there is no output.
+func (b *Buffer) NewFirstReader() (*Reader, bool) {
+	b.mu.Lock()
+	first := !b.closed && !b.firstTo.IsZero() && b.first <= b.base
+	waits := first && b.next == b.base
+	b.mu.Unlock()
+	switch {
+	case waits:
+		return nil, false
+	case first:
+		return &Reader{b: b, seq: b.base}, true
+	}
+	r, ok := b.NewReader()
+	if ok {
+		r.Skips = 1
+	}
+	return r, ok
+}
+
 // evict drops what is older than the window and the byte limit.
 func (b *Buffer) evict() {
+	if !b.firstTo.IsZero() && b.first <= b.base && int(b.next-b.base)*ts.PacketSize <= b.maxBytes/8 && b.now().Before(b.firstTo) {
+		return
+	}
 	if len(b.starts) == 0 {
 		// no start point: keep one page before the newest packet (with
 		// HoldUntilStart more, so a start point found late is still held)
@@ -313,7 +350,7 @@ func (b *Buffer) trim(seq int64) {
 	}
 	b.first = seq
 	for len(b.pages) > 1 && (b.basePage+1)*PagePackets <= seq {
-		pagePool.Put(b.pages[0])
+		b.release(b.pages[0], b.basePage)
 		b.pages[0] = nil
 		b.pages = b.pages[1:]
 		b.basePage++
@@ -410,8 +447,8 @@ func (b *Buffer) Close() {
 		b.late.Stop()
 	}
 	close(b.notify)
-	for _, p := range b.pages {
-		pagePool.Put(p)
+	for i, p := range b.pages {
+		b.release(p, b.basePage+int64(i))
 	}
 	b.pages = nil
 	b.setHeld(0)
@@ -428,7 +465,7 @@ func (b *Buffer) Bytes() int {
 func (b *Buffer) HasStart() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return len(b.starts) > 0
+	return len(b.starts) > 0 && !b.awaits
 }
 
 // Wait returns a channel closed on the next Flush or Close.
@@ -484,8 +521,25 @@ func (b *Buffer) letGo() {
 func (b *Buffer) NewReader() (*Reader, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if len(b.starts) == 0 || b.closed {
+	if len(b.starts) == 0 || b.closed || b.awaits {
 		return nil, false
+	}
+	return &Reader{b: b, seq: b.starts[len(b.starts)-1].seq}, true
+}
+
+// NewReaderSince is NewReader for an output that holds everything up to t
+// already: it returns a reader at the oldest start point that came after
+// that, or else at the newest one.
+func (b *Buffer) NewReaderSince(t time.Time) (*Reader, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.starts) == 0 || b.closed || b.awaits {
+		return nil, false
+	}
+	for _, s := range b.starts {
+		if !s.at.Before(t) {
+			return &Reader{b: b, seq: s.seq}, true
+		}
 	}
 	return &Reader{b: b, seq: b.starts[len(b.starts)-1].seq}, true
 }
@@ -555,7 +609,7 @@ func (b *Buffer) NewEarlyReader() (*Reader, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	n := len(b.starts)
-	if n == 0 || b.closed {
+	if n == 0 || b.closed || b.awaits {
 		return nil, false
 	}
 	at, now := b.starts[n-1], b.now()
@@ -584,7 +638,7 @@ func (b *Buffer) NewReaderBehind(d time.Duration) (*Reader, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	n := len(b.starts)
-	if n == 0 || b.closed {
+	if n == 0 || b.closed || b.awaits {
 		return nil, false
 	}
 	return &Reader{b: b, seq: b.starts[b.back(n-1, d, b.now())].seq}, true
@@ -607,8 +661,9 @@ func (r *Reader) Read(ctx context.Context, dst []byte, idle time.Duration) (int,
 
 // Mark describes the first packet of a ReadMarked result.
 type Mark struct {
-	Start bool // it is a start point
-	Joint bool // the start point is a joint (see MarkJoint)
+	Start bool      // it is a start point
+	Joint bool      // the start point is a joint (see MarkJoint)
+	At    time.Time // when the start point came
 }
 
 // ReadMarked is Read that never reads past a start point: the packets
@@ -643,7 +698,7 @@ func (r *Reader) read(ctx context.Context, dst []byte, idle time.Duration, marke
 			for _, s := range r.b.starts {
 				switch {
 				case s.seq == r.seq:
-					mark = Mark{Start: true, Joint: s.joint}
+					mark = Mark{Start: true, Joint: s.joint, At: s.at}
 				case s.seq > r.seq && s.seq < limit:
 					limit = s.seq
 				}

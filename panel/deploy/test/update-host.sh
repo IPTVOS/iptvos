@@ -120,7 +120,7 @@ tree() { # tree VERSION DIR: a release's files (the host command names its versi
   echo "$1" > "$2/VERSION"; echo "$arch" > "$2/ARCH"
   # the panel answers unless /tmp/t/bad-VERSION exists; a backup holds no settings
   printf '#!/bin/sh\n[ "$1" != backup-restore ] || { while [ $# -gt 0 ]; do [ "$1" = -env-out ] && : > "$2"; shift; done; exit 0; }\n[ "$1" != healthcheck ] || [ ! -f %s/bad-%s ]\n' $T "$1" > "$2/bin/iptv-core"
-  printf '#!/bin/sh\n# %s\n[ "$1" != storage-setup ] || echo same\n[ "$1" != drain ] || [ ! -f %s/drain-fails ] || exit 1\ncase "$1" in upgrade|drain) echo "$1" >> %s/agent.log ;; esac\n' "$1" $T $T > "$2/bin/iptv-agent"
+  printf '#!/bin/sh\n# %s\n[ "$1" != storage-setup ] || echo same\n[ "$1" != status ] || cat %s/follow 2>/dev/null\n[ "$1" != drain ] || [ ! -f %s/drain-fails ] || exit 1\n[ "$1" != upgrade ] || [ ! -f %s/upgrade-fails ] || exit 1\ncase "$1" in upgrade|drain) echo "$1 with worker $(cat %s/bin/iptv-worker 2>/dev/null)" >> %s/agent.log ;; esac\n' "$1" $T $T $T $APP $T > "$2/bin/iptv-agent"
   { cat /d/panel/iptvos; [ "${SAME_HOST:-0}" = 1 ] || echo "# $1"; } > "$2/iptvos"
   chmod 755 "$2"/bin/* "$2/iptvos"
 }
@@ -134,7 +134,7 @@ publish() { # publish VERSION
   echo "$1" > "$T/pub/channels/stable"; : > "$T/pub/channels/stable.sig"
 }
 installed() { # a panel of 2.1.0
-  rm -rf "$APP" "$DATA" $T/core.pid $T/cp-fails $T/df-free $T/df-room $T/db-mb $T/dump-kb $T/bad-* $T/kill-at-* $T/migrating $T/crashes $T/agent.pid $T/drain-fails
+  rm -rf "$APP" "$DATA" $T/core.pid $T/cp-fails $T/df-free $T/df-room $T/db-mb $T/dump-kb $T/bad-* $T/kill-at-* $T/migrating $T/crashes $T/agent.pid $T/drain-fails $T/upgrade-fails $T/follow
   : > $T/agent.log; : > $T/sync.log; chmod 666 $T/agent.log
   mkdir -p "$APP/releases" "$APP/bin" "$DATA/core/jobs/queue" "$DATA/db"
   echo 16 > "$DATA/db/PG_VERSION"
@@ -254,17 +254,34 @@ touch $T/bad-from-now; run iptvos update; kill "$(cat $T/core.pid)"
 # the stream agent: cut off after its new program was put in place, the old one still runs
 installed; runs $T/old-agent $T/agent.pid
 run iptvos agent-sync
-[ "$rc" = 0 ] && grep -qx upgrade $T/agent.log || bad "an agent of before goes on: exit $rc: $out"
+[ "$rc" = 0 ] && grep -q ^upgrade $T/agent.log || bad "an agent of before goes on: exit $rc: $out"
 kill "$(cat $T/agent.pid)"; : > $T/agent.log
 runs "$APP/bin/iptv-agent" $T/agent.pid; /usr/bin/cp "$APP/bin/iptv-agent" "$APP/releases/2.1.0/bin/iptv-agent"
 run iptvos agent-sync
 [ "$rc" = 0 ] && ! grep -q "handing over" <<< "$out" || bad "an agent that runs the release's program is upgraded again: $out"
 kill "$(cat $T/agent.pid)"
-# its workers: until the drain is done, the next run does it
-installed; echo old > "$APP/bin/iptv-worker"; echo new > "$APP/current/bin/iptv-worker"; chmod 755 "$APP/bin/iptv-worker" "$APP/current/bin/iptv-worker"
-touch $T/drain-fails; run iptvos agent-sync; has "$out" "the drain did not finish" "a drain that fails"
-rm -f $T/drain-fails; run iptvos agent-sync; grep -qx drain $T/agent.log || bad "the drain is not made up for: $out"
-: > $T/agent.log; run iptvos agent-sync; [ ! -s $T/agent.log ] || bad "a drain that is done is repeated: $(cat $T/agent.log)"
+# its workers. An update is one handover, with both programs in place; the
+# agent takes the new workers by itself
+workers() { # workers AGENT WORKER: what is installed, against "new" in the release
+  installed; echo "$2" > "$APP/bin/iptv-worker"; echo new > "$APP/current/bin/iptv-worker"; chmod 755 "$APP/bin/iptv-worker" "$APP/current/bin/iptv-worker"
+  [ "$1" = same ] || { sed 's/^# .*/# older/' "$APP/current/bin/iptv-agent" > "$APP/bin/iptv-agent"; }
+}
+agent_did() { [ "$(cat $T/agent.log)" = "$1" ] || bad "$2: the agent was asked: $(cat $T/agent.log); $out"; }
+workers older old; echo true > $T/follow; run iptvos agent-sync; agent_did "upgrade with worker new" "an update"
+[ "$rc" = 0 ] && [ "$(ls "$APP/bin")" = "$(printf 'iptv-agent\niptv-worker')" ] && [ ! -e "$APP/agent-workers.new" ] || bad "an update leaves: $(ls "$APP" "$APP/bin") $out"
+: > $T/agent.log; run iptvos agent-sync; agent_did "" "an update that is done"
+# only the workers are others: nothing has to be handed over
+workers same old; echo true > $T/follow; run iptvos agent-sync; agent_did "" "new workers only"
+[ "$(cat "$APP/bin/iptv-worker")" = new ] && [ ! -e "$APP/agent-workers.new" ] || bad "new workers only: $out"
+# a handover that fails: both programs are the ones of before, the next run tries again
+workers older old; echo true > $T/follow; touch $T/upgrade-fails; run iptvos agent-sync
+has "$out" "its program is back in place" "a handover that fails"
+[ "$(cat "$APP/bin/iptv-worker")" = old ] && grep -q "^# older" "$APP/bin/iptv-agent" && [ ! -e "$APP/agent-workers.new" ] || bad "a handover that fails leaves the new programs: $out"
+rm -f $T/upgrade-fails; run iptvos agent-sync; agent_did "upgrade with worker new" "the update after one that failed"
+# an agent of a release that cannot do it: until the drain is done, the next run does it
+workers same old; touch $T/drain-fails; run iptvos agent-sync; has "$out" "the drain did not finish" "a drain that fails"
+rm -f $T/drain-fails; run iptvos agent-sync; agent_did "drain with worker new" "the drain that is made up for"
+: > $T/agent.log; run iptvos agent-sync; agent_did "" "a drain that is done"
 
 # interrupted after the new panel answered: it is finished, and never goes back any more
 installed; touch $T/kill-at-handover; run iptvos update

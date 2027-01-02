@@ -21,11 +21,6 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/upgrade"
 )
 
-// upgradeLinger: after a handover the old process lets the requests it
-// still serves (VOD downloads, catch-up and delayed viewers, TLS viewers
-// being told to reconnect) finish this long, then ends them.
-const upgradeLinger = 60 * time.Second
-
 // executable is this program's path at start: an upgrade starts what is at
 // that path then (the package manager has replaced the file).
 func executable() string {

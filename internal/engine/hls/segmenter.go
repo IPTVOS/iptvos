@@ -101,9 +101,7 @@ func (s *segmenter) run(ctx context.Context, rd *buffer.Reader) {
 	buf := make([]byte, 348*ts.PacketSize)
 	s.lastWrite = time.Now()
 	defer func() {
-		if s.cur != nil {
-			s.cur.discard()
-		}
+		s.leave()
 		if s.slating { // a window handed to an agent upgrade goes on after the slate
 			s.endSlate()
 		}

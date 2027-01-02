@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -39,7 +40,7 @@ func child(mode string) int {
 		time.Sleep(time.Minute)
 		return 1
 	}
-	if err := c.Hello("child-1"); err != nil {
+	if err := c.Hello("child-1", "one", "two"); err != nil {
 		return 4
 	}
 	h, err := c.Receive(10 * time.Second)
@@ -73,6 +74,9 @@ func child(mode string) int {
 	_ = json.Unmarshal(h.State, &state)
 	if err := c.Ready(); err != nil {
 		return 9
+	}
+	if mode == "leave" {
+		return 7
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
@@ -229,6 +233,33 @@ func TestRollbackAfterCommit(t *testing.T) {
 	c.SetReadDeadline(time.Now().Add(3 * time.Second))
 	if b, _ := io.ReadAll(c); string(b) != "old again\n" {
 		t.Fatalf("after rollback: %q", b)
+	}
+}
+
+// TestNewProcessIsNotReaped: when the new process dies while the old one
+// still runs, its exit status stays for the service manager, which gets it
+// when the old process ends too.
+func TestNewProcessIsNotReaped(t *testing.T) {
+	r := newRig(t)
+	var committed atomic.Bool
+	check := func(h Hello) error {
+		if !h.Can("two") || h.Can("three") {
+			return fmt.Errorf("capabilities %v", h.Caps)
+		}
+		return nil
+	}
+	res, err := Run(context.Background(), opts("leave"), check, r.commit(&committed), func(*Handoff) { t.Error("rollback") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.client.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := io.ReadAll(r.client); err != nil { // it is gone with its copy of the connection
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	var st syscall.WaitStatus
+	if pid, err := syscall.Wait4(res.PID, &st, 0, nil); err != nil || pid != res.PID || st.ExitStatus() != 7 {
+		t.Fatalf("its status was taken: pid %d status %d, %v", pid, st.ExitStatus(), err)
 	}
 }
 

@@ -232,6 +232,14 @@ type hlsSession struct {
 
 	remuxed atomic.Bool // segments that are not MPEG-TS were read (deliver)
 
+	// the way to and from another agent process (hls_handoff.go)
+	hand  *Handoff      // nil: it stays (DASH)
+	leave chan struct{} // closed: the session goes to the next process
+	begin chan struct{} // closed when the process before has downloaded what it began (nil: nothing to wait for)
+	// gives up the tie to the caller's context; false: that has ended
+	release func() bool
+	gone    bool // it goes on in the background for the next process (play)
+
 	dash *dashState // a DASH source: where the tracks' playlists come from (dash.go); nil: HLS
 
 	busy atomic.Int64 // when something was last asked of the source, came from it or was handed on (UnixNano): watch
@@ -298,6 +306,8 @@ type hlsTrack struct {
 	lastSeq int64
 	last    *hlsMedia     // the last playlist taken (a media sequence that went back is checked against it)
 	older   bool          // the last reload was an older copy of it (sameWindow)
+	begun   int64         // the last segment that went to the producer
+	halted  bool          // no segment goes to it any more (halt)
 	gap     bool          // segments were skipped: the next one queued is a joint
 	ended   bool          // EXT-X-ENDLIST: nothing more will come
 	target  time.Duration // of the newest playlist
@@ -341,8 +351,8 @@ type hlsOpened struct {
 }
 
 // runHLS reads an HLS source; first is the playlist when the TS reader
-// already fetched it.
-func (r *Reader) runHLS(ctx context.Context, spec Spec, stall func() time.Duration, sink func([]byte), batchN int, first *hlsFetched, w *way) error {
+// already fetched it, from a session of the process before to go on with.
+func (r *Reader) runHLS(ctx context.Context, spec Spec, stall func() time.Duration, sink func([]byte), batchN int, first *hlsFetched, w *way, from *Handed) error {
 	var jar http.CookieJar
 	if first != nil {
 		jar = first.jar
@@ -351,19 +361,25 @@ func (r *Reader) runHLS(ctx context.Context, spec Spec, stall func() time.Durati
 	}
 	s, done, err := r.newHLSSession(ctx, spec, stall, batchN, jar, w)
 	if err != nil {
+		from.Close()
 		return err
 	}
 	defer done()
+	s.hand = handoffOf(ctx)
+	if from != nil {
+		return s.playOn(from, sink)
+	}
 	video, audio, err := s.open(first)
 	if err != nil {
 		return s.result(err)
 	}
-	return s.play(video, audio, sink)
+	return s.play(video, audio, sink, nil)
 }
 
-// newHLSSession is a session with its client; done ends it. w: the way
-// through the operator's proxies (nil: the source has none).
-func (r *Reader) newHLSSession(ctx context.Context, spec Spec, stall func() time.Duration, batchN int, jar http.CookieJar, w *way) (*hlsSession, func(), error) {
+// newHLSSession is a session with its client; done ends it, unless it goes
+// on in the background (gone). w: the way through the operator's proxies
+// (nil: the source has none).
+func (r *Reader) newHLSSession(parent context.Context, spec Spec, stall func() time.Duration, batchN int, jar http.CookieJar, w *way) (*hlsSession, func(), error) {
 	var tr http.RoundTripper = w
 	if w == nil {
 		var err error
@@ -378,8 +394,11 @@ func (r *Reader) newHLSSession(ctx context.Context, spec Spec, stall func() time
 		own = own.Clone()
 		tr = own
 	}
-	ctx, cancel := context.WithCancelCause(ctx)
-	s := &hlsSession{r: r, spec: spec, ctx: ctx, end: cancel, stall: stall, batchN: batchN, keys: map[string][]byte{}}
+	// a session on its way to the next process outlives its caller
+	ctx, cancel := context.WithCancelCause(context.WithoutCancel(WithoutHandoff(parent)))
+	release := context.AfterFunc(parent, func() { cancel(context.Cause(parent)) })
+	s := &hlsSession{r: r, spec: spec, ctx: ctx, end: cancel, stall: stall, batchN: batchN, keys: map[string][]byte{},
+		leave: make(chan struct{}), release: release}
 	s.busy.Store(time.Now().UnixNano())
 	s.client = &http.Client{Transport: tr, Jar: jar, CheckRedirect: s.checkRedirect}
 	if w != nil {
@@ -392,6 +411,10 @@ func (r *Reader) newHLSSession(ctx context.Context, spec Spec, stall func() time
 		w.OnFault = func(err error) { cancel(&Error{Kind: KindTransient, Err: err}) }
 	}
 	return s, func() {
+		if s.gone {
+			return
+		}
+		release()
 		cancel(nil)
 		if own != nil {
 			own.CloseIdleConnections()
@@ -399,12 +422,28 @@ func (r *Reader) newHLSSession(ctx context.Context, spec Spec, stall func() time
 	}, nil
 }
 
-// play reads the opened tracks into sink until the session ends.
-func (s *hlsSession) play(video, audio *hlsOpened, sink func([]byte)) error {
-	ctx, cancel, spec, batchN := s.ctx, s.end, s.spec, s.batchN
-	s.resume = spec.URL + "\n" + video.url.String()
+// depth is how many batches a track's producer is ahead of the output.
+func (s *hlsSession) depth() int { return max(4, hlsQueueBytes/(s.batchN*ts.PacketSize)) }
+
+// play reads the opened tracks into sink until the session ends, or goes to
+// the next process; on is what the process before left of it (nil: nothing).
+func (s *hlsSession) play(video, audio *hlsOpened, sink func([]byte), on *hlsGoesOn) error {
+	ctx, cancel, spec := s.ctx, s.end, s.spec
+	if key := spec.URL + "\n" + video.url.String(); key != s.resume {
+		if on != nil {
+			<-on.played // it uses the key
+		}
+		s.resume = key
+	}
 	v := s.track(video.url, false)
-	behind := v.start(video.media)
+	joint := on != nil && !(on.exact && v.startAfter(video.media, on.begun))
+	var behind time.Duration
+	if on == nil || joint {
+		if on != nil {
+			s.r.setResume(s.resume, on.begun)
+		}
+		behind = v.start(video.media)
+	}
 	var a *hlsTrack
 	if audio != nil {
 		a = s.track(audio.url, true)
@@ -413,8 +452,7 @@ func (s *hlsSession) play(video, audio *hlsOpened, sink func([]byte)) error {
 		v.starts = &videoStarts{ch: make(chan struct{})}
 		a.starts, v.wantStart = v.starts, true
 	}
-	depth := max(4, hlsQueueBytes/(batchN*ts.PacketSize))
-	vch := make(chan hlsChunk, depth)
+	vch := make(chan hlsChunk, s.depth())
 	chans := []chan hlsChunk{vch}
 	var wg sync.WaitGroup
 	var soft error // the session ended by itself (an ended playlist): after the output drained
@@ -424,7 +462,7 @@ func (s *hlsSession) play(video, audio *hlsOpened, sink func([]byte)) error {
 	go func() { defer wg.Done(); soft = v.produce(vch) }()
 	out := vch
 	if a != nil {
-		ach, mch := make(chan hlsChunk, depth), make(chan hlsChunk, 4)
+		ach, mch := make(chan hlsChunk, s.depth()), make(chan hlsChunk, 4)
 		chans = append(chans, ach, mch)
 		wg.Add(3)
 		go func() { defer wg.Done(); a.refresh(audio.media) }()
@@ -435,16 +473,64 @@ func (s *hlsSession) play(video, audio *hlsOpened, sink func([]byte)) error {
 		}()
 		out = mch
 	}
-	s.deliver(out, sink)
-	cancel(nil)
-	wg.Wait()
-	for _, ch := range chans {
-		for c := range ch {
-			if c.b != nil {
-				PutBatch(c.b)
+	// finish ends the session's goroutines and frees what they left.
+	finish := func() {
+		cancel(nil)
+		wg.Wait()
+		for _, ch := range chans {
+			for c := range ch {
+				if c.b != nil {
+					PutBatch(c.b)
+				}
 			}
 		}
 	}
+	play := &hlsPlay{}
+	if on != nil {
+		if <-on.played; joint || on.cut {
+			sink(GetBatch(1))
+		} else {
+			play = on.play
+		}
+	}
+	s.hand.offer(func() bool {
+		v.halt()
+		if a != nil {
+			a.halt()
+		}
+		close(s.leave)
+		return true
+	})
+	left := s.deliver(out, sink, play)
+	s.hand.offer(nil)
+	if s.leaving() && ctx.Err() == nil {
+		next, pipe, err := s.handOver(v, a != nil || s.remuxed.Load(), *play)
+		if err == nil && s.release() {
+			s.gone = true
+			done := make(chan struct{})
+			next.Tail, next.Stop = done, func() { cancel(nil) }
+			go func() {
+				defer close(done)
+				defer pipe.Close()
+				clean := s.passOn(pipe, left, out, play)
+				finish()
+				s.client.CloseIdleConnections()
+				if clean {
+					_ = writeFrame(pipe, frameEnd, nil)
+				}
+			}()
+			s.hand.give(next)
+			return &Error{Kind: KindStopped, Err: ErrHanded}
+		}
+		if err == nil {
+			next.Close()
+			pipe.Close()
+		}
+	}
+	if left != nil {
+		PutBatch(left)
+	}
+	finish()
 	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
 		return s.result(cause)
 	}
@@ -718,6 +804,7 @@ func (t *hlsTrack) start(m *hlsMedia) time.Duration {
 	if len(m.segs) > 0 {
 		t.lastSeq = m.segs[len(m.segs)-1].seq
 	}
+	t.begun = t.lastSeq - int64(len(t.queue))
 	if held {
 		t.lastSeq = seq
 	}
@@ -1051,10 +1138,16 @@ func (t *hlsTrack) refresh(m *hlsMedia) {
 		case <-s.ctx.Done():
 			tm.Stop()
 			return
+		case <-s.leave:
+			tm.Stop()
+			return
 		case <-tm.C:
 		}
 		u, seen := t.addr()
 		vs, m, err := t.reloaded(u)
+		if s.leaving() {
+			return
+		}
 		if err != nil && s.ctx.Err() == nil && KindOf(err) == KindDead && ranOut(err) {
 			// the session would end here: its addresses may have run out
 			if again, ok := t.renew(seen); ok {
@@ -1142,13 +1235,18 @@ func (t *hlsTrack) reloaded(u *url.URL) ([]hlsVariant, *hlsMedia, error) {
 }
 
 // next waits for the next segment; false: no more (an ended playlist that
-// was read through, or the session ends).
+// was read through, or the session ends or leaves this process).
 func (t *hlsTrack) next() (hlsSegment, bool) {
 	for {
 		t.mu.Lock()
+		if t.halted {
+			t.mu.Unlock()
+			return hlsSegment{}, false
+		}
 		if len(t.queue) > 0 {
 			seg := t.queue[0]
 			t.queue = t.queue[1:]
+			t.begun = seg.seq
 			t.mu.Unlock()
 			return seg, true
 		}
@@ -1182,11 +1280,18 @@ type hlsChunk struct {
 func (t *hlsTrack) produce(out chan<- hlsChunk) error {
 	s := t.s
 	defer close(out)
-	sent := false
+	sent := s.begin != nil
+	if sent { // one segment at a time, also across two processes
+		select {
+		case <-s.begin:
+		case <-s.ctx.Done():
+			return nil
+		}
+	}
 	for {
 		seg, ok := t.next()
 		if !ok {
-			if s.ctx.Err() != nil {
+			if s.ctx.Err() != nil || s.leaving() {
 				return nil
 			}
 			if s.dash != nil {
@@ -1697,13 +1802,45 @@ func (c *cbcReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// deliver hands the batches to sink in real time by their PCR, until in is
-// closed or the session ends.
-func (s *hlsSession) deliver(in <-chan hlsChunk, sink func([]byte)) {
-	var p hlsPacer
+// hlsPlay is where the output of a session stands.
+type hlsPlay struct {
+	p hlsPacer
 	// fMP4 timelines often start at 0, which puts the first PCR and DTS just
 	// before the 33-bit wrap: then the whole session goes out 10 s later
-	shift, decided := int64(0), false
+	shift   int64
+	decided bool
+}
+
+// move puts a batch at its place in the session's time.
+func (y *hlsPlay) move(b []byte, remuxed bool) {
+	if y.decided && y.shift == 0 {
+		return
+	}
+	for i := 0; i < len(b); i += ts.PacketSize {
+		pkt := b[i : i+ts.PacketSize]
+		if !y.decided {
+			pcr, ok := ts.PCR(pkt)
+			if !ok {
+				continue
+			}
+			y.decided = true
+			if remuxed && pcr > ts.TimeMask-rtspPTSBase {
+				y.shift = rtspPTSBase
+			}
+		}
+		if y.shift != 0 {
+			ts.ShiftPCR(pkt, y.shift)
+			if ts.PUSI(pkt) {
+				ts.ShiftPES(pkt, y.shift)
+			}
+		}
+	}
+}
+
+// deliver hands the batches to sink in real time by their PCR, until in is
+// closed or the session ends or leaves this process: then it returns what is
+// left of the batch it was at.
+func (s *hlsSession) deliver(in <-chan hlsChunk, sink func([]byte), y *hlsPlay) (left []byte) {
 	t := time.NewTimer(time.Hour)
 	t.Stop()
 	defer t.Stop()
@@ -1713,10 +1850,12 @@ func (s *hlsSession) deliver(in <-chan hlsChunk, sink func([]byte)) {
 		select {
 		case c, ok = <-in:
 		case <-s.ctx.Done():
-			return
+			return nil
+		case <-s.leave:
+			return nil
 		}
 		if !ok {
-			return
+			return nil
 		}
 		s.busy.Store(time.Now().UnixNano())
 		switch {
@@ -1728,32 +1867,19 @@ func (s *hlsSession) deliver(in <-chan hlsChunk, sink func([]byte)) {
 			}
 			continue
 		case c.joint:
-			p = hlsPacer{}
-			shift, decided = 0, false
+			*y = hlsPlay{}
 			sink(GetBatch(1))
 			continue
 		}
 		b := c.b
+		y.move(b, s.remuxed.Load())
 		from := 0
 		for i := 0; i < len(b); i += ts.PacketSize {
-			pkt := b[i : i+ts.PacketSize]
-			pcr, ok := ts.PCR(pkt)
-			if ok && !decided {
-				decided = true
-				if s.remuxed.Load() && pcr > ts.TimeMask-rtspPTSBase {
-					shift = rtspPTSBase
-				}
-			}
-			if shift != 0 {
-				ts.ShiftPCR(pkt, shift)
-				if ts.PUSI(pkt) {
-					ts.ShiftPES(pkt, shift)
-				}
-			}
+			pcr, ok := ts.PCR(b[i : i+ts.PacketSize])
 			if !ok {
 				continue
 			}
-			w := p.wait(ts.PID(b[i:i+ts.PacketSize]), pcr, time.Now())
+			w := y.p.wait(ts.PID(b[i:i+ts.PacketSize]), pcr, time.Now())
 			if w < 2*time.Millisecond {
 				continue
 			}
@@ -1764,9 +1890,11 @@ func (s *hlsSession) deliver(in <-chan hlsChunk, sink func([]byte)) {
 			t.Reset(w)
 			select {
 			case <-t.C:
+			case <-s.leave:
+				return b[:copy(b, b[from:])]
 			case <-s.ctx.Done():
 				PutBatch(b)
-				return
+				return nil
 			}
 			s.busy.Store(time.Now().UnixNano())
 		}

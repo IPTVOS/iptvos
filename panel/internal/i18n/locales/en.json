@@ -9538,7 +9538,7 @@
   "admin.srv_cores_one": "{n} core",
   "admin.srv_restart_dots": "Restart agent…",
   "admin.srv_restart_title": "Restart the agent on {name}?",
-  "admin.srv_restart_desc": "A new agent process takes over, as with an update. Viewers keep watching; viewers over HTTPS reconnect once.",
+  "admin.srv_restart_desc": "A new agent process takes over, as with an update. Viewers keep watching; some over HTTPS may reconnect once.",
   "admin.srv_restart": "Restart agent",
   "admin.srv_restart_sent": "The agent on {name} restarts.",
   "admin.es_settings_sub": "How new viewers are spread over the servers of a channel.",

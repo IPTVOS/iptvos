@@ -9538,7 +9538,7 @@
   "admin.srv_cores_one": "{n} çekirdek",
   "admin.srv_restart_dots": "Ajanı yeniden başlat…",
   "admin.srv_restart_title": "{name} üzerindeki ajan yeniden başlatılsın mı?",
-  "admin.srv_restart_desc": "Bir güncellemedeki gibi yeni bir ajan süreci devralır. İzleyiciler izlemeye devam eder; HTTPS üzerindeki izleyiciler bir kez yeniden bağlanır.",
+  "admin.srv_restart_desc": "Bir güncellemedeki gibi yeni bir ajan süreci devralır. İzleyiciler izlemeye devam eder; HTTPS üzerindeki bazı izleyiciler bir kez yeniden bağlanabilir.",
   "admin.srv_restart": "Ajanı yeniden başlat",
   "admin.srv_restart_sent": "{name} üzerindeki ajan yeniden başlıyor.",
   "admin.es_settings_sub": "Yeni izleyicilerin bir kanalın sunucularına nasıl dağıtıldığı.",

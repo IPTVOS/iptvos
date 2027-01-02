@@ -341,7 +341,7 @@ The **Server actions** menu (three dots) of a row; the same actions are under
 | **Open settings…** | Only in the row: opens the server's page on its **Settings** tab (section 6.2). |
 | **Update agent…** | Only for load balancers installed over SSH. The panel logs in again with the root password you enter, checks the saved server key before it sends the password, and brings the agent to your panel's release. Viewers stay connected. A saved key is never replaced here; for a server without one the panel takes the key the server shows now. If you enter its fingerprint first, the panel checks the key before it sends the password. |
 | **Install command…** | Only for servers added with the command: a new enrollment command with a new one-time code. |
-| **Restart agent…** | Only for a connected server whose agent has protocol 17 or newer, Main included. It asks "Restart the agent on {name}?": "A new agent process takes over, as with an update. Viewers keep watching; viewers over HTTPS reconnect once." Then it says "The agent on {name} restarts." |
+| **Restart agent…** | Only for a connected server whose agent has protocol 17 or newer, Main included. It asks "Restart the agent on {name}?": "A new agent process takes over, as with an update. Viewers keep watching; some over HTTPS may reconnect once." Then it says "The agent on {name} restarts." |
 | **Remove…** | Only for load balancers. "Its viewers and channels stop at once and the panel no longer accepts it. To use it again, add it again." The panel uninstalls nothing on the server itself. |
 
 ### Example: "LB Frankfurt" under a name

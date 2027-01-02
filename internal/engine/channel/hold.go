@@ -45,6 +45,18 @@ func (c *Channel) Tap(ctx context.Context, wait time.Duration) (*buffer.Reader, 
 	return c.tap(ctx, wait, c.buf.NewReader)
 }
 
+// TapSince is Tap for an output that has everything up to t already
+// (buffer.NewReaderSince).
+func (c *Channel) TapSince(ctx context.Context, wait time.Duration, t time.Time) (*buffer.Reader, error) {
+	return c.tap(ctx, wait, func() (*buffer.Reader, bool) { return c.buf.NewReaderSince(t) })
+}
+
+// TapFirst is Tap for an output that goes on where the process before an
+// update of the agent ended: from the channel's very first packet.
+func (c *Channel) TapFirst(ctx context.Context, wait time.Duration) (*buffer.Reader, error) {
+	return c.tap(ctx, wait, c.buf.NewFirstReader)
+}
+
 // TapEarly is Tap for a new HLS output: on a running channel it begins one
 // GOP earlier (AttachPlayer), or the channel's start buffer earlier
 // (AttachPlayerBehind), so its first segments are complete at once.
@@ -59,6 +71,7 @@ func (c *Channel) tap(ctx context.Context, wait time.Duration, newReader func() 
 		if r, ok := newReader(); ok {
 			return r, nil
 		}
+		c.want()
 		select {
 		case <-c.buf.Wait():
 		case <-timer.C:

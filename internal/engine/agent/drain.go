@@ -1,7 +1,7 @@
 package agent
 
-// Drain (#32): before a restart that cannot hand its sources over (a worker
-// update, or when the handover is impossible) the agent takes no new
+// Drain (#32): before a restart that cannot hand its sources over (when the
+// handover is impossible, or by hand) the agent takes no new
 // viewers: it reports draining to Main (which sends new viewers to other
 // LBs, one LB at a time), and answers new viewers itself with 503 and
 // Retry-After so a balancer or a client goes elsewhere; /healthz says
@@ -391,4 +391,9 @@ func (a *Agent) drainMetrics(sb *strings.Builder) {
 		on = 1
 	}
 	fmt.Fprintf(sb, "# HELP iptv_agent_draining 1 while the agent takes no new viewers\n# TYPE iptv_agent_draining gauge\niptv_agent_draining %d\n", on)
+	n := 0
+	if o := a.Older(); o != nil {
+		n = o.Viewers
+	}
+	fmt.Fprintf(sb, "# HELP iptv_agent_previous_process_viewers viewers the process from before the last update still serves\n# TYPE iptv_agent_previous_process_viewers gauge\niptv_agent_previous_process_viewers %d\n", n)
 }

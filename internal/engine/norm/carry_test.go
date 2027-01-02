@@ -1,9 +1,12 @@
 package norm
 
 import (
+	"bytes"
 	"encoding/json"
+	"slices"
 	"testing"
 
+	"github.com/IPTVOS/iptvos/internal/engine/ts"
 	"github.com/IPTVOS/iptvos/internal/engine/tstest"
 )
 
@@ -51,5 +54,73 @@ func TestTimelineContinues(t *testing.T) {
 	}
 	if _, ok := New(Options{}, emit).Timeline(); ok {
 		t.Fatal("timeline before any output")
+	}
+}
+
+// TestSessionContinues cuts a source anywhere: the second normalizer's output
+// goes on with the very next packet, the same as if one had made it all.
+func TestSessionContinues(t *testing.T) {
+	type out struct {
+		b      []byte
+		starts []int
+	}
+	emit := func(o *out) Emit {
+		return func(p []byte, start bool) {
+			if start {
+				o.starts = append(o.starts, len(o.b))
+			}
+			o.b = append(o.b, p...)
+		}
+	}
+	for name, g := range map[string]func() *tstest.Gen{
+		"picture": func() *tstest.Gen { return &tstest.Gen{GOP: 5, KeySize: 1500, PreKey: 900} },
+		"sound":   func() *tstest.Gen { return &tstest.Gen{NoVideo: true} },
+		"PCR PID": func() *tstest.Gen { return &tstest.Gen{GOP: 5, PCRPID: 0x1FF} },
+	} {
+		src := g().Frames(30)
+		var want out
+		n := New(Options{PSIEvery: 50}, emit(&want))
+		n.NewSession()
+		n.Write(bytes.Clone(src))
+		continued := 0
+		for cut := 0; cut < len(src); cut += ts.PacketSize {
+			var got out
+			n1 := New(Options{PSIEvery: 50}, emit(&got))
+			n1.NewSession()
+			n1.Write(bytes.Clone(src[:cut]))
+			s, ok := n1.Session()
+			if !ok {
+				continue
+			}
+			tl, _ := n1.Timeline()
+			b, err := json.Marshal(struct {
+				T Timeline
+				S Session
+			}{tl, s})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var back struct {
+				T Timeline
+				S Session
+			}
+			if err := json.Unmarshal(b, &back); err != nil {
+				t.Fatal(err)
+			}
+			n2 := New(Options{PSIEvery: 50}, emit(&got))
+			n2.Continue(back.T)
+			n2.Within(back.S)
+			n2.Write(bytes.Clone(src[cut:]))
+			if !bytes.Equal(got.b, want.b) || !slices.Equal(got.starts, want.starts) {
+				t.Fatalf("%s, cut after %d packets: the output differs", name, cut/ts.PacketSize)
+			}
+			if j := n2.Stats().Joints; j != 0 {
+				t.Fatalf("%s: %d joints", name, j)
+			}
+			continued++
+		}
+		if continued < len(src)/ts.PacketSize/2 {
+			t.Fatalf("%s: only %d cuts continued", name, continued)
+		}
 	}
 }

@@ -670,10 +670,12 @@ func (a *Agent) serveRelay(w http.ResponseWriter, req *http.Request) {
 		a.fail(w, req, id, err)
 		return
 	}
-	rd, release, err := ch.Attach(req.Context(), a.StartWait)
+	ctx, end := context.WithCancel(req.Context())
+	defer end()
+	rd, release, err := ch.Attach(ctx, a.StartWait)
 	if errors.Is(err, channel.ErrStopped) {
 		if ch, err = a.channel(id); err == nil {
-			rd, release, err = ch.Attach(req.Context(), a.StartWait)
+			rd, release, err = ch.Attach(ctx, a.StartWait)
 		}
 	}
 	if err != nil {
@@ -683,6 +685,8 @@ func (a *Agent) serveRelay(w http.ResponseWriter, req *http.Request) {
 	defer release()
 	r.served(id, 1)
 	defer r.served(id, -1)
+	kept := a.keepAnswer(keptView{Kind: keptRelay, Channel: id}, ch, end) // an agent upgrade leaves it here
+	defer kept.drop()
 
 	w.Header().Set("Content-Type", "video/mp2t")
 	w.Header().Set("Cache-Control", "no-store")
@@ -691,7 +695,7 @@ func (a *Agent) serveRelay(w http.ResponseWriter, req *http.Request) {
 	bp := readBufs.Get().(*[]byte)
 	defer readBufs.Put(bp)
 	for {
-		n, err := rd.Read(req.Context(), *bp, a.GapClose)
+		n, err := rd.Read(ctx, *bp, a.GapClose)
 		if err != nil {
 			if errors.Is(err, buffer.ErrIdle) {
 				a.log.Info("relay closed after a gap", "channel", id, "lb", peer)
@@ -704,6 +708,7 @@ func (a *Agent) serveRelay(w http.ResponseWriter, req *http.Request) {
 		}
 		_ = rc.Flush()
 		r.out.Add(uint64(n))
+		kept.sent(n)
 	}
 }
 
