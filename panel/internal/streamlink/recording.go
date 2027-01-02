@@ -318,10 +318,13 @@ func (e *Engine) timeshiftURL(ctx context.Context, lineID int64, maxConn int, ip
 	}
 	base, ok := e.playBase(ctx, lb, e.viewerOf(lineID, addr.Unmap(), hls), now)
 	if !ok {
+		e.notSent()
 		return "", false, ErrNoServer
 	}
 	if !playscheme.IsProbe(ctx) {
 		e.takePlace(lineID, maxConn, addr.Unmap(), ch, playscheme.Agent(ctx), now)
+	} else {
+		e.notSent()
 	}
 	// the user and password in the path are not used with a token
 	return base + "/timeshift/-/-/" + strconv.Itoa(minutes) + "/" +

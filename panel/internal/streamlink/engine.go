@@ -331,10 +331,11 @@ type Engine struct {
 	mainTLS   mainTLS                         // Main's names with HTTPS and Caddy's certificates (maindomains.go)
 	mainHosts atomic.Pointer[map[string]bool] // Main's play domains: serve the panels (MainHost)
 
-	upd   updState   // the load balancers' own updates (agentupdate.go)
-	ports portProbes // their play ports from outside (serverissues.go)
-	ipc   ipCerts    // certificates for IP-only load balancers (ipcert.go)
-	reach reachState // viewers and starts by country and network (reach.go, #193)
+	upd       updState   // the load balancers' own updates (agentupdate.go)
+	ports     portProbes // their play ports from outside (serverissues.go)
+	ipc       ipCerts    // certificates for IP-only load balancers (ipcert.go)
+	reach     reachState // viewers and starts by country and network (reach.go, #193)
+	reachAsks reachAsks  // the servers asked to look at play addresses (reachdiag.go); its own lock
 
 	groupCursors map[groupKey]*seed.Cursor // the cursors where the servers' rules apply (prefer.go); mu
 }
@@ -375,6 +376,7 @@ type issued struct {
 	ip     netip.Addr
 	at     time.Time
 	probe  bool // for a request that only asked (HEAD): its play may never come
+	asked  bool // it sends nobody anywhere (notSent)
 	// archive: for the channel's recording (catch-up)
 	archive bool
 	agent   string // the player that asked (takePlace)
@@ -426,7 +428,7 @@ func New(o Options) (*Engine, error) {
 	}
 	e.bridge = int(uplink.DefaultBridge / time.Minute)
 	e.hub = &uplink.Hub{CA: keys.CA, Registry: registry{e}, OnReport: e.onReport, Ping: o.Ping, OnConnect: e.onConnect, OnSlot: e.onSlot, OnVODSource: e.onVODSource,
-		Hello: e.hello, OnPicture: e.onPicture}
+		Hello: e.hello, OnPicture: e.onPicture, OnReachCheck: e.onReachCheck}
 	e.enroll = &uplink.Enroller{CA: keys.CA, TokenKey: keys.Token.Public().(ed25519.PublicKey), Store: e.storeEnrollment}
 	return e, nil
 }
@@ -516,6 +518,7 @@ func (e *Engine) Start(ctx context.Context) error {
 	go e.portLoop(ctx)
 	go e.addrLoop(ctx)
 	go e.caddyLoop(ctx)
+	go e.reachLoop(ctx)
 	e.log.Info("control port listening", "addr", ln.Addr().String(), "url", e.mainURL)
 	return nil
 }
@@ -789,11 +792,8 @@ func (e *Engine) tick(ctx context.Context) {
 	}
 	e.mu.Lock()
 	e.statSample(now)
-	reach := e.reachSample(now)   // viewers and starts by country and network (reach.go, #193)
 	loadRows := e.loadSample(now) // the server page's charts (serverload.go)
 	e.mu.Unlock()
-	e.reachRecord(reach) // their GeoIP lookups, outside e.mu
-	e.reachCheck(ctx, now)
 	e.saveLoad(ctx, loadRows, now)
 	e.flushStarts(ctx)
 	e.persist(ctx)
@@ -973,7 +973,8 @@ func (e *Engine) onReport(rep uplink.Report) {
 	rep.Viewers = reportViewers(rep)
 	l.rep, l.repAt = rep, now
 	l.clock.seen(rep.At, now)
-	e.reachSeen(rep.LB, rep.Sessions, now) // sessions that started lately (reach.go, #193)
+	behind, _ := l.clock.behind()
+	e.reachSeen(rep.LB, rep, behind, now) // the viewers that came (reach.go, #193)
 	e.slotReport(rep.LB, rep, now)
 	e.hopReport(rep.LB, rep.Relays)
 	e.trackReport(rep.LB, l, rep, now)
@@ -1630,10 +1631,13 @@ func (e *Engine) playURL(ctx context.Context, lineID int64, maxConn int, ip stri
 	}
 	base, ok := e.playBase(ctx, lb, e.viewerOf(lineID, netip.MustParseAddr(ip).Unmap(), hls), now)
 	if !ok {
+		e.notSent()
 		return "", false, ErrNoServer
 	}
 	if !playscheme.IsProbe(ctx) {
 		e.takePlace(lineID, free, netip.MustParseAddr(ip).Unmap(), ch, playscheme.Agent(ctx), now)
+	} else {
+		e.notSent()
 	}
 	return base + "/live/" + strconv.FormatInt(ch, 10) + ext + "?t=" + url.QueryEscape(tok), false, nil
 }
@@ -1766,6 +1770,11 @@ func (e *Engine) sign(ln uint64, ch int64, lb uint32, addr netip.Addr, now time.
 	e.tokens = append(e.tokens, issued{nonce: binary.BigEndian.Uint64(nb[:]), line: ln, ch: uint64(ch), lb: lb, ip: addr, at: now, archive: arch})
 	return tok
 }
+
+// notSent: the token just issued sends nobody anywhere: the request only
+// asked, or there was no address for it (e.mu held). The arrivals leave it
+// out (reach.go).
+func (e *Engine) notSent() { e.tokens[len(e.tokens)-1].asked = true }
 
 // screen is a use of a line's connection: a session, and for a movie or an
 // episode the sessions of the title from one address (some players open a
