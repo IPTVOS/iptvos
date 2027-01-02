@@ -2432,6 +2432,33 @@
             "type": "boolean",
             "description": "A line made with the package is exempt from the panel's VPN block."
           },
+          "prefer_server": {
+            "type": "integer",
+            "description": "The stream server the viewers of a line made with the package go to first when it can take them; 0 = none. Set by the team in the panel."
+          },
+          "out_formats": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "ts",
+                "hls",
+                "player"
+              ]
+            },
+            "description": "The output formats the players of a line made with the package may ask for: ts (MPEG-TS), hls, player (the web player); empty = all."
+          },
+          "conn_rule": {
+            "type": "string",
+            "enum": [
+              "refuse",
+              "newest",
+              "longest",
+              "home",
+              "home_move"
+            ],
+            "description": "What happens when all connections of a line made with the package are in use and another address wants to play: refuse (it is refused), newest (it plays, the connection opened first ends), longest (it plays, the address that has watched longest ends), home (one address at a time, another is refused), home_move (one address at a time, another takes over)."
+          },
           "line_kinds": {
             "type": "string",
             "enum": [
@@ -2603,6 +2630,33 @@
           "allow_vpn": {
             "type": "boolean",
             "description": "The line is exempt from the panel's VPN block."
+          },
+          "prefer_server": {
+            "type": "integer",
+            "description": "The stream server the viewers of the line go to first when it can take them; 0 = none. Set by the team in the panel."
+          },
+          "out_formats": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "ts",
+                "hls",
+                "player"
+              ]
+            },
+            "description": "The output formats the players of the line may ask for: ts (MPEG-TS), hls, player (the web player); empty = all."
+          },
+          "conn_rule": {
+            "type": "string",
+            "enum": [
+              "refuse",
+              "newest",
+              "longest",
+              "home",
+              "home_move"
+            ],
+            "description": "What happens when all connections of the line are in use and another address wants to play: refuse (it is refused), newest (it plays, the connection opened first ends), longest (it plays, the address that has watched longest ends), home (one address at a time, another is refused), home_move (one address at a time, another takes over)."
           },
           "new_password": {
             "type": "string",

@@ -210,6 +210,12 @@ type packageView struct {
 	ISPLock          bool     `json:"isp_lock"`
 	AllowVPN         bool     `json:"allow_vpn"`
 	LineKinds        string   `json:"line_kinds"`
+	// … and how it is served: the stream server its viewers go to first
+	// (0 = none), the output formats its players may ask for (ts, hls,
+	// player; empty = all) and the rule when all connections are in use.
+	PreferServer int      `json:"prefer_server"`
+	OutFormats   []string `json:"out_formats"`
+	ConnRule     string   `json:"conn_rule"`
 }
 
 func (a *API) packages(w http.ResponseWriter, r *http.Request) {
@@ -230,7 +236,8 @@ func (a *API) packages(w http.ResponseWriter, r *http.Request) {
 		out = append(out, packageView{ID: p.ID, Name: p.Name, DurationDays: p.DurationDays, TrialHours: p.TrialHours,
 			MaxConnections: p.MaxConnections, Credits: p.Credits, IsTrial: p.IsTrial, Enabled: p.Enabled,
 			AllowedCountries: nonNil(p.Rules.AllowedCountries), AllowedUAs: nonNil(p.Rules.AllowedUAs),
-			ISPLock: p.Rules.ISPLock, AllowVPN: p.Rules.AllowVPN, LineKinds: p.LineKinds})
+			ISPLock: p.Rules.ISPLock, AllowVPN: p.Rules.AllowVPN, LineKinds: p.LineKinds,
+			PreferServer: p.Rules.PreferServer, OutFormats: nonNil(p.Rules.OutFormats), ConnRule: p.Rules.ConnRule})
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"packages": out})
 }

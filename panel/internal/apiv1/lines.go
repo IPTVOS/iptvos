@@ -87,6 +87,12 @@ type lineView struct {
 	AllowedUAs       []string `json:"allowed_uas"`
 	ISPLock          bool     `json:"isp_lock"`
 	AllowVPN         bool     `json:"allow_vpn"`
+	// How the line is served: the stream server its viewers go to first
+	// (0 = none), the output formats its players may ask for (ts, hls,
+	// player; empty = all) and the rule when all connections are in use.
+	PreferServer int      `json:"prefer_server"`
+	OutFormats   []string `json:"out_formats"`
+	ConnRule     string   `json:"conn_rule"`
 	// NewPassword: only in the answer of the call that set the password,
 	// and only for an account that may not read line passwords (access
 	// gives it none): the one time it sees it.
@@ -109,7 +115,8 @@ func (a *API) viewNamed(ctx context.Context, u *store.User, names map[int]string
 		Expired: u.ExpDate != nil && u.ExpDate.Before(time.Now()), StartHours: u.StartHours, PackageID: u.PackageID, MaxConnections: u.MaxConnections,
 		IsTrial: u.IsTrial, MACs: []string{}, ExternalRef: u.ExternalRef, Own: ownLine(adminauth.PrincipalFrom(ctx), u),
 		Notes: u.Notes, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt,
-		AllowedCountries: nonNil(u.AllowedCountries), AllowedUAs: nonNil(u.AllowedUAs), ISPLock: u.ISPLock, AllowVPN: u.AllowVPN}
+		AllowedCountries: nonNil(u.AllowedCountries), AllowedUAs: nonNil(u.AllowedUAs), ISPLock: u.ISPLock, AllowVPN: u.AllowVPN,
+		PreferServer: u.PreferServer, OutFormats: nonNil(u.OutFormats), ConnRule: u.ConnRule}
 	if id := u.PackageID; id != nil {
 		name, ok := names[*id]
 		if !ok {
