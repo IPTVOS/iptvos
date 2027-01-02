@@ -513,7 +513,7 @@ function RuleModal({ rule, libraries, daysAhead, onClose }: { rule: Rule | null;
               const notes = h.skip ? [skipText(t, h.skip)] : h.plan.warnings.map((w) => whyText(t, w.code, w.arg));
               return (
                 <li key={h.programme.start} className="text-[13px]">
-                  <span className={h.skip === 'repeat' || h.skip === 'recorded' ? 'text-muted line-through' : 'text-text'}>
+                  <span className={h.skip === 'repeat' || h.skip === 'recorded' ? 'text-muted' : 'text-text'}>
                     {when(h.programme.start, lang)} – {clock(h.programme.stop, lang)}{h.programme.sub_title ? ` · ${h.programme.sub_title}` : ''}{h.skip ? '' : episodeOf(h.plan)}
                   </span>
                   {notes.length > 0 && <span className="block text-xs text-muted">{notes.join(' ')}</span>}

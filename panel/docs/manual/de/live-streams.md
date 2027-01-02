@@ -509,6 +509,106 @@ behalten. Jeder behaltene Film ist ein eigener Titel, auch bei gleichem Namen. D
 ausgegraut, steht darunter, warum. Prüfe, ob du die Sendung behalten und wieder
 anbieten darfst: Ein Recht auf Catch-up gilt oft nur für ein paar Tage.
 
+#### Aufnahme planen
+
+**Sendung behalten** arbeitet mit dem, was schon aufgenommen ist. Eine Sendung,
+die noch nicht begonnen hat, planst du unter **Streams → Aufnahmen**: Der Kanal
+wird für diese Zeit gestartet und aufgenommen, auch ohne Zuschauer und auch ohne
+Catch-up, und der Teil wird ein Titel deiner Bibliothek. Danach ist der Kanal
+wieder wie zuvor. **Aufnahme planen** in der Karte **Catch-up** des Kanals öffnet
+dasselbe Formular für diesen Kanal.
+
+1. Klicke auf **Aufnahme planen** und wähle den **Kanal**.
+2. Wähle unter **Sendung** eine aus dem Guide des Kanals, oder lass **Zeit selbst
+   wählen** stehen und trage **Von** und **Bis** ein (höchstens 12 Stunden,
+   zusammen mit den Minuten davor und danach).
+3. **Minuten davor** und **Minuten danach** stehen auf 2 und 10: Sendungen
+   beginnen oft früher oder überziehen.
+4. Wähle die **Bibliothek** und prüfe den **Titel**; in einer Bibliothek für
+   Serien trägst du auch **Staffel** und **Folge** ein. Sie sind ausgefüllt, wenn
+   der Guide sie nennt.
+5. **Der Kanal eines Zuschauers geht vor** ist aus: Die Aufnahme behält ihre
+   Provider-Verbindung, und gehen dem Provider die Verbindungen aus, muss der
+   Kanal eines Zuschauers warten. Eingeschaltet pausiert die Aufnahme für den
+   Kanal eines Zuschauers, und was sie verpasst, fehlt im Titel.
+6. Klicke auf **Planen**.
+
+Was du wissen solltest:
+
+- **Der Guide verschiebt die Sendung**: Ein Plan aus dem Guide folgt ihr, bis zu
+  6 Stunden, bis die Aufnahme beginnt. Während sie läuft, wird ein späteres Ende
+  übernommen. Ein Plan mit eigener Zeit verschiebt sich nicht. Zeiten sind
+  Zeitpunkte, eine Zeitumstellung (Sommerzeit) verschiebt also nichts.
+- **Ein Kanal ohne Catch-up** wird nur für den Plan aufgenommen. Der Server
+  löscht diese Aufnahme zwei Stunden nach dem Ende des Plans wieder, und
+  Zuschauer erhalten daraus kein Catch-up. Ein Kanal mit Catch-up wird ohnehin
+  aufgenommen; für ihn ändert sich nichts.
+- **Wo**: Der Timeshift-Server des Kanals nimmt auf; ohne einen nimmt das Panel
+  einen Server, der den Kanal führt. Dieser Server braucht eine Bibliothek für
+  Filme und Serien und Platz für die Aufnahme und für den Titel.
+- **Zwei Pläne auf einem Kanal** zur selben Zeit teilen sich die Aufnahme; jeder
+  Titel ist vollständig.
+- **Was schiefgehen kann**, steht im Formular, bevor du speicherst, und in der
+  Liste unter dem Status des Plans:
+
+| Meldung | Was sie bedeutet |
+|---|---|
+| „{server} ist nicht verbunden. Solange er weg ist, wird nichts aufgenommen.“ | Der Stream-Server ist weg. Kommt er während der Zeit zurück, geht die Aufnahme ab dann weiter. |
+| „Aktualisiere diesen Stream-Server: Der Agent auf {server} ist zu alt für geplante Aufnahmen (Server → Agent aktualisieren).“ | Aktualisiere den Agent vor der Zeit; bis dahin nimmt der Plan nicht auf. |
+| „Die Disk reicht vielleicht nicht: Die Aufnahme braucht etwa {need} GB, frei sind {free} GB.“ | Geschätzt aus der Bitrate des Kanals, oder mit 8 Mbit/s, solange er nicht läuft. |
+| „Der Provider erlaubt {n} Verbindungen, und zu dieser Zeit sollen mehr seiner Kanäle aufgenommen werden.“ | Einer davon bekommt vielleicht keine Verbindung. |
+| „Der Server nimmt zu dieser Zeit schon {n} Kanäle für Pläne auf; das ist das Limit.“ | Der Plan über dem Limit beginnt nicht. Das Limit ist **Aufnahmen gleichzeitig pro Server** unten auf der Seite (10). |
+| „Der Kanal ist deaktiviert oder gestoppt: Solange wird er nicht aufgenommen.“ | Aktiviere den Kanal vor der Zeit. |
+
+Die Liste zeigt **Kommend**, **Laufend**, **Fertig** und **Fehlgeschlagen**.
+
+- Eine Aufnahme mit **Geplant** oder **Nimmt auf** lässt sich bearbeiten (während
+  sie läuft, nur ihr Ende und die **Minuten danach**) und mit **Aufnahme
+  abbrechen** abbrechen. Von einer abgebrochenen Aufnahme bleibt nichts.
+- **Fertig**: Der Titel ist in der Bibliothek; sein Name öffnet ihn. Ist die
+  Quelle ausgefallen, hat der Server neu gestartet oder hat die Aufnahme für
+  einen Zuschauer pausiert, fehlt der Teil im Titel, und in der Liste steht „Im
+  Titel fehlen etwa {n} Min.“
+- **Fehlgeschlagen**: Die Zeile sagt, warum, zum Beispiel „Von dieser Zeit wurde
+  nichts aufgenommen.“ oder „Das Panel lief während ihrer Zeit nicht.“ Eine
+  Benachrichtigung geht raus: „Die geplante Aufnahme „{title}“ auf {channel} ist
+  fehlgeschlagen. Unter Aufnahmen steht, warum.“ Solange der Server die Aufnahme
+  noch hat (so lange wie das Catch-up des Kanals, oder zwei Stunden ohne), macht
+  **Erneut versuchen** daraus den Titel.
+- Startet das Panel während einer Aufnahme neu, nimmt der Stream-Server weiter
+  auf, und der Plan macht dort weiter, wo er war. Startet der Stream-Server neu,
+  fehlt die Zeit, in der er weg war.
+- Fertige, fehlgeschlagene und abgebrochene Aufnahmen verlassen die Liste nach
+  30 Tagen. Die Titel bleiben in ihrer Bibliothek.
+
+**Jede Folge.** **Jede Folge aufnehmen** legt eine Regel an: Jede Sendung mit
+diesem **Titel im Guide** auf dem Kanal wird aufgenommen.
+
+1. Wähle den **Kanal** und den **Titel im Guide**.
+2. Optional: **Tage** sowie **Beginnt ab** und **Beginnt bis** nach der Uhr des
+   Panels (das Ende darf nach Mitternacht liegen).
+3. **Nur neue Folgen** lässt Wiederholungen aus, die der Guide kennzeichnet, und
+   eine Folge, die die Regel schon aufgenommen hat. Kennzeichnet der Guide des
+   Kanals keine Wiederholungen, sagt das Formular es.
+4. Wähle die **Bibliothek**. In einer Bibliothek für Serien bekommen die Folgen
+   Staffel und Nummer aus dem Guide, oder die **Staffel** des Formulars und die
+   nächste freie Nummer. In einer Filmbibliothek ist jede Aufnahme ein eigener
+   Titel.
+5. **Behalten**: **Für immer**, **Eine Anzahl Tage** oder **Die letzten Folgen**.
+   Was die Regel darüber hinaus aufgenommen hat, wird aus der Bibliothek
+   gelöscht.
+6. Die Liste **In den nächsten 7 Tagen** zeigt, was die Regel nimmt und was bei
+   jeder Folge schiefgehen kann, bevor du auf **Speichern** klickst.
+
+Die Regel liest den Guide jede Minute und plant, was er für die nächsten 7 Tage
+nennt. Eine Folge, die du abbrichst, bleibt abgebrochen; die Regel macht mit den
+nächsten weiter. Löschst du die Regel, werden ihre Aufnahmen entfernt, die noch
+nicht begonnen haben; was sie aufgenommen hat, bleibt.
+
+Geplante Aufnahmen gehören zum Recht **Server**, wie **Sendung behalten**.
+Reseller und Kunden können keine Aufnahmen planen. Jede Änderung steht im
+Audit-Log. Prüfe, ob du die Sendung aufnehmen und wieder anbieten darfst.
+
 #### Minute Delay
 
 Mit **Minute Delay** läuft der Kanal live so viele Minuten versetzt, aus der
