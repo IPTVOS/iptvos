@@ -506,6 +506,7 @@ func (e *Engine) route(ctx context.Context) {
 	e.kept = keeping
 	e.noServer = noServer
 	e.mu.Unlock()
+	e.sourceProxyTick(now) // ahead of the channels that go through them
 	sort.Slice(sends, func(i, j int) bool { return sends[i].id < sends[j].id })
 	sendRoutes := func(s send, rs []uplink.Route) bool {
 		h := hash(rs)

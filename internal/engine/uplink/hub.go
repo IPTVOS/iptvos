@@ -48,6 +48,9 @@ type Hub struct {
 	// (protocol 26). ErrSlotFull as for OnSlot; ErrNoTitle: the viewer may not have it or it is gone;
 	// another error is a 503. Nil: 404.
 	OnVODSource func(ctx context.Context, lb uint32, req VODSourceRequest) (VODSource, error)
+	// OnSourceProxy answers an LB that wants one more connection of a source
+	// proxy with a limit; ErrSlotFull: none is free. Nil: 404.
+	OnSourceProxy func(lb uint32, req SourceProxyRequest) (SourceProxyGrant, error)
 	// OnPicture takes a live picture of a channel (a JPEG of at most
 	// picture.MaxBytes, checked); false: it was not asked of this LB, 409.
 	// Nil: 404.
@@ -101,6 +104,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("POST /lb/v1/report", h.report)
 	mux.HandleFunc("POST /lb/v1/slot", h.slot)
 	mux.HandleFunc("POST /lb/v1/vod-source", h.vodSource)
+	mux.HandleFunc("POST /lb/v1/source-proxy", h.sourceProxy)
 	mux.HandleFunc("POST /lb/v1/pong", h.pong)
 	mux.HandleFunc("POST /lb/v1/picture", h.picture)
 	return mux
@@ -168,6 +172,30 @@ func (h *Hub) vodSource(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(src)
 	}
+}
+
+func (h *Hub) sourceProxy(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.lb(r)
+	if !ok {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if h.OnSourceProxy == nil {
+		http.NotFound(w, r)
+		return
+	}
+	var req SourceProxyRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil || len(req.IDs) == 0 {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	g, err := h.OnSourceProxy(id, req)
+	if err != nil {
+		http.Error(w, "no connection of these proxies is free", SlotFull)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(g)
 }
 
 func (h *Hub) picture(w http.ResponseWriter, r *http.Request) {

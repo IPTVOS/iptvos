@@ -318,6 +318,31 @@ func (c *Client) Slot(ctx context.Context, req SlotRequest) (SlotGrant, error) {
 	return g, nil
 }
 
+// SourceProxy asks Main for one more connection of one of a source's proxies
+// with a limit. A start waits for it: Main has two seconds.
+func (c *Client) SourceProxy(ctx context.Context, ids []int64) (SourceProxyGrant, error) {
+	c.init()
+	var g SourceProxyGrant
+	body, _ := json.Marshal(SourceProxyRequest{IDs: ids})
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, c.MainURL()+"/lb/v1/source-proxy", bytes.NewReader(body))
+	if err != nil {
+		return g, err
+	}
+	hr.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(hr)
+	if err != nil {
+		return g, errors.New("source proxy: main not reachable")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return g, fmt.Errorf("source proxy: HTTP %d", resp.StatusCode)
+	}
+	err = json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&g)
+	return g, err
+}
+
 // VODSource asks Main for a remote title's source (protocol 26). ErrNoTitle:
 // Main names none for this viewer; ErrSlotFull: every connection of the
 // title's provider is in use. The source carries credentials: never

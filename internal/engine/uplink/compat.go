@@ -112,7 +112,9 @@ import "time"
 // Source.Via and Report.SourceProxies: sources go out through the operator's
 // proxies, one or a group with failover (an agent whose report has no
 // SourceProxies gets neither and keeps the single HTTP proxy of Source.Proxy;
-// a source whose proxies it cannot use is not sent to it).
+// a source whose proxies it cannot use is not sent to it). POST
+// /lb/v1/source-proxy: such an agent asks for one more connection of a proxy
+// with a limit.
 const ProtocolVersion = 28
 
 // SetLastContact carries the last contact with Main over an agent upgrade,

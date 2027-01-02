@@ -242,7 +242,7 @@ func New(cfg Config, t channel.Timing, log *slog.Logger) *Agent {
 	cfg.FFmpeg.RuntimeDir = ffmpegDir(cfg.FFmpeg.RuntimeDir, cfg.Workers.RuntimeDir)
 	a.ff = ffsrc.New(cfg.FFmpeg, log)
 	a.ff.Library = a.libraryFile
-	a.proxies = newSourceProxies(log) // the operator's proxies the sources go out through (sourceproxies.go)
+	a.proxies = a.newSourceProxies(log) // the operator's proxies the sources go out through (sourceproxies.go)
 	a.rd.Proxies, a.ff.Proxies = a.proxies, a.proxies
 	a.chans.Store(newChanTable(cfg.Channels, nil))
 	a.HLSSession, a.HLSReadyWait = 60*time.Second, 20*time.Second

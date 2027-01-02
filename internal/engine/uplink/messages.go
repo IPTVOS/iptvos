@@ -201,6 +201,21 @@ type SourceProxy struct {
 	Conns   int  `json:"conns,omitempty"`
 }
 
+// SourceProxyRequest asks Main for one more connection of a proxy with a
+// limit: a source starts here and this server's part is in use
+// (POST /lb/v1/source-proxy). IDs is the proxies it may go through, the first
+// choice first.
+type SourceProxyRequest struct {
+	IDs []int64 `json:"ids"`
+}
+
+// SourceProxyGrant is Main's answer: this server may hold Conns connections
+// of proxy ID from now on. None free: SlotFull.
+type SourceProxyGrant struct {
+	ID    int64 `json:"id"`
+	Conns int   `json:"conns"`
+}
+
 // SourceProxyReport is what a server knows about its source proxies: the
 // ones sources read through now, and the ones it set aside because they
 // failed from there.

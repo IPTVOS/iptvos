@@ -351,6 +351,7 @@ type Engine struct {
 	srcVia    map[string][]int64        // channel → the proxies of its sources
 	srcTitles map[uint32]map[int64]bool // server → the proxies of the titles it asked for
 	srcNeed   map[uint32]map[int64]bool // server → the proxies it needs (nil: to be worked out)
+	srcOwn    map[int64]int             // the panel's own part of the limits
 }
 
 type lbLive struct {
@@ -366,6 +367,7 @@ type lbLive struct {
 	provHash        [32]byte                   // the provider shares last sent (providers.go)
 	proxyHash       [32]byte                   // its part in the proxy servers last sent (proxies.go)
 	srcProxyHash    [32]byte                   // the source proxies last sent (sourceproxies.go)
+	srcCaps         map[int64]srcCap           // its part of their connection limits
 	picHash         [32]byte                   // the live pictures it was last asked for (pictures.go; zero: none)
 	carry           map[string]bool            // the channels it carries (its list and routes were sent)
 	routes          map[string]uplink.Route    // the routes last sent, by channel
@@ -440,9 +442,10 @@ func New(o Options) (*Engine, error) {
 		e.lease = &seed.MemLease{TTL: e.leaseTTL}
 	}
 	e.bridge = int(uplink.DefaultBridge / time.Minute)
-	e.hub = &uplink.Hub{CA: keys.CA, Registry: registry{e}, OnReport: e.onReport, Ping: o.Ping, OnConnect: e.onConnect, OnSlot: e.onSlot, OnVODSource: e.onVODSource,
+	e.hub = &uplink.Hub{CA: keys.CA, Registry: registry{e}, OnReport: e.onReport, Ping: o.Ping, OnConnect: e.onConnect, OnSlot: e.onSlot, OnSourceProxy: e.onSourceProxy, OnVODSource: e.onVODSource,
 		Hello: e.hello, OnPicture: e.onPicture}
 	e.enroll = &uplink.Enroller{CA: keys.CA, TokenKey: keys.Token.Public().(ed25519.PublicKey), Store: e.storeEnrollment}
+	e.shareOwnProxies()
 	return e, nil
 }
 
@@ -789,8 +792,7 @@ func (e *Engine) tick(ctx context.Context) {
 		}
 	}
 	e.sendPolicy()
-	e.route(ctx)
-	e.sourceProxyTick(now)
+	e.route(ctx) // with the source proxies, ahead of the channels (sourceproxies.go)
 	e.proxyTick()
 	e.providerTick(now)
 	e.pictureTick(now)
@@ -908,7 +910,7 @@ func (e *Engine) reconcileSoon(now time.Time) {
 
 // onReport takes a server's report (the hub's handler goroutine).
 func (e *Engine) onReport(rep uplink.Report) {
-	if len(rep.Sessions) > 50000 || len(rep.Relays) > 32768 || len(rep.Slots) > 32768 || len(rep.VODReady) > 32768 || len(rep.VODMedia) > 32768 || len(rep.Overshares) > 256 || len(rep.Providers) > 32768 || len(rep.AgentVersion) > 128 {
+	if len(rep.Sessions) > 50000 || len(rep.Relays) > 32768 || len(rep.Slots) > 32768 || len(rep.VODReady) > 32768 || len(rep.VODMedia) > 32768 || len(rep.Overshares) > 256 || len(rep.Providers) > 32768 || (rep.SourceProxies != nil && len(rep.SourceProxies.States) > 32768) || len(rep.AgentVersion) > 128 {
 		return
 	}
 	for _, r := range rep.Relays {
