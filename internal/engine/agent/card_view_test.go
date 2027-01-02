@@ -739,9 +739,6 @@ func TestCardViewOffsets(t *testing.T) {
 	out := time.Now()
 	read(func() bool { return time.Since(out) > 300*time.Millisecond })
 	off := v.offsets()
-	if len(off) == 0 {
-		t.Skip("the counters happen to meet")
-	}
 	for len(all) < 8<<20 && time.Since(out) < 2*time.Second {
 		n, err := rd.Read(ctx, b, time.Second)
 		if err != nil {
