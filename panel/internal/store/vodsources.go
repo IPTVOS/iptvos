@@ -1027,6 +1027,8 @@ func mergeItems(ctx context.Context, tx pgx.Tx, merge []titleMerge, out *SourceS
 		return err
 	}
 	const pairs = ` FROM unnest($1::bigint[], $2::bigint[]) AS x(f, t)`
+	const oldest = `(SELECT DISTINCT ON (m.t) m.t, m.f FROM (SELECT x.f, x.t` + pairs + ` UNION SELECT x.t, x.t` + pairs + `) m
+			WHERE EXISTS (SELECT 1 FROM vod_item_categories h WHERE h.item_id = m.f) ORDER BY m.t, m.f) o`
 	for _, q := range []string{
 		`UPDATE stream_moved m SET item_id = x.t` + pairs + ` WHERE m.item_id = x.f`,
 		fmt.Sprintf(`INSERT INTO stream_moved (stream_id, item_id) SELECT %d + x.f, x.t`, MovieIDBase) + pairs + `
@@ -1043,8 +1045,9 @@ func mergeItems(ctx context.Context, tx pgx.Tx, merge []titleMerge, out *SourceS
 		`INSERT INTO vod_seasons (item_id, season, name, overview, poster) SELECT x.t, s.season, s.name, s.overview, s.poster` + pairs + `
 			JOIN vod_seasons s ON s.item_id = x.f ON CONFLICT DO NOTHING`,
 		`UPDATE playout_items p SET item_id = x.t` + pairs + ` WHERE p.item_id = x.f`,
-		// the title that stays is in the categories of both, its own main one first (else the trigger picks)
-		`INSERT INTO vod_item_categories (item_id, category_id) SELECT DISTINCT x.t, c.category_id` + pairs + ` JOIN vod_item_categories c ON c.item_id = x.f
+		// the title that stays is in the categories of the oldest copy that has any: those somebody set, not the ones of the last import
+		`DELETE FROM vod_item_categories c USING ` + oldest + ` WHERE c.item_id = o.t AND o.f <> o.t`,
+		`INSERT INTO vod_item_categories (item_id, category_id, main) SELECT o.t, c.category_id, c.main FROM ` + oldest + ` JOIN vod_item_categories c ON c.item_id = o.f
 			ON CONFLICT DO NOTHING`,
 		// the apps' key is the player id (xtream: "movie:<id>"); the newest position counts
 		fmt.Sprintf(`INSERT INTO line_progress (user_id, key, pos, dur, at) SELECT DISTINCT ON (p.user_id, x.t) p.user_id, 'movie:' || (%d + x.t), p.pos, p.dur, p.at`, MovieIDBase) + pairs + fmt.Sprintf(`
