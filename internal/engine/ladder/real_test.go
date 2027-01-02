@@ -1,0 +1,187 @@
+package ladder
+
+import (
+	"bytes"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/ffsrc"
+	"github.com/IPTVOS/iptvos/internal/engine/hls"
+	"github.com/IPTVOS/iptvos/internal/engine/probe"
+	"github.com/IPTVOS/iptvos/internal/engine/ts"
+)
+
+// clip is an MPEG-TS of secs seconds: a moving test picture and a tone.
+func clip(t *testing.T, size, rate string, secs int, args ...string) []byte {
+	t.Helper()
+	f := filepath.Join(t.TempDir(), "clip.ts")
+	a := append([]string{"-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=" + size + ":rate=" + rate, "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+		"-t", strconv.Itoa(secs), "-c:a", "aac"}, args...)
+	if out, err := exec.Command("ffmpeg", append(a, "-f", "mpegts", f)...).CombinedOutput(); err != nil {
+		t.Fatalf("clip: %v: %s", err, out)
+	}
+	b, err := os.ReadFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// play writes b about speed times as fast as it plays.
+func (r *rig) play(b []byte, secs int, speed float64) {
+	steps := secs * 20
+	size := len(b) / ts.PacketSize / steps * ts.PacketSize
+	for len(b) > 0 {
+		k := min(len(b), size)
+		r.write(b[:k])
+		b = b[k:]
+		time.Sleep(time.Duration(float64(time.Second) / 20 / speed))
+	}
+}
+
+var psnrMin = regexp.MustCompile(`min:([0-9.]+|inf)`)
+
+// samePictures compares the two streams' pictures of the same timestamps and
+// returns the worst likeness (dB); different pictures have less than 20.
+func samePictures(t *testing.T, a, b []byte, w, h int) float64 {
+	t.Helper()
+	dir := t.TempDir()
+	fa, fb := filepath.Join(dir, "a.ts"), filepath.Join(dir, "b.ts")
+	if os.WriteFile(fa, a, 0o600) != nil || os.WriteFile(fb, b, 0o600) != nil {
+		t.Fatal("no room")
+	}
+	graph := fmt.Sprintf("[0:v:0]bwdif=mode=send_frame:deint=interlaced,scale=%d:%d,format=yuv420p[a];[1:v:0]format=yuv420p[b];[a][b]psnr=shortest=1", w, h)
+	out, err := exec.Command("ffmpeg", "-hide_banner", "-nostats", "-copyts", "-i", fa, "-copyts", "-i", fb, "-filter_complex", graph, "-an", "-f", "null", "-").CombinedOutput()
+	m := psnrMin.FindSubmatch(out)
+	if err != nil || m == nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	v, _ := strconv.ParseFloat(string(m[1]), 64)
+	return v
+}
+
+// The qualities a real FFmpeg makes have the channel's pictures at the
+// channel's times, in the channel's segments, whatever the source is, through
+// a fault and a change of the source.
+func TestRealAlignment(t *testing.T) {
+	needFFmpeg(t)
+	h264 := []string{"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "50", "-sc_threshold", "0", "-bf", "2"}
+	one := clip(t, "1280x720", "25", 14, h264...)
+	for _, c := range []struct {
+		name  string
+		then  []byte
+		pause time.Duration
+		open  bool
+	}{
+		{"one source", one, 0, false},
+		{"a fault", one, 5 * time.Second, false},
+		{"open GOP", clip(t, "1280x720", "25", 14, "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-x264-params", "open-gop=1:keyint=50:min-keyint=50:scenecut=0:bframes=3"), 0, true},
+		{"interlaced", clip(t, "1920x1080", "50", 10, "-vf", "tinterlace=4,setfield=tff", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-flags", "+ilme+ildct", "-g", "25"), 0, false},
+		{"MPEG-2", clip(t, "1024x576", "25", 10, "-c:v", "mpeg2video", "-b:v", "6M", "-g", "12", "-bf", "2"), 0, true},
+		{"HEVC", clip(t, "1280x720", "30000/1001", 10, "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error:keyint=60:min-keyint=60:scenecut=0", "-pix_fmt", "yuv420p"), 0, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			run := ffsrc.New(ffsrc.Config{RuntimeDir: t.TempDir(), RlimitASMB: -1}, slog.Default())
+			t.Cleanup(run.StopAll)
+			r := newRig(t, hls.Options{Window: 100})
+			go r.play(one, 14, 4)
+			r.ready()
+			began := time.Now()
+			l := Start(Options{Out: r.out, Runner: run, Channel: "test"}, []Quality{q480(), {Key: "p7", Profile: ffsrc.Profile{Height: 240, MaxKbps: 600}}})
+			t.Cleanup(l.Close)
+			t.Logf("the ladder started in %s", time.Since(began))
+			time.Sleep(4500 * time.Millisecond)
+			if c.pause > 0 {
+				time.Sleep(c.pause)
+			} else {
+				r.joint()
+			}
+			secs := 10
+			if len(c.then) == len(one) {
+				secs = 14
+			}
+			r.play(c.then, secs, 3)
+			time.Sleep(6 * time.Second)
+			newest, _, _ := r.out.Newest()
+			discs := 0
+			for _, key := range []string{"480p", "p7"} {
+				v := l.Variant(key)
+				var all, mine []byte
+				n, worst, lag := 0, int64(0), 0
+				for seq := uint64(0); seq < newest.Seq; seq++ {
+					path := v.Own(seq)
+					src, ok := r.out.Read(seq)
+					if !ok {
+						continue
+					}
+					if path == "" {
+						if n > 0 {
+							t.Errorf("%s: segment %d is missing", key, seq)
+							lag++
+						}
+						continue
+					}
+					b, err := os.ReadFile(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					n++
+					all, mine = append(all, src...), append(mine, b...)
+					x, y := contentOf(src), contentOf(b)
+					if len(x.pts) == 0 || len(y.pts) == 0 || x.pts[0] != y.pts[0] {
+						t.Fatalf("%s %d: begins at %v, the channel's at %v", key, seq, y.pts, x.pts)
+					}
+					if !bytes.Equal(x.rest, y.rest) {
+						t.Errorf("%s %d: the sound differs", key, seq)
+					}
+					slices.Sort(x.pts)
+					slices.Sort(y.pts)
+					// the pictures of an open GOP that are shown before its keyframe are in
+					// the segment before
+					d := ts.Diff(y.pts[len(y.pts)-1], x.pts[len(x.pts)-1])
+					worst = max(worst, d, -d)
+					if !c.open && fmt.Sprint(x.pts) != fmt.Sprint(y.pts) {
+						t.Errorf("%s %d: pictures\n%v, the channel's\n%v", key, seq, y.pts, x.pts)
+					}
+				}
+				if n < 8 {
+					t.Errorf("%s has %d segments of its own of %d", key, n, newest.Seq)
+				}
+				p := probe.Probe(mine).Video
+				if p == nil || p.Codec != "h264" {
+					t.Fatalf("%s is %+v", key, p)
+				}
+				t.Logf("%s: %d segments of %d, %dx%d %s, the last picture of a segment differs by %d ms at most", key, n, newest.Seq, p.Width, p.Height, p.Tag, worst/90)
+				if c.name == "one source" || c.name == "a fault" { // one size throughout
+					if db := samePictures(t, all, mine, p.Width, p.Height); db < 22 {
+						t.Errorf("%s: a picture is not the channel's at its time (%.1f dB)", key, db)
+					} else {
+						t.Logf("%s: every picture is the channel's at its time, %.1f dB at the worst", key, db)
+					}
+				}
+			}
+			for _, s := range l.States() {
+				t.Logf("%+v", s)
+				if !s.On {
+					t.Errorf("%s is not offered: %s %s", s.Key, s.Note, s.Detail)
+				}
+			}
+			for _, s := range bytes.Split(r.out.Playlist(""), []byte("\n")) {
+				if string(s) == "#EXT-X-DISCONTINUITY" {
+					discs++
+				}
+			}
+			if discs == 0 {
+				t.Error("no discontinuity: the test tests nothing")
+			}
+		})
+	}
+}

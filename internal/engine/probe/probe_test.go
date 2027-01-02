@@ -16,15 +16,15 @@ func TestProbeFiles(t *testing.T) {
 		video Video
 		audio []Audio
 	}{
-		{"../tstest/testdata/h264_aac.ts", Video{Codec: "h264", Width: 160, Height: 96, FPS: 25, Profile: "High"},
+		{"../tstest/testdata/h264_aac.ts", Video{Codec: "h264", Width: 160, Height: 96, FPS: 25, Profile: "High", Tag: "avc1.64000B"},
 			[]Audio{{Codec: "aac", Channels: 1, SampleRate: 48000}}},
-		{"../tstest/testdata/h265_mp2.ts", Video{Codec: "hevc", Width: 160, Height: 96, FPS: 25, Profile: "Main"},
+		{"../tstest/testdata/h265_mp2.ts", Video{Codec: "hevc", Width: 160, Height: 96, FPS: 25, Profile: "Main", Tag: "hvc1.1.6.L30.90"},
 			[]Audio{{Codec: "mp2", Channels: 1, SampleRate: 48000}}},
 		// a size that is not a multiple of 16 (cropping), 29.97 frames, a language
-		{"testdata/h264_crop_aac.ts", Video{Codec: "h264", Width: 200, Height: 90, FPS: 29.97, Profile: "Main"},
+		{"testdata/h264_crop_aac.ts", Video{Codec: "h264", Width: 200, Height: 90, FPS: 29.97, Profile: "Main", Tag: "avc1.4D400B"},
 			[]Audio{{Codec: "aac", Language: "deu", Channels: 2, SampleRate: 44100}}},
 		// 10-bit HEVC with a conformance window, AC-3 5.1
-		{"testdata/h265_10bit_ac3.ts", Video{Codec: "hevc", Width: 330, Height: 170, FPS: 50, Profile: "Main 10"},
+		{"testdata/h265_10bit_ac3.ts", Video{Codec: "hevc", Width: 330, Height: 170, FPS: 50, Profile: "Main 10", Tag: "hvc1.2.4.L60.90"},
 			[]Audio{{Codec: "ac3", Channels: 6, SampleRate: 48000}}},
 		{"testdata/mpeg2_mp2.ts", Video{Codec: "mpeg2video", Width: 352, Height: 288, FPS: 25, Profile: "Main"},
 			[]Audio{{Codec: "mp2", Channels: 2, SampleRate: 48000}}},

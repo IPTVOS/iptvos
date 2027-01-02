@@ -1,0 +1,411 @@
+// Package ladder makes the lower qualities of a channel beside the channel as
+// it comes, so that a player on a weak line can go down to a smaller picture
+// (docs/stream-engine.md, "Several qualities of one channel").
+//
+// It follows the channel's HLS output: the packets of every segment as they
+// are written. The picture goes to one FFmpeg per quality; each picture comes
+// back with its timestamp and each keyframe at its place, so a segment of a
+// quality is the channel's own segment with the pictures exchanged. The sound
+// and everything else stay the same packets.
+package ladder
+
+import (
+	"context"
+	"log/slog"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/ffsrc"
+	"github.com/IPTVOS/iptvos/internal/engine/hls"
+	"github.com/IPTVOS/iptvos/internal/engine/probe"
+	"github.com/IPTVOS/iptvos/internal/engine/ts"
+)
+
+const (
+	// lateAfter: a segment of a quality that is not there this long after the
+	// channel's own one is replaced by a stand-in.
+	lateAfter = 3 * time.Second
+	// slowAfter and slowTimes: so many segments in a row that come later than
+	// this show that the server does not keep up with the quality.
+	slowAfter = 6 * time.Second
+	slowTimes = 5
+	// maxBacklog is how many bytes may wait for one FFmpeg.
+	maxBacklog = 64 << 20
+	// stallAfter: FFmpeg gets packets and sends nothing for so long.
+	stallAfter = 20 * time.Second
+	// DefaultRetry: a quality that could not run is tried again after this.
+	DefaultRetry = 2 * time.Minute
+	// baseAhead: FFmpeg gets timestamps that begin here, freshAfter how long
+	// they go on before another FFmpeg takes over. It never sees them wrap.
+	baseAhead  = 10 * ts.ClockHz
+	freshAfter = 20 * 3600 * ts.ClockHz
+	// jumpAfter: a gap in the timestamps that another FFmpeg goes on after.
+	jumpAfter = 10 * ts.ClockHz
+)
+
+// Notes: why a quality is not offered, beside ffsrc's own (limit, failed).
+const (
+	NoteSlow       = "slow"        // the server converts it more slowly than it plays
+	NoteNotSmaller = "not_smaller" // the channel's picture is not larger than it
+	NoteNoPicture  = "no_picture"  // the channel has no picture
+)
+
+// Quality is one lower quality a channel is set to have.
+type Quality struct {
+	Key     string // the profile's: part of the addresses
+	Profile ffsrc.Profile
+}
+
+// Options of a ladder.
+type Options struct {
+	Out     *hls.Output
+	Runner  *ffsrc.Runner
+	Channel string
+	Log     *slog.Logger
+	Retry   time.Duration // 0: DefaultRetry
+}
+
+// Source is the channel's own picture and sound.
+type Source struct {
+	Video *probe.Video // nil: none
+	Audio []probe.Audio
+}
+
+// State is a quality as it is now.
+type State struct {
+	Key           string
+	On            bool // offered: it runs or is about to
+	Width, Height int
+	FPS           float64
+	Tag           string // the codec in a playlist's CODECS
+	Peak, Mean    int64  // bit/s, the sound included
+	Measured      bool   // Peak and Mean are of its segments, not expected
+	Encoder       string
+	Note, Detail  string
+	CPU           float64 // percent of the processor
+}
+
+// Ladder is the running lower qualities of one channel.
+type Ladder struct {
+	o      Options
+	ctx    context.Context
+	cancel context.CancelFunc
+	pieces chan hls.Piece
+	wg     sync.WaitGroup
+
+	mu     sync.Mutex
+	rungs  []*rung // the tallest first
+	src    Source
+	kbps   int             // the channel's own bit rate when the ladder started
+	other  int64           // bit/s of what is not the picture
+	h264   map[uint64]bool // whether the channel's segment is H.264, for the last ones
+	codec  bool            // the same of the newest one
+	lost   bool            // the follower's queue ran over
+	closed bool
+}
+
+// Start starts the ladder of a channel whose output has a segment.
+func Start(o Options, qs []Quality) *Ladder {
+	if o.Retry <= 0 {
+		o.Retry = DefaultRetry
+	}
+	if o.Log == nil {
+		o.Log = slog.Default()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	l := &Ladder{o: o, ctx: ctx, cancel: cancel, pieces: make(chan hls.Piece, 1024), h264: map[uint64]bool{}}
+	l.learn()
+	l.Set(qs)
+	l.wg.Add(1)
+	go l.run()
+	o.Out.Follow(func(p hls.Piece) {
+		select {
+		case l.pieces <- p:
+		default:
+			l.mu.Lock()
+			l.lost = true
+			l.mu.Unlock()
+		}
+	})
+	return l
+}
+
+// Close ends the qualities and removes their files.
+func (l *Ladder) Close() {
+	l.mu.Lock()
+	if l.closed {
+		l.mu.Unlock()
+		return
+	}
+	l.closed = true
+	rungs := l.rungs
+	l.rungs = nil
+	l.mu.Unlock()
+	l.o.Out.Follow(nil)
+	l.cancel()
+	for _, g := range rungs {
+		g.end()
+	}
+	l.wg.Wait()
+	for _, g := range rungs {
+		g.v.Remove()
+	}
+}
+
+// learn reads what the channel's newest segment holds.
+func (l *Ladder) learn() {
+	seg, _, ok := l.o.Out.Newest()
+	if !ok {
+		return
+	}
+	b, ok := l.o.Out.Read(seg.Seq)
+	if !ok {
+		return
+	}
+	r := probe.Probe(b[:min(len(b), 4<<20/ts.PacketSize*ts.PacketSize)])
+	if r.Video == nil && len(r.Audio) == 0 {
+		return
+	}
+	// what is not the picture goes into every quality
+	var other int64
+	vid, known := videoPID(b)
+	for p := b; len(p) >= ts.PacketSize; p = p[ts.PacketSize:] {
+		if !known || ts.PID(p) != vid {
+			other += ts.PacketSize
+		}
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.src = Source{Video: r.Video, Audio: r.Audio}
+	l.codec = r.Video != nil && r.Video.Codec == "h264"
+	if seg.Duration > 0 {
+		l.other = other * 8 * ts.ClockHz / seg.Duration
+	}
+	if l.kbps == 0 {
+		l.kbps = int(l.o.Out.MeanRate() / 1000)
+	}
+}
+
+func videoPID(b []byte) (uint16, bool) {
+	var t tables
+	for p := b; len(p) >= ts.PacketSize; p = p[ts.PacketSize:] {
+		if t.read(p); t.vid != 0 {
+			return t.vid, true
+		}
+	}
+	return 0, false
+}
+
+// Set sets the qualities; those that stay as they are go on.
+func (l *Ladder) Set(qs []Quality) {
+	qs = slices.Clone(qs)
+	for i := range qs {
+		qs[i].Profile.Logo = nil
+	}
+	slices.SortStableFunc(qs, func(a, b Quality) int { return b.Profile.Height - a.Profile.Height })
+	l.mu.Lock()
+	if l.closed {
+		l.mu.Unlock()
+		return
+	}
+	var gone []*rung
+	old := l.rungs
+	l.rungs = nil
+	for _, q := range qs {
+		if i := slices.IndexFunc(old, func(g *rung) bool { return g.q == q }); i >= 0 {
+			l.rungs = append(l.rungs, old[i])
+			old = slices.Delete(slices.Clone(old), i, i+1)
+			continue
+		}
+		l.rungs = append(l.rungs, l.newRung(q))
+	}
+	gone = old
+	started := l.tryLocked(time.Now(), true)
+	l.mu.Unlock()
+	for _, g := range gone {
+		g.end()
+		g.v.Remove()
+	}
+	for i := len(started) - 1; i >= 0; i-- { // the smallest first: it helps the weakest line and costs least
+		started[i].admit()
+	}
+}
+
+// tryLocked starts the qualities that do not run and may: all that never ran
+// (now), and those whose rest is over. It returns them; the caller admits them
+// without l.mu. l.mu is held.
+func (l *Ladder) tryLocked(now time.Time, first bool) []*rung {
+	var out []*rung
+	kbps := l.kbps
+	for _, g := range l.rungs {
+		note := ""
+		switch {
+		case l.src.Video == nil:
+			note = NoteNoPicture
+		case g.q.Profile.Height == 0 || l.src.Video.Height > 0 && g.q.Profile.Height >= l.src.Video.Height:
+			note = NoteNotSmaller
+		}
+		g.mu.Lock()
+		switch {
+		case note != "":
+			if g.state != stateOut || g.note != note {
+				g.outLocked(note, "")
+			}
+		case g.state == stateOut && (first && g.at.IsZero() || g.note == NoteNotSmaller || g.note == NoteNoPicture || now.Sub(g.at) >= l.o.Retry):
+			p := g.q.Profile
+			// a lower quality that needs as much of the line as the one above it
+			// helps nobody
+			if kbps > 0 {
+				p.MaxKbps = max(ffsrc.MinKbps, min(p.MaxKbps, kbps*3/4))
+			}
+			g.p = p
+			g.state, g.note, g.detail, g.at = stateStarting, "", "", now
+			out = append(out, g)
+		}
+		if g.state != stateOut {
+			kbps = g.p.MaxKbps
+		}
+		g.mu.Unlock()
+	}
+	return out
+}
+
+// run reads what the output writes and hands the picture to the qualities.
+func (l *Ladder) run() {
+	defer l.wg.Done()
+	s := splitter{l: l}
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-l.ctx.Done():
+			return
+		case <-l.o.Out.Done():
+			return
+		case p := <-l.pieces:
+			l.mu.Lock()
+			lost := l.lost
+			l.lost = false
+			l.mu.Unlock()
+			if lost {
+				s.reset()
+			}
+			s.piece(p)
+		case now := <-tick.C:
+			l.mu.Lock()
+			rungs := slices.Clone(l.rungs)
+			started := l.tryLocked(now, false)
+			l.mu.Unlock()
+			for _, g := range rungs {
+				g.watch(now)
+				g.v.Prune()
+			}
+			for i := len(started) - 1; i >= 0; i-- {
+				started[i].admit()
+			}
+		}
+	}
+}
+
+// give hands f to every quality that runs.
+func (l *Ladder) give(f feed) {
+	l.mu.Lock()
+	rungs := slices.Clone(l.rungs)
+	l.mu.Unlock()
+	for _, g := range rungs {
+		g.give(f)
+	}
+}
+
+// began notes a segment's picture: src is what its first picture shows.
+func (l *Ladder) began(seq uint64, src *probe.Video, changed bool) {
+	l.mu.Lock()
+	l.codec = src != nil && src.Codec == "h264"
+	l.h264[seq] = l.codec
+	for s := range l.h264 {
+		if s+64 < seq {
+			delete(l.h264, s)
+		}
+	}
+	if changed {
+		if src != nil && l.src.Video != nil {
+			src.FPS = l.src.Video.FPS
+		}
+		l.src.Video = src
+		started := l.tryLocked(time.Now(), false)
+		l.mu.Unlock()
+		for i := len(started) - 1; i >= 0; i-- {
+			started[i].admit()
+		}
+		return
+	}
+	l.mu.Unlock()
+}
+
+func (l *Ladder) find(key string) *rung {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, g := range l.rungs {
+		if g.q.Key == key {
+			return g
+		}
+	}
+	return nil
+}
+
+// Variant is the playlist of quality key; nil: the channel does not have it.
+func (l *Ladder) Variant(key string) *hls.Variant {
+	if g := l.find(key); g != nil {
+		return g.v
+	}
+	return nil
+}
+
+// stand finds what goes in the place of a segment g has not got: the best
+// quality not above g, else the next one above, else the channel itself if
+// its codec is the same.
+func (l *Ladder) stand(g *rung, s hls.Segment) string {
+	l.mu.Lock()
+	at := slices.Index(l.rungs, g)
+	var order []*rung
+	if at >= 0 {
+		order = append(order, l.rungs[at+1:]...)
+		for i := at - 1; i >= 0; i-- {
+			order = append(order, l.rungs[i])
+		}
+	}
+	same, seen := l.h264[s.Seq]
+	if !seen {
+		same = l.codec
+	}
+	l.mu.Unlock()
+	for _, o := range order {
+		if path := o.v.Own(s.Seq); path != "" {
+			return path
+		}
+	}
+	if same {
+		return s.Path()
+	}
+	return ""
+}
+
+// Source is what the channel itself is now.
+func (l *Ladder) Source() Source {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.src
+}
+
+// States lists the qualities, the tallest first.
+func (l *Ladder) States() []State {
+	l.mu.Lock()
+	rungs, src, other := slices.Clone(l.rungs), l.src, l.other
+	l.mu.Unlock()
+	out := make([]State, 0, len(rungs))
+	for _, g := range rungs {
+		out = append(out, g.show(src, other))
+	}
+	return out
+}

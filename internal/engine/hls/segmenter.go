@@ -70,6 +70,9 @@ type segmenter struct {
 	pcrLead   int64 // DTS of the key stream minus the PCR before it
 	haveLead  bool
 
+	// fw is who gets a copy of what is written (Output.Follow); nil: nobody
+	fw *follower
+
 	// shift is added to every timestamp (PCR, PTS, DTS) of the channel's
 	// output before it is written: after a slate the live output goes on
 	// after the slate's time, so the HLS timeline never goes back (#97)
@@ -105,6 +108,9 @@ func (s *segmenter) run(ctx context.Context, rd *buffer.Reader) {
 		}
 	}()
 	for {
+		if fw := s.o.follow.Load(); fw != s.fw {
+			s.follow(fw)
+		}
 		n, mark, err := rd.ReadMarked(ctx, buf, 100*time.Millisecond)
 		now := time.Now()
 		switch {
@@ -148,6 +154,7 @@ func (s *segmenter) finish(full bool) error {
 	if f.haveFirst {
 		dur = ts.Diff(f.last, f.first) + s.frameDur
 	}
+	s.pass(f)
 	if err := f.close(); err != nil {
 		f.discard()
 		return err
@@ -210,6 +217,7 @@ func (s *segmenter) data(b []byte, mark buffer.Mark, skips int, now time.Time) e
 	if _, err := s.cur.Write(b); err != nil {
 		return err
 	}
+	s.pass(s.cur)
 	s.lastWrite = now
 	for i := 0; i+ts.PacketSize <= len(b); i += ts.PacketSize {
 		s.scan(b[i : i+ts.PacketSize])
@@ -451,6 +459,7 @@ func (s *segmenter) slateSegment(disc bool) error {
 		f.discard()
 		return m.err
 	}
+	s.pass(f)
 	if err := f.close(); err != nil {
 		f.discard()
 		return err

@@ -28,6 +28,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/buffer"
@@ -85,6 +86,7 @@ type Segment struct {
 	Slate    bool
 	Size     int64
 	path     string
+	at       time.Time // published (zero: taken over from before an upgrade)
 }
 
 // Status is a snapshot of an output.
@@ -124,6 +126,8 @@ type Output struct {
 	ready     chan struct{}
 	live      bool // caughtUp
 	done      chan struct{}
+
+	follow atomic.Pointer[follower] // the lower qualities' copy of what is written (follow.go)
 }
 
 // Start runs an output: open returns the reader of the channel's output
@@ -211,7 +215,7 @@ func (o *Output) playlist() []Segment {
 func (o *Output) publish(tmp string, s Segment, full bool) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	s.Seq = o.nextSeq
+	s.Seq, s.at = o.nextSeq, time.Now()
 	s.path = filepath.Join(o.opt.Dir, strconv.FormatUint(s.Seq, 10)+".ts")
 	if err := os.Rename(tmp, s.path); err != nil {
 		return err
@@ -279,7 +283,13 @@ func (o *Output) targetLocked() int {
 func (o *Output) Playlist(query string) []byte {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	pl := o.playlist()
+	return o.render(o.playlist(), o.discSeq, "", query)
+}
+
+// render writes the live media playlist of pl, whose first segment has the
+// discontinuity sequence disc; prefix goes before every segment's number.
+// o.mu is held.
+func (o *Output) render(pl []Segment, disc uint64, prefix, query string) []byte {
 	var b strings.Builder
 	b.WriteString("#EXTM3U\n#EXT-X-VERSION:3\n")
 	fmt.Fprintf(&b, "#EXT-X-TARGETDURATION:%d\n", o.targetLocked())
@@ -289,12 +299,12 @@ func (o *Output) Playlist(query string) []byte {
 	} else {
 		first = o.nextSeq
 	}
-	fmt.Fprintf(&b, "#EXT-X-MEDIA-SEQUENCE:%d\n#EXT-X-DISCONTINUITY-SEQUENCE:%d\n#EXT-X-INDEPENDENT-SEGMENTS\n", first, o.discSeq)
+	fmt.Fprintf(&b, "#EXT-X-MEDIA-SEQUENCE:%d\n#EXT-X-DISCONTINUITY-SEQUENCE:%d\n#EXT-X-INDEPENDENT-SEGMENTS\n", first, disc)
 	for _, s := range pl {
 		if s.Disc {
 			b.WriteString("#EXT-X-DISCONTINUITY\n")
 		}
-		fmt.Fprintf(&b, "#EXTINF:%.3f,\n%d.ts%s\n", float64(s.Duration)/ts.ClockHz, s.Seq, query)
+		fmt.Fprintf(&b, "#EXTINF:%.3f,\n%s%d.ts%s\n", float64(s.Duration)/ts.ClockHz, prefix, s.Seq, query)
 	}
 	return []byte(b.String())
 }
@@ -370,6 +380,9 @@ type openFile struct {
 	first     int64 // first DTS of the key stream
 	haveFirst bool
 	last      int64 // last DTS of the key stream
+
+	tee  bool   // somebody follows: what is written goes into copy too
+	copy []byte // not passed on yet (segmenter.pass)
 }
 
 func (s *segmenter) create(disc bool) (*openFile, error) {
@@ -379,12 +392,20 @@ func (s *segmenter) create(disc bool) (*openFile, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &openFile{f: f, w: bufio.NewWriterSize(f, 64<<10), tmp: tmp, disc: disc}, nil
+	o := &openFile{f: f, w: bufio.NewWriterSize(f, 64<<10), tmp: tmp, disc: disc}
+	if s.fw != nil {
+		o.tee = true
+		s.fw.f(Piece{Begin: true, Seq: s.o.next(), Disc: disc})
+	}
+	return o, nil
 }
 
 func (f *openFile) Write(p []byte) (int, error) {
 	n, err := f.w.Write(p)
 	f.size += int64(n)
+	if f.tee {
+		f.copy = append(f.copy, p[:n]...)
+	}
 	return n, err
 }
 
