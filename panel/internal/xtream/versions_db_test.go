@@ -174,6 +174,25 @@ func TestListModes(t *testing.T) {
 			t.Errorf("one per title: info of version %d: %+v", id, a)
 		}
 	}
+	// the entry of a work names the versions its list leaves out; a list of every language names none
+	for _, m := range r.h.libraryVODStreams(r.ctx, "", one, "", 0) {
+		got, _ := m["other_versions"].([]int64)
+		want := []int64(nil)
+		if m["stream_id"].(int64) == movieOffset+r.en {
+			want = []int64{movieOffset + r.de, movieOffset + r.fr}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("one per title: other_versions of %v = %v, want %v", m["stream_id"], got, want)
+		}
+	}
+	for _, m := range r.h.libraryVODStreams(r.ctx, "", each, "", 0) {
+		if _, ok := m["other_versions"]; ok {
+			t.Errorf("each language: entry %v names other versions", m["stream_id"])
+		}
+	}
+	if r.h.listing(one) != "work" || r.h.listing(each) != "each" {
+		t.Errorf("listing: one per title %q, each language %q", r.h.listing(one), r.h.listing(each))
+	}
 	// the playlist names the work once as well
 	req := httptest.NewRequest("GET", "http://panel.example/get.php", nil)
 	var inList []int64
@@ -541,8 +560,12 @@ func TestSeriesVersions(t *testing.T) {
 		t.Fatalf("each language: %d series listed", got)
 	}
 	one := r.perWorkLine("one", "de-DE", all)
-	if list := r.h.seriesList(r.ctx, "", one, ""); len(list) != 1 || list[0]["series_id"] != de {
-		t.Fatalf("one per title: listed %+v", list)
+	shows := r.h.seriesList(r.ctx, "", one, "")
+	if len(shows) != 1 || shows[0]["series_id"] != de {
+		t.Fatalf("one per title: listed %+v", shows)
+	}
+	if o, _ := shows[0]["other_versions"].([]int64); !slices.Equal(o, []int64{en}) {
+		t.Errorf("one per title: other_versions %v, want the English series", shows[0]["other_versions"])
 	}
 	a = info(one, de)
 	s1, s2 := a.Episodes["1"], a.Episodes["2"]
@@ -557,6 +580,31 @@ func TestSeriesVersions(t *testing.T) {
 	if !r.h.libraryAccess(r.ctx, one, 0, id-episodeOffset) {
 		t.Error("an episode filled in from the other version does not play")
 	}
+	// An episode the German series lacks was watched in English after the series was marked in German:
+	// the series stays German. Without a mark the episode watched last decides.
+	def := func(a versionsAnswer) int64 {
+		for _, v := range a.Versions {
+			if v.Default {
+				return v.SeriesID
+			}
+		}
+		return 0
+	}
+	if err := r.st.SaveProgress(r.ctx, one.ID, "series:"+strconv.FormatInt(de, 10), 31, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.st.SaveProgress(r.ctx, one.ID, "episode:"+s1[2].ID, 400, 2400); err != nil {
+		t.Fatal(err)
+	}
+	r.exec(`UPDATE line_progress SET at = now() + interval '1 minute' WHERE user_id = $1 AND key LIKE 'episode:%'`, one.ID)
+	if got := def(info(one, de)); got != de {
+		t.Errorf("a series marked in German with an episode watched in English: default %d, want the German %d", got, de)
+	}
+	r.exec(`DELETE FROM line_progress WHERE user_id = $1 AND key LIKE 'series:%'`, one.ID)
+	if got := def(info(one, de)); got != en {
+		t.Errorf("no mark, an episode watched in English: default %d, want the English %d", got, en)
+	}
+	r.exec(`DELETE FROM line_progress WHERE user_id = $1`, one.ID)
 	// the playlist of such a line holds every episode once
 	if n := len(r.h.libraryM3U(httptest.NewRequest("GET", "http://panel.example/get.php", nil), one)); n != 4 {
 		t.Errorf("playlist of a line with one per title: %d episodes, want 4", n)

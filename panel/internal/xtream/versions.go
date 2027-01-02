@@ -48,12 +48,18 @@ func deviceLang(ctx context.Context) string {
 }
 
 // perWork: the line's players list one entry per work.
-func (h *Handler) perWork(u *store.User) bool {
+func (h *Handler) perWork(u *store.User) bool { return h.listing(u) == "work" }
+
+// listing: "work" or "each", the line's own way or the panel's.
+func (h *Handler) listing(u *store.User) string {
 	mode := u.VODListing
 	if mode == "" && h.set != nil {
 		mode = h.set.Get().VODListing
 	}
-	return mode == "work"
+	if mode != "work" {
+		return "each"
+	}
+	return mode
 }
 
 // versionPref is what decides which version of a work a line gets.
@@ -65,7 +71,8 @@ func (h *Handler) perWork(u *store.User) bool {
 // is of: a work would stand in two categories under two ids.)
 //
 // The default among "versions" (what a player that knows them opens first)
-// also follows the viewer: the version watched last comes first, then the
+// also follows the viewer: the version watched last comes first (of a series:
+// the one its mark is kept under, then those of its episodes), then the
 // languages above, the player's or device's, and that of the category the
 // title was opened from.
 type versionPref struct {
@@ -100,9 +107,14 @@ func (h *Handler) versionPrefOf(ctx context.Context, u *store.User, catLang stri
 	}
 	if watched {
 		if rows, err := h.st.LineWorkProgress(ctx, u.ID); err == nil {
-			for _, r := range rows { // newest first
-				if r.Work != 0 && !slices.Contains(p.chosen[r.Work], r.Item) {
-					p.chosen[r.Work] = append(p.chosen[r.Work], r.Item)
+			// A series' own mark (series:<id>) says in which version it is
+			// watched; it goes before its episodes, of which one the series
+			// lacks in that language was watched in another.
+			for _, marks := range []bool{true, false} {
+				for _, r := range rows { // newest first
+					if r.Work != 0 && (r.Kind == "series") == marks && !slices.Contains(p.chosen[r.Work], r.Item) {
+						p.chosen[r.Work] = append(p.chosen[r.Work], r.Item)
+					}
 				}
 			}
 		}
@@ -257,6 +269,19 @@ func onePerWork(views []libraryView, p *versionPref) {
 		}
 		views[i].shown, views[i].others = &list, others
 	}
+}
+
+// otherVersions is "other_versions" of an entry in get_vod_streams and
+// get_series, for a line whose lists name every work once: the stream ids
+// (series ids) of the work's versions the line may see that the list leaves
+// out. A player that kept a favourite or a watch position under one of them
+// finds the entry it belongs to. Additive, and absent where there is none.
+func otherVersions(ids []int64, offset int64) []int64 {
+	out := make([]int64, len(ids))
+	for i, id := range ids {
+		out[i] = offset + id
+	}
+	return out
 }
 
 // lineVersions lists the versions of a title's work the line may see, the

@@ -353,14 +353,18 @@ func (h *Handler) libraryVODStreams(ctx context.Context, base string, u *store.U
 			it := &items[i]
 			cats := v.itemCats(it)
 			for _, cat := range inCats(cats, v.itemCat(it), catFilter) {
-				out = append(out, map[string]any{
+				e := map[string]any{
 					"num": start + len(out) + 1, "name": displayName(it), "title": it.Title, "year": yearStr(it),
 					"stream_type": "movie", "stream_id": movieOffset + it.ID, "stream_icon": logo(base, it.Poster),
 					"rating": ratingStr(it.Rating), "rating_5based": float64(int(it.Rating*5)) / 10,
 					"added": strconv.FormatInt(it.AddedAt.Unix(), 10), "is_adult": adultFlag(v.adult(it)),
 					"category_id": strconv.Itoa(cat), "category_ids": cats,
 					"container_extension": containerExt(it.Container), "custom_sid": "", "direct_source": "", "tmdb": tmdbStr(it),
-				})
+				}
+				if o := v.others[it.ID]; len(o) > 0 {
+					e["other_versions"] = otherVersions(o, movieOffset)
+				}
+				out = append(out, e)
 			}
 		}
 	}
@@ -488,7 +492,11 @@ func (h *Handler) seriesList(ctx context.Context, base string, u *store.User, ca
 		for i := range items {
 			it := &items[i]
 			for _, cat := range inCats(v.itemCats(it), v.itemCat(it), catFilter) {
-				out = append(out, h.seriesEntry(base, len(out)+1, v, it, cat))
+				e := h.seriesEntry(base, len(out)+1, v, it, cat)
+				if o := v.others[it.ID]; len(o) > 0 {
+					e["other_versions"] = otherVersions(o, 0)
+				}
+				out = append(out, e)
 			}
 		}
 	}
