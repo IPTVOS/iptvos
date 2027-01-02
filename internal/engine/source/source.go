@@ -261,6 +261,7 @@ type Reader struct {
 	hlsMu   sync.Mutex
 	hlsLast map[string]hlsResume // where a retry of a media playlist continues
 	hlsTLS  map[string]time.Time // HLS sources over HTTP that need a worker (NeedsWorker)
+	quiet   time.Duration        // hlsQuiet of a test
 
 	proxyMu sync.Mutex
 	proxied map[string]*http.Client // per proxy (Spec.Proxy)

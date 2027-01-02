@@ -238,6 +238,36 @@ type hlsSession struct {
 	remuxed atomic.Bool // segments that are not MPEG-TS were read (deliver)
 
 	dash *dashState // a DASH source: where the tracks' playlists come from (dash.go); nil: HLS
+
+	busy atomic.Int64 // when something was last asked of the source, came from it or was handed on (UnixNano): watch
+}
+
+// hlsQuiet is how long a session may go without asking the source for
+// anything, getting or handing anything on before it is ended (at least;
+// twice the stall time when that is longer). A live playlist is reloaded at
+// least every hlsMaxReload, so a session that is this quiet waits for
+// something that cannot come any more.
+const hlsQuiet = 2*hlsMaxReload + 5*time.Second
+
+// watch ends a session that went quiet.
+func (s *hlsSession) watch() {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-tick.C:
+		}
+		limit := max(hlsQuiet, 2*s.stall())
+		if s.r.quiet > 0 {
+			limit = s.r.quiet
+		}
+		if quiet := time.Since(time.Unix(0, s.busy.Load())); quiet > limit {
+			s.fail(&Error{Kind: KindStall, Err: fmt.Errorf("nothing was asked of the source or sent on for %v", limit)})
+			return
+		}
+	}
 }
 
 // liveSegments is how many segments before the live edge a session
@@ -341,13 +371,21 @@ func (r *Reader) newHLSSession(ctx context.Context, spec Spec, stall func() time
 	if err != nil {
 		return nil, nil, &Error{Kind: KindDead, Err: err}
 	}
+	// the session's own connections: they are closed when it ends, and not
+	// up to 30 s later (a provider counts the ones that are open)
+	own, _ := tr.(*http.Transport)
+	if own != nil && spec.Proxy == "" {
+		own = own.Clone()
+		tr = own
+	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	s := &hlsSession{r: r, spec: spec, ctx: ctx, end: cancel, stall: stall, batchN: batchN, keys: map[string][]byte{}}
+	s.busy.Store(time.Now().UnixNano())
 	s.client = &http.Client{Transport: tr, Jar: jar, CheckRedirect: s.checkRedirect}
 	return s, func() {
 		cancel(nil)
-		if spec.Proxy != "" {
-			tr.(*http.Transport).CloseIdleConnections() // a transport of this session
+		if own != nil {
+			own.CloseIdleConnections()
 		}
 	}, nil
 }
@@ -371,7 +409,8 @@ func (s *hlsSession) play(video, audio *hlsOpened, sink func([]byte)) error {
 	chans := []chan hlsChunk{vch}
 	var wg sync.WaitGroup
 	var soft error // the session ended by itself (an ended playlist): after the output drained
-	wg.Add(2)
+	wg.Add(3)
+	go func() { defer wg.Done(); s.watch() }()
 	go func() { defer wg.Done(); v.refresh(video.media) }()
 	go func() { defer wg.Done(); soft = v.produce(vch) }()
 	out := vch
@@ -473,6 +512,7 @@ func (s *hlsSession) do(ctx context.Context, method string, u *url.URL, rng stri
 	if rng != "" {
 		req.Header.Set("Range", rng)
 	}
+	s.busy.Store(time.Now().UnixNano())
 	resp, err := s.client.Do(req)
 	if err != nil {
 		if errors.Is(err, ErrNeedsWorker) {
@@ -716,6 +756,7 @@ func (t *hlsTrack) add(m *hlsMedia) int {
 	t.target = m.target
 	if m.ended {
 		t.ended = true
+		t.signal() // whatever this list adds: the reader of the queue must learn that no more comes
 	}
 	if len(m.segs) == 0 {
 		return 0
@@ -1265,7 +1306,7 @@ func (t *hlsTrack) fetch(u *url.URL, off, size int64, key *hlsKey, seq int64) (*
 	var once sync.Once
 	watch := time.AfterFunc(idle, func() { once.Do(func() { close(hb.timedOut) }); resp.Body.Close() })
 	hb.close = func() { watch.Stop(); resp.Body.Close() }
-	var body io.Reader = &idleReader{r: resp.Body, t: watch, idle: idle}
+	var body io.Reader = &idleReader{r: resp.Body, t: watch, idle: idle, busy: &s.busy}
 	if size >= 0 {
 		if resp.StatusCode != http.StatusPartialContent && off > 0 {
 			if _, err := io.CopyN(io.Discard, body, off); err != nil {
@@ -1513,12 +1554,14 @@ type idleReader struct {
 	r    io.Reader
 	t    *time.Timer
 	idle time.Duration
+	busy *atomic.Int64 // hlsSession.busy
 }
 
 func (r *idleReader) Read(p []byte) (int, error) {
 	r.t.Reset(r.idle)
 	n, err := r.r.Read(p)
 	r.t.Stop()
+	r.busy.Store(time.Now().UnixNano())
 	return n, err
 }
 
@@ -1589,6 +1632,7 @@ func (s *hlsSession) deliver(in <-chan hlsChunk, sink func([]byte)) {
 		if !ok {
 			return
 		}
+		s.busy.Store(time.Now().UnixNano())
 		switch {
 		case c.start: // segment c.seq starts playing: a retry continues after it
 			var id dashID
@@ -1638,6 +1682,7 @@ func (s *hlsSession) deliver(in <-chan hlsChunk, sink func([]byte)) {
 				PutBatch(b)
 				return
 			}
+			s.busy.Store(time.Now().UnixNano())
 		}
 		if from == 0 {
 			sink(b)
