@@ -281,6 +281,88 @@ Custom 24/7 channels (**Streams › Custom Channels**) need no mapping: their
 programme is created automatically from their schedule. **Auto-map channels**
 and **Assign logos** leave them alone.
 
+### 4.6 Suggestions: matches the panel is not sure of
+
+Names in playlists are written in many ways. Where the exact comparison of 4.2
+finds nothing, the panel reads the names by a few rules:
+
+- Quality and codec words (HD, FHD, SD, HEVC, H.265, 50 fps and the like) and
+  filler words are left out; "one" and "1", "&", "and" and "und" are the same,
+  and so are words written together or apart.
+- A number belongs to the name: a channel ending in 1 never gets the guide of
+  the one ending in 2.
+- A country is never crossed: a channel marked "DE" gets no guide of another
+  country, and where the name and the channel's own id name two different
+  countries, nothing is proposed.
+- For US and Canadian local stations the call sign counts (four letters starting
+  with K, W or C, as in "WZZQ-DT").
+
+A match that differs only in spelling is applied like any other. A match that is
+only probable is **not** applied, because a wrong guide is worse than none. It
+appears as a suggestion in the **Suggestions** card on the EPG page:
+
+| Reason shown | What it means |
+|---|---|
+| Another feed | One of the two is a time-shifted (+1) or regional (East, West) version of the other. |
+| Only one is UHD | The guide has the channel, but not in the same quality. |
+| Call sign | The name contains a station's call sign without marking it as one. |
+| No country | The names are the same, but one of them names no country. |
+| Only one has a number | The names are the same apart from a number. |
+
+Each row shows the channel, the proposed guide channel with its source, and what
+is **On now** there, so you can compare it with the channel.
+
+- **Accept** links the channel to the proposed guide.
+- **Reject** (menu **Actions**) drops the suggestion. The panel does not propose
+  this guide for a channel of this name again.
+- **Choose another…** (menu **Actions**) opens a search over your guide
+  channels; the one you pick becomes the channel's guide and the proposed one is
+  rejected.
+- Tick several rows to **Accept** or **Reject** them together.
+- **Search again** looks through all channels without a guide once more. The
+  panel does this by itself after every EPG import and channel import.
+
+What you accept, reject or choose is remembered under the channel's name, and a
+guide you set in the channel editor (4.3) as well. When a playlist is imported
+again or the same channel comes from another provider, it gets the guide you
+chose, and what you rejected is not proposed again. The tab **Decisions** lists
+what is remembered; **Forget** removes single entries, **Forget all** every one.
+Forgetting changes no channel: it only lets the panel propose again.
+
+### 4.7 The guide in several languages
+
+Some guides give a programme's title and description in several languages. By
+default the panel keeps the first title of each programme, as before. To keep
+more:
+
+1. Under **Settings › General**, choose the languages in **Guide languages**.
+   Only these are stored; every language stores the texts of such programmes
+   once more, so tick only what your viewers need.
+2. Import the guide again (**Import now** in the source's menu, or wait for the
+   next import). The setting applies from the next import.
+3. Choose **Guide language** for a live category (**Streams › Categories**) or,
+   for a single channel, in the channel editor under **EPG**. A channel set to
+   **As its category** follows its category.
+
+What a viewer gets: if the line has a content language of its own and the
+programme has it among the kept languages, that one; otherwise the channel's,
+otherwise the category's, otherwise the guide's first title. This holds for
+`xmltv.php`, the short guide of the apps, set-top boxes, the web player and the
+titles of catch-up. A programme that has only one language is shown in that one.
+
+### 4.8 A placeholder for channels without a guide
+
+Some apps show an empty row, or hide the channel in their guide, when a channel
+has no programme. For a live category you can turn on **Placeholder programme**
+(**Streams › Categories**, off by default) and choose blocks of 1 to 6 hours.
+Its channels then show a programme with the channel's name wherever the guide
+has nothing for them. **Placeholder title** sets another text; `{channel}`
+stands for the channel's name.
+
+The placeholder is made at the moment an app asks and is never stored. The
+panel's own pages do not show it, and it is not used for recordings or for
+**Keep a programme**.
+
 ---
 
 ## 5. What the apps get
