@@ -399,6 +399,12 @@ type Channel struct {
 	// automatic (the agent's value, by player). 0, and
 	// an older agent: the newest keyframe as before.
 	StartBuffer int `json:"start_buffer,omitempty"`
+	// Qualities (protocol 28): the lower qualities its HLS output offers
+	// beside the channel as it comes, by their profiles (built-in ones, or
+	// own ones of Message.Transcoding). QualitiesReady: they run as long as
+	// the channel does. An older agent offers the channel as it comes.
+	Qualities      []string `json:"qualities,omitempty"`
+	QualitiesReady bool     `json:"qualities_ready,omitempty"`
 }
 
 // Transcoding is what a server needs to convert channels beyond the
@@ -1069,6 +1075,9 @@ type ReportSession struct {
 	// went out to it, one bit each (FileParts). Bytes counts a part read
 	// twice twice; this does not. 0 for HLS and from an older agent.
 	Parts uint64 `json:"parts,omitempty"`
+	// Quality (protocol 28): the lower quality its player fetched last (a
+	// profile's key); "": the channel as it comes.
+	Quality string `json:"quality,omitempty"`
 }
 
 // AwayAfter is how long a live HLS player may ask for nothing while it
@@ -1171,8 +1180,10 @@ type TranscodeReport struct {
 	Detected bool            `json:"detected,omitempty"` // the cards were looked for (false: the look is still running)
 	Cards    []TranscodeCard `json:"cards,omitempty"`    // none: the server has no graphics card
 	Running  int             `json:"running,omitempty"`  // channels being converted now
-	PassedOn int             `json:"passed_on,omitempty"`
-	CPUPct   float64         `json:"cpu_pct,omitempty"` // 0–100 of all cores: what the conversions take
+	// Qualities: lower qualities made beside channels now (ChannelState.Qualities)
+	Qualities int     `json:"qualities,omitempty"`
+	PassedOn  int     `json:"passed_on,omitempty"`
+	CPUPct    float64 `json:"cpu_pct,omitempty"` // 0–100 of all cores: what the conversions take
 }
 
 // TranscodeCard is one way of encoding on the server's graphics card, found
@@ -1206,6 +1217,27 @@ type ChannelTranscode struct {
 	Encoder string  `json:"encoder,omitempty"` // "cpu", a card's kind, "": passed on as it is
 	Note    string  `json:"note,omitempty"`    // why it does not run as its profile says
 	Detail  string  `json:"detail,omitempty"`  // FFmpeg's last line (card_failed, failed)
+	CPUPct  float64 `json:"cpu_pct,omitempty"` // 0–100 of all cores
+}
+
+// Why a lower quality is not offered, beside TranscodeLimit and
+// TranscodeFailed (ChannelRendition.Note).
+const (
+	QualitySlow       = "slow"        // the server makes it more slowly than it plays
+	QualityNotSmaller = "not_smaller" // the channel's own picture is not larger
+	QualityNoPicture  = "no_picture"  // the channel has no picture
+)
+
+// ChannelRendition is a lower quality of a running channel (protocol 28).
+type ChannelRendition struct {
+	Key     string  `json:"key"`          // its profile's
+	On      bool    `json:"on,omitempty"` // it is offered
+	Width   int     `json:"width,omitempty"`
+	Height  int     `json:"height,omitempty"`
+	Kbps    int     `json:"kbps,omitempty"`    // with the sound, as measured (0: not yet)
+	Encoder string  `json:"encoder,omitempty"` // "cpu" or a card's kind
+	Note    string  `json:"note,omitempty"`    // why it is not offered, or runs on the processor
+	Detail  string  `json:"detail,omitempty"`  // FFmpeg's last line
 	CPUPct  float64 `json:"cpu_pct,omitempty"` // 0–100 of all cores
 }
 
@@ -1345,6 +1377,9 @@ type ChannelState struct {
 	// Transcode: how it is converted here (nil: it is not, or another server
 	// converts it).
 	Transcode *ChannelTranscode `json:"transcode,omitempty"`
+	// Qualities: its lower qualities here (Channel.Qualities), while somebody
+	// watches it over HLS or they are to be always ready.
+	Qualities []ChannelRendition `json:"qualities,omitempty"`
 
 	// Protocol 28: the playing source's packets were damaged often enough in
 	// the last minute to tell (nil: they were not, or an older agent).

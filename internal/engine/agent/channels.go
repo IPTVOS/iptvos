@@ -32,6 +32,7 @@ type chanTable struct {
 	byNum    map[uint64]string // channel num → id
 	bytesOut map[string]*atomic.Uint64
 	starts   map[string]*atomic.Uint64
+	ready    []string // channels whose lower qualities are always ready (ladder.go)
 }
 
 func newChanTable(list []channel.Config, prev *chanTable) *chanTable {
@@ -55,6 +56,9 @@ func newChanTable(list []channel.Config, prev *chanTable) *chanTable {
 		}
 		if c.Num != 0 {
 			t.byNum[c.Num] = c.ID
+		}
+		if c.QualitiesReady && len(c.Qualities) > 0 {
+			t.ready = append(t.ready, c.ID)
 		}
 	}
 	return t
@@ -187,6 +191,8 @@ func sameStream(x, y channel.Config) bool {
 	x.LeavePoor, y.LeavePoor = false, false
 	// where the next viewer begins (startbuffer.go)
 	x.StartBuffer, y.StartBuffer = 0, 0
+	// made beside it (ladder.go)
+	x.Qualities, y.Qualities, x.QualitiesReady, y.QualitiesReady = nil, nil, false, false
 	if x.Direct() && y.Direct() && sameDirect(x, y) { // they read the first source only
 		x.Sources, y.Sources = nil, nil
 	}
@@ -227,7 +233,8 @@ func fromUplink(list []uplink.Channel) []channel.Config {
 			TimeshiftDays: c.TimeshiftDays, MinuteDelay: c.MinuteDelay, DelayFallback: c.DelayFallback, RecordMinutes: c.RecordMinutes, Yields: c.RecordYields},
 			Options: channel.Options{GenPTS: c.GenPTS, NativeFrames: c.NativeFrames, Probesize: c.Probesize, LLOD: c.LLOD,
 				DirectSource: c.DirectSource, DirectStream: c.DirectStream, FPSRestart: c.FPSRestart, FPSThreshold: c.FPSThreshold,
-				AutoRestart: c.AutoRestart, RestartOnEdit: c.RestartOnEdit, Transcode: c.Transcode, StartBuffer: c.StartBuffer}}
+				AutoRestart: c.AutoRestart, RestartOnEdit: c.RestartOnEdit, Transcode: c.Transcode, StartBuffer: c.StartBuffer,
+				Qualities: c.Qualities, QualitiesReady: c.QualitiesReady}}
 		for _, s := range c.Sources {
 			spec := source.Spec{URL: s.URL, Proxy: s.Proxy, UserAgent: s.UserAgent, Cookie: s.Cookie, Headers: s.Headers, HLSMaxBandwidth: s.HLSMaxBandwidth}
 			if p := s.Playout; p != nil {

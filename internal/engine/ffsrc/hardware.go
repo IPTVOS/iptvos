@@ -992,6 +992,7 @@ type State struct {
 	Cards    []Card
 	Jobs     map[string]JobState // by channel
 	Running  int                 // channels that are converted (not those passed on)
+	Extras   int                 // lower qualities that are made beside channels
 	CPU      float64             // percent of the processor they take
 	Limits   Limits
 	Detected bool   // Detect is done
@@ -1022,12 +1023,16 @@ func (r *Runner) State(now time.Time) State {
 		}
 		js.CPU += j.cpu
 		s.Jobs[j.channel] = js
+		if j.extra && j.enc != "" {
+			s.Extras++
+		}
 	}
 	for _, js := range s.Jobs {
 		if js.Encoder != "" {
 			s.Running++
 		}
 	}
+	s.Running -= s.Extras // each has a name of its own
 	return s
 }
 

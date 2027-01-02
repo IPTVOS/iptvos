@@ -1,0 +1,179 @@
+package agent
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/channel"
+	"github.com/IPTVOS/iptvos/internal/engine/ffsrc"
+	"github.com/IPTVOS/iptvos/internal/engine/source"
+	"github.com/IPTVOS/iptvos/internal/engine/tstest"
+	"github.com/IPTVOS/iptvos/internal/engine/uplink"
+)
+
+// ladderAgent runs the test-pattern channel with lower qualities; program
+// stands for FFmpeg ("exec cat": a conversion that changes nothing).
+func ladderAgent(t *testing.T, program string, o channel.Options) (*Agent, *httptest.Server) {
+	t.Helper()
+	src := httptest.NewServer(tstest.Serve(&tstest.Gen{FPS: 100, ADTS: true}, -1, 10*time.Millisecond))
+	t.Cleanup(src.Close)
+	f := filepath.Join(t.TempDir(), "ffmpeg")
+	if err := os.WriteFile(f, []byte("#!/bin/sh\n"+program+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a := New(Config{BufferBudgetMB: 512, HLS: HLSConfig{Dir: t.TempDir()}, FFmpeg: ffsrc.Config{FFmpeg: f, RuntimeDir: t.TempDir(), RlimitASMB: -1},
+		Channels: []channel.Config{{ID: "demo", Sources: []source.Spec{{URL: src.URL}}, Options: o}}}, channel.Timing{}, nil)
+	a.HLSOptions.MinSegment = 250 * time.Millisecond
+	srv := httptest.NewServer(a.Handler())
+	t.Cleanup(func() { srv.Close(); a.Close() })
+	return a, srv
+}
+
+var plainMaster = regexp.MustCompile(`^#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-STREAM-INF:BANDWIDTH=[0-9]+\ndemo/index\.m3u8\?s=[0-9a-f]{16}\n$`)
+
+func TestSplitQuality(t *testing.T) {
+	for in, want := range map[string][2]string{
+		"720p.m3u8": {"720p", "index.m3u8"}, "p12.m3u8": {"p12", "index.m3u8"}, "720p-5.ts": {"720p", "5.ts"}, "p12-1700000000.ts": {"p12", "1700000000.ts"},
+		"index.m3u8": {"", "index.m3u8"}, "5.ts": {"", "5.ts"}, "d5.ts": {"", "d5.ts"}, "delay.m3u8": {"", "delay.m3u8"},
+		"720p.ts": {"", "720p.ts"}, "720p-5.m3u8": {"", "720p-5.m3u8"}, "p0.m3u8": {"", "p0.m3u8"}, "12.m3u8": {"", "12.m3u8"}, "..-5.ts": {"", "..-5.ts"},
+	} {
+		if k, p := splitQuality(in); k != want[0] || p != want[1] {
+			t.Errorf("%s: %q %q", in, k, p)
+		}
+	}
+}
+
+// A channel without the option answers as it did before there was one.
+func TestNoQualities(t *testing.T) {
+	a, srv := ladderAgent(t, "exit 1", channel.Options{})
+	_, b := get(t, http.DefaultClient, srv.URL+"/live/demo.m3u8")
+	if !plainMaster.Match(b) {
+		t.Errorf("master\n%s", b)
+	}
+	a.tendLadders(time.Now())
+	if a.hls.running("demo").current() != nil {
+		t.Error("a ladder runs")
+	}
+}
+
+func TestQualitiesOverHTTP(t *testing.T) {
+	a, srv := ladderAgent(t, "exec cat", channel.Options{Qualities: []string{"480p", "nope", "720p"}})
+	began := time.Now()
+	_, b := get(t, http.DefaultClient, srv.URL+"/live/demo.m3u8")
+	t.Logf("the master after %s", time.Since(began))
+	list, _, _ := uris(b)
+	if len(list) != 3 || !strings.HasPrefix(list[0], "demo/index.m3u8?s=") || !strings.HasPrefix(list[1], "demo/720p.m3u8?s=") || !strings.HasPrefix(list[2], "demo/480p.m3u8?s=") {
+		t.Fatalf("master\n%s", b)
+	}
+	// the first list of a quality is as long as the channel's own
+	_, own := get(t, http.DefaultClient, srv.URL+"/live/"+list[0])
+	_, q := get(t, http.DefaultClient, srv.URL+"/live/"+list[1])
+	ownSegs, _, _ := uris(own)
+	segs, _, _ := uris(q)
+	if len(segs) < len(ownSegs)-1 || len(segs) == 0 {
+		t.Errorf("the quality's list\n%s\nthe channel's\n%s", q, own)
+	}
+	for _, s := range segs {
+		if resp, body := get(t, http.DefaultClient, srv.URL+"/live/demo/"+s); resp.StatusCode != 200 || len(body) == 0 || !strings.HasPrefix(s, "720p-") {
+			t.Errorf("segment %s: %d", s, resp.StatusCode)
+		}
+	}
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		rep := uplink.Report{}
+		a.detailReport(&rep, time.Now())
+		a.transcodeReport(&rep, time.Now())
+		if cs := rep.ChannelStates; len(cs) == 1 && len(cs[0].Qualities) == 2 && cs[0].Qualities[0].Kbps > 0 && cs[0].Qualities[1].Kbps > 0 {
+			if cs[0].Viewers != 1 || cs[0].Transcode != nil || rep.Transcode.Running != 0 || rep.Transcode.Qualities != 2 {
+				t.Errorf("the report %+v %+v", cs[0], rep.Transcode)
+			}
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("the qualities do not run: %+v", rep.ChannelStates)
+		}
+	}
+	if n := a.hls.sessions("demo"); n != 1 {
+		t.Errorf("%d sessions for one player", n)
+	}
+
+	// a setting goes: the other one goes on, and who watched it gets the channel
+	cfg := a.tab().configs["demo"]
+	cfg.Qualities = []string{"480p"}
+	a.ApplyChannels([]channel.Config{cfg})
+	ch := a.runningChannel("demo")
+	a.tendLadders(time.Now())
+	if l := a.hls.running("demo").current(); l == nil || l.Variant("720p") != nil || l.Variant("480p") == nil {
+		t.Error("the ladder did not follow the setting")
+	}
+	if a.runningChannel("demo") != ch || ch == nil {
+		t.Error("the channel was started again")
+	}
+	_, q = get(t, http.DefaultClient, srv.URL+"/live/"+list[1])
+	if segs, _, _ = uris(q); len(segs) == 0 || strings.HasPrefix(segs[0], "720p") {
+		t.Errorf("a quality that is gone\n%s", q)
+	}
+	// nobody asks any more
+	a.tendLadders(time.Now().Add(ladderIdle + 20*time.Second))
+	if a.hls.running("demo").current() != nil || len(a.ff.State(time.Now()).Jobs) != 0 {
+		t.Error("the qualities go on without a viewer")
+	}
+	// off: the list is the old one again
+	cfg.Qualities = nil
+	a.ApplyChannels([]channel.Config{cfg})
+	if _, b = get(t, http.DefaultClient, srv.URL+"/live/demo.m3u8"); !plainMaster.Match(b) {
+		t.Errorf("master\n%s", b)
+	}
+}
+
+func TestQualitiesWithoutRoomOrFFmpeg(t *testing.T) {
+	a, srv := ladderAgent(t, "echo broken >&2; exit 1", channel.Options{Qualities: []string{"720p", "480p"}})
+	a.ff.SetLimits(ffsrc.Limits{Channels: 1})
+	_, b := get(t, http.DefaultClient, srv.URL+"/live/demo.m3u8")
+	list, _, _ := uris(b)
+	if len(list) != 2 || !strings.HasPrefix(list[1], "demo/480p.m3u8") { // one conversion has room: the smallest
+		t.Fatalf("master\n%s", b)
+	}
+	for end := time.Now().Add(5 * time.Second); a.hls.running("demo").current().States()[1].On; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("still offered")
+		}
+	}
+	// who plays it goes on
+	_, q := get(t, http.DefaultClient, srv.URL+"/live/"+list[1])
+	segs, _, _ := uris(q)
+	if len(segs) == 0 {
+		t.Fatalf("list\n%s", q)
+	}
+	if resp, body := get(t, http.DefaultClient, srv.URL+"/live/demo/"+segs[len(segs)-1]); resp.StatusCode != 200 || len(body) == 0 {
+		t.Errorf("segment: %d", resp.StatusCode)
+	}
+	if _, b = get(t, http.DefaultClient, srv.URL+"/live/demo.m3u8"); strings.Contains(string(b), "480p") {
+		t.Errorf("a new player gets\n%s", b)
+	}
+}
+
+func TestQualitiesAlwaysReady(t *testing.T) {
+	a, _ := ladderAgent(t, "exec cat", channel.Options{Qualities: []string{"720p"}, QualitiesReady: true})
+	a.tendLadders(time.Now())
+	if a.runningChannel("demo") != nil {
+		t.Fatal("the setting started the channel")
+	}
+	if _, err := a.channel("demo"); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		a.tendLadders(time.Now())
+		if o := a.hls.running("demo"); o != nil && o.current() != nil {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the quality does not run without an HLS viewer")
+		}
+	}
+}

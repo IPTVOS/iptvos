@@ -282,6 +282,7 @@ func (l *Ladder) run() {
 		case <-l.ctx.Done():
 			return
 		case <-l.o.Out.Done():
+			go l.Close()
 			return
 		case p := <-l.pieces:
 			l.mu.Lock()

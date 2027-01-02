@@ -20,6 +20,9 @@ type Rung struct {
 // Rung asks for room for the lower quality name of a channel. State tells
 // whether there is any. Leave gives it back.
 func (r *Runner) Rung(name string, p Profile) *Rung {
+	if p.Hardware != HardwareCPU {
+		r.Detect()
+	}
 	p.Codec, p.Logo, p.FPS, p.Keyframe = "", nil, 0, 0
 	j := &conv{channel: name, extra: true}
 	r.admit(j, p)

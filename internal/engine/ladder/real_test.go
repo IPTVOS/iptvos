@@ -86,7 +86,7 @@ func TestRealAlignment(t *testing.T) {
 		{"open GOP", clip(t, "1280x720", "25", 14, "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-x264-params", "open-gop=1:keyint=50:min-keyint=50:scenecut=0:bframes=3"), 0, true},
 		{"interlaced", clip(t, "1920x1080", "50", 10, "-vf", "tinterlace=4,setfield=tff", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-flags", "+ilme+ildct", "-g", "25"), 0, false},
 		{"MPEG-2", clip(t, "1024x576", "25", 10, "-c:v", "mpeg2video", "-b:v", "6M", "-g", "12", "-bf", "2"), 0, true},
-		{"HEVC", clip(t, "1280x720", "30000/1001", 10, "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error:keyint=60:min-keyint=60:scenecut=0", "-pix_fmt", "yuv420p"), 0, false},
+		{"HEVC", clip(t, "1280x720", "30000/1001", 10, "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error:keyint=60:min-keyint=60:scenecut=0", "-pix_fmt", "yuv420p"), 0, true}, // x265's GOPs are open ones
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			run := ffsrc.New(ffsrc.Config{RuntimeDir: t.TempDir(), RlimitASMB: -1}, slog.Default())
@@ -158,6 +158,9 @@ func TestRealAlignment(t *testing.T) {
 				p := probe.Probe(mine).Video
 				if p == nil || p.Codec != "h264" {
 					t.Fatalf("%s is %+v", key, p)
+				}
+				if worst > 120*ts.ClockHz/1000 { // three pictures at 25 a second
+					t.Errorf("%s: a segment ends %d ms from the channel's", key, worst/90)
 				}
 				t.Logf("%s: %d segments of %d, %dx%d %s, the last picture of a segment differs by %d ms at most", key, n, newest.Seq, p.Width, p.Height, p.Tag, worst/90)
 				if c.name == "one source" || c.name == "a fault" { // one size throughout

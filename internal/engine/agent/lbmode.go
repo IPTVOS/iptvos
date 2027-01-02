@@ -105,7 +105,9 @@ type LB struct {
 	skips sync.Map                // session → int: how often its MPEG-TS connection was too slow and lost a piece
 	size  sync.Map                // session → int64: the size of the playlist's title it plays (protocol 28)
 	parts sync.Map                // session → *atomic.Uint64: the parts of its title's file that went out (protocol 28)
-	gone  map[string]bool         // sessions missing from the last report's snapshot (their entries go at the next)
+	// quality: session → string: the lower quality an HLS viewer gets (protocol 28)
+	quality sync.Map
+	gone    map[string]bool // sessions missing from the last report's snapshot (their entries go at the next)
 
 	load       hostMeter   // the server's load in the report (protocol 17, hostload.go)
 	restarting atomic.Bool // an agent_restart from Main runs (protocol 17)
@@ -631,6 +633,9 @@ func (l *LB) report() uplink.Report {
 		if n, ok := l.parts.Load(s.ID); ok {
 			rs.Parts = n.(*atomic.Uint64).Load()
 		}
+		if q, ok := l.quality.Load(s.ID); ok {
+			rs.Quality = q.(string)
+		}
 		if ua, ok := l.ua.Load(s.ID); ok {
 			rs.UserAgent = ua.(string)
 		}
@@ -645,7 +650,7 @@ func (l *LB) report() uplink.Report {
 	// entries of sessions that ended go once two reports missed them (one
 	// admitted after the snapshot has its entries already)
 	gone := map[string]bool{}
-	for _, m := range []*sync.Map{&l.sent, &l.ua, &l.skips, &l.size, &l.parts} {
+	for _, m := range []*sync.Map{&l.sent, &l.ua, &l.skips, &l.size, &l.parts, &l.quality} {
 		m.Range(func(k, _ any) bool {
 			sid := k.(string)
 			if !live[sid] {

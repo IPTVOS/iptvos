@@ -115,6 +115,9 @@ import "time"
 // own encoder (Main sends one only to an agent whose report has Ingest).
 // Channel.RecordMinutes, Channel.RecordYields and VODRecord.Partial: planned
 // recordings. Main asks only agents of 28 for these.
+// Channel.Qualities, ChannelState.Qualities and ReportSession.Quality: lower
+// qualities of a channel in its HLS output (an older agent offers the channel
+// as it comes and reports none).
 const ProtocolVersion = 28
 
 // SetLastContact carries the last contact with Main over an agent upgrade,

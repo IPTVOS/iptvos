@@ -58,6 +58,11 @@ type Options struct {
 	// (buffer.NewReaderBehind). StartAuto: AutoStartBuffer, and more or
 	// nothing for the players of the agent's table. 0: as before it.
 	StartBuffer int `json:"start_buffer,omitempty"`
+	// Qualities are the lower qualities the channel's HLS output offers beside
+	// the channel as it comes, by their profiles; QualitiesReady: they run as
+	// long as the channel does, not only for viewers (agent/ladder.go).
+	Qualities      []string `json:"qualities,omitempty"`
+	QualitiesReady bool     `json:"qualities_ready,omitempty"`
 }
 
 // Start buffers.
