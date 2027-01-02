@@ -227,6 +227,7 @@ type hlsSession struct {
 	keys   map[string][]byte // AES-128 keys by URI (both tracks)
 
 	renewMu sync.Mutex // one track at a time asks the source again (renew)
+	variant hlsVariant // the one chosen from the master playlist (renewMu once the tracks run)
 
 	remuxed atomic.Bool // segments that are not MPEG-TS were read (deliver)
 }
@@ -544,6 +545,7 @@ func (s *hlsSession) open(first *hlsFetched) (video, audio *hlsOpened, err error
 	var rendition *hlsRendition
 	if vs != nil {
 		v := chooseVariant(vs, s.spec.HLSMaxBandwidth)
+		s.variant = v
 		reload, rendition = v.uri, v.audio
 		var again []hlsVariant
 		if again, m, err = s.load(reload, 0); err != nil {
@@ -791,7 +793,8 @@ func (t *hlsTrack) renew(seen int) (*hlsMedia, bool) {
 	}
 	vs, m, err := s.load(u, target)
 	if err == nil && vs != nil {
-		v := chooseVariant(vs, s.spec.HLSMaxBandwidth)
+		v := s.sameVariant(vs)
+		s.variant = v
 		u = v.uri
 		if t.audio {
 			if v.audio == nil || v.audio.uri == nil {
@@ -821,6 +824,28 @@ func (t *hlsTrack) renew(seen int) (*hlsMedia, bool) {
 	}
 	t.mu.Unlock()
 	return m, true
+}
+
+// sameVariant finds the variant that plays in a master playlist that was
+// read again: the one at the same place apart from the query (where a token
+// sits), else the one with the same bandwidth; only when it is gone the
+// choice is made anew. A picture of another size in the middle of a session
+// is a joint that nobody asked for.
+func (s *hlsSession) sameVariant(vs []hlsVariant) hlsVariant {
+	was := s.variant
+	if was.uri != nil {
+		for _, v := range vs {
+			if v.uri != nil && v.uri.Host == was.uri.Host && v.uri.Path == was.uri.Path && v.bandwidth == was.bandwidth {
+				return v
+			}
+		}
+		for _, v := range vs {
+			if v.bandwidth == was.bandwidth {
+				return v
+			}
+		}
+	}
+	return chooseVariant(vs, s.spec.HLSMaxBandwidth)
 }
 
 // sameAddresses tells whether two segments are read from the same places.
@@ -871,7 +896,8 @@ func (t *hlsTrack) refresh(m *hlsMedia) {
 		}
 		u, seen := t.addr()
 		vs, m, err := s.load(u, t.targetNow())
-		if err != nil && s.ctx.Err() == nil && ranOut(err) {
+		if err != nil && s.ctx.Err() == nil && KindOf(err) == KindDead && ranOut(err) {
+			// the session would end here: its addresses may have run out
 			if again, ok := t.renew(seen); ok {
 				vs, m, err = nil, again, nil
 			}
@@ -914,6 +940,21 @@ func (t *hlsTrack) refresh(m *hlsMedia) {
 		poll := t.reloadNow()
 		if unchanged >= 2 && (poll == target || time.Since(changed) >= target*3/2) {
 			if lastErr != nil {
+				// refused twice. Not after the first time: a reload that
+				// fails once goes on by itself, and a provider with one
+				// connection may take a request more amiss than a late one
+				if ranOut(lastErr) {
+					if again, ok := t.renew(seen); ok {
+						lastErr = nil
+						if t.add(again) > 0 {
+							unchanged, wait, changed = 0, again.reload(), time.Now()
+						}
+						if again.ended {
+							return
+						}
+						continue
+					}
+				}
 				s.fail(lastErr)
 			} else {
 				s.fail(&Error{Kind: KindStall, Err: errors.New(t.what() + " did not advance in two reloads")})

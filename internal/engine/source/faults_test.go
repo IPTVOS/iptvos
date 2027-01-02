@@ -308,6 +308,65 @@ func TestHLSTokenRunsOut(t *testing.T) {
 			}
 		})
 	}
+	// the master playlist has a better variant when it is read again: the
+	// one that plays stays
+	t.Run("the variant stays", func(t *testing.T) {
+		t.Parallel()
+		f := &tstest.Faults{Frames: 25, Pace: 40 * time.Millisecond, TokenTTL: time.Hour}
+		var hits counted
+		var masters atomic.Int32
+		srv := faultSource(t, f, func(h http.Handler) http.Handler {
+			return hits.wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/token/5/master.m3u8" || masters.Add(1) == 1 {
+					h.ServeHTTP(w, r)
+					return
+				}
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, r)
+				body := strings.Replace(rec.Body.String(), "#EXTM3U\n", "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=9000000\nhigh.m3u8\n", 1)
+				w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+				_, _ = w.Write([]byte(body))
+			}))
+		})
+		time.AfterFunc(2500*time.Millisecond, f.Revoke)
+		got, _, err := readCounted(t, Spec{URL: srv.URL + "/token/5/master.m3u8"}, 7*time.Second)
+		if KindOf(err) != KindStopped {
+			t.Fatalf("the session ended: %v", err)
+		}
+		if frames := continuous(t, got, 0x101); frames < 175 {
+			t.Fatalf("%d frames in 7 s", frames)
+		}
+		if hits.n("/token/5/master.m3u8") != 2 || hits.n("/token/5/high.m3u8") != 0 {
+			t.Fatalf("master asked %d times, the new variant %d times", hits.n("/token/5/master.m3u8"), hits.n("/token/5/high.m3u8"))
+		}
+	})
+	// one reload that is refused goes on by itself, as it always did: the
+	// source is not asked for anything more
+	t.Run("one refused reload", func(t *testing.T) {
+		t.Parallel()
+		f := &tstest.Faults{Frames: 25, Pace: 40 * time.Millisecond, TokenTTL: time.Hour}
+		var hits counted
+		var reloads atomic.Int32
+		srv := faultSource(t, f, func(h http.Handler) http.Handler {
+			return hits.wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/token/6/video.m3u8" && reloads.Add(1) == 3 {
+					http.Error(w, "busy", http.StatusForbidden)
+					return
+				}
+				h.ServeHTTP(w, r)
+			}))
+		})
+		got, _, err := readCounted(t, Spec{URL: srv.URL + "/token/6/master.m3u8"}, 6*time.Second)
+		if KindOf(err) != KindStopped {
+			t.Fatalf("the session ended: %v", err)
+		}
+		if frames := continuous(t, got, 0x101); frames < 150 {
+			t.Fatalf("%d frames in 6 s", frames)
+		}
+		if n := hits.n("/token/6/master.m3u8"); n != 1 || reloads.Load() < 4 {
+			t.Fatalf("the master playlist was asked %d times after one refused reload of %d", n, reloads.Load())
+		}
+	})
 	t.Run("refused again", func(t *testing.T) {
 		t.Parallel()
 		f := &tstest.Faults{Frames: 25, Pace: 40 * time.Millisecond, TokenTTL: time.Hour}
