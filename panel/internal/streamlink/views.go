@@ -40,6 +40,12 @@ type LiveSession struct {
 	UserAgent  string
 	Skips      int  // pieces its connection was too slow for (MPEG-TS)
 	Preview    bool // a staff preview (PreviewLine), not a line's viewer
+	// NotPreferred: the line prefers another server (linerule.go), and why the
+	// viewer is not there, as far as the panel sees it now: away (that server
+	// is away or takes no viewers), channel (it does not carry the channel),
+	// room (it had no room for him), other (a title or a recording it could
+	// not give him). "": the line prefers none, or he is there.
+	NotPreferred string
 
 	vod  uint64 // the VOD title number (0: live)
 	peer string
@@ -98,6 +104,18 @@ func (e *Engine) sessions(now time.Time) []LiveSession {
 				}
 			} else {
 				ls.Channel = int64(s.Channel)
+			}
+			if want := e.snapshot[ls.Line].prefer; want != 0 && want != id && !ls.Preview {
+				switch {
+				case !e.usable(want, now):
+					ls.NotPreferred = "away"
+				case ls.Channel == 0 || ls.arch:
+					ls.NotPreferred = "other"
+				case !e.servable(want, chanID(ls.Channel), now):
+					ls.NotPreferred = "channel"
+				default:
+					ls.NotPreferred = "room"
+				}
 			}
 			out = append(out, ls)
 		}

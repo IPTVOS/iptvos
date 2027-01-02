@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, CalendarDays, Clapperboard, Copy, Download, Film, Inbox, Keyboard, LogOut, Megaphone, Radio, Users, X, UserRound } from 'lucide-react';
+import { CalendarClock, CalendarDays, Clapperboard, Copy, Download, Film, Inbox, Keyboard, LogOut, Megaphone, MonitorOff, Radio, Users, X, UserRound } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { BrandMark } from '../components/BrandMark';
 import { useBrand, useBrandTitle } from '../lib/brand';
@@ -79,6 +79,7 @@ function Shell({ acc, info, onLogout }: { acc: Account; info: UserInfo; onLogout
   const broadcast = (info.broadcast ?? '').trim();
   const hideBroadcast = () => { setSeenBroadcast(broadcast); try { localStorage.setItem(bannerKey, broadcast); } catch { /* private mode */ } };
   const [hideExpiry, setHideExpiry] = useState(false);
+  const [hideNoPlayer, setHideNoPlayer] = useState(false);
   const tabs: { id: View; label: string; icon: React.ReactNode }[] = [
     { id: 'live', label: t('ui.live'), icon: <Radio /> },
     { id: 'guide', label: t('ui.guide'), icon: <CalendarDays /> },
@@ -125,6 +126,9 @@ function Shell({ acc, info, onLogout }: { acc: Account; info: UserInfo; onLogout
       </header>
       {broadcast && broadcast !== seenBroadcast && (
         <Banner icon={<Megaphone />} onClose={hideBroadcast} closeLabel={t('admin.close')}>{broadcast}</Banner>
+      )}
+      {info.web_player === false && !hideNoPlayer && (
+        <Banner tone="warning" icon={<MonitorOff />} onClose={() => setHideNoPlayer(true)} closeLabel={t('admin.close')}>{t('ui.web_player_off')}</Banner>
       )}
       {info.expiry_warning && !hideExpiry && (
         <Banner tone="warning" icon={<CalendarClock />} onClose={() => setHideExpiry(true)} closeLabel={t('admin.close')}>{t('ui.expiry_banner', { date: exp })}</Banner>

@@ -31,9 +31,16 @@ func wantRules(t *testing.T, what string, u *store.User, countries, uas []string
 	if !sameList(u.AllowedCountries, countries) || !sameList(u.AllowedUAs, uas) || u.ISPLock != lock || u.AllowVPN != vpn {
 		t.Errorf("%s: countries %v apps %v lock %v vpn %v, want %v %v %v %v", what, u.AllowedCountries, u.AllowedUAs, u.ISPLock, u.AllowVPN, countries, uas, lock, vpn)
 	}
-	if !sameList(u.PackageRules, follows) {
+	if !sameList(accessRules(u.PackageRules), accessRules(follows)) {
 		t.Errorf("%s: from the package %v, want %v", what, u.PackageRules, follows)
 	}
+}
+
+// accessRules leaves out how a line is served (linedelivery_db_test.go).
+func accessRules(keys []string) []string {
+	return slices.DeleteFunc(slices.Clone(keys), func(k string) bool {
+		return k == store.RuleServer || k == store.RuleFormats || k == store.RuleConn
+	})
 }
 
 func lineOf(t *testing.T, ctx context.Context, st *store.Store, id int64) *store.User {
