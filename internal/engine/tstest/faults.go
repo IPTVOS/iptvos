@@ -18,6 +18,7 @@ import (
 //
 //	/torn/<n>.ts     every Every frames one packet is cut short, in the middle of a write
 //	/flip/<n>.ts     every Every frames one packet has no sync byte
+//	/lose/<n>.ts     every Every frames one packet is missing, whole
 //	/wide192/<n>.ts  192-byte packets (four bytes before each packet)
 //	/wide204/<n>.ts  204-byte packets (sixteen bytes after each packet)
 //	/cookie/<n>.ts   sets a cookie and redirects to /cookied/<n>.ts, which is 403 without it
@@ -72,7 +73,7 @@ func channelOf(r *http.Request) (int, bool) {
 
 // Register adds the routes to mux.
 func (f *Faults) Register(mux *http.ServeMux) {
-	for _, mode := range []string{"torn", "flip", "wide192", "wide204", "cookied"} {
+	for _, mode := range []string{"torn", "flip", "lose", "wide192", "wide204", "cookied"} {
 		mux.HandleFunc("GET /"+mode+"/{n}", func(w http.ResponseWriter, r *http.Request) {
 			n, ok := channelOf(r)
 			if !ok {

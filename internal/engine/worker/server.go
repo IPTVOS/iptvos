@@ -72,6 +72,8 @@ type Server struct {
 	// BatchPackets is the source batch size. Default 16 (3 KB).
 	BatchPackets int
 
+	counts atomic.Bool // the agent that said hello last reads counts packets
+
 	mu       sync.Mutex
 	ctl      *Conn
 	ctlGone  time.Time // when the last control connection ended
@@ -241,6 +243,7 @@ func (s *Server) attachCtl(ctx context.Context, c *Conn) {
 func (s *Server) handle(c *Conn, m Msg) {
 	switch m.Op {
 	case OpHello:
+		s.counts.Store(m.Counts)
 		_ = c.Send(s.hello())
 	case OpOpen:
 		if err := s.open(m); err != nil {
@@ -450,6 +453,8 @@ func (ws *wsession) run() {
 		// what the reader finds wrong with the source's packets follows the
 		// data as a packet of its own (source.InputMark): the counts since
 		// the last one, so an agent that attaches later starts at nothing
+		// (and one that does not read them gets none; what was counted
+		// meanwhile is told to the next that does)
 		var in source.Counters
 		var told ts.Faults
 		err = s.Reader.Run(source.WithCounters(ws.ctx, &in), ws.spec, func() time.Duration { return time.Duration(ws.stall.Load()) * time.Millisecond },
@@ -458,8 +463,9 @@ func (ws *wsession) run() {
 					source.PutBatch(b)
 					b = source.JoinMark()
 				}
+				plainNulls(b)
 				push(b)
-				if f := in.Load(); f != told {
+				if f := in.Load(); f != told && s.counts.Load() {
 					push(source.InputMark(f.Sub(told)))
 					told = f
 				}
@@ -482,4 +488,19 @@ func (ws *wsession) run() {
 	s.mu.Unlock()
 	s.Log.Info("session ended", "session", ws.id, "channel", ws.channel, "err", redactErr(err), "dropped", ws.dropped.Load())
 	s.sendCtl(endMsg(ws.id, err))
+}
+
+// plainNulls empties null packets of the source that look like a counts
+// packet: only the worker itself says what it counted.
+func plainNulls(b []byte) {
+	for i := 0; i+ts.PacketSize <= len(b); i += ts.PacketSize {
+		if b[i+1] != 0x1F || b[i+2] != 0xFF {
+			continue
+		}
+		if _, mark := source.IsInputMark(b[i:]); mark {
+			for j := i + 4; j < i+ts.PacketSize; j++ {
+				b[j] = 0xFF
+			}
+		}
+	}
 }

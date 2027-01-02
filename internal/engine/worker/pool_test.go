@@ -297,7 +297,7 @@ func TestCountsAndEmptyAnswerCrossTheWorker(t *testing.T) {
 	var c collector
 	ctx, cancel := context.WithCancel(source.WithCounters(context.Background(), &in))
 	done := run(p, ctx, "ch1", source.Spec{URL: src.URL + "/flip/1.ts"}, &c)
-	waitFor(t, 10*time.Second, "counts", func() bool { f := in.Load(); return f.Dropped >= 5 && f.Lost >= 5 })
+	waitFor(t, 10*time.Second, "counts", func() bool { return in.Load().Dropped >= 5 })
 	cancel()
 	if err := <-done; source.KindOf(err) != source.KindStopped {
 		t.Fatalf("stop: %v", err)

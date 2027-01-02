@@ -62,6 +62,21 @@ func sent(n, frames int) map[string]bool {
 	return out
 }
 
+// A packet that is missing whole leaves nothing but a gap in a counter: it
+// is counted once the picture's PID has shown that its counter can be
+// believed, and is proof of nothing.
+func TestLostPacketsAreCounted(t *testing.T) {
+	t.Parallel()
+	srv := faultSource(t, &tstest.Faults{Every: 300}, nil)
+	_, f, err := readCounted(t, Spec{URL: srv.URL + "/lose/4.ts"}, 5*time.Second)
+	if KindOf(err) != KindStopped {
+		t.Fatalf("ended %v", err)
+	}
+	if f.Lost < 2 || f.Proven() != 0 || f.Realigned != 0 {
+		t.Fatalf("counted %+v, want gaps and nothing else", f)
+	}
+}
+
 // TestDamagedSourcesStayOnTheGrid: whatever a source does to its packets,
 // what is handed on is whole packets that the source sent, and the session's
 // counters say what was wrong.
@@ -73,8 +88,8 @@ func TestDamagedSourcesStayOnTheGrid(t *testing.T) {
 		check func(f ts.Faults) bool
 		want  string
 	}{
-		{"torn", func(f ts.Faults) bool { return f.Dropped >= 5 && f.Realigned >= 5 && f.Lost >= 5 && f.Flagged == 0 }, "dropped packets, realignments and gaps"},
-		{"flip", func(f ts.Faults) bool { return f.Dropped >= 5 && f.Realigned == 0 && f.Lost >= 5 }, "dropped packets and gaps, no realignment"},
+		{"torn", func(f ts.Faults) bool { return f.Dropped >= 5 && f.Realigned >= 5 && f.Flagged == 0 }, "dropped packets and realignments"},
+		{"flip", func(f ts.Faults) bool { return f.Dropped >= 5 && f.Realigned == 0 }, "dropped packets, no realignment"},
 		{"wide192", func(f ts.Faults) bool { return f == ts.Faults{} }, "nothing"},
 		{"wide204", func(f ts.Faults) bool { return f == ts.Faults{} }, "nothing"},
 	} {

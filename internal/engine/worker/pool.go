@@ -305,7 +305,7 @@ func (p *Pool) connect(dir, id string, wait time.Duration) (*proc, Msg, error) {
 		return nil, Msg{}, err
 	}
 	conn := NewConn(c)
-	if err := conn.Send(Msg{Op: OpHello, Version: Version}); err != nil {
+	if err := conn.Send(Msg{Op: OpHello, Version: Version, Counts: true}); err != nil {
 		c.Close()
 		return nil, Msg{}, err
 	}
