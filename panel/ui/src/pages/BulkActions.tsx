@@ -1,6 +1,6 @@
 import { isResellerRole } from '../lib/types';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Antenna, Network, RefreshCcw, CalendarClock, Clock, CirclePause, ShieldAlert, CirclePlay, Eye, EyeOff, FolderTree, Languages, MoreHorizontal, Package as PackageIcon, RotateCcw, TimerReset, Trash2, UserCog, Users, Power, Square, History, Link2, MonitorCog, MonitorSmartphone, SlidersHorizontal } from 'lucide-react';
+import { Antenna, Network, RefreshCcw, CalendarClock, Clock, CirclePause, ShieldAlert, CirclePlay, Eye, EyeOff, FolderTree, Languages, MoreHorizontal, Package as PackageIcon, RotateCcw, TimerReset, Trash2, UserCog, Users, Power, Square, History, Link2, MonitorCog, MonitorSmartphone, SlidersHorizontal, Radio } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { BULK_SYNC_MAX, OWN_PACKAGE, startBulkJob, useAccounts, useBouquets, useBulk, useBulkJobs, useCategories, useInvalidateBulk, useLineQuote, usePackages, useProviders, boxCount, type BoxChannel, type BulkJob, type BulkResult, type StartPassState } from '../lib/queries';
@@ -12,6 +12,7 @@ import { ServerTree, useEngineServers, type EngineServer } from './ChannelEngine
 import { normaliseTree, type SourceMode, type TreeRow } from '../lib/serverTree';
 import { ARCHIVE_DAYS } from './ChannelAdvanced';
 import { BulkAdvancedDialog } from './BulkAdvanced';
+import { SetModeDialog } from './ChannelMode';
 import { OffsetSelect } from './EPGPicker';
 import { RESTART_OFF, RestartScheduleFields } from './StreamRestart';
 import type { Package, RestartSchedule } from '../lib/types';
@@ -123,6 +124,7 @@ export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selecti
   const [blocked, setBlocked] = useState(false); // the dialog cannot be confirmed yet (its price is unknown or too high)
   const setDialog = (d: Dialog) => { setBlocked(false); setDialogState(d); };
   const [advanced, setAdvanced] = useState(false); // the Advanced options window (BulkAdvanced.tsx)
+  const [setsMode, setSetsMode] = useState(false); // the Set mode window (ChannelMode.tsx)
   const ownJob = useRef(''); // the job started here with the selection of now
   const startedHere = useRef('');
   const [rules, setRules] = useState(false); // the Restrict access window of lines (BulkRules.tsx)
@@ -355,6 +357,7 @@ export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selecti
               {isStaff && show(sel?.stopped ?? 1) && <Act icon={<Power />} onClick={startAll} title={t('admin.bulk_start_hint')} count={part(sel?.stopped ?? 0)}>{t('admin.ctl_start')}</Act>}
               {isStaff && show(sel?.running ?? 1) && <Act icon={<Square />} onClick={stopAll} count={part(sel?.running ?? 0)}>{t('admin.ctl_stop')}</Act>}
               {isStaff && show((sel?.running ?? 1) + (sel?.stopped ?? 0)) && <Act icon={<RotateCcw />} onClick={restartAll} title={t('admin.bulk_restart_hint')} count={part((sel?.running ?? 0) + (sel?.stopped ?? 0))}>{t('admin.ctl_restart')}</Act>}
+              {isStaff && <Act icon={<Radio />} onClick={() => setSetsMode(true)} title={t('admin.rm_set_hint')}>{t('admin.rm_set')}</Act>}
               <Sep />
               {show(sel?.disabled ?? 1) && <Act icon={<Eye />} onClick={simple('enable')} title={t('admin.bulk_activate_hint')} count={part(sel?.disabled ?? 0)}>{t('admin.bulk_activate')}</Act>}
               {show(sel?.enabled ?? 1) && <Act icon={<EyeOff />} onClick={simple('disable')} title={t('admin.bulk_deactivate_hint')} count={part(sel?.enabled ?? 0)}>{t('admin.bulk_deactivate')}</Act>}
@@ -395,6 +398,8 @@ export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selecti
       {dialog && <ParamDrawer d={dialog} count={ids.length} busy={bulk.isPending || starting} blocked={blocked} onClose={() => setDialog(null)} onError={failedRun} />}
       {advanced && <BulkAdvancedDialog ids={ids} busy={bulk.isPending || starting} onClose={() => setAdvanced(false)}
         onApply={(extra) => run('advanced', extra).then(() => setAdvanced(false), failedRun)} />}
+      {setsMode && <SetModeDialog ids={ids} busy={bulk.isPending || starting} onClose={() => setSetsMode(false)}
+        onApply={(extra) => run('run_mode', extra).then(() => setSetsMode(false), failedRun)} />}
       {failed && <FailedDrawer r={failed} kind={kind} kept={failedKept} onClose={() => setFailed(null)} />}
       {rules && <BulkRulesDialog ids={ids} busy={bulk.isPending || starting} onClose={() => setRules(false)}
         onApply={(extra) => run('rules', extra).then(() => setRules(false), failedRun)} />}

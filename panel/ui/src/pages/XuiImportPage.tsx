@@ -40,7 +40,7 @@ const countKeys = ['created', 'existing', 'merged', 'renamed', 'already', 'updat
   'library_created', 'extra_categories', 'no_category', 'channels', 'title_categories', 'bouquets_missing',
   'mag', 'restream', 'for_reseller', 'for_operator', 'username_taken', 'mac_taken', 'no_bouquets', 'rules_dropped', 'settings_dropped', 'extra_boxes', 'disabled_no_bouquets',
   'groups_created', 'groups_matched', 'group_all_packages', 'matched', 'credits', 'lines_assigned', 'disabled', 'tier_changed', 'email_placeholder', 'email_taken', 'dns_dropped', 'changed', 'gone', 'credits_taken',
-  'restart_scheduled', 'headers', 'channel_settings', 'server_tree_applied', 'server_tree_partial', 'server_tree_not_applied', 'not_carried'];
+  'restart_scheduled', 'headers', 'run_live', 'channel_settings', 'server_tree_applied', 'server_tree_partial', 'server_tree_not_applied', 'not_carried'];
 const countTone: Record<string, 'success' | 'info' | 'warning' | 'neutral'> = { created: 'success', kept_id: 'success', new_id: 'warning', renamed: 'info', no_category: 'warning',
   username_taken: 'warning', mac_taken: 'warning', no_bouquets: 'warning', rules_dropped: 'warning', settings_dropped: 'warning', extra_boxes: 'warning', disabled_no_bouquets: 'warning', for_operator: 'info',
   groups_created: 'success', groups_matched: 'info', group_all_packages: 'warning', matched: 'info', tier_changed: 'info', email_placeholder: 'warning', email_taken: 'warning', dns_dropped: 'warning', changed: 'info', gone: 'warning', credits_taken: 'warning',
@@ -73,6 +73,7 @@ function CatalogImport({ backup, analysis, onImported }: { backup: Uploaded; ana
   const { t } = useI18n();
   const confirm = useConfirm();
   const [only, setOnly] = useState<XuiStartMode>('');
+  const [alwaysOn, setAlwaysOn] = useState<XuiImportInput['always_on']>('live');
   const [ids, setIds] = useState<XuiImportInput['ids']>('keep_free');
   const [chosen, setChosen] = useState<XuiPart[]>(parts);
   const moving = (key: string) => { const s = analysis.sections.find((x) => x.key === key); return s ? s.ready + s.partial : 0; };
@@ -96,7 +97,7 @@ function CatalogImport({ backup, analysis, onImported }: { backup: Uploaded; ana
   const go = async (dry: boolean) => {
     if (!dry && !(await confirm({ title: t('admin.xui_import_confirm_title'), description: t('admin.xui_import_confirm'), confirmLabel: t('admin.xui_import_run'), cancelLabel: t('admin.cancel') }))) return;
     setResult(null);
-    run.mutate({ id: backup.id, name: backup.name, dry_run: dry, engine_servers: engineServers.length ? engineMap : {}, only, ids, parts: chosen }, { onSuccess: (r) => { setResult(r); if (!r.dry_run) onImported(); } });
+    run.mutate({ id: backup.id, name: backup.name, dry_run: dry, engine_servers: engineServers.length ? engineMap : {}, only, ids, parts: chosen, always_on: alwaysOn }, { onSuccess: (r) => { setResult(r); if (!r.dry_run) onImported(); } });
   };
 
   return (
@@ -147,6 +148,14 @@ function CatalogImport({ backup, analysis, onImported }: { backup: Uploaded; ana
                 <option value="">{t('admin.xui_opt_only_all', { n: (analysis.live_always_on + analysis.live_on_demand).toLocaleString(formatLocale()) })}</option>
                 <option value="always_on">{t('admin.xui_opt_only_always_on', { n: analysis.live_always_on.toLocaleString(formatLocale()) })}</option>
                 <option value="on_demand">{t('admin.xui_opt_only_on_demand', { n: analysis.live_on_demand.toLocaleString(formatLocale()) })}</option>
+              </Select>
+            )}
+          </Field>
+          <Field label={t('admin.xui_opt_always_on')} hint={t(`admin.rm_${alwaysOn}_desc`)}>
+            {(fid) => (
+              <Select id={fid} value={alwaysOn} disabled={run.isPending || only === 'on_demand'} onChange={(e) => { setAlwaysOn(e.target.value as XuiImportInput['always_on']); setResult(null); }}>
+                <option value="live">{t('admin.rm_live')}</option>
+                <option value="on_demand">{t('admin.rm_on_demand')}</option>
               </Select>
             )}
           </Field>

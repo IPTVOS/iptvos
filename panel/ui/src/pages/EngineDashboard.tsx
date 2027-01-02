@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useHealth, useStats } from '../lib/queries';
 import { currentProblems, dashTableServers, fmtBps, serversTile, type DashServer, type EngineDashboard, type EngineProblem, type EngineStates } from '../lib/engineStatus';
+import { useRunStates } from './ChannelMode';
 import { Badge, Card, CardHeader, DataTable, StatCard, cn, type Column, type Tone } from '../components/ui';
 
 // The stream servers' dashboard (#73, K-223): a few numbers from the servers'
@@ -45,7 +46,14 @@ export function useProblems(enabled = true): { problems: EngineProblem[]; known:
   const dash = useEngineDashboard(enabled);
   const health = useHealth(enabled).data;
   const stats = useStats(enabled).data;
-  return { problems: currentProblems(dash.data, health, stats?.channels), known: !!health && !!stats && !dash.isLoading };
+  const runs = Object.values(useRunStates(enabled).data?.states ?? {});
+  const problems = currentProblems(dash.data, health, stats?.channels);
+  // Live channels that wait for something outside them
+  for (const [state, key] of [['no_connection', 'admin.rm_dash_no_connection'], ['agent_old', 'admin.rm_dash_agent_old']] as const) {
+    const n = runs.filter((r) => r.state === state).length;
+    if (n > 0) problems.push({ level: 'warning', key, args: { n: String(n) }, link: `/channels?state=${state}` });
+  }
+  return { problems, known: !!health && !!stats && !dash.isLoading };
 }
 
 export function ProblemList({ problems }: { problems: EngineProblem[] }) {

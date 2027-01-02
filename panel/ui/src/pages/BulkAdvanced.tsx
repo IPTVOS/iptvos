@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import type { ChannelOptions } from '../lib/types';
-import { KeepTimes } from './ChannelAdvanced';
 import { QualitiesPicker } from './ChannelQualities';
 import { TranscodeChoices } from './TranscodeProfiles';
 import { StartBufferOptions } from './EngineSettings';
@@ -10,14 +9,14 @@ import { Alert, Button, Field, Input, Modal, NumberInput, Select, errorMessage }
 
 // The advanced options of many channels at once (the channel list and Mass
 // edit › More › Advanced options): the options of a channel's Advanced card,
-// its Minute Delay and Keep running. Every one is "Leave as is" until it is
+// and its Minute Delay (the mode: ChannelMode.tsx). Every one is "Leave as is" until it is
 // changed here; only what was changed is sent, and the panel lays it over each
 // channel's own options by the rules of the channel editor. Before anything is
 // applied the panel counts the channels that would change and names those
 // that cannot take the change.
 
-type Change = Partial<Omit<ChannelOptions, 'custom_sid'>>;
-type Preview = { change: number; unchanged: number; refused_count: number; refused: { id: number; name: string; message: string }[] };
+type Change = Partial<Omit<ChannelOptions, 'custom_sid' | 'keep_running' | 'keep_from' | 'keep_to'>>;
+export type Preview = { change: number; unchanged: number; refused_count: number; refused: { id: number; name: string; message: string }[] };
 
 const LEAVE = '';
 
@@ -41,7 +40,6 @@ export function BulkAdvancedDialog({ ids, busy, onClose, onApply }: {
     ...(fallback && { delay_fallback: fallback }),
   }), [ch, delay, fallback]);
   const touched = Object.keys(body).length > 0;
-  const sameTimes = !!ch.keep_running && !!ch.keep_from && ch.keep_from === ch.keep_to;
 
   // what the change would do, counted by the panel a moment after the last change
   const [pre, setPre] = useState<Preview | null>(null);
@@ -49,14 +47,14 @@ export function BulkAdvancedDialog({ ids, busy, onClose, onApply }: {
   useEffect(() => {
     setPre(null);
     setError(null);
-    if (!touched || sameTimes) return;
+    if (!touched) return;
     let gone = false;
     const timer = setTimeout(() => {
       api<Preview>('POST', '/api/admin/streams/bulk/preview', { ids: selected, action: 'advanced', ...body })
         .then((p) => { if (!gone) setPre(p); }, (e) => { if (!gone) setError(errorMessage(e)); });
     }, 400);
     return () => { gone = true; clearTimeout(timer); };
-  }, [body, touched, sameTimes, selected]);
+  }, [body, touched, selected]);
 
   /** On, off or as it is. */
   const onOff = (k: 'all_streams' | 'allow_recording' | 'gen_pts' | 'native_frames' | 'fps_restart' | 'restart_on_edit' | 'qualities_ready', label: string, hint: string) => (
@@ -86,7 +84,6 @@ export function BulkAdvancedDialog({ ids, busy, onClose, onApply }: {
     </Field>
   );
   const delivery = !('direct_source' in ch) ? LEAVE : ch.direct_source ? 'direct_source' : ch.direct_stream ? 'direct_stream' : 'normal';
-  const keep = !('keep_running' in ch) ? LEAVE : ch.keep_running ? 'on' : 'off';
   const restart = !('auto_restart' in ch) ? LEAVE : ch.auto_restart ? 'on' : 'off';
 
   return (
@@ -171,20 +168,6 @@ export function BulkAdvancedDialog({ ids, busy, onClose, onApply }: {
           </Field>
         </Group>
 
-        <Group title={t('admin.adv_group_keep')}>
-          <Field label={t('admin.adv_keep_running')} hint={t('admin.adv_keep_running_hint')}>
-            {(id) => (
-              <Select id={id} value={keep} onChange={(e) => (e.target.value === LEAVE ? drop('keep_running', 'keep_from', 'keep_to')
-                : put({ keep_running: e.target.value === 'on', keep_from: '', keep_to: '' }))}>
-                <option value={LEAVE}>{t('admin.bulk_adv_leave')}</option>
-                <option value="on">{t('admin.on')}</option>
-                <option value="off">{t('admin.off')}</option>
-              </Select>
-            )}
-          </Field>
-          {keep === 'on' && <KeepTimes from={ch.keep_from ?? ''} to={ch.keep_to ?? ''} onChange={(from, to) => put({ keep_from: from, keep_to: to })} />}
-        </Group>
-
         <Group title={t('admin.adv_group_source')}>
           {onOff('fps_restart', t('admin.adv_fps_restart'), t('admin.adv_fps_restart_hint'))}
           {number('fps_threshold', t('admin.adv_fps_threshold'), t('admin.adv_fps_threshold_hint'), 85, 50, 100, '%')}
@@ -223,25 +206,33 @@ export function BulkAdvancedDialog({ ids, busy, onClose, onApply }: {
         </Group>
 
         {!touched && <p className="text-[13px] text-muted">{t('admin.bulk_adv_untouched')}</p>}
-        {touched && !pre && !error && !sameTimes && <p className="text-[13px] text-muted" role="status">{t('admin.bulk_adv_counting')}</p>}
+        {touched && !pre && !error && <p className="text-[13px] text-muted" role="status">{t('admin.bulk_adv_counting')}</p>}
         {error && <Alert tone="danger">{error}</Alert>}
-        {pre && (
-          <Alert tone={pre.change > 0 ? 'info' : 'warning'}>
-            <span className="font-semibold">{t('admin.bulk_adv_change', { n: pre.change, total: selected.length })}</span>
-            {pre.unchanged > 0 && ` ${t('admin.bulk_adv_unchanged', { n: pre.unchanged })}`}
-          </Alert>
-        )}
-        {pre && pre.refused_count > 0 && (
-          <Alert tone="warning">
-            <p>{t('admin.bulk_adv_refused', { n: pre.refused_count })}</p>
-            <ul className="mt-1 max-h-40 space-y-0.5 overflow-y-auto text-[13px]">
-              {pre.refused.map((r) => <li key={r.id}><span className="font-medium">{r.name}</span>: {r.message}</li>)}
-            </ul>
-            {pre.refused_count > pre.refused.length && <p className="mt-1 text-[13px]">{t('admin.bulk_adv_refused_more', { n: pre.refused_count - pre.refused.length })}</p>}
-          </Alert>
-        )}
+        {pre && <BulkPreview pre={pre} total={selected.length} unchanged={t('admin.bulk_adv_unchanged', { n: pre.unchanged })} />}
       </div>
     </Modal>
+  );
+}
+
+/** What a change of many channels would do, and the channels that cannot take it. */
+export function BulkPreview({ pre, total, unchanged }: { pre: Preview; total: number; unchanged: string }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <Alert tone={pre.change > 0 ? 'info' : 'warning'}>
+        <span className="font-semibold">{t('admin.bulk_adv_change', { n: pre.change, total })}</span>
+        {pre.unchanged > 0 && ` ${unchanged}`}
+      </Alert>
+      {pre.refused_count > 0 && (
+        <Alert tone="warning">
+          <p>{t('admin.bulk_adv_refused', { n: pre.refused_count })}</p>
+          <ul className="mt-1 max-h-40 space-y-0.5 overflow-y-auto text-[13px]">
+            {pre.refused.map((r) => <li key={r.id}><span className="font-medium">{r.name}</span>: {r.message}</li>)}
+          </ul>
+          {pre.refused_count > pre.refused.length && <p className="mt-1 text-[13px]">{t('admin.bulk_adv_refused_more', { n: pre.refused_count - pre.refused.length })}</p>}
+        </Alert>
+      )}
+    </>
   );
 }
 

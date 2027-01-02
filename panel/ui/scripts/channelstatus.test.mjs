@@ -2,6 +2,7 @@
 // The one status rule of the channel list and the editor (src/lib/channelStatus.ts).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { modeOf, withMode } from '../src/lib/runMode.ts';
 import { ISSUES, canRestartDown, channelStatus, hasQualityProblem, matchesIssue, qualityOf, viewersOf } from '../src/lib/channelStatus.ts';
 
 const ch = (x = {}) => ({ id: 7, enabled: true, stopped_at: null, stream_type: 'live', archive_days: 0, ...x });
@@ -34,6 +35,41 @@ test('an idle channel: waiting, or a source that failed', () => {
   assert.equal(channelStatus(ch(), { known: false, live: { online: true } }), 'online');
 });
 
+test('a Live channel runs, or the state says why not', () => {
+  const live = ch({ run_mode: 'live', engine_options: { keep_from: '', keep_to: '' } });
+  const run = (state) => ({ known: true, run: { state } });
+  assert.equal(channelStatus(live, on('running')), 'online');
+  assert.equal(channelStatus(live, run('no_connection')), 'no_connection');
+  assert.equal(channelStatus(live, run('agent_old')), 'agent_old');
+  assert.equal(channelStatus(live, { ...run('no_connection'), engine: { state: 'running' } }), 'online');
+  assert.equal(channelStatus(live, run('down')), 'down');
+  // no server runs it and nobody says why: not "waiting"
+  assert.equal(channelStatus(live, { known: true }), 'down');
+  assert.equal(channelStatus(live, { known: true, starting: true }), 'starting');
+  assert.equal(channelStatus(live, { known: false }), 'ready');
+  // outside its times it is on demand; what records ignores them
+  const timed = { ...live, engine_options: { keep_from: '18:00', keep_to: '01:00' } };
+  assert.equal(channelStatus(timed, { known: true }), 'ready');
+  assert.equal(channelStatus({ ...timed, run_held: 'catchup' }, { known: true }), 'down');
+  assert.equal(channelStatus(ch({ run_mode: 'on_demand' }), { known: true }), 'ready');
+});
+
+test('the mode in the editor', () => {
+  const f = (x = {}, o = {}) => ({ stopped: false, held: false, opts: { keep_running: false, keep_from: '', keep_to: '', direct_stream: false, ...o }, ...x });
+  assert.equal(modeOf(f()), 'on_demand');
+  assert.equal(modeOf(f({}, { keep_running: true })), 'live');
+  assert.equal(modeOf(f({}, { keep_running: true, direct_stream: true })), 'on_demand');
+  assert.equal(modeOf(f({ held: true })), 'live');
+  assert.equal(modeOf(f({ held: true, stopped: true })), 'stopped');
+  // a stop keeps the mode before, and its times
+  const timed = f({}, { keep_running: true, keep_from: '18:00', keep_to: '01:00' });
+  const stopped = { ...timed, ...withMode(timed, 'stopped') };
+  assert.equal(modeOf(stopped), 'stopped');
+  assert.deepEqual(withMode(stopped, 'live'), { stopped: false, opts: timed.opts });
+  assert.equal(withMode(timed, 'on_demand').opts.keep_from, '');
+  assert.equal(withMode(f({ held: true }), 'live').opts.keep_running, false);
+});
+
 test('a VOD stream plays or is ready', () => {
   assert.equal(channelStatus(ch({ stream_type: 'vod' }), { known: true, health: health('dead') }), 'ready');
   assert.equal(channelStatus(ch({ stream_type: 'vod' }), { known: true, live: { online: true } }), 'online');
@@ -59,6 +95,7 @@ test('the issue filters', () => {
   assert.deepEqual(hits({ quality: { ...none, lowBitrate: true } }), ['low_bitrate']);
   assert.deepEqual(hits({ status: 'problem' }), ['any', 'failing']);
   assert.deepEqual(hits({ status: 'down', noServer: true }), ['any', 'failing', 'no_server']);
+  assert.deepEqual(hits({ status: 'no_connection' }), ['any']);
   assert.deepEqual(hits({ noEPG: true }), ['no_epg']);
   assert.equal(hasQualityProblem({ ...none, lowBitrate: true }), false);
   assert.equal(hasQualityProblem({ ...none, slow: true }), true);

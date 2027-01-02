@@ -1,17 +1,20 @@
 import type { EngineChannelView } from './engineStatus';
+import { liveNow, type RunState } from './runMode.ts';
 import type { ChannelState, DamagedInput, HealthData, Stream } from './types';
 
 // One status per channel, for the channel list, its filters and counters and
 // the channel editor (tested in scripts/channelstatus.test.mjs).
 
-/** online: runs on a server. starting: coming up. down: should play and does not. problem: waits for a viewer, but its source
- *  failed lately. ready: waits for its first viewer. stopped: by the team, until Start. */
-export type ChannelStatus = 'online' | 'starting' | 'down' | 'problem' | 'ready' | 'stopped' | 'disabled';
+/** online: runs on a server. starting: coming up. down: should play and does not. no_connection, agent_old: Live, but its provider
+ *  has no connection free, or its server's agent is too old. problem: waits for a viewer, but its source failed lately.
+ *  ready: waits for its first viewer. stopped: by the team, until Start. */
+export type ChannelStatus = 'online' | 'starting' | 'down' | 'no_connection' | 'agent_old' | 'problem' | 'ready' | 'stopped' | 'disabled';
 
 /** What the panel knows about one channel. */
 export interface ChannelFacts {
   engine?: EngineChannelView; // its state on the stream servers (undefined: idle; one with catch-up that does not run is down)
   known: boolean; // the servers' states are loaded
+  run?: { state: RunState; reason?: string }; // what the panel makes of it (run_state; undefined: idle, or not told)
   live?: ChannelState;
   health?: HealthData;
   starting?: boolean; // told to start a moment ago
@@ -26,11 +29,7 @@ export function healthOf(d: HealthData | undefined, id: number): HealthStatus {
   return d.records.get(id)?.status ?? 'unknown';
 }
 
-/** A channel with catch-up runs all the time (not when its settings do not allow recording). */
-export const runsAlways = (s: Pick<Stream, 'archive_days' | 'engine_options'>) => s.archive_days > 0
-  && s.engine_options?.allow_recording !== false && !s.engine_options?.direct_source && !s.engine_options?.direct_stream;
-
-export function channelStatus(s: Pick<Stream, 'id' | 'enabled' | 'stopped_at' | 'stream_type'>, x: ChannelFacts): ChannelStatus {
+export function channelStatus(s: Pick<Stream, 'id' | 'enabled' | 'stopped_at' | 'stream_type' | 'run_mode' | 'run_held' | 'engine_options'>, x: ChannelFacts): ChannelStatus {
   if (!s.enabled) return 'disabled';
   if (s.stopped_at) return 'stopped';
   const known = x.known && x.engine?.state !== 'unknown';
@@ -38,8 +37,10 @@ export function channelStatus(s: Pick<Stream, 'id' | 'enabled' | 'stopped_at' | 
   // a VOD stream is a file: it plays per viewer, or it is ready
   if (s.stream_type === 'vod') return x.live?.online ? 'online' : 'ready';
   if (x.starting || x.engine?.state === 'starting') return 'starting';
-  if (x.engine?.state === 'down') return 'down';
+  if (x.run?.state === 'no_connection' || x.run?.state === 'agent_old') return x.run.state;
+  if (x.engine?.state === 'down' || x.run?.state === 'down') return 'down';
   if (!known) return 'ready';
+  if (liveNow(s)) return 'down'; // it should run, and no server runs it
   return ['failing', 'dead', 'unstable'].includes(healthOf(x.health, s.id)) ? 'problem' : 'ready';
 }
 
@@ -48,6 +49,9 @@ export const viewersOf = (x: Pick<ChannelFacts, 'engine' | 'live'>) => x.engine?
 
 /** Its source does not work. */
 export const sourceFailing = (st: ChannelStatus) => st === 'down' || st === 'problem';
+
+/** Live, and it does not run for a reason outside the channel. */
+export const liveWaits = (st: ChannelStatus) => st === 'no_connection' || st === 'agent_old';
 
 /** Restart can help a channel that is down: not one without a server or whose provider is disabled. */
 export const canRestartDown = (engine?: EngineChannelView) => engine?.reason !== 'no_server' && engine?.reason !== 'update_agent' && engine?.reason !== 'provider_disabled';
@@ -79,7 +83,7 @@ export const ISSUES: readonly IssueFilter[] = ['', 'any', 'frozen', 'no_audio', 
 export function matchesIssue(f: IssueFilter, x: { status: ChannelStatus; quality: QualityFlags; noServer: boolean; noEPG: boolean }): boolean {
   switch (f) {
     case '': return true;
-    case 'any': return sourceFailing(x.status) || hasQualityProblem(x.quality) || x.noServer;
+    case 'any': return sourceFailing(x.status) || liveWaits(x.status) || hasQualityProblem(x.quality) || x.noServer;
     case 'frozen': return x.quality.frozen;
     case 'no_audio': return x.quality.noAudio;
     case 'looping': return x.quality.loops > 0;
