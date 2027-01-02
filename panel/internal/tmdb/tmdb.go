@@ -282,6 +282,9 @@ type Details struct {
 	Seasons       []int
 	Adult         bool   // TMDB flags it as adult
 	Status        string // series: Returning Series, Ended, Canceled …; movies: Released, Post Production …
+	// Certifications: the age rating per country (ISO code → "16", "PG-13"),
+	// the countries that have one (certification.go).
+	Certifications map[string]string
 }
 
 type detailsJSON struct {
@@ -331,6 +334,41 @@ type detailsJSON struct {
 	Seasons []struct {
 		Number int `json:"season_number"`
 	} `json:"seasons"`
+	ReleaseDates struct { // movies
+		Results []struct {
+			Country string `json:"iso_3166_1"`
+			Dates   []struct {
+				Certification string `json:"certification"`
+				Type          int    `json:"type"`
+			} `json:"release_dates"`
+		} `json:"results"`
+	} `json:"release_dates"`
+	ContentRatings struct { // series
+		Results []struct {
+			Country string `json:"iso_3166_1"`
+			Rating  string `json:"rating"`
+		} `json:"results"`
+	} `json:"content_ratings"`
+}
+
+// certifications: a film's rating per country is that of its cinema release
+// (type 3) when that has one, else of the first release that has; a series
+// has one per country.
+func (d *detailsJSON) certifications() map[string]string {
+	out := map[string]string{}
+	for _, c := range d.ReleaseDates.Results {
+		for _, r := range c.Dates {
+			if t := strings.TrimSpace(r.Certification); t != "" && (out[c.Country] == "" || r.Type == 3) {
+				out[c.Country] = t
+			}
+		}
+	}
+	for _, c := range d.ContentRatings.Results {
+		if t := strings.TrimSpace(c.Rating); t != "" {
+			out[c.Country] = t
+		}
+	}
+	return out
 }
 
 func img(prefix, p string) string {
@@ -346,7 +384,11 @@ func (c *Client) Details(ctx context.Context, id int, tv bool, lang string) (*De
 	if tv {
 		path = "/tv/" + strconv.Itoa(id)
 	}
-	q := url.Values{"language": {lang}, "append_to_response": {"credits,videos,external_ids"},
+	ratings := "release_dates" // the age ratings come with the same request
+	if tv {
+		ratings = "content_ratings"
+	}
+	q := url.Values{"language": {lang}, "append_to_response": {"credits,videos,external_ids," + ratings},
 		"include_video_language": {lang[:2] + ",en,null"}}
 	var d detailsJSON
 	if err := c.get(ctx, path, q, &d); err != nil {
@@ -365,6 +407,7 @@ func (c *Client) Details(ctx context.Context, id int, tv bool, lang string) (*De
 		Title: firstNonEmpty(d.Title, d.Name), OriginalTitle: firstNonEmpty(d.OriginalTitle, d.OriginalName),
 		Overview: d.Overview, Poster: img(imgPoster, d.Poster), Backdrop: img(imgBack, d.Backdrop),
 		Adult: d.Adult, Rating: d.Vote, Runtime: d.Runtime, ReleaseDate: firstNonEmpty(d.ReleaseDate, d.FirstAir), Status: d.Status,
+		Certifications: d.certifications(),
 	}
 	if out.Runtime == 0 && len(d.RunTimes) > 0 {
 		out.Runtime = d.RunTimes[0]

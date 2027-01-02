@@ -829,12 +829,23 @@ line gets when nothing says which language it wants.
 **Details by hand.** For your own recordings, sport, or titles TMDB does not
 know, **Edit details…** opens every field: **Title**, **Year**, **Release
 date**, **Plot**, **Genres**, **Cast**, **Director**, **Country**, **Runtime**,
-**Rating**, **Trailer**, **Poster** and **Backdrop**. For a picture, type an
+**Rating**, **Age rating**, **Trailer**, **Poster** and **Backdrop**. For a picture, type an
 address (`https://…`) or click **Upload…** and choose a PNG or JPEG of at most
 4 MB; the panel makes large pictures smaller and serves them from your server.
 An uploaded picture that no title, season or episode uses any more is removed
 from the server after a day.
 **Trailer** takes the address of a YouTube video or its key.
+
+**Age rating.** With its details a movie or series gets the age rating of one
+country from TMDB: the country under **Settings › General › Country of the age
+ratings**, and where that country has not rated the title, the next best one
+that has. The panel keeps the age the rating stands for (0 to 21) and the
+rating itself with its country, for example "PG-13 (US)"; a rating that names
+no age it can read is left out. The title's page shows both. **Age rating** in
+**Edit details…** takes an age by hand; empty means not rated. Like every
+field typed there it stays yours until you give it back. Lines use the age for
+their age lock (chapter [Lines](./lines.md), step 4), and the web player and
+the portal show it on a title's page.
 
 A title has its texts in one language: the one its details are fetched in (its
 category's, else the library's). The window names it at the top.

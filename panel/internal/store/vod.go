@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -769,6 +770,10 @@ type ItemMetadata struct {
 	Actors        string
 	Director      string
 	Trailer       string
+	// Age: the age the title is released from, and the rating it was read
+	// from ("PG-13 (US)"); nil: TMDB has none, what the title had stays.
+	Age     *int
+	AgeText string
 }
 
 func (s *Store) SaveItemMetadata(ctx context.Context, id int64, m ItemMetadata) error {
@@ -787,6 +792,9 @@ func (s *Store) SaveItemMetadata(ctx context.Context, id int64, m ItemMetadata) 
 	}
 	if m.ReleaseDate != nil {
 		found["release_date"] = m.ReleaseDate.Format(time.DateOnly)
+	}
+	if m.Age != nil {
+		found["age"], found["age_text"] = strconv.Itoa(*m.Age), m.AgeText
 	}
 	for k, v := range found {
 		if v == "" || v == 0 || v == float32(0) {
@@ -811,10 +819,12 @@ func (s *Store) SaveItemMetadata(ctx context.Context, id int64, m ItemMetadata) 
 		actors = `+own("vod_items", "actors", `COALESCE(NULLIF($15, ''), actors)`)+`,
 		director = `+own("vod_items", "director", `COALESCE(NULLIF($16, ''), director)`)+`,
 		trailer = `+own("vod_items", "trailer", `COALESCE(NULLIF($17, ''), trailer)`)+`,
+		age = `+own("vod_items", "age", `COALESCE($20::smallint, age)`)+`,
+		age_text = `+own("vod_items", "age", `CASE WHEN $20::smallint IS NULL THEN age_text ELSE $21 END`, "age_text")+`,
 		found = `+foundOf("$19")+`,
 		metadata_at = now(), metadata_error = '', metadata_queued = false, updated_at = now() WHERE id = $1`,
 		id, m.TMDB, m.IMDB, m.TVDB, m.Title, m.OriginalTitle, m.Year, m.Overview, m.Poster, m.Backdrop,
-		m.Genres, m.Rating, m.Runtime, m.ReleaseDate, m.Actors, m.Director, m.Trailer, genreIDs, string(js))
+		m.Genres, m.Rating, m.Runtime, m.ReleaseDate, m.Actors, m.Director, m.Trailer, genreIDs, string(js), m.Age, m.AgeText)
 	return err
 }
 
@@ -1028,6 +1038,8 @@ type VODItem struct {
 	Director      string     `json:"director"`
 	Trailer       string     `json:"trailer"`
 	Country       string     `json:"country"`
+	Age           *int       `json:"age"`        // the age it is released from (nil: not known)
+	AgeText       string     `json:"age_text"`   // the rating that is from: "PG-13 (US)"; "": typed by hand
 	OwnFields     []string   `json:"own_fields"` // typed by hand: kept by every reload (titleedit.go)
 	MetadataAt    *time.Time `json:"metadata_at"`
 	MetadataError string     `json:"metadata_error"`
@@ -1054,7 +1066,7 @@ type VODItem struct {
 const contentAt = `GREATEST(i.added_at, i.content_at)`
 
 const itemCols = `SELECT i.id, i.library_id, i.kind, i.folder, i.title, i.original_title, i.year, i.tmdb_id, i.imdb_id, i.tvdb_id,
-	i.overview, i.poster, i.backdrop, i.genres, i.genre_ids, i.rating, i.runtime, i.release_date, i.actors, i.director, i.trailer, i.country, i.own_fields,
+	i.overview, i.poster, i.backdrop, i.genres, i.genre_ids, i.rating, i.runtime, i.release_date, i.actors, i.director, i.trailer, i.country, i.age, i.age_text, i.own_fields,
 	i.metadata_at, i.metadata_error, i.added_at, ` + contentAt + `,
 	(SELECT count(*) FROM vod_files f WHERE f.item_id = i.id),
 	(SELECT count(*) FROM vod_episodes e WHERE e.item_id = i.id),
@@ -1074,7 +1086,7 @@ func scanItemCols(row pgx.Row, work bool) (*VODItem, error) {
 	var it VODItem
 	var audio, subs *string
 	dest := []any{&it.ID, &it.LibraryID, &it.Kind, &it.Folder, &it.Title, &it.OriginalTitle, &it.Year, &it.TMDB, &it.IMDB, &it.TVDB,
-		&it.Overview, &it.Poster, &it.Backdrop, &it.Genres, &it.GenreIDs, &it.Rating, &it.Runtime, &it.ReleaseDate, &it.Actors, &it.Director, &it.Trailer, &it.Country, &it.OwnFields,
+		&it.Overview, &it.Poster, &it.Backdrop, &it.Genres, &it.GenreIDs, &it.Rating, &it.Runtime, &it.ReleaseDate, &it.Actors, &it.Director, &it.Trailer, &it.Country, &it.Age, &it.AgeText, &it.OwnFields,
 		&it.MetadataAt, &it.MetadataError, &it.AddedAt, &it.ContentAt, &it.Files, &it.Episodes, &it.Seasons, &it.MaxResolution, &it.Container}
 	if work {
 		dest = append(dest, &it.WorkID, &it.WorkHand, &it.Language, &audio, &subs, &it.HDR)
@@ -1294,7 +1306,7 @@ func catalogSelect(lean bool) string {
 	}
 	return `
 		SELECT i.id, i.library_id, i.kind, i.folder, i.title, i.original_title, i.year, i.tmdb_id, i.imdb_id, i.tvdb_id,
-		       i.overview, i.poster, i.backdrop, i.genres, i.genre_ids, i.rating, i.runtime, i.release_date, i.actors, i.director, i.trailer, i.country, i.own_fields,
+		       i.overview, i.poster, i.backdrop, i.genres, i.genre_ids, i.rating, i.runtime, i.release_date, i.actors, i.director, i.trailer, i.country, i.age, i.age_text, i.own_fields,
 		       i.metadata_at, i.metadata_error, i.added_at, ` + contentAt + `, b.files, 0, 0, b.res, ` + best + `
 		FROM vod_items i
 		JOIN LATERAL (SELECT count(*) AS files, max(f.resolution) AS res,

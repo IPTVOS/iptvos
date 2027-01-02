@@ -883,13 +883,26 @@ bekommt, wenn nichts sagt, welche Sprache sie möchte.
 **Details von Hand.** Für eigene Aufnahmen, Sport oder Titel, die TMDB nicht
 kennt, öffnet **Details bearbeiten…** jedes Feld: **Titel**, **Jahr**,
 **Erscheinungsdatum**, **Handlung**, **Genres**, **Besetzung**, **Regie**,
-**Land**, **Laufzeit**, **Bewertung**, **Trailer**, **Poster** und
+**Land**, **Laufzeit**, **Bewertung**, **Altersfreigabe**, **Trailer**, **Poster** und
 **Hintergrundbild**. Für ein Bild trägst du eine Adresse (`https://…`) ein oder
 klickst **Hochladen…** und wählst ein PNG oder JPEG mit höchstens 4 MB; das
 Panel verkleinert große Bilder und liefert sie von deinem Server aus.
 Ein hochgeladenes Bild, das kein Titel, keine Staffel und keine Folge mehr
 verwendet, wird nach einem Tag vom Server entfernt.
 **Trailer** nimmt die Adresse eines YouTube-Videos oder seinen Schlüssel.
+
+**Altersfreigabe.** Mit seinen Details bekommt ein Film oder eine Serie die
+Altersfreigabe eines Landes von TMDB: des Landes unter **Einstellungen ›
+Allgemein › Land der Altersfreigaben**, und wo dieses Land den Titel nicht
+eingestuft hat, des nächstbesten, das es getan hat. Das Panel speichert das
+Alter, für das die Freigabe steht (0 bis 21), und die Freigabe selbst mit ihrem
+Land, zum Beispiel „PG-13 (US)“; eine Freigabe, aus der sich kein Alter lesen
+lässt, wird weggelassen. Die Seite des Titels zeigt beides. **Altersfreigabe**
+in **Details bearbeiten…** nimmt ein Alter von Hand; leer heißt nicht
+eingestuft. Wie jedes dort eingetragene Feld bleibt es deins, bis du es
+zurückgibst. Lines nutzen das Alter für ihre Alterssperre (Kapitel
+[Lines](./lines.md), Schritt 4), und der Web-Player und das Portal zeigen es auf
+der Seite eines Titels.
 
 Ein Titel hat seine Texte in einer Sprache: in der, in der seine Details
 abgerufen werden (die seiner Kategorie, sonst die der Bibliothek). Das Fenster

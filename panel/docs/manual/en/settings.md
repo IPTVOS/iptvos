@@ -149,6 +149,7 @@ can set its own.
 | **Link new channels to the guide automatically** | on | After every EPG import and channel import, channels without a guide get one. Chapter [EPG & logos](./epg-and-logos.md). |
 | **Default content language** | **The library's language** | The TMDB language of a new movie or series category whose name has no language tag (`DE …`). Each category can have its own (**Streams › Categories**). |
 | **A title in several languages** | **Each language** | **Each language**: "Players list every language of a film or series as an entry of its own, as before." **One per title**: "Players list a film or series once, in the language of the line. The other languages stay playable and are offered as versions by players that show them." A line can have its own setting. Chapter [Library](./library.md), section 5.5. |
+| **Country of the age ratings** | **By the panel's language** | "Titles get this country's age rating from TMDB. A title the country has not rated gets the next best country's. It applies to titles loaded from now on; reload the details of older ones." **By the panel's language** takes the country of **Default content language**, else of the panel's language. Chapter [Library](./library.md), section 5.5. |
 
 ---
 

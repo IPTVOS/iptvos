@@ -358,6 +358,7 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
               {missing > 0 && <Badge tone="warning">{t('admin.t_state_missing')}{series && ` · ${t('admin.n_episodes', { n: missing })}`}</Badge>}
               {item.rating > 0 && <Badge><Star className="size-3 fill-current text-warning" />{fixed(item.rating, 1)}</Badge>}
               {item.runtime > 0 && <Badge><Clock className="size-3" />{t('admin.runtime_min', { n: item.runtime })}</Badge>}
+              {item.age != null && <span title={item.age_text || t('admin.te_own')}><Badge>{t('admin.age_badge', { n: item.age })}</Badge></span>}
               {series && <Badge tone="info">{t('admin.n_seasons', { n: item.seasons })} · {t('admin.n_episodes', { n: item.episodes })}</Badge>}
               {item.genres.map((g) => <Badge key={g}>{g}</Badge>)}
               {item.own_fields.length > 0 && <span title={t('admin.te_own_hint')}><Badge tone="info">{t('admin.te_own_n', { n: item.own_fields.length })}</Badge></span>}
@@ -371,6 +372,7 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
               {item.actors && <><dt className="text-muted">{t('admin.cast')}</dt><dd>{item.actors.split(', ').slice(0, 8).join(', ')}</dd></>}
               {item.release_date && <><dt className="text-muted">{t('admin.release')}</dt><dd>{fmtDate(item.release_date, lang)}</dd></>}
               {item.country && <><dt className="text-muted">{t('admin.country')}</dt><dd>{item.country}</dd></>}
+              {item.age != null && <><dt className="text-muted">{t('admin.te_age')}</dt><dd>{t('admin.age_badge', { n: item.age })}{item.age_text && ` · ${item.age_text}`}</dd></>}
               {(!!item.tmdb_id || !!item.imdb_id || !!item.tvdb_id || !!item.trailer) && <>
                 <dt className="text-muted">{t('admin.external_ids')}</dt>
                 <dd className="flex flex-wrap gap-3">

@@ -42,10 +42,11 @@ type Service struct {
 	tmRate int
 	// limits: TMDB requests per second and the periodic refresh in days
 	// (Settings; nil: 10 per second, no refresh)
-	limits atomic.Pointer[func() (rate, refreshDays int)]
-	wake   chan struct{}
-	uses   *lastuse.Tracker // nil: not kept
-	meta   atomic.Int64     // items processed by the current metadata run
+	limits  atomic.Pointer[func() (rate, refreshDays int)]
+	country atomic.Pointer[func() string] // whose age ratings count (Settings; nil: none asked for)
+	wake    chan struct{}
+	uses    *lastuse.Tracker // nil: not kept
+	meta    atomic.Int64     // items processed by the current metadata run
 
 	*catalog.Catalog // what the player API reads: catalogs and play links
 }
@@ -83,6 +84,37 @@ func (s *Service) client(ctx context.Context) *tmdb.Client {
 		}
 	}
 	return s.tm
+}
+
+// SetRatingCountry gives the country whose age ratings the titles get (Settings).
+func (s *Service) SetRatingCountry(f func() string) { s.country.Store(&f) }
+
+// RatingCountry: that country ("" before it is set: the next best one of each title).
+func (s *Service) RatingCountry() string {
+	if f := s.country.Load(); f != nil {
+		return (*f)()
+	}
+	return ""
+}
+
+// RatingCountryOf is the rating country of a panel that has not chosen one:
+// the country of its default content language ("de-DE"), else the one its
+// interface language is mostly spoken in.
+func RatingCountryOf(contentLanguage, panelLanguage string) string {
+	if _, c, ok := strings.Cut(contentLanguage, "-"); ok && len(c) == 2 {
+		return strings.ToUpper(c)
+	}
+	switch panelLanguage {
+	case "de":
+		return "DE"
+	case "tr":
+		return "TR"
+	case "fr":
+		return "FR"
+	case "es":
+		return "ES"
+	}
+	return "US"
 }
 
 // SetLimits gives the TMDB rate and the periodic refresh (Settings).
@@ -289,6 +321,9 @@ func (s *Service) fill(ctx context.Context, c *tmdb.Client, it store.PendingItem
 	if t, err := time.Parse("2006-01-02", d.ReleaseDate); err == nil {
 		m.ReleaseDate = &t
 		m.Year = t.Year()
+	}
+	if c, ok := tmdb.PickCertification(d.Certifications, s.RatingCountry()); ok {
+		m.Age, m.AgeText = &c.Age, c.Label()
 	}
 	if err := s.st.SaveItemMetadata(ctx, it.ID, m); err != nil {
 		return err

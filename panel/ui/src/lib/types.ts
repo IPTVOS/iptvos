@@ -25,6 +25,10 @@ export interface User {
   /** The language of films and series the line prefers ('' = its bouquets'), and how its players list a title that is there in several ('' = the panel's setting). */
   vod_language?: string;
   vod_listing?: '' | 'each' | 'work';
+  /** The age lock: the PIN is asked from this age (0 = off), also for titles without a rating, and players that cannot ask do not list them. */
+  age_pin?: number;
+  age_unrated?: boolean;
+  age_leave_out?: boolean;
   has_password: boolean;
   adult_mode: AdultMode;
   adult_pin_set: boolean;
@@ -790,6 +794,7 @@ export interface SettingsValues {
   default_adult_mode: 'allow' | 'pin' | 'hide';
   default_content_language: string; // '' = the library's language
   vod_listing: 'each' | 'work'; // a film in several languages: every language its own entry, or one per title
+  rating_country: string; // whose age ratings the titles get (ISO code); '' = by the panel's languages
   portal_name: string;
   portal_logo: string;
   portal_color: string;
@@ -962,6 +967,9 @@ export interface VODItem {
   director: string;
   trailer: string;
   country: string;
+  /** The age it is released from (null: not rated) and the rating that is from ("PG-13 (US)"; "": typed by hand). */
+  age: number | null;
+  age_text: string;
   /** typed by hand: a reload, refresh or fixed match keeps them */
   own_fields: string[];
   metadata_at: string | null;

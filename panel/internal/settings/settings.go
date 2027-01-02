@@ -100,6 +100,10 @@ type Values struct {
 	// languages – each (every language its own entry, as before) or work (one
 	// per title, under the line's default version); a line can say otherwise.
 	VODListing string `json:"vod_listing"`
+	// RatingCountry: the country whose age rating a title gets from TMDB (ISO
+	// code, "DE"); "" = by the panel's languages (vod.RatingCountryOf). A title
+	// the country has not rated gets the next best country's.
+	RatingCountry string `json:"rating_country"`
 	// TMDB (#516): requests per second of the metadata fetches (and the
 	// panel's searches), and the optional periodic refresh of every title's
 	// metadata (days; 0 = off: a title is fetched once, scans by hand).
@@ -511,6 +515,7 @@ var fields = map[string]struct {
 	"default_adult_mode":        {k: kText},
 	"default_content_language":  {k: kText},
 	"vod_listing":               {k: kText},
+	"rating_country":            {k: kText},
 	"portal_name":               {k: kText},
 	"portal_logo":               {k: kText},
 	"portal_color":              {k: kText},
@@ -656,6 +661,9 @@ func normalize(key string, raw any) (string, error) {
 		if key == "vod_listing" && t != "each" && t != "work" {
 			return "", ErrInvalid{key}
 		}
+		if key == "rating_country" && t != "" && (len(t) != 2 || t != strings.ToUpper(t) || strings.Trim(t, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") != "") {
+			return "", ErrInvalid{key}
+		}
 		if key == "vpn_detection" && t != "builtin" && t != "proxycheck" {
 			return "", ErrInvalid{key}
 		}
@@ -760,6 +768,7 @@ func (v *Values) apply(m map[string]string, lenient bool) {
 	t("default_adult_mode", &v.DefaultAdultMode)
 	t("default_content_language", &v.DefaultContentLanguage)
 	t("vod_listing", &v.VODListing)
+	t("rating_country", &v.RatingCountry)
 	t("portal_name", &v.PortalName)
 	t("portal_logo", &v.PortalLogo)
 	t("portal_color", &v.PortalColor)

@@ -75,7 +75,10 @@ function TextLanguage({ language }: { language: string }) {
   return <Alert tone="info">{t('admin.te_language', { language: name ? `${name} (${language})` : language })} {t('admin.te_hint')}</Alert>;
 }
 
-type ItemKey = 'title' | 'year' | 'release_date' | 'overview' | 'genres' | 'actors' | 'director' | 'runtime' | 'rating' | 'country' | 'trailer' | 'poster' | 'backdrop';
+/** An age as typed: digits, at most 21; empty is "not rated". */
+const ageOf = (v: string) => { const d = v.replace(/\D/g, '').slice(0, 2); return d === '' ? '' : String(Math.min(21, Number(d))); };
+
+type ItemKey = 'title' | 'year' | 'release_date' | 'overview' | 'genres' | 'actors' | 'director' | 'runtime' | 'rating' | 'country' | 'age' | 'trailer' | 'poster' | 'backdrop';
 
 /** A movie's or series' details by hand. A changed field becomes the operator's own. */
 export function EditDetailsModal({ item, found, language, onDone, onClose }: { item: VODItem; found: Record<string, unknown>; language: string; onDone: () => void; onClose: () => void }) {
@@ -83,7 +86,7 @@ export function EditDetailsModal({ item, found, language, onDone, onClose }: { i
   const series = item.kind === 'series';
   const f = useOwnFields<ItemKey>({
     title: item.title, year: shown(item.year), release_date: item.release_date?.slice(0, 10) ?? '', overview: item.overview, genres: item.genres.join(', '),
-    actors: item.actors, director: item.director, runtime: shown(item.runtime), rating: shown(item.rating), country: item.country, trailer: item.trailer,
+    actors: item.actors, director: item.director, runtime: shown(item.runtime), rating: shown(item.rating), country: item.country, age: item.age == null ? '' : String(item.age), trailer: item.trailer,
     poster: item.poster, backdrop: item.backdrop,
   }, item.own_fields, found);
   const { form, set } = f;
@@ -111,6 +114,7 @@ export function EditDetailsModal({ item, found, language, onDone, onClose }: { i
         <OwnField {...field('country', t('admin.country'))}>{(id) => <Input id={id} value={form.country} onChange={(e) => set('country')(e.target.value)} maxLength={100} />}</OwnField>
         <OwnField {...field('runtime', t('admin.te_runtime'), t('admin.te_runtime_hint'))}>{(id) => <Input id={id} inputMode="numeric" className="tabular" value={form.runtime} onChange={(e) => set('runtime')(e.target.value.replace(/\D/g, '').slice(0, 4))} />}</OwnField>
         <OwnField {...field('rating', t('admin.te_rating'), t('admin.te_rating_hint'))}>{(id) => <Input id={id} inputMode="decimal" className="tabular" value={form.rating} onChange={(e) => set('rating')(e.target.value.replace(/[^\d.,]/g, '').slice(0, 4))} />}</OwnField>
+        <OwnField className="sm:col-span-2" {...field('age', t('admin.te_age'), t('admin.te_age_hint'))}>{(id) => <Input id={id} inputMode="numeric" className="tabular" value={form.age} onChange={(e) => set('age')(ageOf(e.target.value))} />}</OwnField>
         <OwnField className="sm:col-span-2" {...field('trailer', t('admin.trailer'), t('admin.te_trailer_hint'))}>{(id) => <Input id={id} value={form.trailer} onChange={(e) => set('trailer')(e.target.value)} />}</OwnField>
         <OwnField className="sm:col-span-2" {...field('poster', t('admin.te_poster'), t('admin.te_picture_hint'))}>{(id) => <PictureInput id={id} value={form.poster} onChange={set('poster')} />}</OwnField>
         <OwnField className="sm:col-span-2" {...field('backdrop', t('admin.te_backdrop'), t('admin.te_picture_hint'))}>{(id) => <PictureInput id={id} wide value={form.backdrop} onChange={set('backdrop')} />}</OwnField>
