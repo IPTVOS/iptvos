@@ -361,9 +361,15 @@ How to add, renew and remove an add-on on a line: chapter
 
 The line's own bouquets stay as they are; the add-on's bouquets are kept apart
 and come on top. So nothing that sets a line's bouquets (editing the line, mass
-edit, a package change, an import, turning it into a MAG line) loses an add-on,
-and none stays longer than it is paid for. When you change the bouquets of an
-add-on, all lines that have it follow at once.
+edit, a package change, an import, turning it into a MAG line) loses an add-on.
+When you change the bouquets of an add-on, all lines that have it follow at
+once.
+
+An add-on ends with its line. When you set a line's **Expiry date** by hand (in
+the line's form or with a mass edit), its add-ons get the same end and nobody
+is charged, exactly as for the package. A line you set to never expire keeps
+them. An end that comes with an import does not move them: they end on the day
+they were paid to.
 
 ---
 

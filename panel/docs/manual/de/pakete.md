@@ -278,7 +278,7 @@ verkauft, und es erscheint nie dort, wo ein Paket für eine Line gewählt wird.
 |---|---|
 | **Name** | z. B. `Sport`. Reseller sehen ihn, wenn sie es einer Line hinzufügen. |
 | **Preis pro Monat (Credits)** | Was ein Reseller für 30 Tage zahlt. 0 = kostenlos. Pro Reseller-Konto kannst du einen eigenen Preis festlegen (**Berechtigungen & Preise**, wie bei Paketen). |
-| **Preis pro Monat im Shop (EUR)** | Was ein Kunde im Kundenbereich für 30 Tage zahlt (die Beschriftung nennt Ihre Hauptwährung). Leer: Kunden können es nicht selbst kaufen oder verlängern. **Mindestpreis für Reseller** und **Weitere Währungen** wirken wie bei einem Paket. |
+| **Preis pro Monat im Shop (EUR)** | Was ein Kunde im Kundenbereich für 30 Tage zahlt (die Beschriftung nennt deine Hauptwährung). Leer: Kunden können es nicht selbst kaufen oder verlängern. **Mindestpreis für Reseller** und **Weitere Währungen** wirken wie bei einem Paket. |
 | **Für welche Pakete** | **Alle Pakete** oder nur die Pakete, die du auswählst. Eine Line mit einem anderen Paket kann das Zusatzpaket nicht bekommen. Testpakete stehen nicht in der Liste: Testlines bekommen kein Zusatzpaket. |
 | **Aktiviert** | Aus: Reseller können es nicht mehr hinzufügen oder verlängern. Lines, die es haben, behalten es, bis es endet. |
 | **Bouquets** | Was das Zusatzpaket hinzufügt. Mindestens eines. |
@@ -328,14 +328,14 @@ werden: Der Kunde kauft zuerst die Line.
   des Zeitraums). Ein Zusatzpaket, bei dem der Kunde den Haken entfernt, wird
   nicht verlängert; die Zeile nennt den Tag, an dem es endet. Ein Zusatzpaket
   ohne Shop-Preis kann der Kunde nicht verlängern; die Karte sagt das und nennt
-  den Tag, an dem es endet. Sie oder der Reseller können es im Panel verlängern.
-- **Die Bestellung behält, was vereinbart wurde.** Ein Preis, den Sie später
-  ändern, oder ein Zusatzpaket, das Sie abschalten, ändert eine offene
+  den Tag, an dem es endet. Du oder der Reseller könnt es im Panel verlängern.
+- **Die Bestellung behält, was vereinbart wurde.** Ein Preis, den du später
+  änderst, oder ein Zusatzpaket, das du abschaltest, ändert eine offene
   Bestellung nicht.
 - **In Storefronts.** **Shop › (Storefront) › Angebot**, Karte
   **Zusatzpakete**: der **Panel-Preis** und ein **Eigener Preis pro Monat** für
   dieses Storefront. Im Storefront eines Resellers liegt der Preis nie unter
-  Ihrem **Mindestpreis**; jeder Verkauf kostet den Reseller die Credits des
+  deinem **Mindestpreis**; jeder Verkauf kostet den Reseller die Credits des
   Zusatzpakets für die verkaufte Zeit, und ein Reseller verkauft nur die
   Zusatzpakete, die seine Berechtigung **Pakete** erlaubt und die Credits
   kosten. Gutscheine gelten für Pakete und senken ein einzeln gekauftes
@@ -344,7 +344,7 @@ werden: Der Kunde kauft zuerst die Line.
 Eine Zahlung kann eintreffen, wenn das Zusatzpaket nicht mehr so geliefert
 werden kann, wie es gekauft wurde. Dann wird die Bestellung als bezahlt
 markiert, für diesen Betrag wird nichts gebucht, und **Bestellungen** zeigt den
-Grund mit dem Betrag, damit Sie es mit dem Kunden klären können:
+Grund mit dem Betrag, damit du es mit dem Kunden klären kannst:
 
 | Fall | Was geschieht |
 |---|---|
@@ -378,9 +378,15 @@ Kapitel [Lines](./lines.md), Abschnitt 6.
 Die eigenen Bouquets der Line bleiben, wie sie sind; die Bouquets des
 Zusatzpakets werden getrennt gespeichert und kommen dazu. Nichts, was die
 Bouquets einer Line setzt (Line bearbeiten, Massenbearbeitung, Paketwechsel,
-Import, Umwandeln in eine MAG-Line), verliert deshalb ein Zusatzpaket, und keines
-bleibt länger, als es bezahlt ist. Änderst du die Bouquets eines Zusatzpakets,
-folgen sofort alle Lines, die es haben.
+Import, Umwandeln in eine MAG-Line), verliert deshalb ein Zusatzpaket. Änderst
+du die Bouquets eines Zusatzpakets, folgen sofort alle Lines, die es haben.
+
+Ein Zusatzpaket endet mit seiner Line. Setzt du das **Ablaufdatum** einer Line
+von Hand (im Formular der Line oder per Massenbearbeitung), bekommen ihre
+Zusatzpakete dasselbe Ende, und niemand wird belastet – genau wie beim Paket.
+Eine Line, die du auf „läuft nie ab“ stellst, behält sie. Ein Ende, das mit
+einem Import kommt, verschiebt sie nicht: Sie enden an dem Tag, bis zu dem sie
+bezahlt wurden.
 
 ---
 

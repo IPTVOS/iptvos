@@ -424,6 +424,8 @@ the form, opens the line's add-ons (what an add-on is: chapter
   **Remove** ends one at once. Its credits come back only if it was paid within
   the **Credit refund window** (**Settings › General**); the window says
   before you confirm whether and how much. After that time nothing is refunded.
+  A reseller account without the permission **Delete lines** can remove an
+  add-on but gets nothing back, as it gets nothing back for a line.
 - **Can be added** lists the add-ons that fit the line's package, each with its
   price a month, the days it is paid for and the credits for those days. Tick
   one or several; below you see when the line ends, the **Cost** and the balance
@@ -438,7 +440,9 @@ several months costs the add-on's monthly price for each month; other terms are
 charged by their days. Under **Renew the add-ons too** you untick an add-on you
 do not want to renew: it then ends on the day the line would have ended. If the
 credits are not enough for the line and its add-ons together, nothing is
-extended. Extending several lines at once renews all their add-ons.
+extended. Extending several lines at once renews all their add-ons. An add-on
+you left out once is listed unticked the next time and is renewed again only
+when you tick it.
 
 **Other changes:**
 
@@ -446,6 +450,9 @@ extended. Extending several lines at once renews all their add-ons.
   its credits come back only within the refund time. The others stay.
 - **Deleting the line** ends its add-ons; what they cost within the refund time
   comes back together with the line's own charges.
+- **Expiry date set by hand** (the team, in the form or with a mass edit): the
+  add-ons get the same end and nobody is charged; the form says so. Without an
+  end they stay as long as the line.
 - **Another owner**: the add-ons stay on the line. Nothing is charged or
   refunded.
 - **Switching the line off** does not stop the add-on's time, as it does not

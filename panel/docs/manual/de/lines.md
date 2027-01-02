@@ -442,7 +442,9 @@ ist: Kapitel [Pakete](./pakete.md), Abschnitt 7).
   endet. **Entfernen** beendet eines sofort. Seine Credits kommen nur zurück,
   wenn es innerhalb der **Erstattungsfrist für Credits** bezahlt wurde
   (**Einstellungen › Allgemein**); das Fenster sagt vor dem Bestätigen, ob und
-  wie viel. Danach wird nichts erstattet.
+  wie viel. Danach wird nichts erstattet. Ein Reseller-Konto ohne die
+  Berechtigung **Lines löschen** kann ein Zusatzpaket entfernen, bekommt aber
+  nichts zurück – wie bei einer Line.
 - **Kann hinzugefügt werden** listet die Zusatzpakete, die zum Paket der Line
   passen, jedes mit seinem Preis pro Monat, den Tagen, für die es bezahlt wird,
   und den Credits für diese Tage. Hake eines oder mehrere an; darunter siehst
@@ -460,7 +462,9 @@ Zusatzpakets; andere Laufzeiten werden nach Tagen berechnet. Unter
 du nicht verlängern willst: Es endet dann an dem Tag, an dem die Line geendet
 hätte. Reichen die Credits nicht für die Line und ihre Zusatzpakete zusammen,
 wird nichts verlängert. Beim Verlängern mehrerer Lines auf einmal werden alle
-ihre Zusatzpakete mitverlängert.
+ihre Zusatzpakete mitverlängert. Ein Zusatzpaket, das du einmal ausgelassen
+hast, steht beim nächsten Mal ohne Haken da und wird erst wieder verlängert,
+wenn du es anhakst.
 
 **Andere Änderungen:**
 
@@ -470,6 +474,9 @@ ihre Zusatzpakete mitverlängert.
 - **Line löschen** beendet ihre Zusatzpakete; was sie innerhalb der
   Erstattungsfrist gekostet haben, kommt zusammen mit den eigenen Buchungen der
   Line zurück.
+- **Ablaufdatum von Hand gesetzt** (das Team, im Formular oder per
+  Massenbearbeitung): Die Zusatzpakete bekommen dasselbe Ende, und niemand wird
+  belastet; das Formular sagt es. Ohne Ende bleiben sie so lange wie die Line.
 - **Anderer Besitzer**: Die Zusatzpakete bleiben auf der Line. Es wird nichts
   berechnet oder erstattet.
 - **Ausschalten der Line** hält die Zeit des Zusatzpakets nicht an, so wie es
