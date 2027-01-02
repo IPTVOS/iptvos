@@ -570,13 +570,15 @@ for everyone. Turn it on and run the **Leak check**.
 Turn on **Allow VPN** on their line (chapter [Lines](./lines.md)).
 
 **Can someone copy my whole library with one line?**
-Two things stand against it. **Settings › Streaming › Delivery speed of movies
-and episodes** sends a film at a multiple of its bitrate instead of as fast as the
-network allows (chapter [Library](./library.md), section 4.2). And a line that
-fetches many titles nearly whole in far less time than they take to watch is
-listed under **Restream suspects** with the reason **Copies the library**
-(chapter [Incidents & restream](./incidents-and-restream.md), section 3.1).
-Nothing is blocked by itself.
+The panel makes it slower and easier to see, it does not prevent it. **Settings ›
+Streaming › Delivery speed of movies and episodes** (off until you turn it on)
+sends the files of your own library at a multiple of their bitrate instead of as
+fast as the network allows; titles passed on from a provider are not slowed
+(chapter [Library](./library.md), section 4.2). And a line that fetches many
+titles nearly whole in far less time than they take to watch is listed under
+**Restream suspects** with the reason **Copies the library**, as a hint; the
+chapter [Incidents & restream](./incidents-and-restream.md), section 3.1, says
+what this finds and what not. Nothing is blocked by itself.
 
 **A playlist that was passed on still works.**
 Check that **Bind playlist links to the viewer's address** is on. It applies to
