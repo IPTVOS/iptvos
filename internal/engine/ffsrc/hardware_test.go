@@ -372,12 +372,18 @@ func TestTranscodeLadder(t *testing.T) {
 	})
 }
 
-// TestEncoderFailureIsNotTheSource: FFmpeg that fails again and again opens
-// no breaker and changes to no backup; the channel plays its main source,
-// passed on as it is.
+// TestEncoderFailureIsNotTheSource: FFmpeg that fails again and again, or
+// takes everything and sends nothing, opens no breaker and changes to no
+// backup; the channel plays its main source, passed on as it is.
 func TestEncoderFailureIsNotTheSource(t *testing.T) {
+	t.Run("fails", func(t *testing.T) { encoderFails(t, "echo 'Cannot allocate memory' >&2; exit 1") })
+	t.Run("hangs", func(t *testing.T) { encoderFails(t, "cat >/dev/null; sleep 60") })
+}
+
+func encoderFails(t *testing.T, ffmpeg string) {
 	r := testRunner(t)
-	r.FFmpeg = fakeFFmpeg(t, "echo 'Cannot allocate memory' >&2; exit 1")
+	r.encoderStart = time.Second
+	r.FFmpeg = fakeFFmpeg(t, ffmpeg)
 	r.Grace = 200 * time.Millisecond
 	defer r.StopAll()
 	var opened [2]atomic.Int32
@@ -394,9 +400,9 @@ func TestEncoderFailureIsNotTheSource(t *testing.T) {
 		return &source.Error{Kind: source.KindStopped, Err: ctx.Err()}
 	}}
 	c := channel.Start(context.Background(), channel.Config{ID: "b", Sources: []source.Spec{{URL: "http://a/main"}, {URL: "http://a/backup"}}},
-		channel.Timing{Backoff: time.Millisecond}, x, nil)
+		channel.Timing{Backoff: time.Millisecond, PrimaryKeyWait: 3 * time.Second}, x, nil)
 	defer c.Stop()
-	_, release, err := c.Attach(context.Background(), 5*time.Second)
+	_, release, err := c.Attach(context.Background(), 10*time.Second)
 	if err != nil {
 		t.Fatalf("a black channel: %v, %+v", err, c.Status())
 	}

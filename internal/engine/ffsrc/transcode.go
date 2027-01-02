@@ -35,6 +35,10 @@ const (
 	transcodeMem = 4096 << 20
 	// encoderStall: FFmpeg gets packets and sends nothing for so long.
 	encoderStall = 20 * time.Second
+	// DefaultEncoderStart is the same for its first packets: shorter than the
+	// channel waits for a picture (channel.Timing.PrimaryKeyWait, 15 s), or an
+	// encoder that hangs would be taken for a source without one.
+	DefaultEncoderStart = 10 * time.Second
 	// transcodeQueue is how many batches may wait for FFmpeg; then the source
 	// is read more slowly.
 	transcodeQueue = 512
@@ -296,7 +300,8 @@ func (r *Runner) Transcode(ctx context.Context, job Job, sink func([]byte), run 
 				}
 			}
 		}()
-		o := pump(ctx, enc, func() time.Duration { return encoderStall }, encoderStall, nil, nil, sink)
+		stall := r.encoderStart
+		o := pump(ctx, enc, func() time.Duration { return stall }, r.encoderStart, nil, func() { stall = encoderStall }, sink)
 		enc.stop() // also frees a writer that waits for it
 		close(quit)
 		wg.Wait()
