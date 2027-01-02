@@ -10,6 +10,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/lastuse"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/subtitles"
 )
 
 // External services at a glance (Settings › Integrations): whether each is
@@ -95,6 +96,9 @@ func (h *Handler) integrations(w http.ResponseWriter, r *http.Request) {
 	}
 
 	out = append(out, h.usedService(ctx, lastuse.TMDB, h.vod != nil && h.vod.TMDBConfigured(ctx)))
+	if h.subs != nil {
+		out = append(out, h.usedService(ctx, subtitles.Use, h.subs.Configured(ctx)))
+	}
 	out = append(out, h.usedService(ctx, lastuse.Cloudflare, h.dns != nil && h.dns.DNSConnected(ctx)))
 	pcUsed := h.set.Get().VPNDetection == "proxycheck" // it also works without a key
 	pc := h.usedService(ctx, lastuse.Proxycheck, h.ng != nil && (pcUsed || h.ng.KeySet(ctx)))

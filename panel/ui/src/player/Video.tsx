@@ -8,6 +8,7 @@ import { trackBitrate } from '../lib/hlsRate';
 import { cn } from '../components/ui';
 import type { PlayTracks } from './api';
 import { Retries } from './retries';
+import { useExtTracks } from './extSubs';
 import { SPEEDS, stepSpeed } from './titles';
 import { choiceLabel, langCode, languageChoices, shortLang, type LangChoice, type Version } from './versions';
 
@@ -148,6 +149,8 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
       return () => document.removeEventListener('fullscreenchange', on);
     }, []);
 
+    // subtitles added to the title, for a film that plays without HLS of ours (also when the panel's API is at another origin)
+    const ext = useExtTracks(tracks?.ext, !!src && !src.live && !isHLS(src.url) && !tracks?.hls);
     const tracksReady = !src || src.live || tracks !== undefined;
     useEffect(() => {
       const v = video.current;
@@ -368,7 +371,12 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
             setState('error');
             setError(t('ui.err_format'));
           }}
-          onDoubleClick={() => toggleFullscreen(box.current, video.current)} />
+          onDoubleClick={() => toggleFullscreen(box.current, video.current)}>
+          {/* subtitles added to the title: a film without HLS of ours gets them beside the file (the browser's own menu) */}
+          {ext.map((x) => (
+            <track key={x.id} kind="subtitles" src={x.src} srcLang={x.lang} label={languageName(x.lang) + (x.forced ? ` (${t('ui.sub_forced')})` : '')} />
+          ))}
+        </video>
 
         {!src && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center text-white/60">

@@ -165,12 +165,13 @@ configured**) and a **Configure** button that takes you to where you set it up:
 | **E-mail sending** | **E-mail** (section 8) |
 | **Ticket mailbox** | **E-mail**, chapter [Tickets & problem reports](./tickets-and-reports.md) |
 | **TMDB** | right on the card (below) |
+| **OpenSubtitles** | right on the card (below) |
 | **Cloudflare** | **Domains** (section 5.2) |
 | **proxycheck.io** | **Security › Protection**, chapter [Security](./security.md) |
 | **11Pay payments (Beta)** | **Shop**, chapter [Shop, payments & newsletter](./shop-and-payments.md) |
 | **Notification channels** | **Notifications** (section 9) |
 
-For e-mail, TMDB, Cloudflare and proxycheck.io the card also says when the
+For e-mail, TMDB, OpenSubtitles, Cloudflare and proxycheck.io the card also says when the
 service worked last or, when the last use failed, the error and since when. For
 Cloudflare it names what the token lacks, for example the permission Zone › DNS ›
 Edit; for e-mail whether the server cannot be reached, does not encrypt, refuses
@@ -199,6 +200,85 @@ for instead (it may be a number, like `1917`), or **TMDB id** and enter the
 number of the right title. Choose **Movie** or **Series** and click **Add
 rule**. A name with no title in it is refused. A rule is used when a new title
 is matched; titles that are matched already stay as they are.
+
+**OpenSubtitles** supplies subtitles for movies and episodes (chapter
+[Library](./library.md), section 5.2). The panel uses your own account at
+opensubtitles.com; without one the card stays **Not configured** and nothing is
+asked of the service.
+
+How you get the key and the account:
+
+1. Create an account at opensubtitles.com and confirm its e-mail address.
+2. Signed in there, open **API consumers** in your profile menu and create a
+   consumer. It shows an API key.
+3. In the panel click **Configure** on the card and enter the **API key**, the
+   **User name** and the **Password** of that account. **Save** signs in once to
+   check them.
+
+Key and password are stored encrypted and never shown again; to replace one,
+fill only that field. **Test** reads what the account may download, with the
+sign-in the panel has; it signs in anew only when the service no longer takes
+that one. **Remove** in the window forgets key and account; subtitles that are
+already there stay.
+
+The card shows the **Account**, under **Downloads** how many of the account's
+downloads in 24 hours are left and when it is full again, the **Languages
+wanted** and what the panel fetches **By itself**. How many downloads an account
+has is decided by OpenSubtitles (a free account has few, a VIP account many);
+the panel reads the number from the account and never goes past it. Searching
+costs no download. Every subtitle is downloaded once and stored on your server;
+viewers never cause a download.
+
+The account's downloads are never used up by a fault:
+
+- **Each file is asked for once.** OpenSubtitles counts a download when it
+  hands out the download link, not when the file arrives. If the file then does
+  not come, the panel keeps the link (it is good for three hours) and reads that
+  same link again, after 10 minutes and then with growing gaps, which costs
+  nothing. By itself it never asks for the same file a second time; only
+  **Take** on the title's page does.
+- **Three failures in a row stop it.** Whatever the fault is (files that do not
+  arrive, files that are no subtitles, errors of the service), after three in a
+  row the panel fetches nothing by itself for six hours and the card says so:
+  "Fetching by itself is stopped until … after several failures in a row: …".
+  **Test** lets it try again at once; if the fault is still there, the next
+  failure stops it again.
+- **Sign-ins are counted.** If OpenSubtitles accepts the sign-in but refuses its
+  token, the panel asks nothing of it for an hour. By hand and by itself
+  together it signs in at most ten times an hour (the service allows 30).
+- **The service's numbers count.** What is left and when the account is full
+  again are taken from OpenSubtitles' own answers, also when your server's clock
+  is wrong. While the panel does not know what is left, it asks (that is free)
+  before it takes anything. Only downloads the service counted go against
+  **Downloads per day by itself**.
+- **Two panel processes** on one database do the work once.
+
+Subtitles are stored compressed in the panel's database and are part of its
+backup. A subtitle of a whole film (about 100 KB of text) takes about 40 KB
+there, so 1,000 subtitles add about 40 MB to the database and to a backup,
+50,000 about 2 GB.
+
+In the window:
+
+| Field | Default | What it does |
+|---|---|---|
+| **Languages wanted** | none | At most 8, in order: the first is fetched first. **Add a language …** adds one, the arrows change the order. |
+| **Fetch missing subtitles by itself** | off | "New movies and episodes on your stream servers get the subtitles they lack in the wanted languages. Titles that are already there are left alone; viewers never cause a download." |
+| **Libraries** | none | "Only new titles of these libraries." |
+| **Downloads per day by itself** | 0 | "0 = half of what the account may download in 24 hours." |
+| **Kept for use by hand** | 0 | "The panel stops fetching by itself when only this many downloads are left. 0 = a tenth of the account's downloads, at least 5." |
+| **Machine translations too** | off | "Off: subtitles marked as machine-translated are never fetched by itself." |
+
+By itself the panel searches by the title's TMDB or IMDb number and takes the
+best file it finds for a language: uploads of trusted uploaders first, then the
+most downloaded. It takes a language's whole text only: a **Forced** subtitle
+(only the foreign-language parts), in the file or added, does not count as the
+language being there, and a forced file is not fetched for it. A title without
+such a number is not searched.
+When the account has no downloads left, it waits until the limit is back. A
+title nothing was found for is asked about again after one day, then after 3,
+7, 14 and every 30 days. Titles of adult libraries are never sent to the
+service.
 
 ---
 

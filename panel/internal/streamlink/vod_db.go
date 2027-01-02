@@ -76,6 +76,9 @@ type VODFile struct {
 	FaultAt     *time.Time `json:"fault_at,omitempty"`
 	// Replaces: the file whose title this one takes over once it is ready.
 	Replaces *int64 `json:"replaces"`
+	// SubsHave: the set of added subtitles its home server has taken, as it
+	// reported ("": none), vodsubs.go.
+	SubsHave string `json:"-"`
 	// WatchFolder: the panel's Watch Folder that found it (watch.go).
 	WatchFolder *int64 `json:"watch_folder,omitempty"`
 }
@@ -96,7 +99,7 @@ func (f VODFile) ref() string { return strconv.FormatInt(f.ID, 10) }
 
 const vodCols = `id, kind, library_id, source, source_ref, name, home_lb, mirrors, file_id, state, stage, error, size, etag,
 	duration, needs_variant, hls, item_id, episode_id, created_at, ready_at, titled, move_to, left_copies,
-	move_stopped, move_auto, media, fault, fault_detail, fault_at, replaces, watch_folder`
+	move_stopped, move_auto, media, fault, fault_detail, fault_at, replaces, subs_rev, watch_folder`
 
 func scanVOD(row pgx.Row) (VODFile, error) {
 	var f VODFile
@@ -105,7 +108,7 @@ func scanVOD(row pgx.Row) (VODFile, error) {
 	err := row.Scan(&f.ID, &f.Kind, &f.LibraryID, &f.Source, &f.SourceRef, &f.Name, &home, &mirrors, &f.FileID, &f.State, &f.Stage,
 		&f.Error, &f.Size, &f.ETag, &f.Duration, &f.NeedsVariant, &f.HLS, &f.ItemID, &f.EpisodeID, &f.CreatedAt, &f.ReadyAt, &f.Titled,
 		&moveTo, &f.Left, &f.MoveStopped, &f.MoveAuto, &f.Media,
-		&f.Fault, &f.FaultDetail, &f.FaultAt, &f.Replaces, &f.WatchFolder)
+		&f.Fault, &f.FaultDetail, &f.FaultAt, &f.Replaces, &f.SubsHave, &f.WatchFolder)
 	if home != nil {
 		h := uint32(*home)
 		f.Home = &h
@@ -169,10 +172,11 @@ func (d db) saveVOD(ctx context.Context, f VODFile) error {
 	_, err := d.pool.Exec(ctx, `UPDATE engine_vod_files SET home_lb = $2, mirrors = $3, file_id = $4, state = $5, stage = $6, error = $7,
 		size = $8, etag = $9, duration = $10, needs_variant = $11, hls = $12,
 		item_id = (SELECT id FROM vod_items WHERE id = $13), episode_id = (SELECT id FROM vod_episodes WHERE id = $14), ready_at = $15, titled = $16,
-		move_to = $17, left_copies = $18, move_stopped = $19, move_auto = $20, name = $21, media = $22, fault = $23, fault_detail = $24, fault_at = $25, updated_at = now()
+		move_to = $17, left_copies = $18, move_stopped = $19, move_auto = $20, name = $21, media = $22, fault = $23, fault_detail = $24, fault_at = $25,
+		subs_rev = $26, updated_at = now()
 		WHERE id = $1 AND (state NOT IN ('deleting', 'deleted') OR $5 IN ('deleting', 'deleted'))`, f.ID, i32p(f.Home), mirrors, f.FileID, f.State, f.Stage,
 		f.Error, f.Size, f.ETag, f.Duration, f.NeedsVariant, f.HLS, f.ItemID, f.EpisodeID, f.ReadyAt, f.Titled, i32p(f.MoveTo), nonNilStrings(f.Left),
-		f.MoveStopped, f.MoveAuto, f.Name, f.Media, f.Fault, f.FaultDetail, f.FaultAt)
+		f.MoveStopped, f.MoveAuto, f.Name, f.Media, f.Fault, f.FaultDetail, f.FaultAt, f.SubsHave)
 	if err != nil || f.State != vodReady {
 		return err
 	}

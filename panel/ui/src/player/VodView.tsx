@@ -344,7 +344,7 @@ function Detail({ xc, kind, perWork, card, titles, isFav, onOpen, onBack, onFav,
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       {src && (
         <div className="bg-black">
-          <Video ref={player} src={src} tracks={tracks.isError ? null : tracks.data} versions={playing} onVersion={switchTo} onFailed={onFailed}
+          <Video ref={player} src={src} tracks={tracks.isError ? null : tracks.data && { ...tracks.data, ext: tracks.data.ext?.map((x) => ({ ...x, url: xc.subtitleURL(trackId!, x.id) })) }} versions={playing} onVersion={switchTo} onFailed={onFailed}
             onTime={(p, d) => saveResume(src.key, p, d, src.twins)} onEnded={onEnded} onPlaying={onPlaying} onNext={next && playNext}
             overlay={<>
               {ended && next && <NextCard title={`${next.episode_num}. ${next.title}`} image={next.info?.movie_image} onPlay={playNext} onCancel={() => setEnded(false)} />}

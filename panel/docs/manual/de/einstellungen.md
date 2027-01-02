@@ -169,12 +169,13 @@ führt, wo du ihn einrichtest:
 | **E-Mail-Versand** | **E-Mail** (Abschnitt 8) |
 | **Ticket-Postfach** | **E-Mail**, Kapitel [Tickets & Problemmeldungen](./tickets-und-meldungen.md) |
 | **TMDB** | direkt auf der Karte (unten) |
+| **OpenSubtitles** | direkt auf der Karte (unten) |
 | **Cloudflare** | **Domains** (Abschnitt 5.2) |
 | **proxycheck.io** | **Sicherheit › Schutz**, Kapitel [Sicherheit](./sicherheit.md) |
 | **11Pay-Zahlungen (Beta)** | **Shop**, Kapitel [Shop, Zahlungen & Newsletter](./shop-und-zahlungen.md) |
 | **Benachrichtigungskanäle** | **Benachrichtigungen** (Abschnitt 9) |
 
-Bei E-Mail, TMDB, Cloudflare und proxycheck.io steht auf der Karte auch, wann der
+Bei E-Mail, TMDB, OpenSubtitles, Cloudflare und proxycheck.io steht auf der Karte auch, wann der
 Dienst zuletzt funktioniert hat oder, wenn der letzte Aufruf fehlschlug, der Fehler
 und seit wann. Bei Cloudflare nennt sie, was dem Token fehlt, zum Beispiel die
 Berechtigung Zone › DNS › Edit; bei E-Mail, ob der Server nicht erreichbar ist,
@@ -207,6 +208,86 @@ und trag die Nummer des richtigen Titels ein. Wähle **Film** oder **Serien** un
 klick **Regel hinzufügen**. Ein Name, in dem kein Titel steht, wird abgelehnt.
 Eine Regel wirkt, wenn ein neuer Titel zugeordnet wird; bereits zugeordnete
 Titel bleiben, wie sie sind.
+
+**OpenSubtitles** liefert Untertitel für Filme und Episoden (Kapitel
+[Bibliothek](./bibliothek.md), Abschnitt 5.2). Das Panel benutzt dein eigenes
+Konto bei opensubtitles.com; ohne eines bleibt die Karte **Nicht konfiguriert**
+und der Dienst wird nie angefragt.
+
+So bekommst du Schlüssel und Konto:
+
+1. Leg bei opensubtitles.com ein Konto an und bestätige seine E-Mail-Adresse.
+2. Öffne dort angemeldet im Profilmenü **API consumers** und leg einen Consumer
+   an. Er zeigt einen API-Schlüssel.
+3. Klick im Panel auf der Karte **Einrichten** und trag den **API-Schlüssel**,
+   den **Benutzername** und das **Passwort** dieses Kontos ein. **Speichern**
+   meldet sich einmal an, um sie zu prüfen.
+
+Schlüssel und Passwort werden verschlüsselt gespeichert und nie wieder
+angezeigt; um eines zu ersetzen, füll nur dieses Feld aus. **Testen** liest,
+was das Konto laden darf, mit der Anmeldung, die das Panel hat; neu meldet es
+sich nur an, wenn der Dienst diese nicht mehr annimmt. **Entfernen** im Fenster
+vergisst Schlüssel und Konto; vorhandene Untertitel bleiben.
+
+Die Karte zeigt das **Konto**, unter **Downloads**, wie viele der Downloads des
+Kontos in 24 Stunden übrig sind und wann es wieder voll ist, die **Gewünschte
+Sprachen** und was das Panel **Von selbst** holt. Wie viele Downloads ein Konto
+hat, legt OpenSubtitles fest (ein kostenloses Konto hat wenige, ein VIP-Konto
+viele); das Panel liest die Zahl aus dem Konto und geht nie darüber. Suchen
+kostet keinen Download. Jeder Untertitel wird einmal geladen und auf deinem
+Server gespeichert; Zuschauer lösen nie einen Download aus.
+
+Ein Fehler verbraucht die Downloads des Kontos nie:
+
+- **Jede Datei wird einmal angefragt.** OpenSubtitles zählt einen Download,
+  wenn es den Download-Link herausgibt, nicht wenn die Datei ankommt. Kommt die
+  Datei dann nicht, behält das Panel den Link (er gilt drei Stunden) und liest
+  denselben Link erneut, nach 10 Minuten und dann in wachsenden Abständen; das
+  kostet nichts. Von selbst fragt es dieselbe Datei nie ein zweites Mal an; das
+  tut nur **Nehmen** auf der Seite des Titels.
+- **Drei Fehler in Folge halten es an.** Was immer der Fehler ist (Dateien, die
+  nicht ankommen, Dateien, die keine Untertitel sind, Fehler des Dienstes): Nach
+  drei in Folge holt das Panel sechs Stunden lang nichts von selbst, und die
+  Karte sagt es: „Das Holen von selbst ist nach mehreren Fehlern in Folge bis …
+  angehalten: …“. Mit **Testen** versucht es das Panel sofort wieder; ist der
+  Fehler noch da, hält der nächste es erneut an.
+- **Anmeldungen werden gezählt.** Nimmt OpenSubtitles die Anmeldung an, lehnt
+  aber ihr Token ab, fragt das Panel den Dienst eine Stunde lang nicht. Von Hand
+  und von selbst zusammen meldet es sich höchstens zehnmal pro Stunde an (der
+  Dienst erlaubt 30).
+- **Es gelten die Zahlen des Dienstes.** Was übrig ist und wann das Konto wieder
+  voll ist, kommt aus den Antworten von OpenSubtitles, auch wenn die Uhr deines
+  Servers falsch geht. Solange das Panel nicht weiß, was übrig ist, fragt es
+  (das ist kostenlos), bevor es etwas nimmt. Nur Downloads, die der Dienst
+  gezählt hat, zählen für **Downloads pro Tag von selbst**.
+- **Zwei Panel-Prozesse** an einer Datenbank erledigen die Arbeit einmal.
+
+Untertitel liegen komprimiert in der Datenbank des Panels und gehören zu ihrem
+Backup. Ein Untertitel eines ganzen Films (etwa 100 KB Text) belegt dort etwa
+40 KB; 1.000 Untertitel vergrößern Datenbank und Backup also um etwa 40 MB,
+50.000 um etwa 2 GB.
+
+Im Fenster:
+
+| Feld | Vorgabe | Wirkung |
+|---|---|---|
+| **Gewünschte Sprachen** | keine | Höchstens 8, in Reihenfolge: Die erste wird zuerst geholt. **Sprache hinzufügen …** fügt eine hinzu, die Pfeile ändern die Reihenfolge. |
+| **Fehlende Untertitel von selbst holen** | aus | „Neue Filme und Episoden auf deinen Stream-Servern bekommen die Untertitel, die ihnen in den gewünschten Sprachen fehlen. Vorhandene Titel bleiben, wie sie sind; Zuschauer lösen nie einen Download aus.“ |
+| **Bibliotheken** | keine | „Nur neue Titel dieser Bibliotheken.“ |
+| **Downloads pro Tag von selbst** | 0 | „0 = die Hälfte dessen, was das Konto in 24 Stunden laden darf.“ |
+| **Für Handarbeit aufgehoben** | 0 | „Das Panel holt von selbst nichts mehr, wenn nur noch so viele Downloads übrig sind. 0 = ein Zehntel der Downloads des Kontos, mindestens 5.“ |
+| **Auch maschinelle Übersetzungen** | aus | „Aus: Als maschinell übersetzt markierte Untertitel werden nie von selbst geholt.“ |
+
+Von selbst sucht das Panel nach der TMDB- oder IMDb-Nummer des Titels und nimmt
+die beste Datei, die es für eine Sprache findet: zuerst Uploads
+vertrauenswürdiger Uploader, dann die am häufigsten geladene. Es nimmt nur den
+ganzen Text einer Sprache: Ein Untertitel mit **Erzwungen** (nur die
+fremdsprachigen Stellen), in der Datei oder hinzugefügt, gilt nicht als
+vorhandene Sprache, und eine solche Datei wird dafür nicht geholt. Ein Titel
+ohne solche Nummer wird nicht gesucht. Hat das Konto keine Downloads mehr,
+wartet es, bis das Limit wieder da ist. Nach einem Titel, zu dem nichts
+gefunden wurde, fragt es nach einem Tag wieder, dann nach 3, 7, 14 und alle 30
+Tage. Titel aus Erwachsenen-Bibliotheken werden nie an den Dienst geschickt.
 
 ---
 

@@ -23,9 +23,10 @@ const maxAuditBody = 64 << 10
 // Not changes: previews, checks of input, lookups.
 var auditSkip = map[string]bool{
 	"streams.preview": true, "lists.preview": true, "providers.check": true, "import.preview": true, "lines.quote": true, "playout.check": true, "streams.bulk_preview": true,
-	"titles.bulk_preview": true,
-	"lines.bulk_preview":  true,
-	"auth.touch":          true, // activity ping of the panel
+	"titles.bulk_preview":     true,
+	"lines.bulk_preview":      true,
+	"titles.subtitles_search": true, // asks the subtitle service, changes nothing
+	"auth.touch":              true, // activity ping of the panel
 	// the Cloudflare check changes nothing; a change it offers is recorded by
 	// its handler, with the zone and the old and new value
 	"origin.cloudflare": true, "origin.cloudflare_fix": true,
