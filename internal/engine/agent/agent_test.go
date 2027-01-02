@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/admission"
 	"github.com/IPTVOS/iptvos/internal/engine/channel"
 	"github.com/IPTVOS/iptvos/internal/engine/norm"
 	"github.com/IPTVOS/iptvos/internal/engine/source"
@@ -92,7 +93,7 @@ func TestLoadConfig(t *testing.T) {
 	good := filepath.Join(dir, "good.json")
 	os.WriteFile(good, []byte(`{"channels":[{"id":"a","sources":[{"url":"http://127.0.0.1:1/a.ts"}]}]}`), 0o600)
 	c, err := LoadConfig(good)
-	if err != nil || c.Listen != "127.0.0.1:8090" || c.BufferBudgetMB != 1024 {
+	if err != nil || c.Listen != "127.0.0.1:8090" || c.BufferBudgetMB != int(admission.DefaultBudget()>>20) {
 		t.Fatalf("%+v %v", c, err)
 	}
 	for name, body := range map[string]string{
