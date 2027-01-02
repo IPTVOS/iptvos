@@ -87,6 +87,7 @@ func TestOutClip(t *testing.T) {
 		t.Fatal(err)
 	}
 	want("started again", "302 ")
+	p.h.SetStreamEngine(outTestEngine{out: true})
 
 	r, _ := http.NewRequest("GET", "http://panel.example/portal.php", nil)
 	r.RemoteAddr = "192.0.2.1:1"
