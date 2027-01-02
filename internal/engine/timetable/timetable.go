@@ -239,11 +239,6 @@ func Fixed(at time.Time, zone *time.Location, titles []Title) (time.Time, bool) 
 	return t.coming[0].at, true
 }
 
-// HasFixed tells whether title i has a fixed time the table follows.
-func (t *Table) HasFixed(i int) bool {
-	return slices.ContainsFunc(t.fixed, func(f *turns) bool { return slices.Contains(f.titles, i) })
-}
-
 // Turns are the titles that share fixed times, group by group, where more
 // than one does.
 func (t *Table) Turns() (groups [][]int) {
