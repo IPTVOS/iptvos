@@ -9,8 +9,14 @@
 //     (without a session of MinPlay in between) that span at least
 //     BreakerAfter open the breaker: a short outage never does
 //   - when every breaker is open and viewers are attached, the soonest source
-//     is tried every ViewerRetry instead of waiting out the breaker; a held
-//     channel (recorded, kept running) tries all of them every RecorderRetry
+//     is tried every ViewerRetry instead of waiting out the breaker
+//   - a held channel (recorded, kept running) tries for ever, and while
+//     nobody watches it asks a provider that refuses ever more rarely: round
+//     after round of its sources up to RecorderRetry apart, after
+//     BreakerAfter one try of each resting source every RecorderRetry, and
+//     when that has not helped for longRefusal of them up to twice as far
+//     apart. A source that keeps ending before it has played for
+//     RecorderRetry counts as one that refuses (held.go)
 //   - breaker: BreakerFirst the first time, BreakerNext after that
 //   - while a lower source plays, the primary source is tried every
 //     PrimaryRetry in the background; the switch back happens at its first
@@ -30,7 +36,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math/rand/v2"
 	"reflect"
 	"slices"
 	"sync"
@@ -189,6 +194,7 @@ type sourceState struct {
 	fails        int
 	streakStart  time.Time // first failure of the current streak
 	retried      bool
+	trial        bool // it rested, and the next failure ends its try (closeBreakers)
 	breakerUntil time.Time
 	breakerOpens int
 	stalledAt    time.Time // its last stall after it had played
@@ -483,6 +489,9 @@ func (c *Channel) Done() <-chan struct{} { return c.done }
 // BufferBytes is the memory of the channel's buffer.
 func (c *Channel) BufferBytes() int { return c.buf.Bytes() }
 
+// Started is when the channel started.
+func (c *Channel) Started() time.Time { return c.started }
+
 // HeldBytes is the part of it kept only for viewers that are behind.
 func (c *Channel) HeldBytes() int { return c.buf.Held() }
 
@@ -627,7 +636,7 @@ func (c *Channel) pick() (ok bool, soonest time.Time) {
 	return false, soonest
 }
 
-// halfOpen gives the source whose breaker closes first one more try.
+// halfOpen gives the source whose breaker closes first a new chance.
 func (c *Channel) halfOpen() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -637,27 +646,8 @@ func (c *Channel) halfOpen() {
 			first = j
 		}
 	}
-	c.src[first].breakerUntil = time.Time{}
+	c.src[first].breakerUntil, c.src[first].trial = time.Time{}, false
 	c.cur = first
-}
-
-// closeBreakers gives every source that rests one more try, the first of
-// them first.
-func (c *Channel) closeBreakers() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	now, first := time.Now(), -1
-	for j := range c.src {
-		if now.Before(c.src[j].breakerUntil) {
-			c.src[j].breakerUntil = time.Time{}
-			if first < 0 {
-				first = j
-			}
-		}
-	}
-	if first >= 0 {
-		c.cur = first
-	}
 }
 
 // primaryDue: a lower source plays and the primary's breaker is closed.
@@ -684,7 +674,7 @@ func (c *Channel) openBreaker(i int) {
 	}
 	st.breakerUntil = time.Now().Add(d)
 	st.breakerOpens++
-	st.fails, st.retried = 0, false
+	st.fails, st.retried, st.trial = 0, false, false
 	c.log.Warn("source breaker open", "source", i, "for", d)
 }
 
@@ -701,9 +691,11 @@ func (c *Channel) run(ctx context.Context) {
 	if len(c.cfg.Sources) == 0 {
 		return
 	}
-	quick := 0                          // failed sessions in a row without data
-	round := time.Now()                 // when every source was last free to be tried, or one played
-	rest := c.spread(c.t.RecorderRetry) // and how long a held channel waits from then on
+	quick := 0             // failed sessions in a row without data
+	pauses := 0            // how often a held channel slowed down since then
+	played := time.Now()   // when a source last played for a while
+	round := played        // when every source was last free to be tried, or one played
+	rest := c.rest(played) // and how long a held channel waits from then on
 	backoff := []time.Duration{c.t.Backoff, 2 * c.t.Backoff, 5 * c.t.Backoff, 10 * c.t.Backoff}
 	for ctx.Err() == nil {
 		// a channel that is held (it is recorded or kept running) has to come
@@ -712,7 +704,7 @@ func (c *Channel) run(ctx context.Context) {
 		// to its breaker
 		if c.holds.Load() > 0 && time.Since(round) >= rest {
 			c.closeBreakers()
-			round, rest = time.Now(), c.spread(c.t.RecorderRetry)
+			round, rest = time.Now(), c.rest(played)
 		}
 		if ok, until := c.pick(); !ok {
 			// every breaker is open. Without viewers the channel waits (and
@@ -733,10 +725,10 @@ func (c *Channel) run(ctx context.Context) {
 				return
 			}
 			if again {
-				quick = 0
+				quick, pauses = 0, 0
 				continue
 			}
-			if probe && c.viewers.Load() > 0 && c.holds.Load() == 0 {
+			if probe && c.viewers.Load() > 0 {
 				c.halfOpen()
 			}
 			continue
@@ -747,7 +739,7 @@ func (c *Channel) run(ctx context.Context) {
 		}
 		if res.restart {
 			c.reopen()
-			quick = 0
+			quick, pauses = 0, 0
 			continue
 		}
 		kind := source.KindOf(res.err)
@@ -766,14 +758,23 @@ func (c *Channel) run(ctx context.Context) {
 			st.stalledAt = time.Now()
 		}
 		c.lastFail, c.lastFailAt, c.lastFailIx = st.lastErr, time.Now(), idx
-		if res.played >= c.t.MinPlay && !res.fpsDrop {
-			st.fails, st.retried, st.breakerOpens = 0, false, 0
-			quick, round = 0, time.Now()
+		// a provider that ends the older one of two connections lets each
+		// play for a moment: channels nobody watches must not take it from
+		// each other again and again
+		alone, enough, short := c.onlyHeld(), c.t.MinPlay, time.Second
+		if alone {
+			enough = max(enough, c.t.RecorderRetry)
+			short = enough
+		}
+		if res.played >= enough && !res.fpsDrop {
+			st.fails, st.retried, st.breakerOpens, st.trial = 0, false, 0, false
+			quick, pauses, played = 0, 0, time.Now()
+			round, rest = played, c.rest(played)
 		}
 		if res.played == 0 && !errors.Is(res.err, ErrBusy) {
 			c.mem.failed(c.cfg.ID, c.cfg.Sources[idx], st.lastErr, time.Now())
 		}
-		next := idx
+		next, tried := idx, st.trial
 		if idx == 0 { // read just now
 			c.primaryAt = time.Now().Add(c.t.PrimaryRetry)
 		}
@@ -783,7 +784,7 @@ func (c *Channel) run(ctx context.Context) {
 			st.empties = 0
 		}
 		switch {
-		case kind == source.KindDead:
+		case kind == source.KindDead, alone && st.trial: // one try after its rest, not a new streak
 			c.openBreaker(idx)
 			next = idx + 1
 		default:
@@ -807,7 +808,7 @@ func (c *Channel) run(ctx context.Context) {
 				// follows the rule of every failure
 				st.empties, st.retried = 0, false
 				next = idx + 1
-			case !st.retried && !(n > 1 && res.played == 0 && res.took >= slowFailure):
+			case !st.retried && !(alone && quick >= n) && !(n > 1 && res.played == 0 && res.took >= slowFailure):
 				st.retried = true // the same source once more, at once
 			default:
 				st.retried = false
@@ -824,36 +825,37 @@ func (c *Channel) run(ctx context.Context) {
 			c.switches.Add(1)
 		}
 		c.cur = next
+		over := !alone || c.roundOver(idx, next)
+		if alone && !tried && c.allRest() { // the last one goes to its rest now: a whole one
+			round, rest = time.Now(), c.rest(played)
+		}
 		c.mu.Unlock()
 		c.log.Info("source ended", "source", idx, "err", res.err, "played", res.played.Round(time.Millisecond))
-		if res.played < time.Second {
+		if res.played < short {
 			quick++
-			if quick >= n+1 { // a whole round without data: slow down
-				ok, again := c.sleep(ctx, c.spread(backoff[min(quick-n-1, len(backoff)-1)]))
+			if quick >= n+1 && over { // a whole round without data: slow down
+				d := backoff[min(quick-n-1, len(backoff)-1)]
+				if alone {
+					d = c.heldPause(pauses)
+				}
+				pauses++
+				ok, again := c.sleep(ctx, c.spread(d))
 				if !ok {
 					return
 				}
 				if again {
-					quick = 0
+					quick, pauses = 0, 0
 				}
 			}
 		}
 	}
 }
 
-// spread is d, for a held channel up to a fifth longer: hundreds of them that
-// one provider refuses must not all come back at the same moment.
-func (c *Channel) spread(d time.Duration) time.Duration {
-	if c.holds.Load() == 0 {
-		return d
-	}
-	return d + rand.N(d/5+1)
-}
-
 // sleep waits d, ending early (false) when the channel stops or goes idle;
-// again: Restart (the primary first, the breakers closed again) or a new
-// source list ended the wait.
+// again: Restart (the primary first, the breakers closed again), a new
+// source list or the first viewer of a held channel ended the wait.
 func (c *Channel) sleep(ctx context.Context, d time.Duration) (ok, again bool) {
+	alone := c.onlyHeld()
 	t := time.NewTimer(d)
 	defer t.Stop()
 	tick := time.NewTicker(time.Second)
@@ -877,6 +879,12 @@ func (c *Channel) sleep(ctx context.Context, d time.Duration) (ok, again bool) {
 		case <-tick.C:
 			if c.idle() {
 				return false, false
+			}
+			if alone && c.viewers.Load() > 0 { // it waited longer than a viewer should
+				if ok, _ := c.pick(); !ok {
+					c.halfOpen()
+				}
+				return true, true
 			}
 		}
 	}
@@ -910,7 +918,7 @@ func (c *Channel) PrimaryNow() {
 func (c *Channel) primaryBack() {
 	c.mu.Lock()
 	st := &c.src[0]
-	st.breakerUntil, st.fails, st.retried = time.Time{}, 0, false
+	st.breakerUntil, st.fails, st.retried, st.trial = time.Time{}, 0, false, false
 	c.cur = 0
 	c.mu.Unlock()
 }
@@ -922,7 +930,7 @@ func (c *Channel) reopen() {
 	c.cur = 0
 	for i := range c.src {
 		st := &c.src[i]
-		st.breakerUntil, st.fails, st.retried, st.poorAt = time.Time{}, 0, false, time.Time{}
+		st.breakerUntil, st.fails, st.retried, st.trial, st.poorAt = time.Time{}, 0, false, false, time.Time{}
 	}
 	c.mu.Unlock()
 	c.mem.Forget(c.cfg.ID)

@@ -45,17 +45,19 @@ import (
 // rig is the panel in process (database, cache, the Xtream routes, the
 // engine with its admin API) and its stream servers.
 type rig struct {
-	t      *testing.T
-	ctx    context.Context
-	e      *Engine
-	st     *store.Store
-	box    *secure.Box
-	b      *i18n.Bundle
-	xc     http.Handler // the panel's player routes
-	api    http.Handler // the admin API, without sign-in
-	down   *atomic.Bool // the control port refuses streams: the panel is away
-	lbs    map[uint32]*testLB
-	byHost map[string]*testLB // play URL host → server
+	// the next server's max_channels (0: no limit)
+	maxChannels int
+	t           *testing.T
+	ctx         context.Context
+	e           *Engine
+	st          *store.Store
+	box         *secure.Box
+	b           *i18n.Bundle
+	xc          http.Handler // the panel's player routes
+	api         http.Handler // the admin API, without sign-in
+	down        *atomic.Bool // the control port refuses streams: the panel is away
+	lbs         map[uint32]*testLB
+	byHost      map[string]*testLB // play URL host → server
 	// setup runs on each agent after EnableLB, before its link starts
 	// (recording: record_e2e_test.go)
 	setup func(l *testLB, a *agent.Agent)
@@ -80,6 +82,7 @@ type testLB struct {
 	vod    *vod.Config // a server with VOD: its part again on a restart
 	// version: its agent's version; updDir: its updater's directory ("": none)
 	version, updDir string
+	maxChannels     int
 	relaySrv        *http.Server // its relay listener's server (cutRelay)
 }
 
@@ -250,7 +253,7 @@ func (r *rig) addServerAs(name, role string) *testLB {
 	if id.LB != out.Server.ID {
 		t.Fatalf("enrolled as %d, made %d", id.LB, out.Server.ID)
 	}
-	l := &testLB{r: r, id: id.LB, v4: ln4.Addr().String(), v6: ln6.Addr().String(), relay: lnR.Addr().String(), state: state,
+	l := &testLB{r: r, maxChannels: r.maxChannels, id: id.LB, v4: ln4.Addr().String(), v6: ln6.Addr().String(), relay: lnR.Addr().String(), state: state,
 		version: r.lbVersion}
 	if r.lbUpdater {
 		l.updDir = filepath.Join(state, "update")
@@ -273,7 +276,7 @@ func (l *testLB) start(ln4, ln6, lnR net.Listener) {
 		t.Fatal(err)
 	}
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
-	a := agent.New(agent.Config{BufferBudgetMB: 256, HLS: agent.HLSConfig{Dir: t.TempDir()},
+	a := agent.New(agent.Config{BufferBudgetMB: 256, MaxChannels: l.maxChannels, HLS: agent.HLSConfig{Dir: t.TempDir()},
 		Ingest: ingest.Config{SRTListen: "127.0.0.1:0", RTMPListen: "127.0.0.1:0"}}, l.r.timing, quiet)
 	if l.vod != nil {
 		if err := a.EnableVOD(*l.vod); err != nil {

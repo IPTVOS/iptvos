@@ -196,3 +196,53 @@ func TestLiveChannelMovesWithItsServer(t *testing.T) {
 	t.Logf("back after %v", time.Since(at).Round(10*time.Millisecond))
 	waitUntil(t, "one connection", 40*time.Second, func() bool { p := r.e.ProviderPool(r.prov); return len(p) == 1 && p[0].InUse == 1 })
 }
+
+// TestFullServer: a server with room for two channels keeps one Live channel
+// and leaves the other place to viewers. The second Live channel, and the
+// viewer who finds no place, go to the next server of the list.
+func TestFullServer(t *testing.T) {
+	r := newLiveRig(t, 20)
+	first, second := r.channel("f1", r.prov, true), r.channel("f2", r.prov, true)
+	od := []int64{r.channel("o1", r.prov, false), r.channel("o2", r.prov, false)}
+	r.maxChannels = 2
+	a := r.addServer("full-a")
+	r.maxChannels = 0
+	waitUntil(t, "one Live channel runs", 20*time.Second, func() bool {
+		s := r.e.RunStates()
+		if s[second].State == RunRunning { // either may have the first turn
+			first, second = second, first
+		}
+		return s[first].State == RunRunning || s[second].State == RunRunning
+	})
+	r.is("no room for the second", second, RunDown, 20*time.Second)
+	if s := r.e.RunStates()[second]; s.Reason != ReasonServerFull {
+		t.Fatalf("the second: %+v", s)
+	}
+	b := r.addServer("full-b")
+	waitUntil(t, "the second runs on the next server", 40*time.Second, func() bool { return r.readsOn(b, second) })
+	if !r.readsOn(a, first) {
+		t.Fatal("the first Live channel left its server")
+	}
+	u := r.line("fullline", "full-pass", 5)
+	var players []*viewer
+	for i, ch := range od {
+		code, loc := r.panelPlay(u.Username, "full-pass", ch, "127.0.0.1")
+		if code != http.StatusFound {
+			t.Fatalf("viewer %d: %d", i, code)
+		}
+		v := r.play(loc, false)
+		v.playing(t)
+		players = append(players, v)
+		waitUntil(t, "the report", 10*time.Second, func() bool {
+			r.e.mu.Lock()
+			defer r.e.mu.Unlock()
+			return i == 1 || r.e.live[a.id].rep.Full
+		})
+	}
+	for _, v := range players {
+		v.playing(t)
+	}
+	if !r.readsOn(a, first) || !r.readsOn(b, second) {
+		t.Fatal("a Live channel ended for a viewer")
+	}
+}

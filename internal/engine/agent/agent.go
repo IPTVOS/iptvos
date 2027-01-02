@@ -39,7 +39,7 @@ import (
 // Config of an agent.
 type Config struct {
 	Listen         string            `json:"listen"`           // default 127.0.0.1:8090
-	BufferBudgetMB int               `json:"buffer_budget_mb"` // default 1024
+	BufferBudgetMB int               `json:"buffer_budget_mb"` // default: half of the memory, at least 1024
 	MaxChannels    int               `json:"max_channels"`     // 0: no limit
 	Channels       []channel.Config  `json:"channels"`
 	Workers        worker.Config     `json:"workers"` // processes that read TLS sources
@@ -57,6 +57,8 @@ type Config struct {
 	// long for the viewers whose connection cannot move (TLS, films,
 	// recordings; kept.go). Default and most 3600; -1: they reconnect.
 	UpgradeKeepSeconds int `json:"upgrade_keep_seconds,omitempty"`
+
+	budgetUnset bool // buffer_budget_mb is not set
 }
 
 // UpgradeKeep is UpgradeKeepSeconds with its default.
@@ -161,7 +163,7 @@ func LoadConfig(path string) (Config, error) {
 		}
 	}
 	if c.BufferBudgetMB <= 0 {
-		c.BufferBudgetMB = 1024
+		c.BufferBudgetMB, c.budgetUnset = int(admission.DefaultBudget()>>20), true
 	}
 	return c, nil
 }
@@ -262,7 +264,11 @@ func New(cfg Config, t channel.Timing, log *slog.Logger) *Agent {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	if t.Spare == nil { // a quarter of the buffers' budget for viewers that are behind
-		t.Spare = buffer.NewSpare(int64(cfg.BufferBudgetMB) << 20 / 4)
+		mb := cfg.BufferBudgetMB
+		if cfg.budgetUnset { // what the machine has room for is no reason to hold more for them
+			mb = min(mb, 1024)
+		}
+		t.Spare = buffer.NewSpare(int64(mb) << 20 / 4)
 	}
 	a := &Agent{ctx: ctx, cancel: cancel, log: log, rd: source.NewReader(), timing: t,
 		adm:       admission.New(admission.Budget{MaxChannels: cfg.MaxChannels, BufferBytes: int64(cfg.BufferBudgetMB) << 20}),
@@ -477,7 +483,11 @@ var errDirectStream = errors.New("a direct stream channel has no channel output"
 
 // channel returns the running channel id, starting it when it is not
 // running and admission allows it.
-func (a *Agent) channel(id string) (*channel.Channel, error) {
+func (a *Agent) channel(id string) (*channel.Channel, error) { return a.channelFor(id, false) }
+
+// channelFor is channel; kept: it starts without a viewer, and leaves room
+// for those that have one (admission.KeptShare).
+func (a *Agent) channelFor(id string, kept bool) (*channel.Channel, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	cfg, ok := a.tab().configs[id]
@@ -497,12 +507,15 @@ func (a *Agent) channel(id string) (*channel.Channel, error) {
 			return c, nil
 		}
 	}
-	if err := a.adm.Admit(a.usage()); err != nil {
-		a.refused.Add(1)
-		return nil, err
-	}
 	var c *channel.Channel
-	if tl, from := a.ho.from(id); tl != nil || from != nil { // the same channel before an agent upgrade
+	tl, from := a.ho.from(id)
+	if tl == nil && from == nil {
+		if err := a.adm.Admit(a.usage(false), kept); err != nil {
+			a.refused.Add(1)
+			return nil, err
+		}
+	}
+	if tl != nil || from != nil { // the same channel before an agent upgrade: it has its room
 		c = a.failures.StartAt(a.ctx, cfg, a.timing, a.relayRunner(cfg.ID, a.converted(cfg)), a.log, tl, from)
 	} else {
 		c = a.failures.Start(a.ctx, cfg, a.timing, a.relayRunner(cfg.ID, a.converted(cfg)), a.log)
@@ -521,9 +534,10 @@ func (a *Agent) channel(id string) (*channel.Channel, error) {
 	return c, nil
 }
 
-// usage is what the running channels use of the server (a.mu held).
-func (a *Agent) usage() admission.Usage {
-	u := admission.Usage{}
+// usage is what the running channels use of the server; settled: without what
+// those that just started are still to grow (a.mu held).
+func (a *Agent) usage(settled bool) admission.Usage {
+	u, now := admission.Usage{}, time.Now()
 	for _, c := range a.running {
 		select {
 		case <-c.Done():
@@ -533,20 +547,32 @@ func (a *Agent) usage() admission.Usage {
 		u.Channels++
 		// what is kept for viewers that are behind refuses no channel: it has
 		// its own limit and is gone within seconds
-		u.BufferBytes += max(int64(c.BufferBytes()-c.HeldBytes()), a.adm.PerChannel())
+		age := time.Hour
+		if !settled {
+			age = now.Sub(c.Started())
+		}
+		u.BufferBytes += a.adm.Size(int64(c.BufferBytes()-c.HeldBytes()), age)
 	}
 	return u
 }
 
+// full: the server has no room for one more channel, and not only because
+// others start just now; kept: for one without a viewer.
+func (a *Agent) full(kept bool) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.adm.Admit(a.usage(true), kept) != nil
+}
+
 // roomFor tells why channel id could not start now for want of room (nil: it
-// runs, or there is room).
-func (a *Agent) roomFor(id string) error {
+// runs, or there is room); kept as for channelFor.
+func (a *Agent) roomFor(id string, kept bool) error {
 	if a.runningChannel(id) != nil {
 		return nil
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.adm.Admit(a.usage())
+	return a.adm.Admit(a.usage(false), kept)
 }
 
 var readBufs = sync.Pool{New: func() any { b := make([]byte, 348*ts.PacketSize); return &b }}

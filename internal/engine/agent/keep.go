@@ -3,10 +3,13 @@ package agent
 import (
 	"cmp"
 	"context"
+	"errors"
 	"sync"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/admission"
 	"github.com/IPTVOS/iptvos/internal/engine/channel"
+	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 )
 
 // Channels that keep running (Config.KeepRunning; Main's Channel.KeepRunning,
@@ -21,7 +24,8 @@ import (
 // them (a bulk edit, a window that begins, a server that comes back) would
 // open that many provider connections and ingests at once. They take turns,
 // one every keepEvery; a channel that runs already (a viewer has it) needs no
-// turn, and one the server has no room for takes none. A viewer's start does
+// turn, and one the server has no room for takes none (Main is told:
+// uplink.ReasonServerFull). A viewer's start does
 // not go through the turns and never waits behind them.
 
 const (
@@ -38,6 +42,41 @@ type keeper struct {
 	retry   time.Duration                 // 0: keepRetry (tests shorten it)
 	every   time.Duration                 // 0: keepEvery
 	started func(id string, at time.Time) // tests: a turn was taken
+	full    map[string]bool               // the channels the server has no room for
+}
+
+// setFull notes whether the server has no room for channel id.
+func (k *keeper) setFull(id string, full bool) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if !full {
+		delete(k.full, id)
+		return
+	}
+	if k.full == nil {
+		k.full = map[string]bool{}
+	}
+	k.full[id] = true
+}
+
+// noRoom is the kept channels that do not run as the server has no room for
+// them, as Main is told.
+func (a *Agent) noRoom() (out []uplink.ChannelState) {
+	configs := a.tab().configs
+	a.keep.mu.Lock()
+	var ids []string
+	for id := range a.keep.full {
+		if a.keep.on[id] != nil {
+			ids = append(ids, id)
+		}
+	}
+	a.keep.mu.Unlock()
+	for _, id := range ids {
+		if c, ok := configs[id]; ok && a.runningChannel(id) == nil {
+			out = append(out, uplink.ChannelState{ID: id, State: uplink.ChannelDown, Reason: uplink.ReasonServerFull, Source: -1, Sources: len(c.Sources)})
+		}
+	}
+	return out
 }
 
 // syncKeep applies the channel list (after ApplyChannels): the channels to
@@ -51,6 +90,7 @@ func (a *Agent) syncKeep() {
 		if c, ok := configs[id]; !ok || !c.KeepRunning || c.DirectStream {
 			stop()
 			delete(k.on, id)
+			delete(k.full, id)
 		}
 	}
 	for id, c := range configs {
@@ -104,6 +144,7 @@ func (a *Agent) keepTurn(ctx context.Context, id string) bool {
 func (a *Agent) keepRunning(ctx context.Context, id string) {
 	retry := cmp.Or(a.keep.retry, keepRetry)
 	refused := 0 // starts in a row
+	kept := true // it leaves room for viewers' channels; one that ran before has its room
 	for ctx.Err() == nil {
 		if a.lb != nil && a.lb.decide().Stop { // Main away or the server cancelled: nothing is started
 			if !pauseFor(ctx, retry) {
@@ -112,21 +153,26 @@ func (a *Agent) keepRunning(ctx context.Context, id string) {
 			continue
 		}
 		var ch *channel.Channel
-		err := a.roomFor(id)
+		err := a.roomFor(id, kept)
 		if err == nil {
 			if !a.keepTurn(ctx, id) {
 				return
 			}
-			ch, err = a.channel(id)
+			ch, err = a.channelFor(id, kept)
 		}
 		if err != nil { // no room on the server, say: asked again ever more rarely, up to keepRetryMax apart
 			refused = min(refused+1, 6)
+			var r *admission.Refusal
+			if ctx.Err() == nil {
+				a.keep.setFull(id, errors.As(err, &r) && a.full(kept))
+			}
 			if !pauseFor(ctx, min(retry<<(refused-1), max(keepRetryMax, retry))) {
 				return
 			}
 			continue
 		}
-		refused = 0
+		refused, kept = 0, false
+		a.keep.setFull(id, false)
 		release := ch.Hold()
 		select {
 		case <-ctx.Done():

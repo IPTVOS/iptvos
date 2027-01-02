@@ -160,6 +160,62 @@ func TestKeepTurnLeavesNoGap(t *testing.T) {
 	}
 }
 
+// TestKeepLeavesRoom: Live channels fill a server only so far that a viewer's
+// channel still starts, Main is told of those it has no room for, and one that
+// ran has its room when it is started again.
+func TestKeepLeavesRoom(t *testing.T) {
+	src := httptest.NewServer(tstest.Serve(&tstest.Gen{FPS: 25, ADTS: true}, -1, 40*time.Millisecond))
+	defer src.Close()
+	a := New(Config{MaxChannels: 10, HLS: HLSConfig{Dir: t.TempDir()}}, channel.Timing{}, nil)
+	defer a.Close()
+	a.keep.every, a.keep.retry = time.Millisecond, 20*time.Millisecond
+	var l []channel.Config
+	for i := 1; i <= 12; i++ {
+		l = append(l, channel.Config{ID: fmt.Sprintf("c%d", i), Num: uint64(i), KeepRunning: i <= 10, Sources: []source.Spec{{URL: src.URL}}})
+	}
+	a.ApplyChannels(l)
+	told := func() (out []string) {
+		for _, cs := range a.noRoom() {
+			if cs.State != uplink.ChannelDown || cs.Reason != uplink.ReasonServerFull || cs.Source != -1 {
+				t.Fatalf("told: %+v", cs)
+			}
+			out = append(out, cs.ID)
+		}
+		return out
+	}
+	waitUntil(t, "eight of ten run, two have no room", 5*time.Second, func() bool { return len(a.runningChannels()) == 8 && len(told()) == 2 })
+	if a.full(false) || !a.full(true) {
+		t.Fatal("full for viewers, or not for Live channels")
+	}
+	for _, id := range []string{"c11", "c12"} {
+		c, err := a.channel(id)
+		if err != nil {
+			t.Fatalf("a viewer's channel: %v", err)
+		}
+		_, release, err := c.Attach(t.Context(), 8*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+	}
+	if _, err := a.channel(told()[0]); err == nil || !a.full(false) {
+		t.Fatal("more channels than the server takes")
+	}
+	// a Live channel that ends beside the viewers' comes back
+	for _, c := range a.runningChannels() {
+		id := c.Status().ID
+		if id != "c11" && id != "c12" {
+			c.Stop()
+			waitUntil(t, "it comes back", 5*time.Second, func() bool { n := a.runningChannel(id); return n != nil && n != c })
+			break
+		}
+	}
+	a.ApplyChannels(nil)
+	if n := len(told()); n != 0 {
+		t.Fatalf("%d channels that are on no list", n)
+	}
+}
+
 // TestLBKeepRunningTakesTurns: 500 channels to keep running do not start at
 // the same moment. They take turns, each starts once, and a viewer's start
 // does not wait behind them: neither that of another channel nor that of a

@@ -1360,9 +1360,13 @@ type Report struct {
 	// Protocol 6 (#73): the dashboard and the process view. An older agent
 	// sends none of them; Main shows "–" for it (Protocol < 6).
 	ChannelStates []ChannelState `json:"channel_states,omitempty"` // the started channels (a channel not in it is idle)
-	Processes     []ProcessState `json:"processes,omitempty"`      // the agent and its worker processes
-	InBps         int64          `json:"in_bps,omitempty"`         // live sources read, bits per second (since the last report)
-	OutBps        int64          `json:"out_bps,omitempty"`        // live data sent to viewers, bits per second
+	// Protocol 28: the server has no room for a channel that does not run
+	// there yet; KeptFull: for one without a viewer (Channel.KeepRunning).
+	Full      bool           `json:"full,omitempty"`
+	KeptFull  bool           `json:"kept_full,omitempty"`
+	Processes []ProcessState `json:"processes,omitempty"` // the agent and its worker processes
+	InBps     int64          `json:"in_bps,omitempty"`    // live sources read, bits per second (since the last report)
+	OutBps    int64          `json:"out_bps,omitempty"`   // live data sent to viewers, bits per second
 
 	// Protocol 12 (#114): the provider connections open on this LB (a
 	// provider with none is left out).
@@ -1652,13 +1656,14 @@ const (
 const (
 	ReasonSourceFailed = "source_failed" // its sources fail (refused, no data, stalled)
 	ReasonBreakerOpen  = "breaker_open"  // every source's breaker is open: the agent waits before it tries again
+	ReasonServerFull   = "server_full"   // protocol 28: to be kept running (Channel.KeepRunning), and the server has no room to start it
 )
 
 // ChannelState is a started channel in a report (protocol 6).
 type ChannelState struct {
 	ID            string `json:"id"`
 	State         string `json:"state"`            // ChannelRunning, ChannelStarting or ChannelDown
-	Reason        string `json:"reason,omitempty"` // ChannelDown: ReasonSourceFailed or ReasonBreakerOpen
+	Reason        string `json:"reason,omitempty"` // ChannelDown: Reason…
 	Viewers       int    `json:"viewers"`
 	Source        int    `json:"source"`  // the source that plays (0 the primary, n the n-th backup); -1 none
 	Sources       int    `json:"sources"` // how many it has

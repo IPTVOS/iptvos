@@ -247,6 +247,7 @@ func (a *Agent) detailReport(rep *uplink.Report, now time.Time) {
 		rep.OutBps += cs.OutBps
 		rep.ChannelStates = append(rep.ChannelStates, cs)
 	}
+	rep.ChannelStates = append(rep.ChannelStates, a.noRoom()...)
 	for id, mk := range m.marks { // channels that stopped keep their count for a day
 		if _, ok := out[id]; !ok {
 			if mk = keepMarks(mk, now); len(mk) == 0 {

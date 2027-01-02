@@ -393,6 +393,8 @@ type lbLive struct {
 	awaitingRelease map[string]time.Time // shared channels stopped for reauthorization
 	rep             uplink.Report
 	repAt           time.Time // when the panel got it
+	fullAt          time.Time // when it last had no room for a channel, and
+	keptFullAt      time.Time // for one without a viewer (room.go)
 	saved           time.Time
 	connected       bool
 	lostAt          time.Time
@@ -995,6 +997,7 @@ func (e *Engine) onReport(rep uplink.Report) {
 		return
 	}
 	l := e.lb(rep.LB)
+	l.noteRoom(&rep, now)
 	if h := rep.Host; h != nil { // the agent keeps to these; a wrong one must not grow the page (#145)
 		if len(h.Disks) > uplink.MaxHostDisks {
 			h.Disks = h.Disks[:uplink.MaxHostDisks]
@@ -1794,7 +1797,7 @@ func (e *Engine) issue(lineID int64, maxConn int, ip string, ch int64, only uint
 	country, who := e.viewerOf(lineID, addr, false).country, viewerFor(ln, addr, ch)
 	from := e.placeOfViewer(lineID, country, addr)
 	from.free = from.free || only != 0
-	var targets []seed.Target
+	var targets, full []seed.Target
 	for _, id := range e.orders[chID] {
 		if (only != 0 && id != only) || !e.servable(id, chID, now) || !e.reachable(id, country, now) {
 			continue
@@ -1813,13 +1816,21 @@ func (e *Engine) issue(lineID int64, maxConn int, ip string, ch int64, only uint
 		if capacity <= 0 {
 			capacity = 1 << 30
 		}
-		targets = append(targets, seed.Target{ID: lbID(id), Healthy: true, Capacity: capacity, Viewers: e.viewersBeside(id, who, old, now)})
+		t := seed.Target{ID: lbID(id), Healthy: true, Capacity: capacity, Viewers: e.viewersBeside(id, who, old, now)}
+		if (len(archive) == 0 || !archive[0]) && startsFull(l, chID) { // only when no other one takes the viewer
+			full = append(full, t)
+			continue
+		}
+		targets = append(targets, t)
 	}
 	dist := e.dists[chID]
 	if dist == "" {
 		dist = seed.Distribution(e.dist)
 	}
 	lb, ok := e.pickServer(dist, targets, uint64(ch), from)
+	if !ok && len(full) > 0 {
+		lb, ok = e.pickServer(dist, full, uint64(ch), from)
+	}
 	if !ok {
 		return 0, "", nil, false, ErrNoServer
 	}
