@@ -206,16 +206,47 @@ func (v libraryView) itemCats(it *store.VODItem) []int {
 	return ids
 }
 
+// listCats: the categories the line's lists show the title in. A line that
+// has the title through a category in its bouquets is not shown the other
+// ones somebody placed it in by hand: they are not the line's. (adult and
+// visible ask itemCats: an adult category counts whoever it belongs to.)
+func (v libraryView) listCats(it *store.VODItem) []int {
+	ids := v.itemCats(it)
+	if v.full || !slices.ContainsFunc(ids, v.foreign) {
+		return ids
+	}
+	if out := slices.DeleteFunc(slices.Clone(ids), v.foreign); len(out) > 0 {
+		return out
+	}
+	return ids
+}
+
+// foreign: a category filled by hand that is in none of the line's bouquets.
+func (v libraryView) foreign(id int) bool {
+	c, ok := v.lc.cats[id]
+	return ok && c.Auto == nil && !v.lc.granted[id]
+}
+
 // itemCat: the title's main category – its main manual one, else its first
 // automatic one that is not a smart row (rows like "Recently added" change;
-// a genre stays).
+// a genre stays). A line that has the title through a category in its
+// bouquets gets one of those where there is one.
 // Unfiltered lists and single-category outputs list it there.
 func (v libraryView) itemCat(it *store.VODItem) int {
-	cats := v.itemCats(it)
+	cats, first := v.listCats(it), 0
 	for _, id := range cats {
-		if c, ok := v.lc.cats[id]; !ok || c.Auto == nil || c.Auto.Type != "smart" {
+		if c, ok := v.lc.cats[id]; ok && c.Auto != nil && c.Auto.Type == "smart" {
+			continue
+		}
+		if v.full || v.lc.granted[id] {
 			return id
 		}
+		if first == 0 {
+			first = id
+		}
+	}
+	if first != 0 {
+		return first
 	}
 	return cats[0]
 }
@@ -286,7 +317,7 @@ func libraryCategories(views []libraryView, have []category) []category {
 	used := map[int]bool{}
 	for _, v := range views {
 		for _, it := range v.items() {
-			for _, id := range v.itemCats(&it) {
+			for _, id := range v.listCats(&it) {
 				used[id] = true
 			}
 		}
@@ -364,7 +395,7 @@ func (h *Handler) libraryVODStreams(ctx context.Context, base string, u *store.U
 		items := v.items()
 		for i := range items {
 			it := &items[i]
-			cats := v.itemCats(it)
+			cats := v.listCats(it)
 			for _, cat := range inCats(cats, v.itemCat(it), catFilter) {
 				e := map[string]any{
 					"num": start + len(out) + 1, "name": displayName(it), "title": it.Title, "year": yearStr(it),
@@ -493,7 +524,7 @@ func (h *Handler) seriesEntry(base string, num int, v libraryView, it *store.VOD
 		"releaseDate": dateStr(it), "release_date": dateStr(it), "last_modified": strconv.FormatInt(it.ContentAt.Unix(), 10),
 		"rating": ratingStr(it.Rating), "rating_5based": float64(int(it.Rating*5)) / 10, "backdrop_path": backdrops(base, it),
 		"youtube_trailer": it.Trailer, "episode_run_time": strconv.Itoa(it.Runtime),
-		"category_id": strconv.Itoa(cat), "category_ids": v.itemCats(it), "tmdb": tmdbStr(it),
+		"category_id": strconv.Itoa(cat), "category_ids": v.listCats(it), "tmdb": tmdbStr(it),
 		"is_adult": adultFlag(v.adult(it)), "age": ageStr(it), "age_rating": it.AgeText, "age_lock": v.ageLockFlag(it),
 	}
 }
@@ -504,7 +535,7 @@ func (h *Handler) seriesList(ctx context.Context, base string, u *store.User, ca
 		items := v.items()
 		for i := range items {
 			it := &items[i]
-			for _, cat := range inCats(v.itemCats(it), v.itemCat(it), catFilter) {
+			for _, cat := range inCats(v.listCats(it), v.itemCat(it), catFilter) {
 				e := h.seriesEntry(base, len(out)+1, v, it, cat)
 				v.otherVersions(e, it.ID, 0)
 				out = append(out, e)

@@ -987,7 +987,7 @@ func (h *Handler) stalkerMovies(r *http.Request, u *store.User) ([]stalkerMovie,
 			it := &items[i]
 			out = append(out, stalkerMovie{id: movieOffset + it.ID, name: displayName(it), oname: it.OriginalTitle, desc: it.Overview, pic: logo(panelBase(r), it.Poster),
 				genres: strings.Join(it.Genres, ", "), director: it.Director, actors: it.Actors, year: yearStr(it), rating: ratingStr(it.Rating), score: it.Rating,
-				runtime: it.Runtime, added: it.AddedAt, adult: v.adult(it), age: ageLabel(it), mpaa: mpaaStr(it), locked: v.ageLocked(it), catID: strconv.Itoa(v.itemCat(it)), catIDs: catStrings(v.itemCats(it)), ext: containerExt(it.Container)})
+				runtime: it.Runtime, added: it.AddedAt, adult: v.adult(it), age: ageLabel(it), mpaa: mpaaStr(it), locked: v.ageLocked(it), catID: strconv.Itoa(v.itemCat(it)), catIDs: catStrings(v.listCats(it)), ext: containerExt(it.Container)})
 		}
 	}
 	categories = append(categories, libraryCategories(views, categories)...)
@@ -1078,7 +1078,7 @@ func (h *Handler) stalkerSeries(r *http.Request, u *store.User) (list []stalkerM
 			it := &items[i]
 			out = append(out, stalkerMovie{id: stalkerSeriesOffset + it.ID, name: displayName(it), oname: it.OriginalTitle, desc: it.Overview, pic: logo(panelBase(r), it.Poster),
 				genres: strings.Join(it.Genres, ", "), director: it.Director, actors: it.Actors, year: yearStr(it), rating: ratingStr(it.Rating), score: it.Rating,
-				runtime: it.Runtime, added: it.ContentAt, adult: v.adult(it), age: ageLabel(it), mpaa: mpaaStr(it), locked: v.ageLocked(it), catID: strconv.Itoa(v.itemCat(it)), catIDs: catStrings(v.itemCats(it)), series: it,
+				runtime: it.Runtime, added: it.ContentAt, adult: v.adult(it), age: ageLabel(it), mpaa: mpaaStr(it), locked: v.ageLocked(it), catID: strconv.Itoa(v.itemCat(it)), catIDs: catStrings(v.listCats(it)), series: it,
 				others: v.others[it.ID]})
 		}
 	}
