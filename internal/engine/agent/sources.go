@@ -147,8 +147,10 @@ const profileGap = 2 * time.Second
 
 // ApplyTranscoding takes Main's own profiles and limits (nil: none). The
 // running channels of a profile that changed read their sources again with
-// it, one after another; their viewers stay.
+// it, one after another; their viewers stay. So do those of a profile this
+// agent hears of for the first time: they ran passed on as they are.
 func (a *Agent) ApplyTranscoding(t *uplink.Transcoding) {
+	a.transcoding.Store(t)
 	next := map[string]ffsrc.Profile{}
 	var limits ffsrc.Limits
 	if t != nil {
@@ -171,11 +173,13 @@ func (a *Agent) ApplyTranscoding(t *uplink.Transcoding) {
 	}
 	a.ff.SetLimits(limits)
 	var changed []string
-	if old := a.profiles.Load(); old != nil {
-		for id, p := range *old {
-			if n, still := next[id]; still && !reflect.DeepEqual(n, p) {
-				changed = append(changed, id)
-			}
+	old := map[string]ffsrc.Profile{}
+	if o := a.profiles.Load(); o != nil {
+		old = *o
+	}
+	for id, n := range next {
+		if p, known := old[id]; !known || !reflect.DeepEqual(n, p) {
+			changed = append(changed, id)
 		}
 	}
 	a.profiles.Store(&next)

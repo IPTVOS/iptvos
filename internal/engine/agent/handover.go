@@ -363,6 +363,9 @@ type handoverState struct {
 	Channels []channel.Config `json:"channels"` // null: none; [] (Main sent an empty list) differs from none
 	// Providers is Main's provider shares (#114; null: none received)
 	Providers []uplink.ProviderShare `json:"providers,omitempty"`
+	// Transcoding is Main's own profiles and limits: the channels of the
+	// list start with them (null: none, or an older agent hands over)
+	Transcoding *uplink.Transcoding `json:"transcoding,omitempty"`
 }
 
 type hlsHandover struct {
@@ -413,7 +416,7 @@ func (a *Agent) Freeze(stopWorkers bool) (FreezeResult, error) {
 	st := handoverState{Proto: HandoverProto, Timelines: map[string]norm.Timeline{},
 		HLS:      hlsHandover{Windows: map[string]hls.Window{}, Resume: map[string][2]uint64{}},
 		Draining: a.drain.on.Load() && !stopWorkers, // a drain before a restart ends with it
-		Channels: a.mainChannels(), Providers: a.providerLimits()}
+		Channels: a.mainChannels(), Providers: a.providerLimits(), Transcoding: a.transcoding.Load()}
 	if a.lb != nil {
 		st.LB = a.lb.export()
 	}
@@ -516,6 +519,9 @@ func (a *Agent) ResumeFrom(state json.RawMessage, conns []upgrade.HandedConn) er
 	a.ho.mu.Unlock()
 	if st.Draining {
 		a.SetDraining(true)
+	}
+	if a.lb != nil && st.Transcoding != nil {
+		a.ApplyTranscoding(st.Transcoding)
 	}
 	if a.lb != nil && st.Channels != nil {
 		a.ApplyChannels(st.Channels) // before the handed viewers look their channels up

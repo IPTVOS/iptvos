@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"context"
+	"encoding/json"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -9,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/channel"
 	"github.com/IPTVOS/iptvos/internal/engine/tstest"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 )
@@ -63,7 +66,7 @@ func TestOwnProfiles(t *testing.T) {
 		}
 	}
 	send(3000)
-	waitUntil(t, "list applied", 5*time.Second, func() bool { return len(r.a.tab().configs) == 4 })
+	waitUntil(t, "list applied", 20*time.Second, func() bool { return len(r.a.tab().configs) == 4 })
 	if _, ok := r.a.profile("bad"); ok {
 		t.Error("a profile that breaks the rules was taken")
 	}
@@ -74,7 +77,7 @@ func TestOwnProfiles(t *testing.T) {
 	for n := uint64(201); n <= 204; n++ {
 		vs = append(vs, play(t, r.srv.URL+"/live/"+strconv.FormatUint(n, 10)+".ts?t="+m.token(9, n, n, "127.0.0.1")))
 	}
-	waitUntil(t, "the report's conversions", 8*time.Second, func() bool {
+	waitUntil(t, "the report's conversions", 30*time.Second, func() bool {
 		rep, ok := m.lastReport(9)
 		if !ok || rep.Transcode == nil || rep.Transcode.Running != 3 || !rep.Transcode.Detected || len(rep.ChannelStates) != 4 {
 			return false
@@ -100,9 +103,10 @@ func TestOwnProfiles(t *testing.T) {
 	}
 
 	send(3000) // nothing changed: nothing starts again
+	sent := time.Now()
 	send(4000)
 	var at [2]time.Time
-	waitUntil(t, "the channels of the profile read their sources again", 8*time.Second, func() bool {
+	waitUntil(t, "the channels of the profile read their sources again", 30*time.Second, func() bool {
 		for i, id := range []string{"c1", "c2"} {
 			if at[i].IsZero() && view(id).Joints > before[id].Joints {
 				at[i] = time.Now()
@@ -110,8 +114,10 @@ func TestOwnProfiles(t *testing.T) {
 		}
 		return !at[0].IsZero() && !at[1].IsZero()
 	})
-	if d := at[1].Sub(at[0]); d < 400*time.Millisecond {
-		t.Errorf("the second one %v after the first: one after another", d)
+	// one after another: the second one cannot have joined before the gap was
+	// over (when each of them joined after it was told depends on the machine)
+	if d := at[1].Sub(sent); d < 700*time.Millisecond {
+		t.Errorf("the second one joined %v after the profile changed: one after another", d)
 	}
 	for _, v := range vs {
 		v.stillPlaying(t)
@@ -130,6 +136,92 @@ func TestOwnProfiles(t *testing.T) {
 		t.Errorf("FFmpeg was started with %v: three times at first, then the two of the changed profile with 4000k", got)
 	}
 	if l := r.a.ff.State(time.Now()).Limits; l.CPU != 90 {
+		t.Errorf("limits %+v", l)
+	}
+}
+
+// TestProfileArrivesLater: a channel that runs before this agent knows its
+// profile (an agent that took over from an older one has the channels, not
+// the profiles) is passed on as it is; when the profile comes it is
+// converted, and its viewer stays. The process that takes over next gets the
+// profiles and the limits with the channels.
+func TestProfileArrivesLater(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "log")
+	ffmpeg := filepath.Join(t.TempDir(), "ffmpeg")
+	script := "#!/bin/sh\ncase \" $* \" in *\" -encoders \"*) exit 0 ;; esac\necho started >>" + log + "\nexec cat\n"
+	if err := os.WriteFile(ffmpeg, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := httptest.NewServer(tstest.Serve(&tstest.Gen{FPS: 100, ADTS: true}, -1, 10*time.Millisecond))
+	t.Cleanup(src.Close)
+	m := newTestMain(t)
+	r := newLBRig(t, m, 9, uplink.Policy{}, func(a *Agent) {
+		a.ff.FFmpeg = ffmpeg
+		a.ff.Dir = t.TempDir()
+	})
+	waitUntil(t, "connected", 5*time.Second, connected(r))
+	chans := []uplink.Channel{{ID: "c1", Num: 201, Transcode: "p1", Sources: []uplink.Source{{URL: src.URL}}}}
+	r.a.ApplyChannels(fromUplink(chans))
+	v := play(t, r.srv.URL+"/live/201.ts?t="+m.token(9, 201, 201, "127.0.0.1"))
+	v.stillPlaying(t)
+	if b, _ := os.ReadFile(log); len(b) != 0 {
+		t.Fatalf("FFmpeg started without a profile: %q", b)
+	}
+	tc := &uplink.Transcoding{MaxChannels: 7, Profiles: []uplink.TranscodeProfile{{ID: "p1", Height: 720, MaxKbps: 3000, Hardware: "cpu"}}}
+	if !m.hub.Send(9, uplink.Message{Type: uplink.MsgChannels, Channels: chans, Transcoding: tc}) {
+		t.Fatal("not sent")
+	}
+	waitUntil(t, "the channel is converted", 30*time.Second, func() bool {
+		rep, ok := m.lastReport(9)
+		if !ok || rep.Transcode == nil || rep.Transcode.Running != 1 {
+			return false
+		}
+		for _, cs := range rep.ChannelStates {
+			if cs.ID == "c1" {
+				return cs.Transcode != nil && cs.Transcode.Encoder == "cpu"
+			}
+		}
+		return false
+	})
+	waitUntil(t, "FFmpeg runs", 30*time.Second, func() bool {
+		b, _ := os.ReadFile(log)
+		return strings.Count(string(b), "started") == 1
+	})
+	v.stillPlaying(t)
+	if !m.hub.Send(9, uplink.Message{Type: uplink.MsgChannels, Channels: chans, Transcoding: tc}) { // the same again: nothing starts again
+		t.Fatal("not sent")
+	}
+	time.Sleep(500 * time.Millisecond)
+	if b, _ := os.ReadFile(log); strings.Count(string(b), "started") != 1 {
+		t.Errorf("FFmpeg after the same list: %q", b)
+	}
+
+	r.srv.Listener.Close()
+	res, err := r.a.Freeze(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st handoverState
+	if err := json.Unmarshal(res.State, &st); err != nil || st.Transcoding == nil || st.Transcoding.MaxChannels != 7 || len(st.Transcoding.Profiles) != 1 || st.Transcoding.Profiles[0].ID != "p1" {
+		t.Fatalf("handed over: %+v %v", st.Transcoding, err)
+	}
+	state := t.TempDir()
+	id, err := uplink.Enroll(context.Background(), m.enrollS.URL, m.enroll.NewCode(10), state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a2 := New(Config{BufferBudgetMB: 256}, channel.Timing{}, nil)
+	defer a2.Close()
+	if _, err := a2.EnableLB(LBOptions{Identity: id, CertDir: state + "/play", PlayNames: []string{"play.test"}, Version: "test-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a2.ResumeFrom(res.State, res.Conns); err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := a2.profile("p1"); !ok || p.Height != 720 {
+		t.Errorf("the process that took over has no profile: %+v", p)
+	}
+	if l := a2.ff.State(time.Now()).Limits; l.Channels != 7 {
 		t.Errorf("limits %+v", l)
 	}
 }

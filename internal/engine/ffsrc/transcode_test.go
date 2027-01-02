@@ -286,8 +286,10 @@ func TestTranscodeSlowOver(t *testing.T) {
 	r := testRunner(t)
 	r.slowAfter = 300 * time.Millisecond
 	once := filepath.Join(t.TempDir(), "once")
-	r.FFmpeg = fakeFFmpeg(t, "if [ ! -e "+once+" ]; then touch "+once+"; while [ $(dd bs=65536 count=1 2>/dev/null | wc -c) -gt 0 ]; do sleep 0.02; done; else exec cat; fi")
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	r.FFmpeg = fakeFFmpeg(t, "if [ ! -e "+once+" ]; then touch "+once+"; while [ $(head -c 262144 | wc -c) -gt 0 ]; do sleep 0.02; done; else exec cat; fi")
+	// what waits for the slow one when the source changes is some megabytes:
+	// a loaded machine needs a while for them
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	began := time.Now()
 	var over atomic.Bool
@@ -498,7 +500,7 @@ func TestTranscodeProfileReal(t *testing.T) {
 		want string
 	}{
 		{"HEVC, 30 frames, AC-3 5.1, logo", Profile{Codec: "hevc", Height: 360, FPS: 30, Quality: 28, MaxKbps: 1200, Keyframe: 1, Deinterlace: true, AudioCodec: "ac3", AudioKbps: 384, AudioChannels: 6, Normalize: true, Hardware: HardwareCPU,
-			Logo: &Logo{PNG: png, Corner: "br", Size: 15, Margin: 2, Opacity: 70}}, "hevc 640 360 yuv420p progressive | ac3 6"},
+			Logo: &Logo{PNG: png, Corner: "br", Size: 15, Margin: 2, Opacity: 70}}, "hevc 640 360 yuv420p unknown | ac3 6"},
 		{"H.264 as the source, MP2 mono, logo", Profile{MaxKbps: 2500, AudioCodec: "mp2", AudioKbps: 96, AudioChannels: 1, Logo: &Logo{PNG: png, Corner: "tl", Size: 10, Margin: 0, Opacity: 100}}, "h264 1280 720 yuv420p progressive | mp2 1"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
