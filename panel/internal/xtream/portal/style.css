@@ -73,7 +73,7 @@ body.playing #stage { background: transparent; }
 .row.focus .num, .row.focus .badge { color: var(--focus-text); }
 .row.playing:not(.focus) { color: var(--accent); }
 .empty { padding: 20px 16px; color: var(--muted); font-size: 16px; }
-.row .val { position: absolute; right: 16px; top: 0; color: var(--muted); }
+.row .val { position: absolute; right: 16px; top: 0; max-width: 75%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .row.focus .val { color: var(--focus-text); }
 /* the channel list in large (settings) */
 .big .row { height: 58px; line-height: 58px; font-size: 23px; }
@@ -127,8 +127,8 @@ body.playing .preview { background: transparent; }
 .details h1 { font-size: 34px; margin-bottom: 6px; }
 .details .meta { color: var(--muted); font-size: 16px; margin-bottom: 14px; }
 .details .plot { font-size: 17px; line-height: 25px; max-height: 125px; overflow: hidden; margin-bottom: 18px; }
-.pick { width: 560px; padding: 10px 18px; margin-bottom: 14px; border-radius: 10px; background: var(--panel-2); font-size: 18px; }
-.pick .val { float: right; color: var(--muted); }
+.pick { width: 560px; padding: 10px 18px; margin-bottom: 14px; border-radius: 10px; background: var(--panel-2); font-size: 18px; line-height: 24px; }
+.pick .val { float: right; max-width: 440px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .pick.focus { background: var(--accent); color: var(--focus-text); }
 .pick.focus .val { color: var(--focus-text); }
 .btns { white-space: nowrap; }

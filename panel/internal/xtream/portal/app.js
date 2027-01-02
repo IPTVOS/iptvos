@@ -1062,14 +1062,18 @@
 
   // What a version of a film is called in the "Language" row: its languages
   // and its picture; its own title where two would read the same.
-  function versionName(v) {
-    var l = [], q = v.quality || {};
+  function versionLangs(v) {
+    var l = [];
     for (var i = 0; i < (v.languages || []).length; i++) l.push(LANGS[v.languages[i]] || String(v.languages[i]).toUpperCase());
-    return (l.join(' + ') || '–') + (q.resolution ? ' · ' + q.resolution + 'p' : '') + (q.hdr ? ' HDR' : '');
+    return l.join(' + ');
+  }
+  function versionName(v) {
+    var q = v.quality || {};
+    return (versionLangs(v) || '–') + (q.resolution ? ' · ' + q.resolution + 'p' : '') + (q.hdr ? ' HDR' : '');
   }
   function movieVersions(r) {
     var out = [], seen = {}, i, v = (r && r.versions) || [];
-    for (i = 0; i < v.length; i++) if (v[i].stream_id) out.push({ id: v[i].stream_id, name: versionName(v[i]), title: v[i].name || '', def: !!v[i]['default'], url: A.movieURL(v[i].stream_id, v[i].container_extension), key: 'movie:' + v[i].stream_id });
+    for (i = 0; i < v.length; i++) if (v[i].stream_id) out.push({ id: v[i].stream_id, name: versionName(v[i]), title: v[i].name ? (versionLangs(v[i]) ? versionLangs(v[i]) + ' · ' : '') + v[i].name : '', def: !!v[i]['default'], url: A.movieURL(v[i].stream_id, v[i].container_extension), key: 'movie:' + v[i].stream_id });
     for (i = 0; i < out.length; i++) seen[out[i].name] = (seen[out[i].name] || 0) + 1;
     for (i = 0; i < out.length; i++) if (seen[out[i].name] > 1 && out[i].title) out[i].name = out[i].title;
     return out;

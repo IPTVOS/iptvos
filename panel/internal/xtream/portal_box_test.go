@@ -173,7 +173,7 @@ func TestPortalFilmLanguages(t *testing.T) {
 	if !strings.Contains(r.Looks[0], "Language") || !strings.Contains(r.Looks[0], "◀ Deutsch · 1080p ▶") {
 		t.Errorf("the page opens with the line's default version: %s", r.Looks[0])
 	}
-	if !strings.Contains(r.Looks[1], "◀ Plain film en ▶") {
+	if !strings.Contains(r.Looks[1], "◀ English · Plain film en ▶") {
 		t.Errorf("two versions of one language go by their own title: %s", r.Looks[1])
 	}
 	if len(r.Played) != 2 || !strings.HasSuffix(r.Played[0], "/movie/u/tok/70.mkv") || !strings.HasSuffix(r.Played[1], "/movie/u/tok/71.mkv") {
