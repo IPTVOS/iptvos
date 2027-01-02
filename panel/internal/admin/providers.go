@@ -22,7 +22,7 @@ import (
 
 //	GET    /api/admin/providers                  list with connections in use, account, last diff, missing sources
 //	POST   /api/admin/providers                  create {name, url, max_connections, enforce_limit, user_agent, proxy, enabled, notes}
-//	PATCH  /api/admin/providers/{id}             update (url / proxy only when sent; proxy "" removes it)
+//	PATCH  /api/admin/providers/{id}             update (url / proxy only when sent; proxy "" removes it); proxy_id or proxy_group_id choose a proxy entry or a group (0: none)
 //	DELETE /api/admin/providers/{id}             delete (channels keep their source, lose the link)
 //	GET    /api/admin/providers/{id}/entries     browse the playlist: ?q=&group=&filter=all|unused|used|match&page=&per_page=
 //	GET    /api/admin/providers/entries          search the cached playlists of all enabled providers: ?q=&type=live|vod|all&provider=&filter=all|unused|working&page=&per_page=
@@ -51,6 +51,7 @@ func (h *Handler) registerProviders(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/providers/accounts", h.protect(h.providerAccounts))
 	mux.HandleFunc("GET /api/admin/providers/{id}/account", h.protect(h.providerAccount))
 	h.registerProviderLogins(mux) // the account pool (provider_logins.go)
+	h.registerSourceProxies(mux)  // what their sources go out through (sourceproxies.go)
 }
 
 // providerAccounts: the provider lines' own account state (Xtream Codes
@@ -207,6 +208,8 @@ type providerInput struct {
 	EnforceLimit   *bool   `json:"enforce_limit"`
 	UserAgent      *string `json:"user_agent"`
 	Proxy          *string `json:"proxy"`
+	ProxyID        *int64  `json:"proxy_id"`       // a proxy entry or a group of them (sourceproxies.go);
+	ProxyGroupID   *int64  `json:"proxy_group_id"` // 0: none
 	Enabled        *bool   `json:"enabled"`
 	Notes          *string `json:"notes"`
 	AutoAdd        *bool   `json:"auto_add"`       // changing a provider only (providerauto.go)
@@ -253,8 +256,9 @@ func (h *Handler) providerToStore(in providerInput, create bool) (store.Provider
 		if !provider.ValidProxy(p) {
 			return out, "proxy must look like http://user:pass@host:port"
 		}
-		sealed := h.prov.Seal(p)
-		out.ProxyEnc = &sealed
+	}
+	if in.ProxyID != nil && in.ProxyGroupID != nil && *in.ProxyID > 0 && *in.ProxyGroupID > 0 {
+		return out, "a provider uses one proxy or one group, not both"
 	}
 	if in.Notes != nil {
 		n := strings.TrimSpace(*in.Notes)
@@ -276,6 +280,10 @@ func (h *Handler) createProvider(w http.ResponseWriter, r *http.Request) {
 	}
 	p, err := h.st.CreateProvider(r.Context(), si)
 	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if p, err = h.setProviderProxy(r, p, in); err != nil {
 		h.fail(w, r, err)
 		return
 	}
@@ -327,7 +335,11 @@ func (h *Handler) updateProvider(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	if in.URL != nil || in.UserAgent != nil || in.Proxy != nil {
+	if p, err = h.setProviderProxy(r, p, in); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if in.URL != nil || in.UserAgent != nil || in.Proxy != nil || in.ProxyID != nil || in.ProxyGroupID != nil {
 		h.readAccountOnSave(r, p)
 	}
 	h.log.Info("log.provider_saved", "provider", p.Name, "by", h.guard.PrincipalName(r))

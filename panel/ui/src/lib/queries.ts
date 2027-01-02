@@ -661,6 +661,8 @@ export type ProviderInput = Partial<{
   enforce_limit: boolean;
   user_agent: string;
   proxy: string;
+  proxy_id: number; // a proxy entry or a group of them (0: none)
+  proxy_group_id: number;
   enabled: boolean;
   notes: string;
   auto_add: boolean;
