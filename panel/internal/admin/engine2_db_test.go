@@ -30,6 +30,7 @@ type fakeEngine2 struct {
 	sessions  []streamlink.LiveSession
 	live      map[int64]streamlink.ChannelLive
 	states    map[int64]streamlink.RunState
+	stateAsks int  // how often it was asked for states
 	running   bool // RestartChannel finds the channel running
 	calls     []string
 	starts    []store.StartAttempt
@@ -83,7 +84,8 @@ func (f *fakeEngine2) SetDelay(_ context.Context, id int64, minutes int, fallbac
 }
 func (f *fakeEngine2) Replan(context.Context)                   { f.note("replan") }
 func (f *fakeEngine2) KeptRunning() map[int64]bool              { return f.kept }
-func (f *fakeEngine2) RunStates() map[int64]streamlink.RunState { return f.states }
+func (f *fakeEngine2) RunStates() map[int64]streamlink.RunState { f.stateAsks++; return f.states }
+func (f *fakeEngine2) RunStateOf(id int64) streamlink.RunState  { f.stateAsks++; return f.states[id] }
 
 func (f *fakeEngine2) SourceProxyStates() map[int64][]streamlink.SourceProxyOn { return nil }
 

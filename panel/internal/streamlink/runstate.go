@@ -24,7 +24,13 @@ type RunState struct{ State, Reason string }
 // them wins (a relay plays what its source server reads), then the source
 // server's word, then the others'. A channel the servers have not told yet
 // (the panel just started) is missing.
-func (e *Engine) RunStates() map[int64]RunState {
+func (e *Engine) RunStates() map[int64]RunState { return e.runStates(0) }
+
+// RunStateOf is RunStates of one channel (State "": not told, or not in the list).
+func (e *Engine) RunStateOf(id int64) RunState { return e.runStates(id)[id] }
+
+// runStates: of one channel only (0: of all).
+func (e *Engine) runStates(only int64) map[int64]RunState {
 	now := time.Now()
 	type server struct {
 		id       uint32
@@ -47,6 +53,17 @@ func (e *Engine) RunStates() map[int64]RunState {
 		}
 	}
 	e.mu.Unlock()
+	one := ""
+	if only != 0 {
+		one = chanID(only)
+		if c, ok := chans[one]; ok {
+			chans = map[string]liveChannel{one: c}
+		} else {
+			chans = nil
+		}
+		provOff = slices.DeleteFunc(slices.Clone(provOff), func(c ChannelRef) bool { return c.ID != only })
+		stopped = slices.DeleteFunc(slices.Clone(stopped), func(id int64) bool { return id != only })
+	}
 
 	type seen struct {
 		state, reason string
@@ -61,6 +78,9 @@ func (e *Engine) RunStates() map[int64]RunState {
 		}
 		for i := range l.states {
 			cs := &l.states[i]
+			if one != "" && cs.ID != one {
+				continue
+			}
 			old, had := states[cs.ID]
 			source := sources[cs.ID] == l.id
 			if had && (old.state == RunRunning || old.source && cs.State != uplink.ChannelRunning) {

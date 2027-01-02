@@ -234,6 +234,7 @@ func TestRunMode(t *testing.T) {
 	}
 	want(a, "stopped", "", false)
 	want(rec, "stopped", "catchup", true)
+	res = bulkResult{}
 
 	// what the channels do now: by the servers, a stop goes first
 	eng.states = map[int64]streamlink.RunState{one: {State: "down", Reason: "update_agent"}, a: {State: "running"}, b: {State: "idle"}}
@@ -249,10 +250,18 @@ func TestRunMode(t *testing.T) {
 	if state(one) != "down" || state(a) != "stopped" || state(vod.ID) != "" {
 		t.Fatalf("states: %q %q %q", state(one), state(a), state(vod.ID))
 	}
-	var now struct {
-		States map[string]struct{ State string } `json:"states"`
+	// the states cost a look at every channel the servers report: a change of
+	// many leaves them out, a saved channel asks once, for itself
+	eng.stateAsks = 0
+	if code := call(h.bulkStreams, 0, fmt.Sprintf(`{"ids":[%d,%d,%d,%d],"action":"name_sync_on"}`, one, a, b, rec), &res); code != http.StatusOK || res.OK != 4 || eng.stateAsks != 0 {
+		t.Fatalf("a change of many: %d %+v, asked %d times", code, res, eng.stateAsks)
 	}
-	if code := call(h.runStates, 0, ``, &now); code != http.StatusOK || len(now.States) != 2 || now.States[strconv.FormatInt(one, 10)].State != "down" {
+	var saved store.Stream
+	if code := call(h.updateStream, one, `{"notes":"x"}`, &saved); code != http.StatusOK || saved.RunState != "down" || saved.RunReason != "update_agent" || eng.stateAsks != 1 {
+		t.Fatalf("one saved: %d %q %q, asked %d times", code, saved.RunState, saved.RunReason, eng.stateAsks)
+	}
+	var now struct{ Down map[string][]int64 }
+	if code := call(h.runStates, 0, ``, &now); code != http.StatusOK || len(now.Down) != 1 || !slices.Equal(now.Down["update_agent"], []int64{one}) {
 		t.Fatalf("run states: %d %+v", code, now)
 	}
 }

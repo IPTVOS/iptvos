@@ -52,6 +52,8 @@ type StreamEngine interface {
 	KeptRunning() map[int64]bool
 	// RunStates: what each live channel does now (run_state; runmode.go).
 	RunStates() map[int64]streamlink.RunState
+	// RunStateOf: of one channel.
+	RunStateOf(id int64) streamlink.RunState
 	// SourceProxyStates: what the panel and each server see of the source
 	// proxies (set aside, connections), by proxy.
 	SourceProxyStates() map[int64][]streamlink.SourceProxyOn

@@ -5,11 +5,12 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
-	"strconv"
+	"slices"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/streamlink"
 )
 
 // A live channel's mode (store/runmode.go): live, on_demand or stopped.
@@ -18,7 +19,7 @@ import (
 //	PATCH /api/admin/streams/{id}   {…, run_mode}
 //	POST  /api/admin/streams/bulk          {ids, action: "run_mode", run_mode, keep_from?, keep_to?}
 //	POST  /api/admin/streams/bulk/preview  the same body → {change, unchanged, refused_count, refused}
-//	GET   /api/admin/streams/run-states    → {states: {id: {state, reason}}}, without the idle and the stopped ones
+//	GET   /api/admin/streams/run-states    → {down: {reason: [id]}}
 
 // runModeCode is the error key of a mode a channel cannot have ("": another error).
 func runModeCode(err error) string {
@@ -141,33 +142,43 @@ func (h *Handler) withRunState(list ...*store.Stream) {
 	}
 	states := h.engine2.RunStates()
 	for _, s := range list {
-		if s.StreamType != "live" {
-			continue
-		}
-		switch st, ok := states[s.ID]; {
-		case s.StoppedAt != nil:
-			s.RunState = store.RunStopped
-		case !s.Enabled:
-		case ok:
-			s.RunState, s.RunReason = st.State, st.Reason
-		}
+		setRunState(s, states[s.ID])
 	}
 }
 
-// runStates are the channels' states for the pages that follow them: small
-// even with many channels, as those that wait for a viewer are left out.
-func (h *Handler) runStates(w http.ResponseWriter, _ *http.Request) {
-	type view struct {
-		State  string `json:"state"`
-		Reason string `json:"reason,omitempty"`
+// saidWithRunState fills it in the answer for one saved channel. A change of
+// many (each) reads no answer: there it is left out, as it costs a look at
+// all channels of the servers' reports for every one saved.
+func (h *Handler) saidWithRunState(w http.ResponseWriter, s *store.Stream) {
+	if _, many := w.(*recorder); !many && h.engine2 != nil && s.StreamType == "live" {
+		setRunState(s, h.engine2.RunStateOf(s.ID))
 	}
-	out := map[string]view{}
+}
+
+func setRunState(s *store.Stream, st streamlink.RunState) {
+	switch {
+	case s.StreamType != "live":
+	case s.StoppedAt != nil:
+		s.RunState = store.RunStopped
+	case s.Enabled:
+		s.RunState, s.RunReason = st.State, st.Reason
+	}
+}
+
+// runStates are the channels that should run and do not, for the pages that
+// follow them every few seconds: by reason, as with many channels a server
+// that is away would repeat it for each.
+func (h *Handler) runStates(w http.ResponseWriter, _ *http.Request) {
+	down := map[string][]int64{}
 	if h.engine2 != nil {
 		for id, st := range h.engine2.RunStates() {
-			if st.State != "idle" && st.State != store.RunStopped && st.State != "" {
-				out[strconv.FormatInt(id, 10)] = view(st)
+			if st.State == streamlink.RunDown {
+				down[st.Reason] = append(down[st.Reason], id)
 			}
 		}
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"states": out})
+	for _, ids := range down {
+		slices.Sort(ids)
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"down": down})
 }

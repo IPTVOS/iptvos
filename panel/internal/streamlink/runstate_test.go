@@ -64,6 +64,11 @@ func TestRunStates(t *testing.T) {
 		14: {RunDown, uplink.ReasonSourceFailed}, 15: {State: RunStarting}, 20: {RunDown, ReasonProviderDisabled}, 21: {State: RunStopped},
 	}
 	got := e.RunStates()
+	for id := int64(1); id < 30; id++ { // asked for one, the same
+		if one := e.RunStateOf(id); one != got[id] {
+			t.Errorf("channel %d alone: %+v, among all %+v", id, one, got[id])
+		}
+	}
 	for id, w := range want {
 		if got[id] != w {
 			t.Errorf("channel %d: %+v, want %+v", id, got[id], w)

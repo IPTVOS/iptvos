@@ -474,7 +474,7 @@ func (h *Handler) createStream(w http.ResponseWriter, r *http.Request) {
 	if s.RunMode == store.RunLive { // on its servers now, not on their next tick
 		h.runModeSet(r.Context(), s.RunMode, []int64{s.ID})
 	}
-	h.withRunState(s)
+	h.saidWithRunState(w, s)
 	httpx.JSON(w, http.StatusCreated, s)
 }
 

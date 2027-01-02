@@ -224,7 +224,7 @@ func (h *Handler) updateStream(w http.ResponseWriter, r *http.Request) {
 	if in.RunMode != nil {
 		h.runModeSet(r.Context(), s.RunMode, []int64{s.ID})
 	}
-	h.withRunState(s)
+	h.saidWithRunState(w, s)
 	httpx.JSON(w, http.StatusOK, s)
 }
 
