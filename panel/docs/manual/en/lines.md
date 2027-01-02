@@ -789,7 +789,10 @@ the right **Lines & packages**.
    see it.
 2. Write the text, at most 160 characters. **EN**, **TR**, **DE**, **FR** and
    **ES** are the five languages; a bold one has a text. A line sees its own
-   language, and without a text in it the panel's language.
+   language, and without a text in it the panel's language. Latin, Greek and
+   Cyrillic letters can be shown, Arabic and Hebrew cannot: the page then names
+   the characters. ₺ appears as TL and ẞ as SS; players that draw the message
+   themselves show both as you wrote them.
 3. Choose the **Position** and check the **Preview**.
 4. Set **Start** and **End** if it is for a limited time, how many
    **Times a day per line** it may appear (1 to 24) and its **Duration** (5 to
@@ -803,7 +806,10 @@ Write nothing personal: everybody in the audience sees the same text. In the
 list, **State** says whether it is **Running**, **Planned**, **Ended** or
 **Off**, and **Viewers** how many lines saw it in the last 90 days, each
 counted once a day. The panel keeps only what it needs for "times a day": which
-line saw which message today and yesterday.
+line saw which message today and yesterday. A line counts when it saw at least
+three seconds of the message, or half of a shorter one. If you switch an
+announcement off or delete it, it also ends where it is on the screen just now;
+in the web player it stays to the end of its seconds.
 
 ### The renewal reminder
 
@@ -813,17 +819,25 @@ to use the panel's own ("Your subscription ends in 3 days."); in a text of your
 own, **{days}** becomes the number of days. The **Renewal address** stands below
 it. Viewers type it in, so keep it short.
 
+Customers of a reseller do not see your renewal address: they would renew with
+you instead of with the reseller. They see the reminder without an address, or
+with the reseller's. **Show this address to resellers' customers too** changes
+that for resellers without an address of their own.
+
 Test lines see the reminder only with **Remind test lines too**. Under **No
 reminder for** you leave out packages, resellers and single lines. A reseller
 with the permission **Own renewal reminder** writes its own text and address for
-its own lines. Lines without an end date, lines that are not active and
+its own lines. What they wrote is listed for you under **Resellers'
+reminders**. Lines without an end date, lines that are not active and
 activation codes nobody has used yet are never reminded.
 
 ### Show on a line now
 
 **Show on a line now…** is for a look on your own device. Open a live channel
 with a line of yours, choose that line and click **Show**. The message appears
-within about a minute, also while it is switched off, and is not counted.
+within about a minute, also while it is switched off, and is not counted. Leave
+the window open: it says when the message was shown, and if it cannot be shown
+on this channel or server, why.
 
 ### When and where messages appear
 
@@ -837,13 +851,25 @@ within about a minute, also while it is switched off, and is not counted.
   message in the picture, for as long as the message lasts. All viewers of the
   channel who are to see it share one copy, and it opens no further connection
   to your provider. At the change into the copy the picture can stand still for
-  about half a second.
+  a moment, usually 0.3 seconds; the sound plays on. Nothing else of the channel
+  changes: all sound tracks, subtitles and teletext stay as they are.
+- If a copy gets stuck, comes late or the channel's source changes, it ends and
+  the viewer is back on the channel, after a pause of the picture of at most
+  about half a second. When a server turns out to be too slow for a channel, the
+  panel leaves that channel alone for 15 minutes.
 - A copy needs processor time. **Copies at the same time per server** (2 unless
   you change it) is the limit; the copies also count in the limits of the
   server's **Transcoding** card. Without free capacity the message comes later.
   If the server gets busy meanwhile, the copy ends and the channels play on.
-- Of some channels no copy can be made: MPEG-2 pictures, and H.265 on a server
-  with a small processor. Switch on **Show it before the channel where no copy
+- With few copies it takes a while until everybody has seen a message, as each
+  copy serves one channel. An example: 1,000 viewers on 300 channels of one
+  server, 2 copies, 10 seconds. About half of them have seen it after 20 minutes
+  and nearly all after 40. So start an announcement about a maintenance early
+  enough, or allow more copies.
+- Of some channels no copy can be made: MPEG-2 pictures, H.265 on a server with
+  fewer than 8 processor cores, channels with **Direct stream** or
+  **Direct source**, and channels whose keyframes are more than 5 seconds apart. For
+  MPEG-2 and H.265 there is another way. Switch on **Show it before the channel where no copy
   is possible** and the viewer sees a still picture with the message for about 7
   seconds the next time it starts the channel. Without the switch these viewers
   do not see it. Players that use HLS do not get the still picture.

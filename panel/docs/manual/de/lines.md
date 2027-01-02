@@ -838,7 +838,10 @@ Team braucht das Recht **Lines & Pakete**.
    Team sehen ihn.
 2. Schreib den Text, höchstens 160 Zeichen. **EN**, **TR**, **DE**, **FR** und
    **ES** sind die fünf Sprachen; eine fett gedruckte hat einen Text. Eine Line
-   sieht ihre Sprache, und ohne Text darin die Sprache des Panels.
+   sieht ihre Sprache, und ohne Text darin die Sprache des Panels. Lateinische,
+   griechische und kyrillische Buchstaben gehen, arabische und hebräische nicht:
+   Die Seite nennt dann die Zeichen. ₺ erscheint als TL und ẞ als SS; Player, die
+   die Einblendung selbst zeichnen, zeigen beide so, wie du sie geschrieben hast.
 3. Wähle die **Position** und prüfe die **Vorschau**.
 4. Setze **Beginn** und **Ende**, wenn sie nur eine Zeit lang gilt, wie oft sie
    erscheinen darf (**Mal am Tag je Line**, 1 bis 24) und die **Dauer** (5 bis 30
@@ -852,7 +855,11 @@ Schreib nichts Persönliches: Alle Empfänger sehen denselben Text. In der Liste
 sagt **Status**, ob sie **Läuft**, **Geplant**, **Beendet** oder **Aus** ist, und
 **Zuschauer**, wie viele Lines sie in den letzten 90 Tagen gesehen haben, jede
 einmal am Tag gezählt. Das Panel behält nur, was es für „Mal am Tag“ braucht:
-welche Line heute und gestern welche Einblendung gesehen hat.
+welche Line heute und gestern welche Einblendung gesehen hat. Eine Line zählt,
+wenn sie mindestens drei Sekunden der Einblendung gesehen hat, bei einer kürzeren
+die Hälfte. Schaltest du eine Ankündigung aus oder löschst sie, endet sie auch
+dort, wo sie gerade zu sehen ist; im Web-Player bleibt sie bis zum Ende ihrer
+Sekunden.
 
 ### Die Erinnerung an die Verlängerung
 
@@ -862,10 +869,16 @@ Text leer, um den des Panels zu nehmen („Ihr Abo endet in 3 Tagen.“); in
 deinem eigenen Text wird **{days}** zur Zahl der Tage. Darunter steht die
 **Adresse zum Verlängern**. Zuschauer tippen sie ab, halte sie also kurz.
 
+Kunden eines Resellers sehen deine Adresse nicht: Sie würden sonst bei dir
+verlängern statt beim Reseller. Sie sehen die Erinnerung ohne Adresse oder mit
+der des Resellers. **Diese Adresse auch Kunden von Resellern zeigen** ändert das
+für Reseller ohne eigene Adresse.
+
 Testlines sehen die Erinnerung nur mit **Auch Testlines erinnern**. Unter **Keine
 Erinnerung für** nimmst du Pakete, Reseller und einzelne Lines aus. Ein Reseller
 mit der Berechtigung **Eigene Erinnerung an die Verlängerung** schreibt für seine
-eigenen Lines Text und Adresse selbst. Lines ohne Ablaufdatum, Lines, die nicht
+eigenen Lines Text und Adresse selbst. Was sie geschrieben haben, siehst du unter
+**Erinnerungen der Reseller**. Lines ohne Ablaufdatum, Lines, die nicht
 aktiv sind, und noch nicht eingelöste Aktivierungscodes werden nie erinnert.
 
 ### Jetzt auf einer Line zeigen
@@ -873,7 +886,9 @@ aktiv sind, und noch nicht eingelöste Aktivierungscodes werden nie erinnert.
 **Jetzt auf einer Line zeigen…** ist für den Blick auf deinem eigenen Gerät.
 Öffne mit einer eigenen Line einen Live-Sender, wähle diese Line und klicke auf
 **Zeigen**. Die Einblendung erscheint innerhalb von etwa einer Minute, auch
-solange sie ausgeschaltet ist, und wird nicht gezählt.
+solange sie ausgeschaltet ist, und wird nicht gezählt. Lass das Fenster offen: Es
+sagt dir, wenn sie gezeigt wurde, und wenn sie auf diesem Sender oder Server
+nicht geht, warum.
 
 ### Wann und wo Einblendungen erscheinen
 
@@ -886,15 +901,28 @@ solange sie ausgeschaltet ist, und wird nicht gezählt.
 - Für jede andere App macht der Stream-Server eine Kopie des Senders mit der
   Einblendung im Bild, solange sie dauert. Alle Zuschauer des Senders, die sie
   sehen sollen, teilen sich eine Kopie, und sie öffnet keine weitere Verbindung
-  zu deinem Anbieter. Beim Wechsel in die Kopie kann das Bild rund eine halbe
-  Sekunde stehen bleiben.
+  zu deinem Anbieter. Beim Wechsel in die Kopie kann das Bild einen Moment stehen
+  bleiben, meist 0,3 Sekunden; der Ton läuft weiter. Sonst ändert sich am Sender
+  nichts: Alle Tonspuren, Untertitel und der Teletext bleiben, wie sie sind.
+- Bleibt eine Kopie hängen, kommt sie zu spät oder wechselt die Quelle des
+  Senders, endet sie, und der Zuschauer ist nach höchstens rund einer halben
+  Sekunde Standbild wieder auf dem Sender. Ist ein Server für einen Sender zu
+  langsam, lässt das Panel diesen Sender 15 Minuten lang in Ruhe.
 - Eine Kopie braucht Prozessorzeit. **Kopien gleichzeitig je Server** (2, solange
   du nichts änderst) ist die Grenze; die Kopien zählen auch in den Grenzen der
   Karte **Transcoding** des Servers. Ist nichts frei, kommt die Einblendung
   später. Bekommt der Server inzwischen viel zu tun, endet die Kopie, und die
   Sender laufen weiter.
-- Von manchen Sendern ist keine Kopie möglich: bei MPEG-2-Bildern und bei H.265
-  auf einem Server mit kleinem Prozessor. Schalte **Vor dem Sender zeigen, wo
+- Mit wenigen Kopien dauert es eine Weile, bis alle eine Einblendung gesehen
+  haben, denn jede Kopie dient einem Sender. Ein Beispiel: 1.000 Zuschauer auf
+  300 Sendern eines Servers, 2 Kopien, 10 Sekunden. Nach 20 Minuten hat sie rund
+  die Hälfte gesehen, nach 40 fast jeder. Beginne eine Ankündigung zu einer
+  Wartung also früh genug, oder erlaube mehr Kopien.
+- Von manchen Sendern ist keine Kopie möglich: bei MPEG-2-Bildern, bei H.265 auf
+  einem Server mit weniger als 8 Prozessorkernen, bei Sendern mit
+  **Direkter Stream** oder **Direkte Quelle** und bei Sendern, deren Keyframes mehr als 5
+  Sekunden auseinanderliegen. Für MPEG-2 und H.265 gibt es einen anderen Weg.
+  Schalte **Vor dem Sender zeigen, wo
   keine Kopie möglich ist** ein, dann sieht der Zuschauer beim nächsten Start des
   Senders rund 7 Sekunden ein Standbild mit der Einblendung. Ohne den Schalter
   sehen diese Zuschauer sie nicht. Player, die HLS nutzen, bekommen das Standbild
