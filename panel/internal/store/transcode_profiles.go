@@ -357,7 +357,8 @@ func (s *Store) TranscodeProfileChannels(ctx context.Context, key string, limit 
 
 // DeleteTranscodeProfile deletes a profile. Its channels get replace ("":
 // they are no longer converted; a built-in profile, or another own one that
-// exists), in the place of a lower quality too; replace nil with channels that use it is ErrProfileInUse. It
+// exists), in the place of a lower quality too: one that has none left keeps
+// none ready. replace nil with channels that use it is ErrProfileInUse. It
 // returns how many channels were changed.
 func (s *Store) DeleteTranscodeProfile(ctx context.Context, id int64, replace *string) (int64, error) {
 	key := TranscodeKey(id)
@@ -404,6 +405,7 @@ func (s *Store) DeleteTranscodeProfile(ctx context.Context, id int64, replace *s
 					SELECT COALESCE(jsonb_agg(DISTINCT q), '[]') FROM (
 						SELECT CASE WHEN e = $1 THEN $2::text ELSE e END AS q FROM jsonb_array_elements_text(engine_options->'qualities') e) x
 					WHERE q <> '')) ELSE '{}' END
+				|| CASE WHEN engine_options->'qualities' = jsonb_build_array($1::text) AND $2 = '' THEN '{"qualities_ready": false}'::jsonb ELSE '{}' END
 			WHERE `+usesProfile("engine_options", "$1"), key, *replace)
 		if err != nil {
 			return 0, err

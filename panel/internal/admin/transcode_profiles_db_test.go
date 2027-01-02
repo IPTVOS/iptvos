@@ -366,6 +366,24 @@ func TestTranscodeProfiles(t *testing.T) {
 	if got, _ := st.ChannelSettingsOf(ctx, []int64{s.ID}); got[0].Options.Transcode != "" || len(got[0].Options.Qualities) != 1 {
 		t.Errorf("still %+v", got[0].Options)
 	}
+	// the last lower quality goes with its profile: nothing is kept ready either
+	var last store.TranscodeProfile
+	if code := call("POST", "/api/admin/transcode-profiles", []byte(`{"name":"tcprof last","spec":{"height":480,"max_kbps":1500}}`), &last); code != http.StatusCreated {
+		t.Fatalf("another profile: %d", code)
+	}
+	o := store.DefaultChannelOptions()
+	o.Qualities, o.QualitiesReady = []string{last.Key}, true
+	ready, _ := json.Marshal(map[string]any{"engine_options": o})
+	if code := call("PATCH", chPath, ready, nil); code != http.StatusOK {
+		t.Fatalf("always ready: %d", code)
+	}
+	if code := call("DELETE", "/api/admin/transcode-profiles/"+strconv.FormatInt(last.ID, 10)+"?replace=", nil, nil); code != http.StatusOK {
+		t.Fatalf("delete the last lower quality: %d", code)
+	}
+	var raw string
+	if err := pool.QueryRow(ctx, `SELECT engine_options->>'qualities_ready' FROM streams WHERE id = $1`, s.ID).Scan(&raw); err != nil || raw != "false" {
+		t.Errorf("no lower quality, always ready: %q %v", raw, err)
+	}
 	if code := call("DELETE", base, nil, nil); code != http.StatusNotFound {
 		t.Errorf("deleted twice: %d", code)
 	}
