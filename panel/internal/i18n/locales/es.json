@@ -1058,7 +1058,7 @@
   "admin.sproxy_works": "Funciona",
   "admin.sproxy_unused": "Aún sin usar",
   "admin.sproxy_aside": "Apartado",
-  "admin.sproxy_aside_on": "{server}: desde {since}, {why}",
+  "admin.sproxy_aside_on": "{server}: apartado {since}, {why}",
   "admin.sproxy_this_panel": "El panel",
   "admin.sproxy_why_unreachable": "no se alcanza",
   "admin.sproxy_why_silent": "el proxy no responde",

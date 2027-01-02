@@ -1058,7 +1058,7 @@
   "admin.sproxy_works": "Çalışıyor",
   "admin.sproxy_unused": "Henüz kullanılmadı",
   "admin.sproxy_aside": "Kenara alındı",
-  "admin.sproxy_aside_on": "{server}: {since} itibarıyla, {why}",
+  "admin.sproxy_aside_on": "{server}: {since} kenara alındı, {why}",
   "admin.sproxy_this_panel": "Panel",
   "admin.sproxy_why_unreachable": "ulaşılamıyor",
   "admin.sproxy_why_silent": "proxy yanıt vermiyor",

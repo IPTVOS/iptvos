@@ -1058,7 +1058,7 @@
   "admin.sproxy_works": "Fonctionne",
   "admin.sproxy_unused": "Pas encore utilisé",
   "admin.sproxy_aside": "Mis de côté",
-  "admin.sproxy_aside_on": "{server} : depuis {since}, {why}",
+  "admin.sproxy_aside_on": "{server} : mis de côté {since}, {why}",
   "admin.sproxy_this_panel": "Le panel",
   "admin.sproxy_why_unreachable": "injoignable",
   "admin.sproxy_why_silent": "le proxy ne répond pas",
