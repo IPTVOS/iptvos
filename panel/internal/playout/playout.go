@@ -19,7 +19,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/IPTVOS/iptvos/internal/engine/source"
 	"github.com/IPTVOS/iptvos/internal/engine/timetable"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
@@ -111,9 +110,11 @@ func (s *Service) Load(ctx context.Context, slug string) (*store.PlayoutChannel,
 	if err != nil {
 		return nil, nil, err
 	}
-	s.mu.Lock()
-	s.cache[slug] = cached{ch, entries, time.Now()}
-	s.mu.Unlock()
+	if p := plans[ch.StreamID]; p == nil || !p.Moved() { // a change that is not noted yet is looked at again
+		s.mu.Lock()
+		s.cache[slug] = cached{ch, entries, time.Now()}
+		s.mu.Unlock()
+	}
 	return ch, entries, nil
 }
 
@@ -121,16 +122,21 @@ func (s *Service) Load(ctx context.Context, slug string) (*store.PlayoutChannel,
 // number of titles and the length of its loop.
 func Entries(ctx context.Context, st *store.Store, ch *store.PlayoutChannel, plan *store.PlayoutPlan) ([]store.PlayoutEntry, error) {
 	if plan == nil { // deleted a moment ago
-		plan = &store.PlayoutPlan{}
+		plan = &store.PlayoutPlan{Line: store.PlayoutLine{Epoch: ch.Epoch}}
 	}
 	entries, err := st.PlayoutEntries(ctx, ch.StreamID, plan)
 	if err != nil {
 		return nil, err
 	}
 	Evaluate(entries)
-	ch.Order = nil
-	if ch.Shuffle { // the plan's order is the shuffled one: several rounds of the list
-		ch.Order = plan.Order
+	line := plan.Line
+	line.Known() // read once here: the cached channel is used by many requests
+	ch.Line, ch.Gone = &line, nil
+	ch.Epoch = line.Epoch
+	if keys := plan.Line.Keys(); len(keys) > 0 { // what was on air when the list changed may not be in it
+		if ch.Gone, err = st.PlayoutTitles(ctx, keys); err != nil {
+			return nil, err
+		}
 	}
 	ch.Items, ch.DurationMS = len(entries), 0
 	for i := range entries {
@@ -222,46 +228,19 @@ func playable(e *store.PlayoutEntry) bool { return e.FileID != nil && e.Skip == 
 // Titles that do not play are left out. With fixed times it is the timetable
 // the servers play by, in the time zone zone.
 func Schedule(epoch time.Time, zone string, entries []store.PlayoutEntry, from, to time.Time, max int) []Slot {
-	return schedule(nil, epoch, zone, entries, from, to, max)
-}
-
-// ScheduleOf is Schedule for a channel whose entries Entries made: a
-// shuffled channel's airings follow the plan's order.
-func ScheduleOf(ch *store.PlayoutChannel, entries []store.PlayoutEntry, from, to time.Time, max int) []Slot {
-	return schedule(ch.Order, ch.Epoch, ch.Zone, entries, from, to, max)
-}
-
-// schedule: order names the entries' saved places (PlayoutEntry.Pos) in the
-// order they play, a place as often as it plays in a round; nil: as listed.
-func schedule(order []int, epoch time.Time, zone string, entries []store.PlayoutEntry, from, to time.Time, max int) []Slot {
 	var list []*store.PlayoutEntry
 	var cycle time.Duration
-	if order != nil {
-		at := make(map[int]*store.PlayoutEntry, len(entries))
-		for i := range entries {
-			if entries[i].Pos >= 0 {
-				at[entries[i].Pos] = &entries[i]
-			}
-		}
-		for _, pos := range order {
-			if e := at[pos]; e != nil && playable(e) && len(list) < source.MaxPlayoutFiles {
-				list = append(list, e)
-				cycle += Duration(e)
-			}
-		}
-	} else {
-		for i := range entries {
-			if playable(&entries[i]) {
-				list = append(list, &entries[i])
-				cycle += Duration(&entries[i])
-			}
+	for i := range entries {
+		if playable(&entries[i]) {
+			list = append(list, &entries[i])
+			cycle += Duration(&entries[i])
 		}
 	}
 	if len(list) == 0 || cycle <= 0 || !to.After(from) {
 		return nil
 	}
 	if max <= 0 {
-		max = 20160 // a week back and a week ahead of one-minute files
+		max = maxSlots
 	}
 	if from.Before(epoch) {
 		from = epoch
@@ -286,6 +265,37 @@ func schedule(order []int, epoch time.Time, zone string, entries []store.Playout
 			out = append(out, Slot{Entry: list[i], Start: t, Stop: stop})
 		}
 		t = t.Add(d)
+	}
+	return out
+}
+
+const maxSlots = 20160 // a week back and a week ahead of one-minute files
+
+// ScheduleOf is Schedule for a channel whose entries Entries made: what its
+// servers play (store.PlayoutLine), in their order, with what was on air when
+// the list changed and before.
+func ScheduleOf(ch *store.PlayoutChannel, entries []store.PlayoutEntry, from, to time.Time, max int) []Slot {
+	if ch.Line == nil || !ch.Line.Known() { // a length is not known: the best guess
+		return Schedule(ch.Epoch, ch.Zone, entries, from, to, max)
+	}
+	if max <= 0 {
+		max = maxSlots
+	}
+	at := make(map[int]*store.PlayoutEntry, len(entries))
+	for i := range entries {
+		if entries[i].Pos >= 0 {
+			at[entries[i].Pos] = &entries[i]
+		}
+	}
+	var out []Slot
+	for _, a := range ch.Line.Airings(from, to, max) {
+		e := ch.Gone[a.Key]
+		if a.Pos >= 0 {
+			e = at[a.Pos]
+		}
+		if e != nil { // nil: deleted from the library since
+			out = append(out, Slot{Entry: e, Start: a.Start, Stop: a.Stop})
+		}
 	}
 	return out
 }

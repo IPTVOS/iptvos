@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,12 +29,17 @@ type PlayoutChannel struct {
 	AudioLang2 string    `json:"audio_lang2"`
 	Shuffle    bool      `json:"shuffle"`
 	Seed       int64     `json:"-"`
-	Order      []int     `json:"-"` // a shuffled channel: the places of its titles as they play (playout.Entries)
 	Epoch      time.Time `json:"epoch"`
 	Zone       string    `json:"zone"` // of the fixed times ("": saved before they came)
 	UpdatedAt  time.Time `json:"updated_at"`
-	Items      int       `json:"items"`
-	DurationMS int64     `json:"duration_ms"` // one loop: the titles that play
+	// Edits counts what the team saved: who saves names the one he edited.
+	Edits int `json:"edits"`
+	// Line is what plays when (PlayoutPlan.Line), and Gone its titles that are
+	// not in the list: what was on air when it changed, and before.
+	Line       *PlayoutLine             `json:"-"`
+	Gone       map[string]*PlayoutEntry `json:"-"`
+	Items      int                      `json:"items"`
+	DurationMS int64                    `json:"duration_ms"` // one loop: the titles that play
 }
 
 // PlayoutEntry is one programme of the loop with the file that plays it.
@@ -100,13 +106,13 @@ type PlayoutFolder struct {
 
 // Items and DurationMS are filled in by the playout service.
 const playoutCols = `SELECT s.id, s.name, s.stream_slug, s.logo_url, s.enabled, p.mode, p.height, p.audio_lang, p.epoch, p.zone, p.updated_at,
-		p.format, p.audio_lang2, p.shuffle, p.seed
+		p.format, p.audio_lang2, p.shuffle, p.seed, p.edits
 	FROM playout_channels p JOIN streams s ON s.id = p.stream_id`
 
 func scanPlayout(row interface{ Scan(...any) error }) (*PlayoutChannel, error) {
 	var c PlayoutChannel
 	err := row.Scan(&c.StreamID, &c.Name, &c.Slug, &c.LogoURL, &c.Enabled, &c.Mode, &c.Height, &c.AudioLang, &c.Epoch, &c.Zone, &c.UpdatedAt,
-		&c.Format, &c.AudioLang2, &c.Shuffle, &c.Seed)
+		&c.Format, &c.AudioLang2, &c.Shuffle, &c.Seed, &c.Edits)
 	return &c, err
 }
 
@@ -368,18 +374,53 @@ func (s *Store) BrowseFolder(ctx context.Context, rootID int, prefix string) (*F
 // the items' fixed times. An item that is a set is kept as the set, and its
 // titles are put into the list right away.
 func (s *Store) SavePlayout(ctx context.Context, streamID int64, items []PlayoutItem, resetEpoch bool, zone string) error {
+	return s.SavePlayoutAs(ctx, streamID, PlayoutSave{Items: items, Restart: resetEpoch, Zone: zone})
+}
+
+// PlayoutSave is a change of a channel: its items (nil: unchanged) with the
+// time zone of their fixed times, its settings (nil: unchanged), whether the
+// loop starts over now, and the edit it was made from (PlayoutChannel.Edits;
+// nil: whatever is there).
+type PlayoutSave struct {
+	Items   []PlayoutItem
+	Zone    string
+	Options *PlayoutOptions
+	Restart bool
+	Was     *int
+}
+
+// SavePlayoutAs is SavePlayout with everything a change can have: all of it
+// is saved, or nothing. ErrChangedMeanwhile: somebody else saved the channel
+// after the edit it was made from.
+func (s *Store) SavePlayoutAs(ctx context.Context, streamID int64, in PlayoutSave) error {
+	items, zone := in.Items, in.Zone
+	if o := in.Options; o != nil && o.Format != "" && !ValidPlayoutFormat(o.Format) {
+		return ErrInvalid
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	// a loop that is started over has no title on air to keep (AnchorPlayout)
-	if _, err := tx.Exec(ctx, `INSERT INTO playout_channels (stream_id) VALUES ($1)
-		ON CONFLICT (stream_id) DO UPDATE SET updated_at = now(),
+	// a loop that is started over has no title on air to keep, but the channel
+	// goes on in the format it has until the copies for another one are there
+	tag, err := tx.Exec(ctx, `INSERT INTO playout_channels (stream_id) VALUES ($1)
+		ON CONFLICT (stream_id) DO UPDATE SET updated_at = now(), edits = playout_channels.edits + 1,
 			epoch = CASE WHEN $2 THEN now() ELSE playout_channels.epoch END,
-			playing = CASE WHEN $2 THEN NULL ELSE playout_channels.playing END,
-			playing_sig = CASE WHEN $2 THEN NULL ELSE playout_channels.playing_sig END`, streamID, resetEpoch); err != nil {
+			playing = CASE WHEN $2 THEN playout_channels.playing - '{zone,from,lead,since,past}'::text[] || '{"list": []}' ELSE playout_channels.playing END,
+			playing_sig = CASE WHEN $2 THEN NULL ELSE playout_channels.playing_sig END
+		WHERE $3::int IS NULL OR playout_channels.edits = $3`, streamID, in.Restart, in.Was)
+	if err != nil {
 		return mapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrChangedMeanwhile
+	}
+	if o := in.Options; o != nil {
+		if _, err := tx.Exec(ctx, `UPDATE playout_channels SET format = $2, audio_lang = $3, audio_lang2 = $4, shuffle = $5 WHERE stream_id = $1`,
+			streamID, o.Format, o.Lang, o.Lang2, o.Shuffle); err != nil {
+			return err
+		}
 	}
 	if items != nil {
 		if _, err := tx.Exec(ctx, `UPDATE playout_channels SET zone = $2 WHERE stream_id = $1`, streamID, zone); err != nil {
@@ -444,15 +485,48 @@ func (s *Store) SavePlayout(ctx context.Context, streamID int64, items []Playout
 
 // SavePlayoutOptions saves what a channel's titles play as.
 func (s *Store) SavePlayoutOptions(ctx context.Context, streamID int64, o PlayoutOptions) error {
-	if o.Format != "" && !ValidPlayoutFormat(o.Format) {
-		return ErrInvalid
+	return s.SavePlayoutAs(ctx, streamID, PlayoutSave{Options: &o})
+}
+
+// PlayoutTitles are the library titles of these keys (PlayingTitle.Key) as
+// entries: what was on air before a list changed may not be in it any more.
+// One that was deleted from the library is not there.
+func (s *Store) PlayoutTitles(ctx context.Context, keys []string) (map[string]*PlayoutEntry, error) {
+	out := map[string]*PlayoutEntry{}
+	var items, episodes []int64
+	for _, k := range keys {
+		if k == "" {
+			continue
+		}
+		if id, err := strconv.ParseInt(k[1:], 10, 64); err == nil {
+			switch k[0] {
+			case 'm':
+				items = append(items, id)
+			case 'e':
+				episodes = append(episodes, id)
+			}
+		}
 	}
-	tag, err := s.pool.Exec(ctx, `UPDATE playout_channels SET format = $2, audio_lang = $3, audio_lang2 = $4, shuffle = $5, updated_at = now()
-		WHERE stream_id = $1`, streamID, o.Format, o.Lang, o.Lang2, o.Shuffle)
-	if err == nil && tag.RowsAffected() == 0 {
-		return ErrNotFound
+	if len(items)+len(episodes) == 0 {
+		return out, nil
 	}
-	return err
+	rows, err := s.pool.Query(ctx, `SELECT v.id, e.id, v.kind, v.title, v.year, COALESCE(e.season, 0), COALESCE(e.episode, 0), COALESCE(e.title, ''),
+			COALESCE(NULLIF(e.overview, ''), v.overview, ''), COALESCE(v.genres, '{}'), COALESCE(v.poster, ''), COALESCE(NULLIF(e.runtime, 0), v.runtime, 0)
+		FROM (SELECT unnest($1::bigint[]) AS item, NULL::bigint AS episode
+			UNION ALL SELECT x.item_id, x.id FROM vod_episodes x WHERE x.id = ANY($2)) k
+		JOIN vod_items v ON v.id = k.item LEFT JOIN vod_episodes e ON e.id = k.episode`, items, episodes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		e := &PlayoutEntry{Pos: -1, Check: FileCheck{Status: "ok", Reasons: []string{}}}
+		if err := rows.Scan(&e.ItemID, &e.EpisodeID, &e.Kind, &e.Title, &e.Year, &e.Season, &e.Episode, &e.EpisodeTitle, &e.Overview, &e.Genres, &e.Poster, &e.RuntimeMin); err != nil {
+			return nil, err
+		}
+		out[titleKey(&e.ItemID, e.EpisodeID, 0)] = e
+	}
+	return out, rows.Err()
 }
 
 // PlayoutSources are the Watch Folders and categories a set can be made of.
@@ -474,6 +548,7 @@ type PlayoutSourceCategory struct {
 	Name   string `json:"name"`
 	Type   string `json:"type"` // vod | series
 	Titles int    `json:"titles"`
+	Adult  bool   `json:"is_adult"`
 }
 
 // PlayoutSourceList lists them.
@@ -497,13 +572,13 @@ func (s *Store) PlayoutSourceList(ctx context.Context) (*PlayoutSources, error) 
 	}); err != nil {
 		return nil, err
 	}
-	rows, err = s.pool.Query(ctx, `SELECT c.id, c.name, c.category_type, (SELECT count(*) FROM vod_item_categories x WHERE x.category_id = c.id)
+	rows, err = s.pool.Query(ctx, `SELECT c.id, c.name, c.category_type, (SELECT count(*) FROM vod_item_categories x WHERE x.category_id = c.id), c.is_adult
 		FROM categories c WHERE c.category_type IN ('vod', 'series') ORDER BY c.category_type DESC, c.name`)
 	if err != nil {
 		return nil, err
 	}
 	var c PlayoutSourceCategory
-	_, err = pgx.ForEachRow(rows, []any{&c.ID, &c.Name, &c.Type, &c.Titles}, func() error {
+	_, err = pgx.ForEachRow(rows, []any{&c.ID, &c.Name, &c.Type, &c.Titles, &c.Adult}, func() error {
 		out.Categories = append(out.Categories, c)
 		return nil
 	})
@@ -555,7 +630,7 @@ func (s *Store) ItemKind(ctx context.Context, itemID int64) (string, error) {
 // FileCheck is the pre-check result of one programme for its channel.
 type FileCheck struct {
 	Status     string   `json:"status"`      // ok | warn | skip
-	Reasons    []string `json:"reasons"`     // no_file, other_server, codec, no_video, preparing, copy_failed, no_copy, old_server (skip); resolution, profile, no_audio, lang (warn)
+	Reasons    []string `json:"reasons"`     // no_file, other_server, codec, no_video, checking, preparing, copy_failed, no_room, no_copy, old_server, no_titles (skip); resolution, profile, no_audio, lang, lang2 (warn)
 	AudioIndex int      `json:"audio_index"` // the audio track that plays (-1 = none)
 	// Percent: how far the prepared copy it waits for is (reason preparing).
 	// Copy: it plays as its prepared copy.

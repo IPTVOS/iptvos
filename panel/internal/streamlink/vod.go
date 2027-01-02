@@ -104,8 +104,10 @@ type vodMain struct {
 	copiesHash  [32]byte
 	copiesAt    time.Time
 	copiesSent  map[uint32]watchSent
-	copiesSeen  map[copySeen]uplink.VODCopyState
-	dirsHash    map[uint32][32]byte // the directories of Watch Folder files, as last noted
+	copiesSeen  map[copySeen]uplink.VODCopyState // what was noted of them
+	copiesWant  map[copySeen]bool                // the ones that are needed
+	copiesUse   map[uint32][2]int64              // what they take on a server, and may
+	dirsHash    map[uint32][32]byte              // the directories of Watch Folder files, as last noted
 }
 
 func (v *vodMain) init() {
@@ -117,6 +119,7 @@ func (v *vodMain) init() {
 		v.expanded, v.useAnyway = map[int64]bool{}, map[int64]bool{}
 		v.watchSent = map[uint32]watchSent{}
 		v.copiesSent, v.copiesSeen, v.dirsHash = map[uint32]watchSent{}, map[copySeen]uplink.VODCopyState{}, map[uint32][32]byte{}
+		v.copiesWant, v.copiesUse = map[copySeen]bool{}, map[uint32][2]int64{}
 		v.watchNames, v.watchAsked, v.watchLists = map[watchNamesKey]watchNamed{}, map[uint32]time.Time{}, map[uint32]chan struct{}{}
 	}
 }
@@ -181,6 +184,8 @@ func (e *Engine) vodConnected(id uint32) {
 	delete(v.sent, id)
 	delete(v.watchSent, id)
 	delete(v.copiesSent, id)
+	clear(v.copiesSeen) // and says anew what it has
+	delete(v.copiesUse, id)
 }
 
 // vodSend sends import requests to a server, at most every vodResend per

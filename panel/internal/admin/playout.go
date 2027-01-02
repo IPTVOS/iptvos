@@ -23,7 +23,7 @@ import (
 //	GET    /api/admin/playout                 channels with now playing
 //	POST   /api/admin/playout                 create {name, stream_slug?, logo_url, category_ids, bouquet_ids, items, server_ids}
 //	GET    /api/admin/playout/{id}            channel, items, upcoming schedule
-//	PUT    /api/admin/playout/{id}            {items?, restart, format?, audio_lang?, audio_lang2?, shuffle?}
+//	PUT    /api/admin/playout/{id}            {items?, restart, edits?, format?, audio_lang?, audio_lang2?, shuffle?}
 //	POST   /api/admin/playout/check           {items, server_ids | stream_id, format, ...}: which titles would play, before saving
 //	GET    /api/admin/playout/sources         the Watch Folders and categories a list can take as a whole
 //
@@ -34,13 +34,15 @@ import (
 // before), "auto" the format most titles have, or "h264/aac": a title in
 // another format plays as a copy its server prepares once. audio_lang and
 // audio_lang2: the sound language and a second one (two letters). shuffle:
-// every round in another order.
+// every round in another order. edits: the channel's edits as it was loaded;
+// when somebody else saved it since, nothing is saved (409).
 //
 // items: [{item_id, episode_id?, season?}] – a series without episode_id
 // expands to all its episodes with files (or one season). at and days give a
 // title a fixed time; titles with the same ones take turns. {set: {kind,
 // ...}} is a Watch Folder, a series or a category as a whole: its titles are
-// whatever it has, also later.
+// whatever it has, also later. An adult category is refused for a channel that
+// is in none, and adult titles of any set are left out of it.
 
 func (h *Handler) registerPlayout(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/playout", h.protect(h.listPlayout))
@@ -197,6 +199,31 @@ func (h *Handler) oldServers(w http.ResponseWriter, r *http.Request, items []sto
 	return false
 }
 
+// adultSets refuses a whole adult category in a channel that is in none
+// itself: its viewers were not asked. had: the sets the channel has; one that
+// became adult later stays, and its titles are left out (RefreshPlayoutSets).
+func (h *Handler) adultSets(w http.ResponseWriter, r *http.Request, items []store.PlayoutItem, had []store.PlayoutSet, adult bool) bool {
+	var ids []int
+	for _, it := range items {
+		if it.Set != nil && it.Set.Kind == "category" && !slices.ContainsFunc(had, func(p store.PlayoutSet) bool { return p.CategoryID == it.Set.CategoryID }) {
+			ids = append(ids, it.Set.CategoryID)
+		}
+	}
+	if adult || len(ids) == 0 {
+		return false
+	}
+	marked, err := h.st.AdultCategories(r.Context(), ids)
+	if err != nil {
+		h.fail(w, r, err)
+		return true
+	}
+	if len(marked) > 0 {
+		httpx.Error(w, r, h.b, http.StatusConflict, "error.playout_adult_category")
+		return true
+	}
+	return false
+}
+
 // timesZone is the time zone of the items' fixed times: the panel's.
 func (h *Handler) timesZone(items []store.PlayoutItem) string {
 	for _, it := range items {
@@ -321,9 +348,10 @@ func (h *Handler) playoutSources(w http.ResponseWriter, r *http.Request) {
 // about how much room they take, for every format the titles have.
 func (h *Handler) checkPlayout(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Items     []playoutItemIn `json:"items"`
-		ServerIDs []int           `json:"server_ids"`
-		StreamID  int64           `json:"stream_id"`
+		Items       []playoutItemIn `json:"items"`
+		ServerIDs   []int           `json:"server_ids"`
+		CategoryIDs []int           `json:"category_ids"` // of a new channel
+		StreamID    int64           `json:"stream_id"`
 		playoutOptsIn
 	}
 	if err := decode(w, r, &in); err != nil {
@@ -348,14 +376,19 @@ func (h *Handler) checkPlayout(w http.ResponseWriter, r *http.Request) {
 		}
 		opts = c.Options()
 	}
-	opts, err := in.apply(opts)
+	adult, err := h.playoutAdult(r, in.StreamID, in.CategoryIDs)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	opts, err = in.apply(opts)
 	if err != nil {
 		h.badRequest(w, r, err.Error())
 		return
 	}
 	// every item's titles: one, or what its set has now
 	var items []store.PlayoutItem
-	from := make([]int, len(in.Items)+1)
+	from, adultOut := make([]int, len(in.Items)+1), make([]int, len(in.Items))
 	for i, it := range in.Items {
 		from[i] = len(items)
 		switch {
@@ -365,11 +398,12 @@ func (h *Handler) checkPlayout(w http.ResponseWriter, r *http.Request) {
 				h.badRequest(w, r, errPlayoutSet.Error())
 				return
 			}
-			titles, err := h.st.PlayoutSetItems(r.Context(), set, opts.Seed)
+			titles, no, err := h.st.PlayoutSetItems(r.Context(), set, opts.Seed, adult)
 			if err != nil {
 				h.fail(w, r, err)
 				return
 			}
+			adultOut[i] = no
 			if room := maxPlayoutItems - len(items); len(titles) > room {
 				titles = titles[:max(room, 0)]
 			}
@@ -390,9 +424,11 @@ func (h *Handler) checkPlayout(w http.ResponseWriter, r *http.Request) {
 	type result struct {
 		DurationMS int64           `json:"duration_ms"`
 		Check      store.FileCheck `json:"check"`
-		// of a set: how many titles it has now and how many of them play
-		Titles  *int `json:"titles,omitempty"`
-		Playing *int `json:"playing,omitempty"`
+		// of a set: how many titles it has now and how many of them play, and
+		// the adult ones that are left out
+		Titles   *int `json:"titles,omitempty"`
+		Playing  *int `json:"playing,omitempty"`
+		AdultOut int  `json:"adult_out,omitempty"`
 	}
 	out := make([]result, len(in.Items))
 	for i, it := range in.Items {
@@ -419,14 +455,26 @@ func (h *Handler) checkPlayout(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		switch {
-		case playing == 0 && n > 0:
+		case n == 0: // nothing in it yet: it plays nothing
+			c.Status, c.Reasons = "skip", []string{"no_titles"}
+		case playing == 0:
 			c.Status = "skip"
 		case len(c.Reasons) > 0:
 			c.Status = "warn"
 		}
-		out[i].Check, out[i].Titles, out[i].Playing = c, &n, &playing
+		out[i].Check, out[i].Titles, out[i].Playing, out[i].AdultOut = c, &n, &playing, adultOut[i]
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"items": out, "check": playout.Summarize(entries), "mix": plan.Mix()})
+}
+
+// playoutAdult tells whether a channel (streamID 0: a new one in these
+// categories) is in an adult category.
+func (h *Handler) playoutAdult(r *http.Request, streamID int64, categories []int) (bool, error) {
+	if streamID != 0 {
+		return store.PlayoutAdult(r.Context(), h.st.Pool(), streamID)
+	}
+	marked, err := h.st.AdultCategories(r.Context(), append([]int{}, categories...))
+	return len(marked) > 0, err
 }
 
 func (h *Handler) createPlayout(w http.ResponseWriter, r *http.Request) {
@@ -479,6 +527,12 @@ func (h *Handler) createPlayout(w http.ResponseWriter, r *http.Request) {
 	if h.oldServers(w, r, items, in.ServerIDs) {
 		return
 	}
+	if adult, err := h.playoutAdult(r, 0, in.CategoryIDs); err != nil {
+		h.fail(w, r, err)
+		return
+	} else if h.adultSets(w, r, items, nil, adult) {
+		return
+	}
 	s, err := h.st.CreateStream(r.Context(), store.NewStream{
 		Name: in.Name, Slug: in.Slug, SourceURL: playout.SourcePrefix, StreamType: "live",
 		CategoryIDs: in.CategoryIDs, Category: map[bool]string{true: "24/7"}[len(in.CategoryIDs) == 0],
@@ -502,17 +556,10 @@ func (h *Handler) createPlayout(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := h.st.SavePlayout(r.Context(), s.ID, items, true, h.timesZone(items)); err != nil {
+	if err := h.st.SavePlayoutAs(r.Context(), s.ID, store.PlayoutSave{Items: items, Zone: h.timesZone(items), Options: &opts, Restart: true}); err != nil {
 		_ = h.st.DeleteStream(context.WithoutCancel(r.Context()), s.ID)
 		h.fail(w, r, err)
 		return
-	}
-	if opts != (store.PlayoutOptions{}) {
-		if err := h.st.SavePlayoutOptions(r.Context(), s.ID, opts); err != nil {
-			_ = h.st.DeleteStream(context.WithoutCancel(r.Context()), s.ID)
-			h.fail(w, r, err)
-			return
-		}
 	}
 	h.play.Invalidate()
 	h.log.Info("log.playout_created", "name", s.Name, "items", strconv.Itoa(len(items)))
@@ -535,6 +582,7 @@ func (h *Handler) updatePlayout(w http.ResponseWriter, r *http.Request) {
 		Height  any             `json:"height"`  // the same
 		Items   []playoutItemIn `json:"items"`   // nil = unchanged
 		Restart bool            `json:"restart"` // start the loop over at the first item
+		Edits   *int            `json:"edits"`   // the channel's as it was loaded
 		playoutOptsIn
 	}
 	if err := decode(w, r, &in); err != nil {
@@ -560,16 +608,26 @@ func (h *Handler) updatePlayout(w http.ResponseWriter, r *http.Request) {
 		if h.oldServers(w, r, items, servers) {
 			return
 		}
-	}
-	if err := h.st.SavePlayout(r.Context(), id, items, in.Restart, h.timesZone(items)); err != nil {
-		h.fail(w, r, err)
-		return
-	}
-	if opts != c.Options() {
-		if err := h.st.SavePlayoutOptions(r.Context(), id, opts); err != nil {
+		had, err := h.st.PlayoutSets(r.Context(), id)
+		if err != nil {
 			h.fail(w, r, err)
 			return
 		}
+		if adult, err := h.playoutAdult(r, id, nil); err != nil {
+			h.fail(w, r, err)
+			return
+		} else if h.adultSets(w, r, items, had, adult) {
+			return
+		}
+	}
+	err = h.st.SavePlayoutAs(r.Context(), id, store.PlayoutSave{Items: items, Zone: h.timesZone(items), Options: &opts, Restart: in.Restart, Was: in.Edits})
+	if errors.Is(err, store.ErrChangedMeanwhile) {
+		httpx.Error(w, r, h.b, http.StatusConflict, "error.changed_meanwhile")
+		return
+	}
+	if err != nil {
+		h.fail(w, r, err)
+		return
 	}
 	h.play.Invalidate()
 	// A running channel picks up the new programme right away: its servers

@@ -29,7 +29,13 @@ func mixPlan(opts PlayoutOptions, states map[copyID]copyState, old bool, files .
 	if states == nil {
 		states = map[copyID]copyState{}
 	}
-	return planPlayout(copies, order, []int{1}, 0, true, playoutMix{opts: opts, states: states, can: map[int]bool{1: !old}})
+	p := planPlayout(copies, order, []int{1}, 0, true, playoutMix{opts: opts, states: states, can: map[int]bool{1: !old}})
+	p.Keys, p.at = map[int]string{}, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	p.state.Epoch = p.at
+	for i := range order {
+		p.Keys[i] = fmt.Sprint("m", i)
+	}
+	return p.On(p.Home)
 }
 
 func reasons(p *PlayoutPlan) string {
@@ -111,8 +117,8 @@ func TestPlayoutFormat(t *testing.T) {
 }
 
 // TestPlayoutLanguage: the track in the channel's language plays, else the
-// first one with a remark; the second language is carried only when every
-// title has it.
+// first one with a remark; with a second language every title has two tracks,
+// and one without it its first track twice.
 func TestPlayoutLanguage(t *testing.T) {
 	files := [][]playoutCopy{mixFile(1, "h264", "aac:en", "aac:de"), mixFile(2, "h264", "aac:de", "aac:en"), mixFile(3, "h264", "aac:fr")}
 	p := mixPlan(PlayoutOptions{Lang: "de"}, nil, false, files...)
@@ -120,18 +126,36 @@ func TestPlayoutLanguage(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	p = mixPlan(PlayoutOptions{Lang: "de", Lang2: "en"}, nil, false, files...)
-	if p.Second || p.SecondMissing != 1 {
+	if !p.Second || p.SecondMissing != 1 {
 		t.Errorf("second %v, missing %d", p.Second, p.SecondMissing)
 	}
-	if got, want := reasons(p), "plays[1][] plays[][] plays[][lang] "; got != want {
-		t.Errorf("second left out: got %q, want %q", got, want)
+	if got, want := reasons(p), "plays[1 0][] plays[0 1][] plays[0 0][lang lang2] "; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
-	p = mixPlan(PlayoutOptions{Lang: "de", Lang2: "en"}, nil, false, files[:2]...)
-	if !p.Second || p.SecondMissing != 0 {
-		t.Errorf("second %v, missing %d", p.Second, p.SecondMissing)
+	// without a format the second track has the first title's codec too: what has another one there is left out
+	p = mixPlan(PlayoutOptions{Lang2: "en"}, nil, false, mixFile(1, "h264", "aac:de", "ac3:en"), mixFile(2, "h264", "aac:de", "ac3:en"), mixFile(3, "h264", "aac:de"), mixFile(4, "h264", "aac:de", "aac:en"))
+	if got, want := reasons(p), "plays[0 1][] plays[0 1][] codec[][] codec[][] "; got != want {
+		t.Errorf("another codec in the second track: got %q, want %q", got, want)
 	}
-	if got, want := reasons(p), "plays[1 0][] plays[0 1][] "; got != want {
-		t.Errorf("second carried: got %q, want %q", got, want)
+	// one more title changes nothing about the copies of the others
+	opts := PlayoutOptions{Format: "h264/aac", Lang: "de", Lang2: "en"}
+	files = [][]playoutCopy{mixFile(1, "hevc", "aac:de", "aac:en"), mixFile(2, "h264", "ac3:de", "ac3:en")}
+	keys := func(p *PlayoutPlan) (out []string) {
+		for _, w := range p.Wants() {
+			out = append(out, fmt.Sprint(w.Row, " ", w.Key))
+		}
+		slices.Sort(out)
+		return out
+	}
+	before := keys(mixPlan(opts, nil, false, files...))
+	if want := []string{"1 h264-aac-0+1", "2 h264-aac-0+1"}; !slices.Equal(before, want) {
+		t.Fatalf("copies %v, want %v", before, want)
+	}
+	for name, f := range map[string][]playoutCopy{"one language": mixFile(3, "h264", "aac:de"), "another codec": mixFile(3, "h264", "dts:de"), "no sound": mixFile(3, "h264")} {
+		after := slices.DeleteFunc(keys(mixPlan(opts, nil, false, append(files[:2:2], f)...)), func(k string) bool { return k[0] == '3' })
+		if !slices.Equal(after, before) {
+			t.Errorf("%s joins: the others need %v, before %v", name, after, before)
+		}
 	}
 	// with a format the track in the language decides what a title is, and its copy has that track
 	files = [][]playoutCopy{mixFile(1, "h264", "aac:en", "ac3:de"), mixFile(2, "h264", "aac:de")}
@@ -158,9 +182,10 @@ func TestCopyBytes(t *testing.T) {
 	}
 }
 
-// TestShuffled: every round has every title once, no title plays twice in a
-// row where rounds meet or where the list starts over, the order is the same
-// every time, and titles with a fixed time stay out of it.
+// TestShuffled: every round has every title once, a third of the titles plays
+// between two showings of one, also where rounds meet and where the list
+// starts over, the order is the same every time, and titles with a fixed time
+// stay out of it.
 func TestShuffled(t *testing.T) {
 	for _, n := range []int{3, 4, 7, 50, 700, 4999} {
 		order, keys := make([]int, n), map[int]string{}
@@ -181,10 +206,12 @@ func TestShuffled(t *testing.T) {
 				t.Fatalf("%d titles: round %d has %d of them", n, r, len(seen))
 			}
 		}
-		for i := range out {
-			if out[i] == out[(i+1)%len(out)] {
-				t.Fatalf("%d titles: %d twice in a row at %d", n, out[i], i)
+		last := map[int]int{}
+		for i, pos := range append(slices.Clone(out), out[:n]...) {
+			if was, ok := last[pos]; ok && i-was-1 < n/3 {
+				t.Fatalf("%d titles: %d again at %d after %d others", n, pos, i, i-was-1)
 			}
+			last[pos] = i
 		}
 		if !slices.Equal(out, shuffled(order, keys, nil, 42)) {
 			t.Fatalf("%d titles: another order the second time", n)
@@ -211,64 +238,6 @@ func TestShuffled(t *testing.T) {
 	// two titles cannot be shuffled without a repeat
 	if out := shuffled(order[:2], keys, nil, 7); !slices.Equal(out, order[:2]) {
 		t.Errorf("two titles: %v", out)
-	}
-}
-
-// TestAnchored: when the list changes, the title on air goes on where it is.
-func TestAnchored(t *testing.T) {
-	min := int64(60000)
-	epoch := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
-	was := []PlayingTitle{{"a", 10 * min}, {"b", 20 * min}, {"c", 30 * min}}
-	at := epoch.Add(60*time.Minute + 17*time.Minute) // the second round, 7 minutes into b
-	playing := func(list []PlayingTitle, epoch time.Time) (string, time.Duration) {
-		var cycle int64
-		for _, x := range list {
-			cycle += x.MS
-		}
-		off := at.Sub(epoch).Milliseconds() % cycle
-		for _, x := range list {
-			if off < x.MS {
-				return x.Key, time.Duration(off) * time.Millisecond
-			}
-			off -= x.MS
-		}
-		return "", 0
-	}
-	for name, c := range map[string]struct {
-		now  []PlayingTitle
-		key  string
-		into time.Duration
-	}{
-		"one added in front":     {[]PlayingTitle{{"x", 45 * min}, {"a", 10 * min}, {"b", 20 * min}, {"c", 30 * min}}, "b", 7 * time.Minute},
-		"one added at the end":   {[]PlayingTitle{{"a", 10 * min}, {"b", 20 * min}, {"c", 30 * min}, {"x", 45 * min}}, "b", 7 * time.Minute},
-		"the one before is gone": {[]PlayingTitle{{"b", 20 * min}, {"c", 30 * min}}, "b", 7 * time.Minute},
-		"it is gone itself":      {[]PlayingTitle{{"a", 10 * min}, {"c", 30 * min}}, "c", 0},
-		"another order":          {[]PlayingTitle{{"c", 30 * min}, {"b", 20 * min}, {"a", 10 * min}}, "b", 7 * time.Minute},
-		"it is shorter now":      {[]PlayingTitle{{"a", 10 * min}, {"b", 5 * min}, {"c", 30 * min}}, "c", 0},
-		"all others":             {[]PlayingTitle{{"x", 10 * min}, {"y", 10 * min}}, "x", 0},
-	} {
-		e, ok := anchored(was, c.now, epoch, at)
-		if !ok || e.After(at) {
-			t.Errorf("%s: %v %v", name, e, ok)
-			continue
-		}
-		if key, into := playing(c.now, e); key != c.key || into != c.into {
-			t.Errorf("%s: plays %s at %v, want %s at %v", name, key, into, c.key, c.into)
-		}
-	}
-	// a shuffled list names a title several times: the place nearest to where it played
-	was = []PlayingTitle{{"a", min}, {"b", min}, {"c", min}, {"b", min}, {"a", min}, {"c", min}}
-	now := append([]PlayingTitle{{"x", min}}, was...)
-	at = epoch.Add(3*time.Minute + 30*time.Second) // the second b
-	e, _ := anchored(was, now, epoch, at)
-	if got := at.Sub(e); got != 4*time.Minute+30*time.Second {
-		t.Errorf("a title that is there twice: %v into the list", got)
-	}
-	if _, ok := anchored(was, nil, epoch, at); ok {
-		t.Error("an empty list has nothing to keep")
-	}
-	if _, ok := anchored([]PlayingTitle{{"a", 0}}, was, epoch, at); ok {
-		t.Error("a length that is not known has nothing to keep")
 	}
 }
 

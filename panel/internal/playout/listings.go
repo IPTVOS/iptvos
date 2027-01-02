@@ -119,8 +119,12 @@ func (s *Service) Revision(ctx context.Context, keys []string) (string, error) {
 			continue // a channel without a programme list
 		}
 		parts := []any{slug, ch.Epoch, ch.Zone, entries}
-		if ch.Order != nil {
-			parts = append(parts, ch.Order)
+		if l := ch.Line; l != nil { // the order, and what was on air when it changed
+			pos := make([]int, len(l.List))
+			for i, t := range l.List {
+				pos[i] = t.Pos
+			}
+			parts = append(parts, pos, l.From, l.Lead, l.Past, ch.Gone)
 		}
 		if err := json.NewEncoder(h).Encode(parts); err != nil {
 			return "", err

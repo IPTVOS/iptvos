@@ -20,11 +20,12 @@ type PlayoutFile struct {
 	FileID     string // its id on its server
 	DurationMS int64
 	Server     int
-	Reason     string // why it is left out: no_file, other_server, codec, no_video, preparing, copy_failed, no_copy, old_server ("" = it plays)
+	Reason     string // why it is left out: no_file, other_server, codec, no_video, checking, preparing, copy_failed, no_room, no_copy, old_server ("" = it plays)
 	// Copy: its prepared copy of this name plays, not the file. Audio: the
 	// audio tracks that play, in this order (nil: the first). Percent: how
 	// far a copy it waits for is. Notes: what to know about one that plays
-	// (lang: no track in the channel's language, the first one plays).
+	// (lang: no track in the channel's language, the first one plays; lang2:
+	// none in the second one, the first track plays there too).
 	Copy    string
 	Audio   []int
 	Percent int
@@ -49,21 +50,39 @@ type PlayoutPlan struct {
 	Times  map[int]PlayoutTime // the fixed times by position
 	Source int                 // the server that plays the files, 0 = none has one
 	Files  map[int]PlayoutFile // by position; every title of the list is in it
-	Order  []int               // the positions in order
+	Order  []int               // the positions in order, as they play
 	Home   int                 // the server that should play them while it is there
-	Titles map[int]int         // how many titles each server has (of the channel's servers, when it has a list)
+	// Servers: how many titles have a file on each server (of the channel's
+	// servers, when it has a list), whether that can play or not.
+	Servers map[int]int
 	// Format is the format the titles play in on Source ("": the first
-	// title's, as before). Second: the second sound language is carried;
-	// SecondMissing: how many titles that play have no track in it.
+	// title's, as before). Second: a second track is carried; SecondMissing:
+	// how many titles carry their first one twice.
 	Format        string
 	Second        bool
 	SecondMissing int
-	Keys          map[int]string // each position's title, whatever its place ("m12", "e34")
+	// Waiting: they do not play as the channel's settings say yet, as too few
+	// copies for that are ready: it goes on as before, or as the files are.
+	// Preparing is how many titles wait for a copy for these settings.
+	Waiting   bool
+	Preparing int
+	Keys      map[int]string // each position's title, whatever its place ("m12", "e34")
+	// Line is the list and when it plays (playoutline.go).
+	Line PlayoutLine
 
 	copies  map[int][]playoutCopy
-	compare bool // codecs are compared though not every file is known
+	listed  []int // the positions as they are listed
+	compare bool  // codecs are compared though not every file is known
 	mix     playoutMix
-	sig     string // playout_channels.playing_sig: the list the guide was last anchored on
+	at      time.Time // the time the plan is for
+
+	target map[int]PlayoutFile // the files as the settings say
+	chosen mixed
+	as     playedAs     // how Files play
+	state  playoutState // what was noted
+	noted  string       // playout_channels.playing_sig
+	now    playoutState
+	sig    string
 }
 
 // playoutCandidates finds every ready copy of the titles of i (stream_id,
@@ -98,29 +117,35 @@ type playoutTrack struct{ codec, lang string }
 // The files play on the server that holds them (a mirror is no library), so
 // a channel plays the titles its source server has. That should be the one the
 // operator chose, else (or when that has none) the one of its servers that has
-// the most of them (Home); while another plays, because that one is away, the plan is what the
-// other has (playout_channels.playing_on; On gives any server's). A title
-// whose only copies are elsewhere is left out, and so is one with other
-// codecs than the first title: the servers copy the files into one stream.
-// A channel with a format plays such a title as its prepared copy instead,
-// once that is ready (playoutmix.go). Which codecs a file has is reported after it is ready, file by file. A new
-// list waits for that and changes once, when all the server's files of it are
-// known or playout_channels.codecs_from has come (until then the server passes
-// over such a file by itself); from then on the known files are compared,
-// whatever is added.
+// the most of them (Home); while another plays, because that one is away or
+// still makes its copies, the plan is what the other has
+// (playout_channels.playing_on; On gives any server's). A title whose only
+// copies are elsewhere is left out, and so is one with other codecs than the
+// first title: the servers copy the files into one stream. A channel with a
+// format plays such a title as its prepared copy instead, once that is ready
+// (playoutmix.go).
+//
+// Which codecs a file has is reported after it is ready, file by file. A new
+// list without a format waits for that and changes once, when all the server's
+// files of it are known or playout_channels.codecs_from has come (until then
+// the server passes over such a file by itself); from then on the known files
+// are compared, whatever is added. With a format a file joins once it is known.
+//
+// What plays and since when was noted the last time (AnchorPlayout); the plan
+// goes on from that (playoutline.go).
 func PlayoutPlans(ctx context.Context, pool *pgxpool.Pool, streamID int64) (map[int64]*PlayoutPlan, error) {
-	return playoutPlans(ctx, pool, streamID, nil)
+	return PlayoutPlansAt(ctx, pool, streamID, time.Now())
 }
 
-// playoutPlans is PlayoutPlans; with as the channels' settings are taken
-// from it, not from what is saved (what a change would play).
-func playoutPlans(ctx context.Context, pool *pgxpool.Pool, streamID int64, as *PlayoutOptions) (map[int64]*PlayoutPlan, error) {
+// PlayoutPlansAt is PlayoutPlans at another time than now.
+func PlayoutPlansAt(ctx context.Context, pool *pgxpool.Pool, streamID int64, now time.Time) (map[int64]*PlayoutPlan, error) {
+	now = now.Truncate(time.Millisecond) // the database keeps microseconds
 	out := map[int64]*PlayoutPlan{}
 	zones, times := map[int64]string{}, map[int64]map[int]PlayoutTime{}
 	epochs, playing, compare := map[int64]time.Time{}, map[int64]int{}, map[int64]bool{}
-	opts, sigs := map[int64]PlayoutOptions{}, map[int64]string{}
+	opts, sigs, states := map[int64]PlayoutOptions{}, map[int64]string{}, map[int64]playoutState{}
 	rows, err := pool.Query(ctx, `SELECT stream_id, epoch, zone, COALESCE(playing_on, 0), codecs_from <= now(),
-		format, audio_lang, audio_lang2, shuffle, seed, COALESCE(playing_sig, '') FROM playout_channels WHERE $1 = 0 OR stream_id = $1`, streamID)
+		format, audio_lang, audio_lang2, shuffle, seed, COALESCE(playing_sig, ''), playing FROM playout_channels WHERE $1 = 0 OR stream_id = $1`, streamID)
 	if err != nil {
 		return nil, err
 	}
@@ -130,17 +155,15 @@ func playoutPlans(ctx context.Context, pool *pgxpool.Pool, streamID int64, as *P
 	var on int
 	var decided bool
 	var o PlayoutOptions
-	if _, err := pgx.ForEachRow(rows, []any{&id, &epoch, &zone, &on, &decided, &o.Format, &o.Lang, &o.Lang2, &o.Shuffle, &o.Seed, &sig}, func() error {
-		epochs[id], zones[id], playing[id], compare[id], opts[id], sigs[id] = epoch, zone, on, decided, o, sig
-		if as != nil {
-			seed := o.Seed
-			opts[id] = *as
-			if as.Seed == 0 {
-				x := opts[id]
-				x.Seed = seed
-				opts[id] = x
-			}
+	var raw []byte
+	if _, err := pgx.ForEachRow(rows, []any{&id, &epoch, &zone, &on, &decided, &o.Format, &o.Lang, &o.Lang2, &o.Shuffle, &o.Seed, &sig, &raw}, func() error {
+		epochs[id], zones[id], playing[id], compare[id], opts[id] = epoch, zone, on, decided, o
+		var st playoutState
+		if len(raw) == 0 || json.Unmarshal(raw, &st) != nil {
+			st, sig = playoutState{}, ""
 		}
+		st.Epoch = epoch
+		sigs[id], states[id] = sig, st
 		return nil
 	}); err != nil {
 		return nil, err
@@ -189,20 +212,21 @@ func playoutPlans(ctx context.Context, pool *pgxpool.Pool, streamID int64, as *P
 	if err != nil {
 		return nil, err
 	}
-	for id, e := range epochs {
+	for id := range epochs {
 		mix.opts = opts[id]
 		p := planPlayout(copies[id], order[id], servers[id], chosen[id], compare[id], mix)
-		if p.Titles[playing[id]] > 0 {
-			p = p.On(playing[id])
-		}
-		p.Epoch, p.Keys, p.sig = e, keys[id], sigs[id]
+		p.Keys, p.noted, p.state, p.at = keys[id], sigs[id], states[id], now
 		if p.Times = times[id]; len(p.Times) > 0 {
 			p.Zone = zones[id]
 		}
 		if opts[id].Shuffle {
 			p.Order = shuffled(p.Order, p.Keys, p.Times, opts[id].Seed)
 		}
-		out[id] = p
+		q := p.On(playing[id])
+		if len(q.Line.List) == 0 && playing[id] != p.Home {
+			q = p.On(p.Home)
+		}
+		out[id] = q
 	}
 	return out, nil
 }
@@ -229,7 +253,8 @@ func (s *Store) CheckPlayout(ctx context.Context, items []PlayoutItem, servers [
 	}
 	mix.opts = opts
 	plan := planPlayout(copies[0], order[0], servers, source, true, mix) // what is known by now
-	plan.Keys = keys[0]
+	plan.Keys, plan.at = keys[0], time.Now()
+	plan = plan.On(plan.Home)
 	files, err := s.playoutFileInfo(ctx, plan.rows())
 	if err != nil {
 		return nil, nil, err
@@ -353,38 +378,82 @@ func titleKey(item, episode *int64, pos int) string {
 	return "p" + strconv.Itoa(pos) // a folder or a file of a 1.x library: nothing plays it
 }
 
+// planPlayout is the plan without what a server plays (On).
 func planPlayout(copies map[int][]playoutCopy, order, servers []int, chosen int, compare bool, mix playoutMix) *PlayoutPlan {
-	p := &PlayoutPlan{Home: chosen, Order: order, Titles: map[int]int{}, copies: copies, compare: compare, mix: mix}
+	p := &PlayoutPlan{Home: chosen, Order: order, listed: order, Servers: map[int]int{}, copies: copies, compare: compare, mix: mix}
 	for _, list := range copies {
 		has := map[int]bool{}
 		for _, c := range list {
 			if !has[c.Server] && (len(servers) == 0 || slices.Contains(servers, c.Server)) {
 				has[c.Server] = true
-				p.Titles[c.Server]++
+				p.Servers[c.Server]++
 			}
 		}
 	}
-	if p.Titles[p.Home] == 0 {
+	if p.Servers[p.Home] == 0 {
 		if len(servers) == 0 { // no list: every server that has files, the first by id
-			servers = slices.Sorted(maps.Keys(p.Titles))
+			servers = slices.Sorted(maps.Keys(p.Servers))
 		}
 		for _, id := range servers {
-			if p.Titles[id] > p.Titles[p.Home] {
+			if p.Servers[id] > p.Servers[p.Home] {
 				p.Home = id
 			}
 		}
 	}
-	return p.On(p.Home)
+	return p
 }
 
 // On is the plan while server plays the files.
+//
+// The titles play as the channel's settings say. When these were changed and
+// too few titles can yet, as their copies are still made, the channel goes on
+// as it played until there are as many; and one that played never stands
+// without a title because of its format: it then plays the files as they are.
 func (p *PlayoutPlan) On(server int) *PlayoutPlan {
 	q := *p
-	var m mixed
-	q.Source = server
-	q.Files, m = playoutFiles(p.copies, p.Order, server, p.compare, p.mix)
+	q.Source, q.Waiting, q.Preparing = server, false, 0
+	q.target, q.chosen = playoutFiles(p.copies, p.listed, server, p.compare, p.mix, p.mix.opts)
+	want := playedAs{q.chosen.format, p.mix.opts.Lang, p.mix.opts.Lang2}
+	q.Files, q.as = q.target, want
+	m := q.chosen
+	can := plays(q.target)
+	for _, f := range q.target {
+		if f.Reason == "preparing" {
+			q.Preparing++
+		}
+	}
+	// keep lets the titles play as as says, when more than can play so
+	keep := func(as playedAs) bool {
+		files, x := playoutFiles(p.copies, p.listed, server, p.compare, p.mix, as.options())
+		if n := plays(files); n <= can {
+			return false
+		}
+		q.Files, m, q.as, q.Waiting = files, x, as, true
+		return true
+	}
+	if asIs := (playedAs{"", want.Lang, want.Lang2}); p.state.Played && p.mix.opts.Format != "" && (can == 0 || q.Preparing > 0) {
+		switch {
+		case server != p.state.Server:
+			keep(asIs)
+		case p.state.As != want:
+			_ = keep(p.state.As) || can == 0 && keep(asIs)
+		case can == 0:
+			keep(asIs)
+		}
+	}
 	q.Format, q.Second, q.SecondMissing = m.format, m.second, m.missing
+	q.follow()
 	return &q
+}
+
+// plays is how many of the titles play.
+func plays(files map[int]PlayoutFile) (n int) {
+	for _, f := range files {
+		if f.Reason == "" && f.Row != 0 {
+			n++
+		}
+	}
+	return n
 }
 
 // Undecided: the list still waits for what is in its files.
@@ -412,10 +481,10 @@ func (p *PlayoutPlan) Reported() bool {
 // audio tracks. Without a format (playoutMix) these are the first title's,
 // and a title with others is left out, as before. With one, a title that
 // differs plays as its prepared copy once its server has made it.
-func playoutFiles(copies map[int][]playoutCopy, order []int, server int, compare bool, mix playoutMix) (map[int]PlayoutFile, mixed) {
+func playoutFiles(copies map[int][]playoutCopy, order []int, server int, compare bool, mix playoutMix, o PlayoutOptions) (map[int]PlayoutFile, mixed) {
 	out := make(map[int]PlayoutFile, len(order))
 	on := make(map[int]*playoutCopy, len(order))
-	known := true
+	known, some := true, false
 	for _, pos := range order {
 		if _, seen := on[pos]; seen {
 			continue
@@ -423,9 +492,16 @@ func playoutFiles(copies map[int][]playoutCopy, order []int, server int, compare
 		on[pos] = nil
 		if i := slices.IndexFunc(copies[pos], func(c playoutCopy) bool { return c.Server == server }); i >= 0 {
 			c := copies[pos][i]
+			c.Notes = nil
 			on[pos] = &c
-			known = known && c.known
+			known, some = known && c.known, some || c.known && c.video != ""
 		}
+	}
+	// with a format a file plays once it is known to have it: one that is not
+	// could become what the server compares the others with
+	strict := mix.can[server] && o.Format != "" && (o.Format != FormatAuto || some && (known || compare))
+	if o.Format == FormatAuto && !strict && mix.can[server] {
+		o.Format = "" // not decided yet: as without one
 	}
 	var titles []*mixTitle // the ones whose codecs decide, in the list's order
 	done := make(map[int]bool, len(order))
@@ -442,7 +518,10 @@ func playoutFiles(copies map[int][]playoutCopy, order []int, server int, compare
 			f := copies[pos][0].PlayoutFile
 			f.Reason = "other_server"
 			out[pos] = f
-		case !c.known || !known && !compare:
+		case strict && !c.known:
+			c.Reason = "checking"
+			out[pos] = c.PlayoutFile
+		case !c.known || !known && !compare && !strict:
 			out[pos] = c.PlayoutFile
 		case c.video == "":
 			c.Reason = "no_video"
@@ -451,7 +530,7 @@ func playoutFiles(copies map[int][]playoutCopy, order []int, server int, compare
 			titles = append(titles, &mixTitle{pos: pos, c: c})
 		}
 	}
-	m := mix.decide(titles, server)
+	m := mix.decide(titles, server, o)
 	for _, t := range titles {
 		out[t.pos] = t.c.PlayoutFile
 	}
@@ -491,6 +570,20 @@ func (s *Store) playoutFileInfo(ctx context.Context, ids []int64) (map[int64]pla
 func SetPlayingOn(ctx context.Context, pool *pgxpool.Pool, streamID int64, server uint32) error {
 	_, err := pool.Exec(ctx, `UPDATE playout_channels SET playing_on = $2 WHERE stream_id = $1 AND playing_on IS DISTINCT FROM $2`, streamID, int64(server))
 	return err
+}
+
+// PlayoutRevision changes whenever something changes that PlayoutPlans reads,
+// but for the progress of copies being made. It costs a fraction of a plan.
+func PlayoutRevision(ctx context.Context, pool *pgxpool.Pool) (string, error) {
+	var rev string
+	err := pool.QueryRow(ctx, `SELECT concat_ws('/',
+		(SELECT count(*) || ':' || COALESCE(sum(hashint8(xmin::text::bigint)::bigint * (stream_id % 1009 + 1)), 0) FROM playout_channels),
+		(SELECT count(*) || ':' || COALESCE(sum(hashint8(xmin::text::bigint)::bigint), 0) FROM playout_items),
+		(SELECT count(*) || ':' || COALESCE(sum(hashint8(s.xmin::text::bigint)::bigint * (s.stream_id % 1009 + 1)), 0) FROM engine_channel_servers s JOIN playout_channels USING (stream_id)),
+		(SELECT count(*) || ':' || COALESCE(sum(hashint8(f.xmin::text::bigint)::bigint * (f.id % 1009 + 1)), 0) FROM engine_vod_files f WHERE f.state = 'ready'),
+		(SELECT count(*) || ':' || COALESCE(sum(hashtext(state || ':' || size || ':' || duration_ms)::bigint * (file_id % 1009 + 1)), 0) FROM playout_copies),
+		(SELECT string_agg(id || ':' || protocol || ':' || copies_room, ',' ORDER BY id) FROM engine_servers))`).Scan(&rev)
+	return rev, err
 }
 
 // PlayoutCodecsKnown notes that all files of these custom channels' lists were

@@ -2,11 +2,7 @@ package store
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/binary"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
 	"hash/fnv"
 	"slices"
 	"sort"
@@ -36,7 +32,8 @@ type PlayoutOptions struct {
 	// becomes the channel's once its files are known (PinPlayoutFormat).
 	Format string `json:"format"`
 	// Lang is the sound language (two letters; "": the first track), Lang2
-	// a second one, carried when every title has it.
+	// a second one: every title then carries two tracks, one without it its
+	// first track twice, so that no title changes what the others carry.
 	Lang  string `json:"audio_lang"`
 	Lang2 string `json:"audio_lang2"`
 	// Shuffle: every round plays the titles in another order. Seed decides
@@ -70,6 +67,7 @@ type PlayoutCopyWant struct {
 	Audio  string
 	Tracks []int
 	Ready  bool // the panel has it as ready
+	Rank   int  // how soon the channel plays it: 0 is what is on air
 }
 
 type copyID struct {
@@ -90,7 +88,11 @@ type playoutMix struct {
 	opts   PlayoutOptions
 	states map[copyID]copyState
 	can    map[int]bool
+	room   map[int]copyRoom
 }
+
+// copyRoom is what a server gives prepared copies, and what they take.
+type copyRoom struct{ room, used int64 }
 
 // mixTitle is a title whose file is on the server and known.
 type mixTitle struct {
@@ -100,7 +102,8 @@ type mixTitle struct {
 	a2  int // the second language's, -1: it has none
 }
 
-// mixed is what was decided for a server's list.
+// mixed is what was decided for a server's list. missing: titles that carry
+// their first track a second time.
 type mixed struct {
 	format  string
 	second  bool
@@ -108,7 +111,7 @@ type mixed struct {
 }
 
 func loadPlayoutMix(ctx context.Context, pool *pgxpool.Pool) (playoutMix, error) {
-	m := playoutMix{states: map[copyID]copyState{}, can: map[int]bool{}}
+	m := playoutMix{states: map[copyID]copyState{}, can: map[int]bool{}, room: map[int]copyRoom{}}
 	rows, err := pool.Query(ctx, `SELECT file_id, key, state, percent, size, duration_ms FROM playout_copies`)
 	if err != nil {
 		return m, err
@@ -121,13 +124,14 @@ func loadPlayoutMix(ctx context.Context, pool *pgxpool.Pool) (playoutMix, error)
 	}); err != nil {
 		return m, err
 	}
-	rows, err = pool.Query(ctx, `SELECT id FROM engine_servers WHERE protocol >= $1`, PlayoutCopyProtocol)
+	rows, err = pool.Query(ctx, `SELECT id, copies_room, copies_used FROM engine_servers WHERE protocol >= $1`, PlayoutCopyProtocol)
 	if err != nil {
 		return m, err
 	}
 	var srv int
-	_, err = pgx.ForEachRow(rows, []any{&srv}, func() error {
-		m.can[srv] = true
+	var r copyRoom
+	_, err = pgx.ForEachRow(rows, []any{&srv, &r.room, &r.used}, func() error {
+		m.can[srv], m.room[srv] = true, r
 		return nil
 	})
 	return m, err
@@ -182,11 +186,13 @@ func CopyKey(video, audio string, tracks []int) string {
 	return video + "-" + audio + "-" + strings.Join(n, "+")
 }
 
-// decide sets every title's file up for the server's list: what plays, as
-// what, and why not.
-func (m playoutMix) decide(titles []*mixTitle, server int) mixed {
-	o := m.opts
-	can := m.can[server]
+// decide sets every title's file up for the server's list with the settings
+// o: what plays, as what, and why not.
+func (m playoutMix) decide(titles []*mixTitle, server int, o PlayoutOptions) mixed {
+	can, asked := m.can[server], o.Format
+	if o.Lang2 == o.Lang {
+		o.Lang2 = ""
+	}
 	if !can { // an older agent plays the first track and makes no copy
 		o.Lang, o.Lang2 = "", ""
 		if o.Format != "" {
@@ -200,16 +206,16 @@ func (m playoutMix) decide(titles []*mixTitle, server int) mixed {
 			t.c.Notes = append(t.c.Notes, "lang")
 		}
 		t.a2 = -1
-		if i, ok := track(t.c.tracks, o.Lang2); ok && o.Lang2 != "" && o.Lang2 != o.Lang {
+		if i, ok := track(t.c.tracks, o.Lang2); ok && o.Lang2 != "" {
 			t.a2 = i
 		}
 	}
-	out := mixed{format: o.Format}
+	out := mixed{format: o.Format, second: o.Lang2 != ""}
 	if out.format == FormatAuto {
 		out.format = common(titles)
 	}
 	if o.Format == "" || !can { // as before: the first title's codecs, the others are left out
-		return m.first(titles, o, out, can)
+		return m.first(titles, asked, out)
 	}
 	video, audio, _ := strings.Cut(out.format, "/")
 	var play []*mixTitle
@@ -220,18 +226,13 @@ func (m playoutMix) decide(titles []*mixTitle, server int) mixed {
 			t.c.Reason = "no_copy" // nothing makes its codecs the channel's
 		}
 	}
-	// the second language: only when every title that plays has it, and its track can get the channel's codec
-	if o.Lang2 != "" && o.Lang2 != o.Lang && audio != "" {
-		for _, t := range play {
-			if t.a2 < 0 || !prepared.Can(t.c.video, trackCodecs(t, true), video, audio) {
-				out.missing++
-			}
-		}
-		out.second = out.missing == 0 && len(play) > 0
-	}
+	out.second = out.second && audio != ""
 	for _, t := range play {
 		tracks := []int{t.a1}
 		if out.second {
+			if t.a2 < 0 || !prepared.Can(t.c.video, trackCodecs(t, true), video, audio) {
+				t.twice(&out)
+			}
 			tracks = append(tracks, t.a2)
 		}
 		if audio == "" || len(t.c.tracks) == 0 {
@@ -263,6 +264,8 @@ func (m playoutMix) decide(titles []*mixTitle, server int) mixed {
 			}
 		case "failed":
 			t.c.Reason = "copy_failed"
+		case "no_room":
+			t.c.Reason = "no_room"
 		default:
 			t.c.Reason, t.c.Percent = "preparing", st.percent
 		}
@@ -270,45 +273,56 @@ func (m playoutMix) decide(titles []*mixTitle, server int) mixed {
 	return out
 }
 
-// first is the rule without a format: every title is compared with the first.
-func (m playoutMix) first(titles []*mixTitle, o PlayoutOptions, out mixed, can bool) mixed {
-	var play []*mixTitle
+// twice lets a title without the second language carry its first track as the
+// second one too.
+func (t *mixTitle) twice(out *mixed) {
+	t.a2 = t.a1
+	t.c.Notes = append(t.c.Notes, "lang2")
+	out.missing++
+}
+
+// first is the rule without a format: every title is compared with the
+// first. asked is the format the channel has, when its server cannot prepare
+// copies.
+func (m playoutMix) first(titles []*mixTitle, asked string, out mixed) mixed {
 	ref := ""
-	if m.opts.Format != "" { // an older agent and a channel with a format: what most have, not what comes first
+	if asked != "" { // what most have, not what comes first
 		ref = out.format
+	} else {
+		out.format = ""
 	}
+	second := "" // the second track's codec: it is copied as it is too
+	begun := false
 	for _, t := range titles {
 		if ref == "" {
 			ref = t.formatOf()
 		}
 		if t.formatOf() != ref {
 			t.c.Reason = "codec"
-			if m.opts.Format != "" {
+			if asked != "" {
 				t.c.Reason = "old_server" // its server's agent makes no copies
 			}
 			continue
 		}
-		play = append(play, t)
-	}
-	if m.opts.Format == "" {
-		out.format = ""
-	}
-	if o.Lang2 != "" && o.Lang2 != o.Lang && can && len(play) > 0 {
-		// the second track is copied as it is: every title's must have the first title's codec
-		want := codecAt(play[0].c.tracks, play[0].a2)
-		for _, t := range play {
-			if t.a2 < 0 || t.c.tracks[t.a2].codec != want {
-				out.missing++
-			}
-		}
-		out.second = out.missing == 0
-	}
-	for _, t := range play {
 		if len(t.c.tracks) == 0 {
+			out.second = false // and so has none of the others
 			continue
 		}
 		tracks := []int{t.a1}
 		if out.second {
+			if !begun {
+				begun = true
+				if t.a2 < 0 {
+					t.twice(&out)
+				}
+				second = codecAt(t.c.tracks, t.a2)
+			} else if codecAt(t.c.tracks, t.a2) != second {
+				if codecAt(t.c.tracks, t.a1) != second {
+					t.c.Reason = "codec"
+					continue
+				}
+				t.twice(&out)
+			}
 			tracks = append(tracks, t.a2)
 		}
 		t.c.Audio = wire(tracks)
@@ -355,24 +369,40 @@ func copyBytes(c *playoutCopy, video string, tracks int) int64 {
 
 // ---- what the plan tells ---------------------------------------------------------------
 
-// Wants are the prepared copies the channel needs: on the server that should
-// play it, and on the one that plays it now.
+// Wants are the prepared copies the channel needs, and how soon: on the
+// server that should play it, and on the one that plays it now; there also
+// the ones that play until a change of the format is through.
 func (p *PlayoutPlan) Wants() []PlayoutCopyWant {
 	var out []PlayoutCopyWant
 	seen := map[copyID]bool{}
-	add := func(q *PlayoutPlan) {
-		for _, f := range q.Files {
-			if w := f.Want; w != nil && !seen[copyID{w.Row, w.Key}] {
-				seen[copyID{w.Row, w.Key}] = true
-				out = append(out, *w)
-			}
+	add := func(w *PlayoutCopyWant, rank int) {
+		if w != nil && !seen[copyID{w.Row, w.Key}] {
+			seen[copyID{w.Row, w.Key}] = true
+			x := *w
+			x.Rank = rank
+			out = append(out, x)
 		}
 	}
-	if p.Home != 0 {
-		add(p.On(p.Home))
+	// the list's order from what is on air
+	from := 0
+	p.Line.each(p.at, func(i int, _, _ time.Time) bool {
+		if i >= 0 {
+			from = p.Line.List[i].idx
+		}
+		return i < 0
+	})
+	each := func(files map[int]PlayoutFile) {
+		for k := range p.Order {
+			add(files[p.Order[(from+k)%len(p.Order)]].Want, k)
+		}
 	}
-	if p.Source != 0 && p.Source != p.Home {
-		add(p)
+	add(p.leadWant(), 0)
+	if p.Home != 0 {
+		each(p.On(p.Home).target)
+	}
+	if p.Source != 0 {
+		each(p.Files)
+		each(p.target)
 	}
 	return out
 }
@@ -392,13 +422,23 @@ type PlayoutMixInfo struct {
 	Format  string                `json:"format"`  // the format in force ("": the first title's)
 	Common  string                `json:"common"`  // the one most titles have
 	Choices []PlayoutFormatChoice `json:"choices"` // the formats the titles have, the common one first
-	// Copies of the format in force: how many titles play as a copy, how
-	// many of them wait for it or failed, and about how many bytes they take.
+	// Copies of the chosen format: how many titles play as a copy, how many
+	// of them wait for it, failed or find no room on the server, and about
+	// how many bytes they take.
 	Copies    int   `json:"copies"`
 	Preparing int   `json:"preparing"`
 	Failed    int   `json:"failed"`
+	NoRoom    int   `json:"no_room"`
 	CopyBytes int64 `json:"copy_bytes"`
-	// Second: the second language is carried; SecondMissing: titles without it.
+	// Room is what the server gives the prepared copies of all channels, and
+	// Used what they take there now (0: not reported).
+	Room int64 `json:"room"`
+	Used int64 `json:"used"`
+	// Now is the format the channel plays in while it waits for the copies of
+	// the chosen one ("first": the first title's); "": it plays as chosen.
+	Now string `json:"now,omitempty"`
+	// Second: a second track is carried; SecondMissing: titles that carry the
+	// first one twice, as they have none in the second language.
 	Second        bool          `json:"second"`
 	SecondMissing int           `json:"second_missing"`
 	Languages     []PlayoutLang `json:"languages"` // the sound languages of the titles
@@ -419,10 +459,18 @@ func (p *PlayoutPlan) Mix() PlayoutMixInfo {
 	if p.Home != 0 && p.Home != p.Source {
 		home = p.On(p.Home)
 	}
-	info := PlayoutMixInfo{Format: home.Format, Choices: []PlayoutFormatChoice{}, Languages: []PlayoutLang{}, Second: home.Second,
-		SecondMissing: home.SecondMissing, Server: home.Source, CanCopy: p.mix.can[home.Source]}
+	info := PlayoutMixInfo{Format: home.chosen.format, Choices: []PlayoutFormatChoice{}, Languages: []PlayoutLang{}, Second: home.chosen.second,
+		SecondMissing: home.chosen.missing, Server: home.Source, CanCopy: p.mix.can[home.Source]}
+	if r, ok := p.mix.room[home.Source]; ok {
+		info.Room, info.Used = r.room, r.used
+	}
+	if p.Waiting {
+		if info.Now = p.Format; info.Now == "" {
+			info.Now = "first"
+		}
+	}
 	seen := map[copyID]bool{} // a title that is in the list twice has one copy
-	for _, f := range home.Files {
+	for _, f := range home.target {
 		if f.Want == nil || seen[copyID{f.Want.Row, f.Want.Key}] {
 			continue
 		}
@@ -434,11 +482,12 @@ func (p *PlayoutPlan) Mix() PlayoutMixInfo {
 			info.Preparing++
 		case "copy_failed":
 			info.Failed++
+		case "no_room":
+			info.NoRoom++
 		}
 	}
 	// the formats the titles have, each as if it were chosen
-	as := p.mix
-	as.opts.Format = FormatAuto
+	as := p.mix.opts
 	var titles []*mixTitle
 	langs := map[string]int{}
 	for pos, list := range p.copies {
@@ -466,8 +515,8 @@ func (p *PlayoutPlan) Mix() PlayoutMixInfo {
 	}
 	for f, n := range have {
 		ch := PlayoutFormatChoice{Format: f, Titles: n}
-		as.opts.Format = f
-		files, _ := playoutFiles(p.copies, p.Order, home.Source, true, as)
+		as.Format = f
+		files, _ := playoutFiles(p.copies, p.listed, home.Source, true, p.mix, as)
 		seen := map[copyID]bool{}
 		for _, x := range files {
 			switch {
@@ -512,11 +561,13 @@ func (p *PlayoutPlan) Mix() PlayoutMixInfo {
 const shuffleRounds = 10
 
 // shuffled lays the list out as several rounds, each with every title once
-// in an order of its own, so that no title comes again before the others had
-// their turn, and none twice in a row where two rounds meet. The orders
-// follow from the seed and the titles alone: the same after a restart, on
-// every server and in the guide, and a title that joins or leaves moves the
-// others as little as can be. Titles with a fixed time are not shuffled.
+// in an order of its own. Where two rounds meet, also the last and the first,
+// a title of the last third of one is not in the first third of the next: so
+// at least a third of the titles play between two showings of the same one.
+// The orders follow from the seed and the titles alone: the same after a
+// restart, on every server and in the guide, and a title that joins or leaves
+// moves the others as little as can be. Titles with a fixed time are not
+// shuffled.
 func shuffled(order []int, keys map[int]string, times map[int]PlayoutTime, seed int64) []int {
 	var fixed, free []int
 	for _, pos := range order {
@@ -558,16 +609,18 @@ func shuffled(order []int, keys map[int]string, times map[int]PlayoutTime, seed 
 			}
 			return idx[a] < idx[b]
 		})
-		if r > 0 { // not the title the round before ended with
-			if prev := all[r-1]; keys[free[prev[len(prev)-1]]] == keys[free[idx[0]]] {
-				idx[0], idx[1] = idx[1], idx[0]
-			}
+		third := len(free) / 3
+		if r > 0 { // not soon again
+			prev := all[r-1]
+			idx = front(idx, third, titlesAt(free, keys, prev[len(prev)-third:]), free, keys)
+		}
+		if r > 0 && r == rounds-1 { // the first round comes after it
+			slices.Reverse(idx[third:])
+			rest := front(idx[third:], third, titlesAt(free, keys, all[0][:third]), free, keys)
+			slices.Reverse(rest)
+			idx = append(idx[:third:third], rest...)
 		}
 		all = append(all, idx)
-	}
-	if last := all[rounds-1]; keys[free[last[len(last)-1]]] == keys[free[all[0][0]]] { // where the last round meets the first
-		n := len(last)
-		last[n-1], last[n-2] = last[n-2], last[n-1]
 	}
 	for _, idx := range all {
 		for _, i := range idx {
@@ -577,146 +630,27 @@ func shuffled(order []int, keys map[int]string, times map[int]PlayoutTime, seed 
 	return out
 }
 
-// ---- the guide stays where it is ----------------------------------------------------------
-
-// PlayingTitle is one title of the list that plays, in its order.
-type PlayingTitle struct {
-	Key string `json:"k"`
-	MS  int64  `json:"d"`
+// front puts the first n of idx whose title is not in avoid to the front; the
+// order is kept otherwise.
+func front(idx []int, n int, avoid map[string]bool, free []int, keys map[int]string) []int {
+	head, rest := make([]int, 0, len(idx)), make([]int, 0, len(idx))
+	for _, i := range idx {
+		if len(head) < n && !avoid[keys[free[i]]] {
+			head = append(head, i)
+		} else {
+			rest = append(rest, i)
+		}
+	}
+	return append(head, rest...)
 }
 
-// Playing is the list as the plan's server plays it.
-func (p *PlayoutPlan) Playing() []PlayingTitle {
-	out := make([]PlayingTitle, 0, len(p.Order))
-	for _, pos := range p.Order {
-		if f := p.Files[pos]; f.Reason == "" && f.Row != 0 && len(out) < source.MaxPlayoutFiles {
-			out = append(out, PlayingTitle{p.Keys[pos], f.DurationMS})
-		}
+// titlesAt are the titles at these places.
+func titlesAt(free []int, keys map[int]string, idx []int) map[string]bool {
+	out := make(map[string]bool, len(idx))
+	for _, i := range idx {
+		out[keys[free[i]]] = true
 	}
 	return out
-}
-
-func playingSig(list []PlayingTitle) string {
-	h := sha256.New()
-	for _, t := range list {
-		h.Write([]byte(t.Key))
-		var b [8]byte
-		binary.LittleEndian.PutUint64(b[:], uint64(t.MS))
-		h.Write(b[:])
-	}
-	return hex.EncodeToString(h.Sum(nil)[:16])
-}
-
-// Moved tells that the list that plays is another one than the guide was
-// last anchored on.
-func (p *PlayoutPlan) Moved() bool { return p.sig != playingSig(p.Playing()) }
-
-// anchored is the epoch with which the list now goes on where the list
-// before is at the time now: the title that plays stays where it is, and the
-// ones after it follow from there. When that title is gone, the next one of
-// the list before that is still there begins now. ok false: there is nothing
-// to keep (one of the lists is empty, a length is not known, before the start).
-func anchored(was, now []PlayingTitle, epoch, at time.Time) (time.Time, bool) {
-	var cycle int64
-	for _, t := range was {
-		if t.MS <= 0 {
-			return epoch, false
-		}
-		cycle += t.MS
-	}
-	for _, t := range now {
-		if t.MS <= 0 {
-			return epoch, false
-		}
-	}
-	el := at.Sub(epoch).Milliseconds()
-	if len(was) == 0 || len(now) == 0 || el < 0 {
-		return epoch, false
-	}
-	off, i := el%cycle, 0
-	for ; off >= was[i].MS; i++ {
-		off -= was[i].MS
-	}
-	// a list names a title as often as it plays in a round (a shuffled one
-	// once in each of its orders): the same one of these goes on
-	find := func(at int) int {
-		nth := 0
-		for _, t := range was[:at] {
-			if t.Key == was[at].Key {
-				nth++
-			}
-		}
-		k := -1
-		for j, t := range now {
-			if t.Key != was[at].Key {
-				continue
-			}
-			if k = j; nth == 0 {
-				break
-			}
-			nth--
-		}
-		return k
-	}
-	k := find(i)
-	if k < 0 {
-		off = 0
-		for d := 1; d < len(was) && k < 0; d++ {
-			k = find((i + d) % len(was))
-		}
-		if k < 0 {
-			k = 0
-		}
-	}
-	if off >= now[k].MS { // the title is shorter now (another file): the next one begins
-		off, k = 0, (k+1)%len(now)
-	}
-	var before int64
-	for _, t := range now[:k] {
-		before += t.MS
-	}
-	return at.Add(-time.Duration(before+off) * time.Millisecond), true
-}
-
-// AnchorPlayout notes the list that plays now and, when it is another one
-// than before, moves the loop's start so that the title on air goes on where
-// it is and the guide after it is exact again: a title that joins, leaves or
-// becomes ready never cuts the running one. A list with fixed times keeps its
-// start (its table follows the clock). The plan gets the new start.
-func AnchorPlayout(ctx context.Context, pool *pgxpool.Pool, streamID int64, p *PlayoutPlan, at time.Time) error {
-	now := p.Playing()
-	sig := playingSig(now)
-	if sig == p.sig {
-		return nil
-	}
-	epoch := p.Epoch
-	if p.sig != "" && len(p.Times) == 0 {
-		var raw []byte
-		if err := pool.QueryRow(ctx, `SELECT playing FROM playout_channels WHERE stream_id = $1`, streamID).Scan(&raw); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return nil
-			}
-			return err
-		}
-		var was []PlayingTitle
-		if len(raw) > 0 && json.Unmarshal(raw, &was) == nil {
-			epoch, _ = anchored(was, now, p.Epoch, at)
-		}
-	}
-	b, err := json.Marshal(now)
-	if err != nil {
-		return err
-	}
-	// only from the list it was computed from: a save in between starts over
-	tag, err := pool.Exec(ctx, `UPDATE playout_channels SET epoch = $2, playing = $3, playing_sig = $4
-		WHERE stream_id = $1 AND COALESCE(playing_sig, '') = $5 AND epoch = $6`, streamID, epoch, b, sig, p.sig, p.Epoch)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() > 0 {
-		p.Epoch, p.sig = epoch, sig
-	}
-	return nil
 }
 
 // ---- the copies the servers keep ------------------------------------------------------------
@@ -746,22 +680,15 @@ func SyncPlayoutCopies(ctx context.Context, pool *pgxpool.Pool, wants []PlayoutC
 	return tx.Commit(ctx)
 }
 
-// SetPlayoutCopy notes what a server says about a copy. It tells whether the
-// row changed in a way the lists follow (ready, or no longer).
-func SetPlayoutCopy(ctx context.Context, pool *pgxpool.Pool, row int64, key, state string, percent int, size, ms int64, why string) (bool, error) {
-	if len(why) > 500 {
-		why = why[:500]
+// SetPlayoutCopy notes what a server says about a copy. noted false: it has
+// no row, as no channel needs it (yet).
+func SetPlayoutCopy(ctx context.Context, pool *pgxpool.Pool, row int64, key, state string, percent int, size, ms int64, why string) (noted bool, err error) {
+	if r := []rune(why); len(r) > 500 {
+		why = string(r[:500])
 	}
-	var was string
-	err := pool.QueryRow(ctx, `WITH old AS (SELECT state FROM playout_copies WHERE file_id = $1 AND key = $2)
-		UPDATE playout_copies c SET state = $3, percent = $4, size = $5, duration_ms = $6, error = $7, updated_at = now()
-		FROM old WHERE c.file_id = $1 AND c.key = $2
-			AND (c.state, c.percent, c.size, c.duration_ms, c.error) IS DISTINCT FROM ($3, $4, $5::bigint, $6::bigint, $7)
-		RETURNING old.state`, row, key, state, percent, size, ms, why).Scan(&was)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
-	}
-	return err == nil && (was == "ready") != (state == "ready") || err == nil && (was == "failed") != (state == "failed"), err
+	tag, err := pool.Exec(ctx, `UPDATE playout_copies c SET state = $3, percent = $4, size = $5, duration_ms = $6, error = $7, updated_at = now()
+		WHERE c.file_id = $1 AND c.key = $2`, row, key, state, percent, size, ms, strings.ToValidUTF8(strings.ReplaceAll(why, "\x00", ""), ""))
+	return err == nil && tag.RowsAffected() > 0, err
 }
 
 // PinPlayoutFormat makes the format most titles have the channel's own, for
@@ -774,6 +701,12 @@ func PinPlayoutFormat(ctx context.Context, pool *pgxpool.Pool, streamID int64, f
 	_, err := pool.Exec(ctx, `UPDATE playout_channels SET format = $2 WHERE stream_id = $1 AND format = $3`, streamID, format, FormatAuto)
 	return err
 }
+
+// Chosen is the format the channel's settings mean on this server.
+func (p *PlayoutPlan) Chosen() string { return p.chosen.format }
+
+// Ready is how many titles can play as the channel's settings say.
+func (p *PlayoutPlan) Ready() int { return plays(p.target) }
 
 // Auto tells that the channel's format is still the one most titles have.
 func (p *PlayoutPlan) Auto() bool { return p.mix.opts.Format == FormatAuto }

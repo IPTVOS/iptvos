@@ -127,7 +127,7 @@ func TestPlayoutPreparedCopies(t *testing.T) {
 	r.e.vod.mu.Lock()
 	want = r.e.vod.copies[uint32(srv)]
 	r.e.vod.mu.Unlock()
-	if len(want) != 2 || !want[0].Have || want[1].Have {
+	if len(want) != 2 || want[0].Have || !want[1].Have { // what is still to be made comes first
 		t.Fatalf("the server's list with a ready copy: %+v", want)
 	}
 	// the guide is the list: b with its copy's length

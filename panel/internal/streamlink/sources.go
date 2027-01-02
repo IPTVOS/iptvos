@@ -7,11 +7,12 @@ package streamlink
 // at all, when none is left).
 
 import (
+	"cmp"
 	"context"
+	"maps"
 	"math"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -267,17 +268,24 @@ func forProtocol(c uplink.Channel, proto int) (uplink.Channel, bool) {
 type playoutLists struct {
 	home   uint32                     // the server that should play them
 	last   uint32                     // the one that played them last, as noted (else home)
-	on     map[uint32]*uplink.Playout // every server with a title
-	titles map[uint32]int
+	on     map[uint32]*uplink.Playout // every server with a title that plays
+	titles map[uint32]int             // how many it would play now
+	ready  map[uint32]int             // how many of them as the channel's settings say
+	waits  map[uint32]int             // how many wait for their copy there
 }
 
-// list is what a server is sent: its own list, or the home's when it has no
-// title (it relays the channel).
+// list is what a server is sent: its own list, or the home's (else the one
+// of the server that plays them) when it has no title (it relays the channel).
 func (l playoutLists) list(server uint32) *uplink.Playout {
-	if p := l.on[server]; p != nil {
-		return p
+	for _, id := range []uint32{server, l.home, l.last} {
+		if p := l.on[id]; p != nil {
+			return p
+		}
 	}
-	return l.on[l.home]
+	if len(l.on) == 0 {
+		return nil
+	}
+	return l.on[slices.Min(slices.Collect(maps.Keys(l.on)))]
 }
 
 // serverSeen is how long a server has been usable, or not.
@@ -289,15 +297,18 @@ type serverSeen struct {
 // source is the server that plays the files now: cur (the one that did, 0 =
 // not known), unless it is away for longer than playoutGrace or another should:
 // the operator's choice, else the home, once that one has stayed for
-// playoutSettled. Without either it is the server that is there with the most
-// titles (in the channel's order). can: a server is there and carries the
-// channel; seen: since when, or since when it is away. waits: the server is
-// away for a moment. 0: the plan decides.
+// playoutSettled and can play as many titles (or has no copy left to make).
+// Without either it is the server that is there with the most titles (in the
+// channel's order). can: a server is there and carries the channel; seen: since
+// when, or since when it is away. waits: the server is away for a moment.
+// 0: the plan decides.
 func (l playoutLists) source(cur, chosen uint32, order []uint32, can func(uint32) bool, seen map[uint32]serverSeen, now time.Time) (server uint32, waits bool) {
 	want := chosen
-	if l.titles[want] == 0 {
+	if l.titles[want] == 0 && l.waits[want] == 0 {
 		want = l.home
 	}
+	// as good: the wanted one plays no fewer titles than n, or all it ever will
+	good := func(has, n int) bool { return has > 0 && (has >= n || l.waits[want] == 0) }
 	wanted := want != 0 && slices.Contains(order, want) && can(want)
 	if cur == 0 {
 		cur = l.last
@@ -305,14 +316,11 @@ func (l playoutLists) source(cur, chosen uint32, order []uint32, can func(uint32
 	if l.titles[cur] > 0 && slices.Contains(order, cur) {
 		st, ok := seen[cur]
 		if can(cur) || ok && !st.up && now.Sub(st.since) < playoutGrace {
-			if wanted && now.Sub(seen[want].since) >= playoutSettled {
+			if wanted && cur != want && now.Sub(seen[want].since) >= playoutSettled && good(l.ready[want], l.titles[cur]) {
 				return want, false
 			}
 			return cur, !can(cur)
 		}
-	}
-	if wanted {
-		return want, false
 	}
 	best := uint32(0)
 	for _, id := range order {
@@ -320,73 +328,144 @@ func (l playoutLists) source(cur, chosen uint32, order []uint32, can func(uint32
 			best = id
 		}
 	}
+	if wanted && (best == 0 || good(l.titles[want], l.titles[best])) {
+		return want, false
+	}
 	if best == 0 && slices.Contains(order, want) {
 		return want, false
 	}
 	return best, false
 }
 
+// playoutCache is what the last look at the custom channels found, for as
+// long as nothing they are made of has changed.
+type playoutCache struct {
+	rev   string
+	until time.Time
+	lists map[int64]playoutLists
+	wants []store.PlayoutCopyWant
+}
+
+// playoutKept is how long the lists are kept at most though nothing changed.
+const playoutKept = time.Minute
+
 // playoutLists returns the custom channels' playout lists, and the prepared
-// copies they need. A channel without a title that plays has none. A list
-// that is another one than the last time keeps the title on air where it is
-// (store.AnchorPlayout).
-func (d db) playoutLists(ctx context.Context, now time.Time) (map[int64]playoutLists, []store.PlayoutCopyWant, error) {
-	plans, err := store.PlayoutPlans(ctx, d.pool, 0)
+// copies they need, in the order they are needed. A channel without a title
+// that plays has none. A list that is another one than the last time goes on
+// from the title on air (store.AnchorPlayout). Nobody may change the lists:
+// they are kept until something changed.
+func (e *Engine) playoutLists(ctx context.Context, now time.Time) (map[int64]playoutLists, []store.PlayoutCopyWant, error) {
+	rev, err := store.PlayoutRevision(ctx, e.d.pool) // before the lists: a change meanwhile is seen the next time
 	if err != nil {
 		return nil, nil, err
 	}
-	out := map[int64]playoutLists{}
+	if c := e.playouts; c != nil && c.rev == rev && now.Before(c.until) {
+		return c.lists, c.wants, nil
+	}
+	lists, wants, until, err := e.d.playoutLists(ctx, now)
+	if err != nil {
+		e.playouts = nil
+		return nil, nil, err
+	}
+	if end := now.Add(playoutKept); until.IsZero() || until.After(end) {
+		until = end
+	}
+	e.playouts = &playoutCache{rev, until, lists, wants}
+	return lists, wants, nil
+}
+
+// playoutLists makes them anew; until: when they are others though nothing
+// was changed (zero: not by themselves).
+func (d db) playoutLists(ctx context.Context, now time.Time) (out map[int64]playoutLists, wants []store.PlayoutCopyWant, until time.Time, err error) {
+	plans, err := store.PlayoutPlansAt(ctx, d.pool, 0, now)
+	if err != nil {
+		return nil, nil, until, err
+	}
+	out = map[int64]playoutLists{}
 	var known []int64
-	var wants []store.PlayoutCopyWant
-	seen := map[[2]string]bool{}
+	type copyKey struct {
+		row int64
+		key string
+	}
+	at := map[copyKey]int{}
+	again := func(t time.Time) {
+		if !t.IsZero() && (until.IsZero() || t.Before(until)) {
+			until = t
+		}
+	}
 	for id, plan := range plans {
-		if plan.Undecided() && plan.Reported() {
-			known = append(known, id)
+		if plan.Undecided() {
+			again(now) // a deadline passes without a change
+			if plan.Reported() {
+				known = append(known, id)
+			}
 		}
 		if plan.Auto() && !plan.Undecided() { // the format most titles have is the channel's from now on
 			home := plan
 			if plan.Home != 0 {
 				home = plan.On(plan.Home)
 			}
-			if err := store.PinPlayoutFormat(ctx, d.pool, id, home.Format); err != nil {
-				return nil, nil, err
+			if err := store.PinPlayoutFormat(ctx, d.pool, id, home.Chosen()); err != nil {
+				return nil, nil, until, err
 			}
 		}
-		if plan.Moved() {
-			if err := store.AnchorPlayout(ctx, d.pool, id, plan, now); err != nil {
-				return nil, nil, err
-			}
+		if err := store.AnchorPlayout(ctx, d.pool, id, plan); err != nil {
+			return nil, nil, until, err
 		}
-		for _, w := range plan.Wants() {
-			if k := [2]string{strconv.FormatInt(w.Row, 10), w.Key}; !seen[k] {
-				seen[k] = true
-				wants = append(wants, w)
+		l := playoutLists{home: uint32(plan.Home), last: uint32(plan.Source), on: map[uint32]*uplink.Playout{}, titles: map[uint32]int{},
+			ready: map[uint32]int{}, waits: map[uint32]int{}}
+		for server := range plan.Servers {
+			on := plan
+			if server != plan.Source {
+				on = plan.On(server)
 			}
-		}
-		l := playoutLists{home: uint32(plan.Home), last: uint32(plan.Source), on: map[uint32]*uplink.Playout{}, titles: map[uint32]int{}}
-		for server, n := range plan.Titles {
-			on := plan.On(server)
-			p := &uplink.Playout{Epoch: plan.Epoch, Zone: plan.Zone}
-			for _, pos := range on.Order {
-				if f := on.Files[pos]; f.Reason == "" && len(p.Files) < source.MaxPlayoutFiles {
-					p.Files = append(p.Files, uplink.PlayoutFile{VOD: f.FileID, DurationMS: f.DurationMS, At: plan.Times[pos].At, Days: uint8(plan.Times[pos].Days),
-						Copy: f.Copy, Audio: f.Audio})
-				}
-			}
-			if len(p.Files) > 0 {
-				l.on[uint32(server)], l.titles[uint32(server)] = p, n
+			n := uint32(server)
+			l.ready[n], l.waits[n] = on.Ready(), on.Preparing
+			if p := wirePlayout(on.Line); len(p.Files) > 0 {
+				l.on[n], l.titles[n] = p, len(p.Files)
 			}
 		}
 		if len(l.on) > 0 {
 			out[id] = l
 		}
-	}
-	if len(known) > 0 {
-		if err := store.PlayoutCodecsKnown(ctx, d.pool, known); err != nil {
-			return nil, nil, err
+		mine := plan.Wants()
+		if len(l.on) > 1 || slices.ContainsFunc(mine, func(w store.PlayoutCopyWant) bool { return !w.Ready }) {
+			again(plan.Until()) // the others' lists, and the order of the copies, follow what is on air
+		}
+		for _, w := range mine {
+			k := copyKey{w.Row, w.Key}
+			if i, ok := at[k]; ok { // two channels share it
+				wants[i].Rank = min(wants[i].Rank, w.Rank)
+				continue
+			}
+			at[k], wants = len(wants), append(wants, w)
 		}
 	}
-	return out, wants, nil
+	slices.SortFunc(wants, func(a, b store.PlayoutCopyWant) int { // every channel's next title first
+		return cmp.Or(cmp.Compare(a.Rank, b.Rank), cmp.Compare(a.Row, b.Row), cmp.Compare(a.Key, b.Key))
+	})
+	if len(known) > 0 {
+		if err := store.PlayoutCodecsKnown(ctx, d.pool, known); err != nil {
+			return nil, nil, until, err
+		}
+	}
+	return out, wants, until, nil
+}
+
+// wirePlayout is a line as the servers are sent it. An older agent never has
+// anything in it that it does not know (store.PlayoutPlan.On).
+func wirePlayout(l store.PlayoutLine) *uplink.Playout {
+	file := func(t store.PlayingTitle) uplink.PlayoutFile {
+		return uplink.PlayoutFile{VOD: t.File, DurationMS: t.MS, At: t.At, Days: uint8(t.Days), Next: t.Next, Copy: t.Copy, Audio: t.Sel}
+	}
+	p := &uplink.Playout{Epoch: l.Epoch, Zone: l.Zone, From: l.From}
+	for _, t := range l.List {
+		p.Files = append(p.Files, file(t))
+	}
+	if x := l.Lead; x != nil {
+		p.Lead = &uplink.PlayoutLead{PlayoutFile: file(x.PlayingTitle), Start: x.Start, Until: x.Until}
+	}
+	return p
 }
 
 func isPlayout(src string) bool { return strings.HasPrefix(src, playoutPrefix) }

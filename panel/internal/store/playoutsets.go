@@ -15,6 +15,7 @@ import (
 // PlayoutSet is a part of a 24/7 channel's list that fills itself: the
 // titles of a Watch Folder (or of a directory in it), a whole series, a
 // whole category. New titles join by themselves, titles that go are dropped.
+// When what it names is deleted, its titles stay as if picked by hand.
 type PlayoutSet struct {
 	ID          int64  `json:"id"`
 	Kind        string `json:"kind"` // folder | series | category
@@ -28,9 +29,11 @@ type PlayoutSet struct {
 	Label       string `json:"label"`    // what it is called in the editor
 	Titles      int    `json:"titles"`   // how many titles it has now
 	LeftOut     int    `json:"left_out"` // titles that did not fit into the list
-	Position    int    `json:"position"` // where its titles begin in the list
-	At          string `json:"at"`
-	Days        int    `json:"days"`
+	// AdultOut: adult titles, left out as the channel is in no adult category.
+	AdultOut int    `json:"adult_out"`
+	Position int    `json:"position"` // where its titles begin in the list
+	At       string `json:"at"`
+	Days     int    `json:"days"`
 }
 
 // PlayoutSets lists a channel's sets in the list's order.
@@ -43,7 +46,7 @@ func (s *Store) PlayoutSets(ctx context.Context, streamID int64) ([]PlayoutSet, 
 }
 
 const playoutSetCols = `SELECT p.id, p.kind, COALESCE(p.watch_folder, 0), p.dir, p.recursive, COALESCE(p.item_id, 0), p.season, COALESCE(p.category_id, 0),
-		p.sort, p.position, p.at_time, p.days, p.left_out,
+		p.sort, p.position, p.at_time, p.days, p.left_out, p.adult_out,
 		COALESCE((SELECT e.name || ': ' || w.path FROM engine_watch_folders w JOIN engine_servers e ON e.id = w.server_id WHERE w.id = p.watch_folder),
 			(SELECT v.title FROM vod_items v WHERE v.id = p.item_id), (SELECT c.name FROM categories c WHERE c.id = p.category_id), ''),
 		(SELECT count(*) FROM playout_items i WHERE i.set_id = p.id)
@@ -52,7 +55,7 @@ const playoutSetCols = `SELECT p.id, p.kind, COALESCE(p.watch_folder, 0), p.dir,
 func scanPlayoutSet(row pgx.CollectableRow) (PlayoutSet, error) {
 	var p PlayoutSet
 	err := row.Scan(&p.ID, &p.Kind, &p.WatchFolder, &p.Dir, &p.Recursive, &p.ItemID, &p.Season, &p.CategoryID, &p.Sort, &p.Position, &p.At, &p.Days,
-		&p.LeftOut, &p.Label, &p.Titles)
+		&p.LeftOut, &p.AdultOut, &p.Label, &p.Titles)
 	return p, err
 }
 
@@ -151,10 +154,59 @@ func rank(seed int64, set string, key string) uint64 {
 	return h.Sum64()
 }
 
-// setTitles finds the titles a set has now, in its order.
-func setTitles(ctx context.Context, q interface {
-	Query(context.Context, string, ...any) (pgx.Rows, error)
-}, p PlayoutSet, seed int64) ([]setTitle, error) {
+// adultTitles are the adult ones of these library titles (notAdult).
+func adultTitles(ctx context.Context, q querier, list []setTitle) (map[int64]bool, error) {
+	ids := make([]int64, 0, len(list))
+	for _, t := range list {
+		ids = append(ids, t.item)
+	}
+	rows, err := q.Query(ctx, `SELECT v.id FROM vod_items v WHERE v.id = ANY($1) AND NOT `+notAdult("0", "v.id"), ids)
+	if err != nil {
+		return nil, err
+	}
+	found, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	out := make(map[int64]bool, len(found))
+	for _, id := range found {
+		out[id] = true
+	}
+	return out, err
+}
+
+// PlayoutAdult tells whether a channel is in an adult category: only then
+// its sets bring titles of adult categories.
+func PlayoutAdult(ctx context.Context, q querier, streamID int64) (bool, error) {
+	rows, err := q.Query(ctx, `SELECT EXISTS (SELECT 1 FROM stream_categories x JOIN categories c ON c.id = x.category_id WHERE x.stream_id = $1 AND c.is_adult)`, streamID)
+	if err != nil {
+		return false, err
+	}
+	return pgx.CollectExactlyOneRow(rows, pgx.RowTo[bool])
+}
+
+// AdultCategories tells which of these categories are marked adult.
+func (s *Store) AdultCategories(ctx context.Context, ids []int) ([]int, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id FROM categories WHERE is_adult AND id = ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int])
+}
+
+// setTitles finds the titles a set has now, in its order. out: how many more
+// it has that are in an adult category, when adult is not wanted.
+func setTitles(ctx context.Context, q querier, p PlayoutSet, seed int64, adult bool) (list []setTitle, out int, err error) {
+	if list, err = allSetTitles(ctx, q, p, seed); err != nil || adult || len(list) == 0 {
+		return list, 0, err
+	}
+	no, err := adultTitles(ctx, q, list)
+	if err != nil || len(no) == 0 {
+		return list, 0, err
+	}
+	n := len(list)
+	list = slices.DeleteFunc(list, func(t setTitle) bool { return no[t.item] })
+	return list, n - len(list), nil
+}
+
+func allSetTitles(ctx context.Context, q querier, p PlayoutSet, seed int64) ([]setTitle, error) {
 	type row struct {
 		t       setTitle
 		name    string
@@ -349,13 +401,18 @@ func refreshPlayoutSets(ctx context.Context, tx pgx.Tx, streamID int64) (bool, e
 	}
 	room := MaxPlayoutItems - len(hand)
 	titles := make([][]setTitle, len(sets))
-	left := make([]int, len(sets))
+	left, adultOut := make([]int, len(sets)), make([]int, len(sets))
 	same := true
+	adult, err := PlayoutAdult(ctx, tx, streamID)
+	if err != nil {
+		return false, err
+	}
 	for i, p := range sets {
-		list, err := setTitles(ctx, tx, p, seed)
+		list, no, err := setTitles(ctx, tx, p, seed, adult)
 		if err != nil {
 			return false, err
 		}
+		adultOut[i] = no
 		if len(list) > room { // the list is full: what does not fit is counted, never dropped without a word
 			left[i], list = len(list)-max(room, 0), list[:max(room, 0)]
 		}
@@ -365,7 +422,7 @@ func refreshPlayoutSets(ctx context.Context, tx pgx.Tx, streamID int64) (bool, e
 		for k, t := range list {
 			keys[k] = t.key()
 		}
-		same = same && slices.Equal(keys, has[p.ID]) && left[i] == p.LeftOut
+		same = same && slices.Equal(keys, has[p.ID]) && left[i] == p.LeftOut && no == p.AdultOut
 	}
 	if same {
 		return false, nil
@@ -416,7 +473,7 @@ func refreshPlayoutSets(ctx context.Context, tx pgx.Tx, streamID int64) (bool, e
 		return false, mapErr(err)
 	}
 	for i, p := range sets {
-		if _, err := tx.Exec(ctx, `UPDATE playout_sets SET position = $2, left_out = $3 WHERE id = $1`, p.ID, at[i], left[i]); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE playout_sets SET position = $2, left_out = $3, adult_out = $4 WHERE id = $1`, p.ID, at[i], left[i], adultOut[i]); err != nil {
 			return false, err
 		}
 	}
@@ -425,15 +482,16 @@ func refreshPlayoutSets(ctx context.Context, tx pgx.Tx, streamID int64) (bool, e
 }
 
 // PlayoutSetItems are the titles a set has now, as items of a list (what a
-// list with this set would play, before it is saved).
-func (s *Store) PlayoutSetItems(ctx context.Context, p PlayoutSet, seed int64) ([]PlayoutItem, error) {
-	list, err := setTitles(ctx, s.pool, p, seed)
+// list with this set would play, before it is saved), and how many more it
+// has that are left out as they are in an adult category and the channel is not.
+func (s *Store) PlayoutSetItems(ctx context.Context, p PlayoutSet, seed int64, adult bool) ([]PlayoutItem, int, error) {
+	list, no, err := setTitles(ctx, s.pool, p, seed, adult)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	out := make([]PlayoutItem, len(list))
 	for i, t := range list {
 		out[i] = PlayoutItem{ItemID: t.item, EpisodeID: t.episode}
 	}
-	return out, nil
+	return out, no, nil
 }
