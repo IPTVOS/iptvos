@@ -882,7 +882,7 @@ func (s *Service) publishLines(ctx context.Context, o *store.Order, u *store.Use
 	with := func(u *store.User) func(full bool) any {
 		return func(full bool) any {
 			data := webhooks.LineData(u)
-			if len(o.LineAddons) > 0 { // the line's add-ons, as the panel's own events of a line carry them
+			if o.Kind == "renew" || o.Kind == "line_addons" { // the line's add-ons, as the panel's own events of a line carry them
 				ids := []int{}
 				if m, err := s.st.AddonIDs(ctx, []int64{u.ID}); err == nil && m[u.ID] != nil {
 					ids = m[u.ID]

@@ -147,7 +147,9 @@ func (s *Store) DeleteAddon(ctx context.Context, id int) error {
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		return nil
+		// the prices storefronts had for it
+		_, err = tx.Exec(ctx, `UPDATE storefronts SET periods = periods #- ARRAY['line_addons', $1::int::text] WHERE periods -> 'line_addons' ? $1::int::text`, id)
+		return err
 	})
 }
 

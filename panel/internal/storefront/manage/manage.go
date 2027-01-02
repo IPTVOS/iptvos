@@ -272,7 +272,7 @@ func pathInt(r *http.Request, name string) (int64, bool) {
 // a reseller owns it).
 func (s *Service) catalog(ctx context.Context, f *store.Storefront) (catalog, error) {
 	cat := catalog{cur: s.bill.Currencies(ctx), langs: s.b.Supported(), pkgs: map[int]*store.Package{}, restream: map[int]bool{}, cats: map[int]bool{},
-		addons: map[int]*store.Package{}}
+		addons: map[int]*store.Package{}, hiddenAddons: map[int]bool{}}
 	var owner *store.Admin
 	if f != nil && f.OwnerID != nil {
 		seller, err := s.st.SellerPrices(ctx, *f.OwnerID)
@@ -294,6 +294,15 @@ func (s *Service) catalog(ctx context.Context, f *store.Storefront) (catalog, er
 		}
 		for i := range addons {
 			cat.addons[addons[i].ID] = &addons[i]
+		}
+	}
+	every, err := s.st.ListAddons(ctx, false)
+	if err != nil {
+		return cat, err
+	}
+	for _, p := range every {
+		if cat.addons[p.ID] == nil {
+			cat.hiddenAddons[p.ID] = true
 		}
 	}
 	pkgs, err := s.st.ListPackages(ctx, false)

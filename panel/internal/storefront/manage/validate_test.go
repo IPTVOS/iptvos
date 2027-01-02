@@ -228,6 +228,7 @@ func TestCleanPeriodsSeller(t *testing.T) {
 func TestCleanAddonPrices(t *testing.T) {
 	cat := testCatalog()
 	cat.addons = map[int]*store.Package{50: {ID: 50, Name: "Sports", IsAddon: true, Enabled: true, PriceCents: 900, MinPrices: map[string]int{"EUR": 700}}}
+	cat.hiddenAddons = map[int]bool{51: true}
 	of := func(m map[string]map[string]int) store.SFOfferPeriods { return store.SFOfferPeriods{LineAddons: m} }
 	for _, c := range []struct {
 		name     string
@@ -240,6 +241,7 @@ func TestCleanAddonPrices(t *testing.T) {
 		{"operator: under the minimum", map[string]map[string]int{"50": {"EUR": 100}}, false, map[string]map[string]int{"50": {"EUR": 100}}},
 		{"reseller: the minimum", map[string]map[string]int{"50": {"EUR": 700}}, true, map[string]map[string]int{"50": {"EUR": 700}}},
 		{"reseller: under the minimum", map[string]map[string]int{"50": {"EUR": 699}}, true, nil},
+		{"one that is switched off keeps its price", map[string]map[string]int{"51": {"EUR": 100}, "50": {"EUR": 800}}, true, map[string]map[string]int{"51": {"EUR": 100}, "50": {"EUR": 800}}},
 		{"not an add-on", map[string]map[string]int{"1": {"EUR": 500}}, false, nil},
 		{"unknown currency", map[string]map[string]int{"50": {"XXX": 500}}, false, nil},
 		{"negative", map[string]map[string]int{"50": {"EUR": -1}}, false, nil},

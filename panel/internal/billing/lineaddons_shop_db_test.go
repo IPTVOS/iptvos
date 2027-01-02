@@ -271,3 +271,34 @@ func TestLineAddonCurrency(t *testing.T) {
 		t.Errorf("%+v %v", q, err)
 	}
 }
+
+// TestLineAddonEverywhere: an order of add-ons counts in the storefront's
+// funnel,
+// and a deleted add-on leaves no price behind in a storefront.
+func TestLineAddonEverywhere(t *testing.T) {
+	e := newSales(t)
+	pkg := e.pkg("Base", 30, 1, 1000, 0)
+	sports := e.addon("Sports", 900)
+	f, seller := e.resellerFront(1000)
+	ctx := storefront.With(e.ctx, f)
+	u := e.bline("funnel", pkg, shortly(9))
+	e.exec(`UPDATE users SET owner_id = $2 WHERE id = $1`, u.ID, seller)
+	o, err := e.s.OrderLineAddons(ctx, e.user(u.ID), []int{sports}, Pay{Method: "manual"}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.confirm(o)
+	if c, err := e.s.st.StorefrontFunnel(e.ctx, f.ID, "sf:"+f.Slug, time.Now().Add(-time.Hour), time.Now().Add(time.Hour), false); err != nil || c.Orders != 1 || c.Paid != 1 {
+		t.Errorf("funnel %+v %v", c, err)
+	}
+	e.exec(`UPDATE storefronts SET periods = jsonb_build_object('line_addons', jsonb_build_object($2::text, '{"EUR": 800}'::jsonb, '1', '{"EUR": 500}'::jsonb)) WHERE id = $1`, f.ID, strconv.Itoa(sports))
+	if _, err := e.s.st.RemoveLineAddon(e.ctx, u.ID, sports, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.st.DeleteAddon(e.ctx, sports); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.num(`SELECT count(*) FROM storefronts s, jsonb_object_keys(s.periods -> 'line_addons') k WHERE s.id = $1`, f.ID); n != 1 {
+		t.Errorf("%d add-on prices left, want the other one's", n)
+	}
+}

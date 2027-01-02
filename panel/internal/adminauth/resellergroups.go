@@ -680,7 +680,7 @@ func (s *Service) accountPrices(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
-	allAddons, err := s.st.ListAddons(ctx, true)
+	allAddons, err := s.st.ListAddons(ctx, false) // one that is switched off keeps its price, as an add-on's
 	if err != nil {
 		s.internal(w, r, err)
 		return

@@ -648,6 +648,15 @@ func (s *Service) offer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	addons := []offerAddon{}
+	onPlan := false // an unlimited plan: its sales cost it nothing
+	if f.OwnerID != nil {
+		plan, err := s.st.PlanFor(ctx, *f.OwnerID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		onPlan = plan != nil
+	}
 	for i := range base {
 		p := cat.addons[base[i].ID] // at what a month costs the reseller
 		if p == nil || f.OwnerID != nil && base[i].Credits <= 0 {
@@ -663,7 +672,9 @@ func (s *Service) offer(w http.ResponseWriter, r *http.Request) {
 		plain.Periods.LineAddons = nil
 		row.AutoCents, _ = store.StorefrontAddonPrice(&plain, p, cur)
 		if f.OwnerID != nil {
-			row.Credits, row.MinCents = p.Credits, store.MinPrice(p, cur, currency)
+			if row.MinCents = store.MinPrice(p, cur, currency); !onPlan {
+				row.Credits = p.Credits
+			}
 		}
 		addons = append(addons, row)
 	}
