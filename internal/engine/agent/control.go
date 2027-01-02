@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"cmp"
+
 	"github.com/IPTVOS/iptvos/internal/engine/channel"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 )
@@ -39,6 +41,7 @@ func (a *Agent) Control(id, action string) {
 		}
 	case uplink.ControlYield:
 		a.yieldKept(id) // one that is only kept running is nobody's
+		a.recr().yield(id, cmp.Or(a.keep.yield, keepYield))
 		a.mu.Lock()
 		c := a.running[id]
 		if c == nil || !c.Unwatched() || a.ho.frozen() {

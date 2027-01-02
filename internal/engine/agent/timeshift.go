@@ -90,6 +90,8 @@ type recChan struct {
 	state      string
 	since      time.Time
 	lastFall   time.Time
+	until      time.Time          // a recording that yields: left alone until then
+	pause      context.CancelFunc // ends the recording that runs now (yield)
 	fallbacks  atomic.Uint64
 	delayed    atomic.Int64 // delayed MPEG-TS viewers
 	timeshifts atomic.Uint64
@@ -108,6 +110,33 @@ func (c *recChan) settings() record.Settings {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.s
+}
+
+// retention is how long the channel's recording is kept, in minutes.
+func retention(s record.Settings) int64 {
+	if s.RecordMinutes > 0 {
+		return int64(s.RecordMinutes)
+	}
+	return int64(s.TimeshiftDays) * 24 * 60
+}
+
+// yield pauses the recording of channel id for d when it is one that gives
+// its provider connection to a viewer's channel (Settings.Yields): the
+// channel is then nobody's and Main's yield stops it.
+func (r *recorder) yield(id string, d time.Duration) {
+	c := r.recorded(id)
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.s.Yields {
+		return
+	}
+	c.until = time.Now().Add(d)
+	if c.pause != nil {
+		c.pause()
+	}
 }
 
 // StartRecording opens the recording directory and starts recording every
@@ -256,7 +285,7 @@ func (r *recorder) sync() error {
 			c.setState("error: no recording directory (record.dir) on this node")
 			continue
 		}
-		if _, err := r.store.Use(id, int64(c.settings().TimeshiftDays)*24*60*r.minute.Milliseconds(), configs[id].Num); err != nil {
+		if _, err := r.store.Use(id, retention(c.settings())*r.minute.Milliseconds(), configs[id].Num); err != nil {
 			c.setState("error: " + err.Error())
 			if first == nil {
 				first = fmt.Errorf("record: channel %s: %w", id, err)
@@ -333,6 +362,16 @@ func (r *recorder) run(ctx context.Context, c *recChan) {
 		}
 	}
 	for ctx.Err() == nil {
+		c.mu.Lock()
+		wait := time.Until(c.until)
+		c.mu.Unlock()
+		if wait > 0 { // it gave its connection to a viewer's channel
+			c.setState("stopped")
+			if !pause(wait) {
+				return
+			}
+			continue
+		}
 		if r.a.lb != nil && r.a.lb.decide().Stop {
 			c.setState("stopped: Main away or server cancelled")
 			if !pause(r.retry) {
@@ -356,9 +395,14 @@ func (r *recorder) run(ctx context.Context, c *recChan) {
 			continue
 		}
 		release := ch.Hold()
-		rd, err := ch.Tap(ctx, r.a.StartWait)
+		rctx, yielded := context.WithCancel(ctx)
+		c.mu.Lock()
+		c.pause = yielded
+		c.mu.Unlock()
+		rd, err := ch.Tap(rctx, r.a.StartWait)
 		if err != nil {
 			release()
+			yielded()
 			if !errors.Is(err, channel.ErrStopped) {
 				c.setState("waiting: " + err.Error())
 			}
@@ -368,12 +412,15 @@ func (r *recorder) run(ctx context.Context, c *recChan) {
 			continue
 		}
 		c.setState("recording")
-		err = r.store.Record(ctx, c.id, rd)
+		err = r.store.Record(rctx, c.id, rd)
 		release()
+		paused := rctx.Err() != nil
+		yielded()
 		switch {
 		case ctx.Err() != nil:
 			c.setState("stopped")
 			return
+		case paused: // the loop waits
 		case errors.Is(err, buffer.ErrClosed): // the channel stopped: start it again
 			c.setState("starting")
 			r.a.log.Info("record: channel stopped, restarting it", "channel", c.id)
