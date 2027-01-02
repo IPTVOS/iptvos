@@ -152,6 +152,7 @@ func (s *Service) Playlist(ctx context.Context, p *store.Provider, force bool) (
 	s.lists[p.ID] = pl
 	s.mu.Unlock()
 	_ = s.st.ProviderFetched(ctx, p.ID, CountEntries(entries), "")
+	_ = s.st.SetProviderGuides(ctx, p.ID, guideHashes(parsed.EPGURLs))
 	urls := make([]string, len(entries))
 	for i, e := range entries {
 		urls[i] = e.URL

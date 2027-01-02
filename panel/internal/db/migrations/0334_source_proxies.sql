@@ -52,6 +52,9 @@ CREATE INDEX source_proxy_group_members_proxy_idx ON source_proxy_group_members 
 ALTER TABLE providers
     ADD COLUMN proxy_id       BIGINT REFERENCES source_proxies (id) ON DELETE SET NULL,
     ADD COLUMN proxy_group_id BIGINT REFERENCES source_proxy_groups (id) ON DELETE SET NULL,
+    -- the guides its playlist names (SHA-256 of their addresses): they are
+    -- fetched the provider's way too
+    ADD COLUMN guide_hashes   TEXT[] NOT NULL DEFAULT '{}',
     ADD CONSTRAINT providers_one_proxy_choice CHECK (proxy_id IS NULL OR proxy_group_id IS NULL);
 CREATE INDEX providers_proxy_idx ON providers (proxy_id) WHERE proxy_id IS NOT NULL;
 CREATE INDEX providers_proxy_group_idx ON providers (proxy_group_id) WHERE proxy_group_id IS NOT NULL;

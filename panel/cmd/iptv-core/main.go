@@ -308,6 +308,7 @@ func run() error {
 	alerts := notify.New(st, box, bundle, log, mail, serverName, cfg.PublicURL)
 	workers.Go("notifications", alerts.Run)
 	providers.SetNotifier(alerts)
+	guide.SetGuideClient(providers.GuideClient) // a provider's guide goes out through its proxies too
 	// a provider's single proxy of before becomes an entry under Proxies (0334), once
 	if n, err := providers.AdoptLegacyProxies(ctx); err != nil {
 		base.Warn("the providers' proxies were not taken over", "err", err)
