@@ -624,7 +624,7 @@ func TestCardBeforeTheChannel(t *testing.T) {
 				}
 				return worst
 			}
-			if v, a := step(cv), step(ca); v > 3*3600 || a > ts.ClockHz {
+			if v, a := step(cv), step(ca); v > 5*3600 || a > ts.ClockHz { // the clip ends at the DTS of the keyframe: as many pictures before it as the channel reorders
 				t.Errorf("steps of %d ms in the picture and %d ms in the sound", v/90, a/90)
 			} else {
 				t.Logf("longest step between two pictures %d ms, between two packets of sound %d ms; first bytes after %v with the clip, %v without", v/90, a/90, wait.Round(time.Millisecond), plainWait.Round(time.Millisecond))
