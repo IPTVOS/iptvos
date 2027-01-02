@@ -1280,12 +1280,16 @@ export interface ChannelOptions {
   llod: '' | 'v2' | 'v3';
   restart_on_edit: boolean;
   transcode: '' | '1080p' | '720p' | '480p'; // H.264 and AAC, at most this high
+  keep_running: boolean; // runs without viewers
+  keep_from: string; // HH:MM, the panel's time zone; both empty: all day
+  keep_to: string;
 }
 
 /** The plan's defaults (store.DefaultChannelOptions). */
 export const DEFAULT_CHANNEL_OPTIONS: ChannelOptions = {
   gen_pts: true, native_frames: false, all_streams: false, allow_recording: true, direct_source: false, direct_stream: false,
   fps_restart: true, fps_threshold: 85, custom_sid: '', probesize: 512000, auto_restart: false, auto_restart_time: '06:00', llod: '', restart_on_edit: false, transcode: '',
+  keep_running: false, keep_from: '', keep_to: '',
 };
 
 /** A line's playback address (#192). */

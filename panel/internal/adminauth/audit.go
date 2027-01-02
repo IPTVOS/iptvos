@@ -22,7 +22,7 @@ const maxAuditBody = 64 << 10
 
 // Not changes: previews, checks of input, lookups.
 var auditSkip = map[string]bool{
-	"streams.preview": true, "lists.preview": true, "providers.check": true, "import.preview": true, "lines.quote": true, "playout.check": true,
+	"streams.preview": true, "lists.preview": true, "providers.check": true, "import.preview": true, "lines.quote": true, "playout.check": true, "streams.bulk_preview": true,
 	"titles.bulk_preview":     true,
 	"titles.subtitles_search": true, // asks the subtitle service, changes nothing
 	"auth.touch":              true, // activity ping of the panel
