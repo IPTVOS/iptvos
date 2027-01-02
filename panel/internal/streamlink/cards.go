@@ -61,6 +61,7 @@ func (e *Engine) RunCards(ctx context.Context, svc *cards.Service) {
 func (e *Engine) cardTick(ctx context.Context, svc *cards.Service, now time.Time) {
 	for lb, m := range e.planCards(ctx, svc, now) {
 		if e.hub.Send(lb, uplink.Message{Type: uplink.MsgCards, Cards: m}) {
+			e.cardsStopped(m.Stop)
 			continue
 		}
 		for _, s := range m.Shows { // not sent: as if the server had no room
@@ -153,17 +154,16 @@ func (e *Engine) planCards(ctx context.Context, svc *cards.Service, now time.Tim
 }
 
 // stopCards are the shows that run and are not wanted any more (their
-// announcement was deleted or switched off): each server is told once.
+// announcement was deleted or switched off): each server is told until
+// the message went out (cardsStopped).
 func (e *Engine) stopCards(svc *cards.Service, now time.Time) map[uint32]*uplink.Cards {
 	out := map[uint32]*uplink.Cards{}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for id, sent := range e.cardsM.pending {
-		if sent.stopped || !svc.Withdrawn(sent.show, now) {
+		if sent.stopped || now.Sub(sent.at) > cardAnswerIn || !svc.Withdrawn(sent.show, now) {
 			continue
 		}
-		sent.stopped = true
-		e.cardsM.pending[id] = sent
 		lb := sent.show.Server
 		if out[lb] == nil {
 			out[lb] = &uplink.Cards{Pictures: map[string][]byte{}}
@@ -171,6 +171,18 @@ func (e *Engine) stopCards(svc *cards.Service, now time.Time) map[uint32]*uplink
 		out[lb].Stop = append(out[lb].Stop, id)
 	}
 	return out
+}
+
+// cardsStopped notes that a server was told to end these shows.
+func (e *Engine) cardsStopped(ids []uint64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, id := range ids {
+		if sent, ok := e.cardsM.pending[id]; ok {
+			sent.stopped = true
+			e.cardsM.pending[id] = sent
+		}
+	}
 }
 
 // cardReport takes the answers in a server's report (each once: the server

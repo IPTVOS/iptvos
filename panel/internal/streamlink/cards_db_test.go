@@ -131,6 +131,11 @@ func TestCardsOverTheLink(t *testing.T) {
 	if len(off) != 1 || !slices.Equal(off[2].Stop, []uint64{two.ID}) || len(off[2].Shows) != 0 {
 		t.Fatalf("switched off while server 2 shows it: %+v", off)
 	}
+	e.cardTick(ctx, svc, now.Add(6*time.Second)) // server 2 has no connection: nothing was sent
+	if off = e.planCards(ctx, svc, now.Add(7*time.Second)); len(off) != 1 || !slices.Equal(off[2].Stop, []uint64{two.ID}) {
+		t.Fatalf("the message did not go out: %+v", off)
+	}
+	e.cardsStopped(off[2].Stop)
 	if again := e.planCards(ctx, svc, now.Add(7*time.Second)); len(again) != 0 {
 		t.Fatalf("told twice: %+v", again)
 	}
