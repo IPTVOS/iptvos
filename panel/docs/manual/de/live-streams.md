@@ -785,8 +785,11 @@ Ogg (Vorbis, Opus), FLAC und WAV lassen sich nicht unverändert weitergeben.
 Schalte in den Details des Kanals **Radiosender** ein, damit Player wissen, was
 er ist:
 
-- Apps mit Xtream-Codes-Login bekommen den Kanal in der Live-Liste mit dem Typ
-  `radio_streams`.
+- Apps mit Xtream-Codes-Login bekommen den Kanal in der Live-Liste wie jeden
+  anderen. Mit **Radiosender den Apps als Radio melden** unter
+  **Einstellungen › Playlist & API** (standardmäßig aus) bekommen sie ihn
+  stattdessen mit dem Typ `radio_streams`: Apps mit einem Radio-Bereich zeigen
+  ihn dort, Apps ohne einen führen ihn dann nicht mehr auf.
 - M3U-Playlists kennzeichnen ihn mit `radio="true"`.
 - Der Web-Player zeigt das Logo des Senders dort, wo sonst das Bild wäre.
 

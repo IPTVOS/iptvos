@@ -431,6 +431,7 @@ is off.
 |---|---|---|
 | **Allow M3U download (/playlist/… and get.php)** | on | Off: lines can only log in via the Xtream Codes API. "Full M3U files are the easiest thing to share and resell." |
 | **Movies and series in the M3U playlist** | on | The playlist also lists the library's movies and every episode of its series, after the channels and VOD streams, each under its category. Off: channels and VOD streams only; the Xtream Codes API lists the library either way. |
+| **Announce radio stations to apps as radio** | off | The player API gives channels marked as **Radio station** the type `radio_streams` instead of `live`. Apps with a radio section show them there; apps without one then no longer list them. |
 | **Stream links in playlists** | **Encrypted (recommended)** | see below |
 | **Playlist link style** | **New style (default)** | What the links handed out look like. "The server answers both styles whatever you choose." |
 | **M3U downloads** | 30 per line / hour | Also applies to EPG downloads. 0 = off. |

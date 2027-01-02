@@ -295,7 +295,13 @@ finds nothing, the panel reads the names by a few rules:
   country, and where the name and the channel's own id name two different
   countries, nothing is proposed.
 - For US and Canadian local stations the call sign counts (four letters starting
-  with K, W or C, as in "WZZQ-DT").
+  with K, W or C, as in "WZZQ-DT"). A digit after it names another station:
+  "WZZQ-DT2" is not "WZZQ-DT".
+- A word before a colon that is no country, language or quality word ("VIP:",
+  a provider's own section, a brand) may be part of the name. Without it a match
+  is only proposed.
+- A name that is only a number ("TV 1", "One") is never applied by these rules:
+  too many channels are called so.
 
 A match that differs only in spelling is applied like any other. A match that is
 only probable is **not** applied, because a wrong guide is worse than none. It
@@ -308,6 +314,9 @@ appears as a suggestion in the **Suggestions** card on the EPG page:
 | Call sign | The name contains a station's call sign without marking it as one. |
 | No country | The names are the same, but one of them names no country. |
 | Only one has a number | The names are the same apart from a number. |
+| Only a number | The name is nothing but a number. |
+| Without the first word | The names are the same once the word before the colon is left out. |
+| Chosen elsewhere | You chose this guide for a channel of the same name in another country, or where only one of the two names a country. |
 
 Each row shows the channel, the proposed guide channel with its source, and what
 is **On now** there, so you can compare it with the channel.
@@ -322,10 +331,14 @@ is **On now** there, so you can compare it with the channel.
 - **Search again** looks through all channels without a guide once more. The
   panel does this by itself after every EPG import and channel import.
 
-What you accept, reject or choose is remembered under the channel's name, and a
-guide you set in the channel editor (4.3) as well. When a playlist is imported
-again or the same channel comes from another provider, it gets the guide you
-chose, and what you rejected is not proposed again. The tab **Decisions** lists
+What you accept, reject or choose is remembered under the channel's name and
+country, and a guide you set in the channel editor (4.3) as well. The country is
+the one the name begins with, otherwise the one the channel's own EPG id ends
+in, otherwise the one its category's name begins with. When a playlist is
+imported again or the same channel comes from another provider, it gets the
+guide you chose, and what you rejected is not proposed again. A channel of the
+same name from another country, or one where only one of the two names a
+country, does not get your choice by itself: it is proposed. The tab **Decisions** lists
 what is remembered; **Forget** removes single entries, **Forget all** every one.
 Forgetting changes no channel: it only lets the panel propose again.
 
@@ -346,9 +359,15 @@ more:
 
 What a viewer gets: if the line has a content language of its own and the
 programme has it among the kept languages, that one; otherwise the channel's,
-otherwise the category's, otherwise the guide's first title. This holds for
+otherwise the category's, otherwise the guide's first title. Title and
+description always come from the same language: a programme without a
+description in that language is shown without one. This holds for
 `xmltv.php`, the short guide of the apps, set-top boxes, the web player and the
 titles of catch-up. A programme that has only one language is shown in that one.
+
+Of one guide file (`xmltv.php`) the panel keeps two versions in lines' own
+languages besides the one for everybody. A line with a further language gets the
+one for everybody, in the languages of the channels and categories.
 
 ### 4.8 A placeholder for channels without a guide
 
@@ -359,7 +378,9 @@ Its channels then show a programme with the channel's name wherever the guide
 has nothing for them. **Placeholder title** sets another text; `{channel}`
 stands for the channel's name.
 
-The placeholder is made at the moment an app asks and is never stored. The
+The blocks begin at midnight in the panel's time zone and are the same every
+day; they reach two days ahead. The placeholder is made at the moment an app
+asks and is never stored. The
 panel's own pages do not show it, and it is not used for recordings or for
 **Keep a programme**.
 

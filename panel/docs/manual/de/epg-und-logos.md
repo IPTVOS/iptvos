@@ -309,7 +309,13 @@ aus 4.2 nichts findet, liest das Panel die Namen nach einigen Regeln:
   anderen Landes, und wo der Name und die eigene ID des Kanals zwei verschiedene
   Länder nennen, wird nichts vorgeschlagen.
 - Bei lokalen Sendern aus den USA und Kanada zählt das Rufzeichen (vier
-  Buchstaben, die mit K, W oder C beginnen, wie in „WZZQ-DT“).
+  Buchstaben, die mit K, W oder C beginnen, wie in „WZZQ-DT“). Eine Ziffer
+  dahinter bezeichnet einen anderen Sender: „WZZQ-DT2“ ist nicht „WZZQ-DT“.
+- Ein Wort vor einem Doppelpunkt, das kein Land, keine Sprache und kein
+  Qualitätswort ist („VIP:“, ein eigener Bereich des Anbieters, eine Marke),
+  kann zum Namen gehören. Ohne es wird ein Treffer nur vorgeschlagen.
+- Ein Name, der nur eine Nummer ist („TV 1“, „One“), wird nach diesen Regeln
+  nie übernommen: Zu viele Kanäle heißen so.
 
 Ein Treffer, der sich nur in der Schreibweise unterscheidet, wird wie jeder
 andere übernommen. Ein Treffer, der nur wahrscheinlich ist, wird **nicht**
@@ -323,6 +329,9 @@ Vorschlag in der Karte **Vorschläge** auf der EPG-Seite:
 | Rufzeichen | Der Name enthält das Rufzeichen eines Senders, ohne es als solches zu kennzeichnen. |
 | Kein Land | Die Namen sind gleich, aber einer nennt kein Land. |
 | Nur einer hat eine Nummer | Die Namen sind bis auf eine Nummer gleich. |
+| Nur eine Nummer | Der Name ist nichts als eine Nummer. |
+| Ohne das erste Wort | Die Namen sind gleich, wenn das Wort vor dem Doppelpunkt wegfällt. |
+| Anderswo gewählt | Du hast diesen Guide für einen Kanal gleichen Namens in einem anderen Land gewählt, oder nur einer der beiden nennt ein Land. |
 
 Jede Zeile zeigt den Kanal, den vorgeschlagenen Guide-Kanal mit seiner Quelle
 und was dort unter **Läuft jetzt** läuft, damit du es mit dem Kanal vergleichen
@@ -339,10 +348,15 @@ kannst.
 - **Erneut suchen** geht alle Kanäle ohne Guide noch einmal durch. Nach jedem
   EPG-Import und jedem Kanal-Import macht das Panel das von selbst.
 
-Was du annimmst, ablehnst oder wählst, merkt sich das Panel unter dem Namen des
-Kanals, ebenso einen Guide, den du im Kanal-Editor (4.3) setzt. Wird eine
+Was du annimmst, ablehnst oder wählst, merkt sich das Panel unter dem Namen und
+dem Land des Kanals, ebenso einen Guide, den du im Kanal-Editor (4.3) setzt. Das
+Land ist das, mit dem der Name beginnt, sonst das, auf das die eigene EPG-ID des
+Kanals endet, sonst das, mit dem der Name seiner Kategorie beginnt. Wird eine
 Playlist erneut importiert oder kommt derselbe Kanal von einem anderen Anbieter,
 erhält er den gewählten Guide, und Abgelehntes wird nicht erneut vorgeschlagen.
+Ein Kanal gleichen Namens aus einem anderen Land, oder einer, bei dem nur einer
+der beiden ein Land nennt, bekommt deine Wahl nicht von selbst: Sie wird
+vorgeschlagen.
 Der Reiter **Entscheidungen** zeigt, was gemerkt ist; **Vergessen** entfernt
 einzelne Einträge, **Alle vergessen** jeden. Vergessen ändert keinen Kanal: Das
 Panel darf nur wieder vorschlagen.
@@ -364,10 +378,17 @@ behältst du mehr:
 
 Was ein Zuschauer bekommt: Hat die Line eine eigene Inhaltssprache und die
 Sendung hat sie unter den behaltenen Sprachen, dann diese; sonst die des Kanals,
-sonst die der Kategorie, sonst den ersten Titel des Guides. Das gilt für
+sonst die der Kategorie, sonst den ersten Titel des Guides. Titel und
+Beschreibung kommen immer aus derselben Sprache: Eine Sendung ohne Beschreibung
+in dieser Sprache wird ohne gezeigt. Das gilt für
 `xmltv.php`, den Kurz-Guide der Apps, Set-Top-Boxen, den Web-Player und die
 Titel im Catch-up. Eine Sendung, die nur eine Sprache hat, wird in dieser
 gezeigt.
+
+Von einer Guide-Datei (`xmltv.php`) hält das Panel neben der Fassung für alle
+zwei Fassungen in den eigenen Sprachen von Lines bereit. Eine Line mit einer
+weiteren Sprache bekommt die Fassung für alle, in den Sprachen der Kanäle und
+Kategorien.
 
 ### 4.8 Ein Platzhalter für Kanäle ohne Guide
 
@@ -378,8 +399,9 @@ aus) und Blöcke von 1 bis 6 Stunden wählen. Ihre Kanäle zeigen dann überall,
 der Guide nichts für sie hat, eine Sendung mit dem Kanalnamen. **Titel des
 Platzhalters** setzt einen anderen Text; `{channel}` steht für den Kanalnamen.
 
-Der Platzhalter entsteht in dem Moment, in dem eine App fragt, und wird nie
-gespeichert. Die Seiten des Panels zeigen ihn nicht, und er wird nicht für
+Die Blöcke beginnen um Mitternacht in der Zeitzone des Panels und sind jeden
+Tag dieselben; sie reichen zwei Tage voraus. Der Platzhalter entsteht in dem
+Moment, in dem eine App fragt, und wird nie gespeichert. Die Seiten des Panels zeigen ihn nicht, und er wird nicht für
 Aufnahmen oder für **Sendung behalten** verwendet.
 
 ---

@@ -750,8 +750,11 @@ so for such an address, and the channel does not play.
 Turn on **Radio station** in the channel's details so that players know what it
 is:
 
-- Apps with an Xtream Codes login get the channel in the live list with the type
-  `radio_streams`.
+- Apps with an Xtream Codes login get the channel in the live list like every
+  other. With **Announce radio stations to apps as radio** under
+  **Settings › Playlist & API** (off by default) they get it with the type
+  `radio_streams` instead: apps with a radio section show it there, apps without
+  one then no longer list it.
 - M3U playlists mark it with `radio="true"`.
 - The web player shows the station's logo where the picture would be.
 
