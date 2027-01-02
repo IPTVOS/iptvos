@@ -749,6 +749,7 @@ an unknown message type and unknown fields on the control stream, reports of an 
 | `TestChaosRelease` | the update steps of both scripts with two builds of different versions: one handover, one connection per viewer, a failure puts both programs back | above |
 | `TestChaosSwitchReopened`, `TestChaosSwitchRecording`, `TestChaosSwitchPush`, `TestChaosSwitchCertificate` | DASH and a source through a proxy are opened again, one connection at a time; a recording has no gap and no repeat; a push goes on; a new certificate is used during the handover | above |
 | `TestChaosSwitchMany`, `TestChaosSwitchMemory`, `TestChaosIdle` | many channels and viewers (`IPTVOS_LOAD_CHANNELS`, `IPTVOS_LOAD_VIEWERS`, `IPTVOS_LOAD_IDLE`) | above |
+| `TestChaosRandomKill` | one of the two processes is killed at a random moment during or after an update (`IPTVOS_KILL_ROUNDS`): all viewers play again, no processes pile up, never two connections to the source | 60 rounds: 5.5 s at most |
 | `TestChaosService` | with `IPTVOS_SYSTEMD=1` only (run by hand in a systemd container): stop and restart of both units before and after an update end every process and leave no files | 125 to 264 ms |
 | `TestChaosReleaseOld`, `TestChaosSwitchOldVersion` | with `IPTVOS_OLD_AGENT` only (run by hand with 2.0.7): an update from a released agent and back to it works as before | |
 | `TestChaosUpgradeToBrokenBinary` | a program that does not start: the old agent goes on, viewer unaffected | 22 ms longest wait |
