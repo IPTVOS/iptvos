@@ -27,11 +27,16 @@ var (
 	// What follows a ? in a path.
 	queryRe = regexp.MustCompile(`\?[^\s"']+`)
 	// Long runs of key-like characters: tokens, hashes, keys.
-	keyRe   = regexp.MustCompile(`[A-Za-z0-9+/_=-]{32,}`)
+	keyRe   = regexp.MustCompile(`[A-Za-z0-9+/_-]{32,}={0,2}`)
 	emailRe = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
 	macRe   = regexp.MustCompile(`\b[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}\b`)
 	ipRe    = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b|\[?[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}\]?`)
 )
+
+// plainNames are words the rule for name=value pairs would take for the
+// name of access data, and that are not.
+var plainNames = map[string]bool{"msg_key": true, "passed": true, "passes": true, "keyframe": true, "keyframes": true, "keyint": true,
+	"users": true, "author": true, "tokens": true, "keys": true}
 
 // Scrub takes out of a log text what must not leave the server: the login of
 // a source's address (URLs keep scheme and host), passwords, tokens, keys and
@@ -47,7 +52,13 @@ func Scrub(text string) string {
 	text = pemRe.ReplaceAllString(text, Removed)
 	text = URLs(text)
 	text = bearerRe.ReplaceAllString(text, "$1 "+Removed)
-	text = pairRe.ReplaceAllString(text, "${1}"+Removed)
+	text = pairRe.ReplaceAllStringFunc(text, func(m string) string {
+		sub := pairRe.FindStringSubmatch(m)
+		if plainNames[strings.ToLower(strings.Trim(strings.TrimRight(strings.TrimSpace(sub[1]), "=: \t"), `"`))] {
+			return m
+		}
+		return sub[1] + Removed
+	})
 	text = linePathRe.ReplaceAllString(text, "${1}"+Removed)
 	text = shortPathRe.ReplaceAllString(text, "${1}/"+Removed+"/${2}${3}")
 	text = queryRe.ReplaceAllString(text, "?"+Removed)
@@ -80,4 +91,49 @@ func Addresses(text string, hide func(addr netip.Addr) string) string {
 // Hidden is Addresses with every address taken out.
 func Hidden(text string) string {
 	return Addresses(text, func(netip.Addr) string { return "[address]" })
+}
+
+// Mark encloses a name in a log text that not everybody who reads the log
+// may see (a line's user name, an account's): an invisible character before
+// and after it. Names turns the marked names into what the reader gets.
+const Mark = "\u2063"
+
+// MarkNames encloses every occurrence of the values in text with Mark.
+// Values of one or two characters are left: they would mark half the text.
+func MarkNames(text string, values ...string) string {
+	for _, v := range values {
+		if len(v) >= 3 && !strings.Contains(v, Mark) {
+			text = strings.ReplaceAll(text, v, Mark+v+Mark)
+		}
+	}
+	return text
+}
+
+// Names replaces each marked name by what f returns for it, and takes the
+// marks out. f nil: the names stay as they are. A mark without its partner
+// (the text was cut) hides the rest of the text.
+func Names(text string, f func(name string) string) string {
+	if !strings.Contains(text, Mark) {
+		return text
+	}
+	parts := strings.Split(text, Mark)
+	var sb strings.Builder
+	for i, p := range parts {
+		switch {
+		case i%2 == 0:
+			sb.WriteString(p)
+		case f == nil:
+			sb.WriteString(p)
+		case i == len(parts)-1: // no closing mark
+			sb.WriteString(f(""))
+		default:
+			sb.WriteString(f(p))
+		}
+	}
+	return sb.String()
+}
+
+// NoNames is Names with every marked name taken out.
+func NoNames(text string) string {
+	return Names(text, func(string) string { return "[name]" })
 }

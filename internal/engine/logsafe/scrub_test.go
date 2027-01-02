@@ -56,3 +56,41 @@ func TestAddresses(t *testing.T) {
 		t.Errorf("addresses found: %d, want 2", n)
 	}
 }
+
+// Words that only look like the name of access data stay, and a value's
+// name is not taken for a part of a key.
+func TestScrubKeepsPlainWords(t *testing.T) {
+	for in, want := range map[string]string{
+		"Restore test passed: 30 lines, 5 channels":   "Restore test passed: 30 lines, 5 channels",
+		"made msg_key=log.backup_made":                "made msg_key=log.backup_made",
+		"name=backup-20300102-030200-auto.archive":    "name=backup-20300102-030200-auto.archive",
+		"keyframes=250 users: 12":                     "keyframes=250 users: 12",
+		"password: hunter22 passwd=x1 api_key=abc":    "password: [removed] passwd=[removed] api_key=[removed]",
+		"id=0123456789abcdef0123456789abcdef01234567": "id=[removed]",
+	} {
+		if got := Scrub(in); got != want {
+			t.Errorf("%q\n got  %q\n want %q", in, got, want)
+		}
+	}
+}
+
+func TestNames(t *testing.T) {
+	text := MarkNames("Line anna refused from 192.0.2.1: anna is expired (by al)", "anna", "al")
+	if got := Names(text, nil); got != "Line anna refused from 192.0.2.1: anna is expired (by al)" {
+		t.Errorf("shown: %q", got)
+	}
+	if got := NoNames(text); got != "Line [name] refused from 192.0.2.1: [name] is expired (by al)" {
+		t.Errorf("hidden: %q", got)
+	}
+	if got := Scrub(text); Names(got, nil) != "Line anna refused from 192.0.2.1: anna is expired (by al)" {
+		t.Errorf("scrubbed: %q", got)
+	}
+	// a text cut inside a name hides its rest
+	cut := text[:len("Line ")+len(Mark)+2]
+	if got := NoNames(cut); got != "Line [name]" {
+		t.Errorf("cut: %q", got)
+	}
+	if got := Names("no marks", func(string) string { return "x" }); got != "no marks" {
+		t.Errorf("%q", got)
+	}
+}

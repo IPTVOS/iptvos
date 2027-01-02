@@ -79,7 +79,7 @@ func (r *Ring) Read(f Filter) []Line {
 	n := len(r.lines)
 	for i := 1; i <= n && len(out) < f.Limit; i++ { // newest first
 		l := r.lines[(r.next+n-i)%n]
-		if rank[l.Level] < low || (want != "" && !strings.Contains(strings.ToLower(l.Text), want)) {
+		if rank[l.Level] < low || (want != "" && !strings.Contains(strings.ToLower(strings.ReplaceAll(l.Text, logsafe.Mark, "")), want)) {
 			continue
 		}
 		out = append(out, l)
@@ -93,6 +93,12 @@ func (r *Ring) Read(f Filter) []Line {
 // Handler passes every record on to next and keeps it in the ring.
 func Handler(next slog.Handler, ring *Ring) slog.Handler { return &handler{next: next, ring: ring} }
 
+// nameKeys are the values of a record that name somebody: a line, an
+// account, a customer. Where the message repeats one, it is marked
+// (logsafe.Mark), so that a reader who may not see names gets none.
+var nameKeys = map[string]bool{"user": true, "username": true, "line": true, "login": true, "customer": true, "as": true, "by": true,
+	"email": true, "reseller": true, "owner": true}
+
 type handler struct {
 	next  slog.Handler
 	ring  *Ring
@@ -104,12 +110,24 @@ func (h *handler) Enabled(ctx context.Context, l slog.Level) bool { return h.nex
 
 func (h *handler) Handle(ctx context.Context, rec slog.Record) error {
 	var sb strings.Builder
-	sb.WriteString(rec.Message)
-	sb.WriteString(h.attrs)
+	var names []string
+	said := false // the message was made of its values (it names its key): they are not repeated after it
 	rec.Attrs(func(a slog.Attr) bool {
-		writeAttr(&sb, h.group, a)
-		return sb.Len() < 4*logsafe.MaxLine
+		if a.Key == "msg_key" {
+			said = true
+		} else if nameKeys[a.Key] && a.Value.Kind() == slog.KindString {
+			names = append(names, a.Value.String())
+		}
+		return true
 	})
+	sb.WriteString(logsafe.MarkNames(rec.Message, names...))
+	sb.WriteString(h.attrs)
+	if !said {
+		rec.Attrs(func(a slog.Attr) bool {
+			writeAttr(&sb, h.group, a)
+			return sb.Len() < 4*logsafe.MaxLine
+		})
+	}
 	at := rec.Time
 	if at.IsZero() {
 		at = time.Now()

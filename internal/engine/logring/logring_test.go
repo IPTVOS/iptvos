@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/logsafe"
 )
 
 func TestRingKeepsTheNewest(t *testing.T) {
@@ -58,5 +60,30 @@ func TestHandlerScrubs(t *testing.T) {
 	}
 	if !strings.Contains(lines[1].Text, "channel=c1") || lines[1].Level != "warn" {
 		t.Errorf("line = %+v", lines[1])
+	}
+}
+
+// A record whose message was made of its values is kept as that message,
+// with the names in it marked; any other keeps its values after the text.
+func TestHandlerNames(t *testing.T) {
+	ring := New(10)
+	log := slog.New(Handler(slog.NewTextHandler(io.Discard, nil), ring))
+	log.Info("Line anna refused from 192.0.2.1: expired", "msg_key", "log.line_restricted", "user", "anna", "ip", "192.0.2.1", "reason", "expired")
+	log.Warn("source failed", "channel", "c7", "error", "timeout")
+	lines := ring.Read(Filter{})
+	if len(lines) != 2 {
+		t.Fatalf("%d lines", len(lines))
+	}
+	if got := logsafe.NoNames(lines[0].Text); got != "Line [name] refused from 192.0.2.1: expired" {
+		t.Errorf("hidden: %q", got)
+	}
+	if got := logsafe.Names(lines[0].Text, nil); got != "Line anna refused from 192.0.2.1: expired" {
+		t.Errorf("shown: %q", got)
+	}
+	if got := ring.Read(Filter{Contains: "line ANNA refused"}); len(got) != 1 {
+		t.Errorf("a search across a marked name finds %d lines", len(got))
+	}
+	if lines[1].Text != "source failed channel=c7 error=timeout" {
+		t.Errorf("%q", lines[1].Text)
 	}
 }
