@@ -806,7 +806,7 @@ main_enroll() {
     fi
     # once: the ports a newer release listens on (own encoders); a rule the
     # operator removes afterwards stays removed
-    if [ ! -e "$MAIN_STATE/.fw-encoders" ]; then main_firewall; : > "$MAIN_STATE/.fw-encoders"; fi
+    if [ ! -e "$ETC/firewall-encoders" ]; then main_firewall; : > "$ETC/firewall-encoders"; fi
     return 0
   fi
   as_svc test -f "$f" || return 0   # the 2.0 engine is off, or it is enrolled
