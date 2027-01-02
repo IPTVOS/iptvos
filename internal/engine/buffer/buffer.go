@@ -53,6 +53,12 @@ type Buffer struct {
 	holdMore bool          // HoldUntilStart
 	prebuf   time.Duration // Prebuffer
 
+	woken   int64       // next at the last wake
+	wokenAt time.Time   // when that was
+	urgent  bool        // the first start point came: those who wait for it are woken at once
+	late    *time.Timer // wakes for what a Flush left for later
+	pending bool        // late is set
+
 	earlyLag   time.Duration // how far behind early readers began
 	earlyUntil time.Time     // until then a reader that far behind is not cut off
 	now        func() time.Time
@@ -192,6 +198,7 @@ func (b *Buffer) Append(pkt []byte, isStart bool) {
 	off := int(b.next%PagePackets) * ts.PacketSize
 	copy((*b.pages[idx])[off:off+ts.PacketSize], pkt)
 	if isStart {
+		b.urgent = b.urgent || len(b.starts) == 0
 		b.starts = append(b.starts, start{seq: b.next, at: b.now(), joint: b.joint})
 		b.joint = false
 	}
@@ -217,6 +224,7 @@ func (b *Buffer) StartAt(seq int64) bool {
 	if b.closed || seq < b.first || seq >= b.next || (len(b.starts) > 0 && seq <= b.starts[len(b.starts)-1].seq) {
 		return false
 	}
+	b.urgent = b.urgent || len(b.starts) == 0
 	b.starts = append(b.starts, start{seq: seq, at: b.now(), joint: b.joint})
 	b.joint = false
 	b.evict()
@@ -318,12 +326,52 @@ func (b *Buffer) MarkJoint() {
 	b.mu.Unlock()
 }
 
-// Flush wakes the readers.
+// Readers are woken for wakeBytes of new output or every wakeEvery, not for
+// every batch a source sends: a viewer then takes and writes a few larger
+// pieces instead of many small ones, which is most of what a viewer costs.
+const (
+	wakeBytes = 64 << 10
+	wakeEvery = 20 * time.Millisecond
+)
+
+// Flush tells the readers that there is new output. They are woken at once
+// when the last wake is wakeEvery ago, wakeBytes are new or the first start
+// point came (a viewer waits for it); else when wakeEvery is over. A reader
+// that is not waiting loses nothing: it reads what is there.
 func (b *Buffer) Flush() {
 	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return
+	}
+	since := time.Since(b.wokenAt)
+	if b.urgent || since >= wakeEvery || int(b.next-b.woken)*ts.PacketSize >= wakeBytes {
+		b.wake()
+		return
+	}
+	if !b.pending {
+		b.pending = true
+		if b.late == nil {
+			b.late = time.AfterFunc(wakeEvery-since, b.wakeLate)
+		} else {
+			b.late.Reset(wakeEvery - since)
+		}
+	}
+}
+
+func (b *Buffer) wakeLate() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.pending && !b.closed {
+		b.wake()
+	}
+}
+
+// wake wakes the readers; b.mu is held.
+func (b *Buffer) wake() {
 	close(b.notify)
 	b.notify = make(chan struct{})
-	b.mu.Unlock()
+	b.woken, b.wokenAt, b.urgent, b.pending = b.next, time.Now(), false, false
 }
 
 // Close ends every reader and releases the pages.
@@ -334,6 +382,9 @@ func (b *Buffer) Close() {
 		return
 	}
 	b.closed = true
+	if b.late != nil {
+		b.late.Stop()
+	}
 	close(b.notify)
 	for _, p := range b.pages {
 		pagePool.Put(p)
@@ -367,7 +418,8 @@ func (b *Buffer) Wait() <-chan struct{} {
 type Reader struct {
 	b     *Buffer
 	seq   int64
-	Skips int // times the reader fell behind and jumped to the newest start
+	idle  *time.Timer // of read, kept from one call to the next
+	Skips int         // times the reader fell behind and jumped to the newest start
 }
 
 // Hold has the buffer keep what r has not read yet while r is behind
@@ -508,8 +560,7 @@ func (r *Reader) ReadMarked(ctx context.Context, dst []byte, idle time.Duration)
 }
 
 func (r *Reader) read(ctx context.Context, dst []byte, idle time.Duration, marked bool) (int, Mark, error) {
-	timer := time.NewTimer(idle)
-	defer timer.Stop()
+	waits := false
 	for {
 		r.b.mu.Lock()
 		if r.b.closed {
@@ -559,10 +610,18 @@ func (r *Reader) read(ctx context.Context, dst []byte, idle time.Duration, marke
 		if n > 0 {
 			return n, mark, nil
 		}
+		if !waits { // one timer per reader, set only when it has to wait
+			waits = true
+			if r.idle == nil {
+				r.idle = time.NewTimer(idle)
+			} else {
+				r.idle.Reset(idle)
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return 0, Mark{}, ctx.Err()
-		case <-timer.C:
+		case <-r.idle.C:
 			return 0, Mark{}, ErrIdle
 		case <-wait:
 		}

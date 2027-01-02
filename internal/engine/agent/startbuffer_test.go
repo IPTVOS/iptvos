@@ -2,6 +2,7 @@ package agent
 
 import (
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -184,5 +185,38 @@ func TestStartBufferIsNoOtherStream(t *testing.T) {
 	y.StartBuffer = 5
 	if !sameStream(x, y) {
 		t.Error("another start buffer counts as another stream: Restart on Edit would cut the viewers")
+	}
+}
+
+// A viewer that takes nothing is still ended by the write timeout, now that
+// the deadline is renewed once a second and not with every write.
+func TestViewerThatTakesNothingEnds(t *testing.T) {
+	src := httptest.NewServer(tstest.Serve(&tstest.Gen{KeySize: 400_000, FrameSize: 200_000}, -1, 40*time.Millisecond))
+	defer src.Close()
+	a := New(Config{BufferBudgetMB: 512, Channels: []channel.Config{{ID: "demo", Sources: []source.Spec{{URL: src.URL}}}}}, channel.Timing{}, nil)
+	defer a.Close()
+	a.WriteTimeout = time.Second
+	srv := httptest.NewServer(a.Handler())
+	defer srv.Close()
+
+	conn, err := net.Dial("tcp", strings.TrimPrefix(srv.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.(*net.TCPConn).SetReadBuffer(8 << 10)
+	if _, err := io.WriteString(conn, "GET /live/demo.ts HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	seen := false
+	for start := time.Now(); ; time.Sleep(50 * time.Millisecond) {
+		n := a.viewers.Load()
+		seen = seen || n == 1
+		if seen && n == 0 {
+			break
+		}
+		if time.Since(start) > 30*time.Second {
+			t.Fatalf("the viewer that reads nothing is still there (viewers %d, seen %v)", n, seen)
+		}
 	}
 }

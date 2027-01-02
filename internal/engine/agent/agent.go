@@ -572,8 +572,12 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	rc := http.NewResponseController(w)
+	var renew time.Time // the write deadline is set about once a second, not for every piece
 	write := func(b []byte) error {
-		_ = rc.SetWriteDeadline(time.Now().Add(a.WriteTimeout))
+		if now := time.Now(); now.After(renew) {
+			renew = now.Add(time.Second)
+			_ = rc.SetWriteDeadline(renew.Add(a.WriteTimeout)) // WriteTimeout at least, a second more at most
+		}
 		if _, err := w.Write(b); err != nil {
 			return err
 		}
