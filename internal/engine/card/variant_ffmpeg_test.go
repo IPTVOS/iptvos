@@ -129,7 +129,7 @@ func TestVariantFFmpeg(t *testing.T) {
 			if v.Fields != tc.fields {
 				t.Fatalf("fields %v, want %v", v.Fields, tc.fields)
 			}
-			vargs, err := Args(v, testPNG(t, dir), 960, 160, "bottom")
+			vargs, err := Args(v, testPNG(t, dir), 960, 160, "bottom", shapeIn(data, &v).Whole)
 			if err != nil {
 				t.Fatal(err)
 			}

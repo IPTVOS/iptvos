@@ -320,7 +320,7 @@ func (c *Clip) Before(past, head []byte) []byte {
 			ts.SetPID(k[:], pcrPID)
 			ts.SetCC(k[:], cc[pcrPID])
 			out = append(out, k[:]...)
-			dropPCR(q[:])
+			DropPCR(q[:])
 		}
 		if ts.PUSI(q[:]) {
 			ts.ShiftPES(q[:], shift)

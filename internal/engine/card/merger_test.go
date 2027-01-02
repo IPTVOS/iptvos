@@ -51,14 +51,10 @@ type picture struct {
 // channelOf fills a buffer with seconds of a test channel and returns its
 // packets from the first start point on, the pictures in the order they are
 // shown and the start points.
-func channelOf(t *testing.T, g *tstest.Gen, frames int) (*buffer.Reader, []byte, []picture, []point) {
+func channelOf(t *testing.T, g *tstest.Gen, frames int) (rd, rd2 *buffer.Reader, all []byte, pics []picture, starts []point) {
 	t.Helper()
 	buf := buffer.New(time.Hour, 64<<20)
 	buf.Lag(time.Hour, nil)
-	var rd *buffer.Reader // at the first start point, holding everything after it
-	var all []byte
-	var pics []picture
-	var starts []point
 	wantKey := false
 	nz := norm.New(norm.Options{}, func(p []byte, start bool) {
 		if start {
@@ -80,12 +76,84 @@ func channelOf(t *testing.T, g *tstest.Gen, frames int) (*buffer.Reader, []byte,
 		buf.Append(p, start)
 		if rd == nil && start {
 			rd, _ = buf.NewReader()
-			rd.Hold()
+			rd.Hold() // everything after it
+			rd2, _ = buf.NewReader()
+			rd2.Hold()
 		}
 	})
 	nz.Write(g.Frames(frames))
 	buf.Flush()
-	return rd, all, pics, starts
+	return rd, rd2, all, pics, starts
+}
+
+// passAll runs Pass over what the channel has.
+func passAll(t *testing.T, m *Merger, rd *buffer.Reader, starts int) {
+	t.Helper()
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = m.Pass(ctx, rd) }()
+	t.Cleanup(func() { stop(); <-done })
+	for until := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		m.mu.Lock()
+		n := len(m.known)
+		m.mu.Unlock()
+		if n == starts && rd.Pending() == 0 {
+			time.Sleep(20 * time.Millisecond)
+			return
+		}
+		if time.Now().After(until) {
+			t.Fatalf("Pass found %d start points of %d", n, starts)
+		}
+	}
+}
+
+// running is a channel that runs: its pictures come as they are sent.
+type running struct {
+	rd   *buffer.Reader
+	pics chan runningPic
+}
+
+type runningPic struct {
+	picture
+	seq int64 // of the start point, for a keyframe
+}
+
+// channelAt sends frames pictures of a test channel, a GOP of 25 every so often.
+func channelAt(t *testing.T, g *tstest.Gen, frames int, every time.Duration) *running {
+	t.Helper()
+	buf := buffer.New(time.Hour, 64<<20)
+	buf.Lag(time.Hour, nil)
+	r := &running{pics: make(chan runningPic, frames)}
+	start, n := int64(-1), 0
+	nz := norm.New(norm.Options{}, func(p []byte, isStart bool) {
+		if isStart {
+			start = buf.Seq()
+		}
+		buf.Append(p, isStart)
+		if r.rd == nil && isStart {
+			r.rd, _ = buf.NewReader()
+			r.rd.Hold()
+		}
+		if ts.PID(p) == chanVideo && ts.PUSI(p) && r.rd != nil {
+			if pts, _, ok := ts.PESTimes(p); ok {
+				r.pics <- runningPic{picture{pts, start >= 0}, start}
+				start = -1
+			}
+		}
+	})
+	for r.rd == nil {
+		nz.Write(g.Frames(1))
+		n++
+	}
+	go func() {
+		defer close(r.pics)
+		for ; n < frames; n++ {
+			nz.Write(g.Frames(1))
+			buf.Flush()
+			time.Sleep(every / 25)
+		}
+	}()
+	return r
 }
 
 func TestMerger(t *testing.T) {
@@ -101,7 +169,7 @@ func TestMerger(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := tc.gen
-			rd, all, pics, starts := channelOf(t, &g, 250)
+			rd, rd2, all, pics, starts := channelOf(t, &g, 250)
 			if len(starts) < 5 {
 				t.Fatalf("%d start points", len(starts))
 			}
@@ -115,18 +183,16 @@ func TestMerger(t *testing.T) {
 				}
 			}
 			out := buffer.New(time.Hour, 64<<20)
-			m := NewMerger(rd, chanVideo, out)
+			m := NewMerger(chanVideo, out)
 			var got []byte
-			marks := map[int64]int64{} // the carded stream's start points → the channel's
-			m.Tee = func(p []byte, start bool, at int64) {
+			marks := map[int64]int64{} // the channel's start points → where they are in tee's stream
+			m.Beside(rd2, func(p []byte, start bool, at int64) {
 				if start {
-					marks[int64(len(got)/ts.PacketSize)] = at
+					marks[at] = int64(len(got) / ts.PacketSize)
 				}
 				got = append(got, p...)
-			}
-			for _, s := range starts {
-				m.Start(s.seq, s.pts)
-			}
+			})
+			passAll(t, m, rd, len(starts))
 			ctx := context.Background()
 			if err := m.Variant(ctx, fakeTables()); err != nil {
 				t.Fatal(err)
@@ -199,20 +265,30 @@ func TestMerger(t *testing.T) {
 			}
 			// 3. the start points belong together
 			for i, s := range starts {
-				c, st := m.Carded(s.seq)
+				pair, st := m.Ask(s.seq, false, time.Now())
 				if i == tc.drop && tc.drop > 0 {
 					if st != Never {
 						t.Fatalf("start point %d: state %d, want Never", i, st)
 					}
 					continue
 				}
-				if st != Have {
-					t.Fatalf("start point %d: state %d", i, st)
+				if st != Have || pair.PTS != s.pts {
+					t.Fatalf("start point %d: state %d, %+v", i, st, pair)
 				}
-				if back, ok := m.Channel(c); !ok || back != s.seq {
-					t.Fatalf("start point %d: back to %d, %v", i, back, ok)
+				if back, ok := m.Pair(pair.Carded); !ok || back != pair {
+					t.Fatalf("start point %d: back to %+v, %v", i, back, ok)
 				}
-				if at, ok := marks[c]; !ok || at != s.seq {
+				before := int64(0) // what the channel has before it
+				for p := all[:(s.seq-starts[0].seq)*ts.PacketSize]; len(p) > 0; p = p[ts.PacketSize:] {
+					if IsOther(p[:ts.PacketSize], chanVideo) {
+						before++
+					}
+				}
+				if pair.Before != before || pair.Sent < before {
+					t.Fatalf("start point %d: %d others before it and %d sent, want %d and no fewer", i, pair.Before, pair.Sent, before)
+				}
+				c, ok := marks[s.seq]
+				if !ok {
 					t.Fatalf("start point %d is none of the carded stream", i)
 				}
 				n := copy(b, got[c*ts.PacketSize:])
@@ -220,7 +296,7 @@ func TestMerger(t *testing.T) {
 					t.Fatalf("start point %d does not begin with the PAT", i)
 				}
 				if i == len(starts)-1 {
-					if _, ok := out.NewReaderAt(c); !ok {
+					if _, ok := out.NewReaderAt(pair.Carded); !ok {
 						t.Fatal("the newest start point is none of the buffer")
 					}
 				}
@@ -268,60 +344,86 @@ func checkBeside(t *testing.T, all, got []byte) {
 	}
 }
 
-// TestMergerEnd: the card's seconds begin where the variant has caught up
-// with the channel and end at a keyframe; a viewer enters before the last
-// three of them, and not before the first keyframe of the variant.
+// TestMergerEnd: the card's seconds begin at the first keyframe after the
+// variant has caught up with the channel and end at a keyframe; a viewer enters
+// before the last three of them, and not before they begin. The channel runs at
+// ten times its speed: the variant's distance is measured by the clock.
 func TestMergerEnd(t *testing.T) {
 	g := tstest.Gen{GOP: 25}
-	rd, _, pics, starts := channelOf(t, &g, 400)
-	if len(starts) < 12 {
-		t.Fatalf("%d start points", len(starts))
-	}
-	m := NewMerger(rd, chanVideo, buffer.New(time.Hour, 64<<20))
+	src := channelAt(t, &g, 450, 100*time.Millisecond) // a keyframe every 100 ms
+	out := buffer.New(time.Hour, 64<<20)
+	m := NewMerger(chanVideo, out)
 	m.Seconds = 5
-	ctx := context.Background()
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = m.Pass(ctx, src.rd) }()
+	defer func() { stop(); <-done }()
 	if err := m.Variant(ctx, fakeTables()); err != nil {
 		t.Fatal(err)
 	}
-	// FFmpeg took a while to start: the first three keyframes come at once
-	for _, s := range starts[:3] {
-		m.Start(s.seq, s.pts)
-	}
-	next, cc := 3, uint8(0)
-	if _, st := m.Carded(starts[0].seq); st != Early {
-		t.Fatalf("before the variant's first picture: state %d, want Early", st)
-	}
-	for _, p := range pics {
-		if next < len(starts) && ts.Diff(p.pts, starts[next].pts) >= 0 {
-			m.Start(starts[next].seq, starts[next].pts)
-			next++
+	cc, n, from, in := uint8(0), 0, int64(-1), 0
+	var late []runningPic // the variant is some pictures behind
+	for p := range src.pics {
+		time.Sleep(time.Millisecond)
+		if p.key {
+			n++
+			_, st := m.Ask(p.seq, false, time.Now())
+			if from < 0 && st == Soon {
+				from = p.pts
+			}
+			if left := ts.Diff(ts.Add(from, 4*ts.ClockHz), p.pts); from >= 0 && left >= leastSight && st != Soon { // they may have begun one keyframe before
+				t.Fatalf("keyframe %d, %d ms into the card: state %d, want Soon", n, ts.Diff(p.pts, from)/90, st)
+			}
 		}
-		if err := m.Variant(ctx, fakeFrame(p.pts, p.key, cc)); err != nil {
-			t.Fatal(err)
+		late = append(late, p)
+		if n <= 3 || len(late) < 12 { // FFmpeg took a while to start
+			continue
 		}
-		cc++
-		if next == 5 { // the seconds began at the third keyframe
-			if _, st := m.Carded(starts[3].seq); st != Have && st != Soon {
-				t.Fatalf("a viewer does not get in: %d", st)
+		for len(late) >= 12 {
+			p := late[0]
+			late = late[1:]
+			if err := m.Variant(ctx, fakeFrame(p.pts, p.key, cc)); err != nil {
+				t.Fatal(err)
+			}
+			cc++
+			if !p.key || from < 0 {
+				continue
+			}
+			if q, st := m.Ask(p.seq, true, time.Now()); st == Have {
+				in++
+				if q.PTS != p.pts {
+					t.Fatalf("the keyframe's pair is %+v", q)
+				}
 			}
 		}
 	}
-	end, ok := m.End()
-	if !ok || end != starts[2+5].seq {
-		t.Fatalf("the card ends at %d (%v), want %d, five seconds after the keyframe it caught up at", end, ok, starts[7].seq)
+	if from < 0 {
+		t.Fatal("nobody gets in")
+	}
+	if at, ok := m.Begun(); !ok || at < 0 {
+		t.Fatal("the seconds never began")
 	}
 	select {
 	case <-m.Done():
 	default:
-		t.Error("Done is not closed")
+		t.Fatal("Done is not closed")
 	}
-	for i, want := range []int{Have, Have, Have, Have, Have, Never, Never, Never} {
-		if _, st := m.Carded(starts[i].seq); st != want {
-			t.Errorf("start point %d: state %d, want %d", i, st, want)
+	began, _ := m.Begun()
+	end, _ := m.End()
+	var first, last int64
+	for _, q := range m.pairs {
+		if q.Channel == began {
+			first = q.PTS
+		}
+		if q.Channel == end {
+			last = q.PTS
 		}
 	}
-	if _, st := m.Carded(starts[0].seq - 1); st != Early {
-		t.Errorf("before the variant: state %d, want Early", st)
+	if d := ts.Diff(last, first); d != 5*ts.ClockHz {
+		t.Errorf("the card ends %d ms after it began, want 5 s", d/90)
+	}
+	if in < 2 || in > 3 { // at 0 (if somebody asked), 1 and 2 seconds
+		t.Errorf("a viewer may enter at %d keyframes, want 3", in)
 	}
 }
 

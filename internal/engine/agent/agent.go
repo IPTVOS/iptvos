@@ -627,9 +627,9 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	skips := -1                               // none reported yet: a new connection counts from 0
-	cv := a.cards.view(ch, id, pass.line, rd) // a card over the picture, while one shows for its line (cards.go)
-	defer cv.close()
+	skips := -1                                // none reported yet: a new connection counts from 0
+	cv := a.cards.view(id, sid, pass.line, rd) // a card over the picture, while one shows for its line (cards.go)
+	defer cv.home()
 	// the report asks the reader how far behind the viewer is (viewquality.go)
 	defer a.lb.noteReader(sid, rd)()
 	for {
@@ -637,8 +637,11 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			if errors.Is(err, buffer.ErrIdle) {
 				a.log.Info("viewer closed after a gap", "channel", id)
-			} else if a.ho.frozen() && r.Context().Err() == nil && drainOut(r.Context(), cv.rd, *bp, write) {
-				a.handOffTS(w, r, id, pass)
+			} else if a.ho.frozen() && r.Context().Err() == nil {
+				cv.home() // out of a card, with all the channel has
+				if drainOut(r.Context(), cv.read, *bp, write) {
+					a.handOffTS(w, r, id, pass)
+				}
 			}
 			return
 		}

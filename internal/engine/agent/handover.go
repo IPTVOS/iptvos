@@ -141,10 +141,10 @@ const drainWait = 2 * time.Second
 // drainOut sends a TS viewer what its halted channel still holds for it, so
 // the new process continues right after the channel's last packet. false:
 // the viewer went away.
-func drainOut(ctx context.Context, rd *buffer.Reader, buf []byte, write func([]byte) error) bool {
+func drainOut(ctx context.Context, read func(context.Context, []byte, time.Duration) (int, error), buf []byte, write func([]byte) error) bool {
 	deadline := time.Now().Add(drainWait)
 	for time.Now().Before(deadline) {
-		n, err := rd.Read(ctx, buf, 20*time.Millisecond)
+		n, err := read(ctx, buf, 20*time.Millisecond)
 		if err != nil {
 			return ctx.Err() == nil
 		}
@@ -337,7 +337,7 @@ func (a *Agent) serveHanded(conn net.Conn, m viewerMeta) {
 	for {
 		n, err := rd.Read(vctx, *bp, a.GapClose)
 		if err != nil {
-			if !errors.Is(err, buffer.ErrIdle) && a.ho.frozen() && ctx.Err() == nil && drainOut(ctx, rd, *bp, write) && !a.ho.late() {
+			if !errors.Is(err, buffer.ErrIdle) && a.ho.frozen() && ctx.Err() == nil && drainOut(ctx, rd.Read, *bp, write) && !a.ho.late() {
 				a.handOffConn(conn, m)
 				handed = true
 			}

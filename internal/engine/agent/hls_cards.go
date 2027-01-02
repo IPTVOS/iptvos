@@ -14,6 +14,7 @@ package agent
 import (
 	"context"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -22,11 +23,12 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/card"
+	"github.com/IPTVOS/iptvos/internal/engine/channel"
 	"github.com/IPTVOS/iptvos/internal/engine/hls"
 )
 
 const (
-	cardSegmentWait = 2 * time.Second  // a request waits this long for the variant to reach its segment
+	cardSegmentWait = card.PaceLeave   // a request waits this long for the variant to reach its segment
 	cardFilesLinger = 40 * time.Second // the files outlive the show: players ask late
 )
 
@@ -42,7 +44,14 @@ type cardHLS struct {
 	to     int64 // the channel's position where the show ended (0: it runs)
 	made   map[uint64]string
 	notify chan struct{}
+	saw    map[uint64]hlsSeen // by line
 	failed bool
+}
+
+// hlsSeen is how much of the card a line got, up to segment last.
+type hlsSeen struct {
+	last uint64
+	d    time.Duration
 }
 
 // cardPart is the carded stream from one start point to the next.
@@ -52,20 +61,26 @@ type cardPart struct {
 }
 
 // hlsTee has the merger write the carded stream's parts while the channel
-// has an HLS output (nobody else can ask for a segment).
-func (j *cardJob) hlsTee(mg *card.Merger) {
+// has an HLS output (nobody else can ask for a segment); the returned func
+// ends that.
+func (j *cardJob) hlsTee(mg *card.Merger, ch *channel.Channel, seq0 int64) func() {
 	a := j.m.a
 	if a.hls.running(j.id) == nil {
-		return
+		return func() {}
+	}
+	rd, unhold, ok := ch.ReaderAt(seq0)
+	if !ok {
+		return func() {}
 	}
 	dir := filepath.Join(a.hls.dir, hlsDirName(j.id+"-card"+strconv.FormatUint(j.show.ID, 10)))
 	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return
+		unhold()
+		return func() {}
 	}
-	h := &cardHLS{dir: dir, made: map[uint64]string{}, notify: make(chan struct{})}
+	h := &cardHLS{dir: dir, from: math.MaxInt64, made: map[uint64]string{}, saw: map[uint64]hlsSeen{}, notify: make(chan struct{})}
 	j.hls = h
 	j.m.lingering.Add(1)
-	mg.Tee = func(p []byte, start bool, at int64) {
+	mg.Beside(rd, func(p []byte, start bool, at int64) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		if h.failed || h.to != 0 {
@@ -98,6 +113,10 @@ func (j *cardJob) hlsTee(mg *card.Merger) {
 				h.failed = true
 			}
 		}
+	})
+	return func() {
+		unhold()
+		j.hlsEnd()
 	}
 }
 
@@ -235,6 +254,9 @@ func (a *Agent) serveCardSegment(w http.ResponseWriter, r *http.Request, id, sid
 	if m.active.Load() == 0 && m.lingering.Load() == 0 {
 		return false
 	}
+	if ss, ok := a.lb.sess.Touch(sid, a.tab().configs[id].Num, peerIP(r)); !ok || time.Since(ss.Started) < m.minWatch {
+		return false // a channel start, a zap
+	}
 	m.mu.Lock()
 	var shows []*cardJob
 	if j := m.jobs[id]; j != nil {
@@ -267,8 +289,18 @@ func (a *Agent) serveCardSegment(w http.ResponseWriter, r *http.Request, id, sid
 		if err != nil {
 			continue
 		}
-		j.sawBy(line)
 		st := out.Status()
+		j.hls.mu.Lock()
+		sn := j.hls.saw[line]
+		if seq > sn.last {
+			sn.last, sn.d = seq, sn.d+time.Duration(st.SegmentSeconds*float64(time.Second))
+			j.hls.saw[line] = sn
+		}
+		enough := sn.d >= j.sight
+		j.hls.mu.Unlock()
+		if enough {
+			j.sawBy(line)
+		}
 		w.Header().Set("Content-Type", "video/mp2t")
 		w.Header().Set("Cache-Control", "private, max-age="+strconv.Itoa(2*st.Segments*st.TargetDuration))
 		cw := &countWriter{ResponseWriter: w}

@@ -58,7 +58,12 @@ type timedChunk struct {
 // watchCard plays a channel as line until ctx ends and returns what came, with
 // the time of every read; first is closed at the first byte.
 func watchCard(ctx context.Context, t *testing.T, r *lbRig, line uint64, first chan<- time.Time) []timedChunk {
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, r.srv.URL+"/live/101.ts?t="+r.m.token(r.id, line, testNum, "127.0.0.1"), nil)
+	return watchChannel(ctx, t, r, testNum, line, first, nil)
+}
+
+// watchChannel is watchCard for a channel; before every read wait may take its time.
+func watchChannel(ctx context.Context, t *testing.T, r *lbRig, num, line uint64, first chan<- time.Time, wait func()) []timedChunk {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/live/%d.ts?t=%s", r.srv.URL, num, r.m.token(r.id, line, num, "127.0.0.1")), nil)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Errorf("line %d: %v", line, err)
@@ -72,6 +77,9 @@ func watchCard(ctx context.Context, t *testing.T, r *lbRig, line uint64, first c
 	var out []timedChunk
 	b := make([]byte, 256<<10)
 	for {
+		if wait != nil {
+			wait()
+		}
 		n, err := resp.Body.Read(b)
 		if n > 0 {
 			if first != nil {
@@ -89,6 +97,12 @@ func watchCard(ctx context.Context, t *testing.T, r *lbRig, line uint64, first c
 // watchHLS plays a channel's HLS output as line until ctx ends: every
 // segment of its playlist once, in order.
 func watchHLS(ctx context.Context, t *testing.T, r *lbRig, line uint64) (segs map[string][]byte, order []string) {
+	segs, order, _ = watchHLSTimed(ctx, t, r, line)
+	return segs, order
+}
+
+// watchHLSTimed also tells how long the slowest segment took.
+func watchHLSTimed(ctx context.Context, t *testing.T, r *lbRig, line uint64) (segs map[string][]byte, order []string, slowest time.Duration) {
 	get := func(u string) ([]byte, int) {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 		resp, err := http.DefaultClient.Do(req)
@@ -103,7 +117,7 @@ func watchHLS(ctx context.Context, t *testing.T, r *lbRig, line uint64) (segs ma
 	master, code := get(base + "101.m3u8?t=" + r.m.token(r.id, line, testNum, "127.0.0.1"))
 	if code != 200 {
 		t.Errorf("line %d: master playlist %d", line, code)
-		return nil, nil
+		return nil, nil, 0
 	}
 	lines := strings.Fields(string(master))
 	media := base + lines[len(lines)-1]
@@ -116,9 +130,13 @@ func watchHLS(ctx context.Context, t *testing.T, r *lbRig, line uint64) (segs ma
 				if l == "" || strings.HasPrefix(l, "#") || segs[name] != nil {
 					continue
 				}
+				t0 := time.Now()
 				if b, code := get(base + "101/" + l); code == 200 {
 					segs[name] = b
 					order = append(order, name)
+					slowest = max(slowest, time.Since(t0))
+				} else if ctx.Err() == nil {
+					t.Errorf("line %d: segment %s: %d", line, name, code)
 				}
 			}
 		}
@@ -127,7 +145,7 @@ func watchHLS(ctx context.Context, t *testing.T, r *lbRig, line uint64) (segs ma
 		case <-time.After(300 * time.Millisecond):
 		}
 	}
-	return segs, order
+	return segs, order, slowest
 }
 
 // unit is one PES packet a viewer got: a picture or a frame of sound.
@@ -215,7 +233,14 @@ func cardRig(t *testing.T, ff *ffx.Runner, srcFile string, startBuffer, cores in
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(pacedFile(src, 40*time.Second))
+	return cardRigOf(t, ff, pacedFile(src, 40*time.Second), channel.Config{Options: channel.Options{StartBuffer: startBuffer}}, cores, 1)
+}
+
+// cardRigOf is cardRig with any source, and that many channels of it (testNum
+// and the numbers after it).
+func cardRigOf(t *testing.T, ff *ffx.Runner, src http.Handler, c channel.Config, cores, channels int) *lbRig {
+	t.Helper()
+	srv := httptest.NewServer(src)
 	t.Cleanup(srv.Close)
 
 	ctx := context.Background()
@@ -225,8 +250,16 @@ func cardRig(t *testing.T, ff *ffx.Runner, srcFile string, startBuffer, cores in
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := New(Config{BufferBudgetMB: 512, HLS: HLSConfig{Dir: t.TempDir()},
-		Channels: []channel.Config{{ID: "demo", Num: testNum, Sources: []source.Spec{{URL: srv.URL}}, Options: channel.Options{StartBuffer: startBuffer}}}}, channel.Timing{}, nil)
+	var list []channel.Config
+	for i := range channels {
+		c := c
+		c.ID, c.Num, c.Sources = "demo", testNum+uint64(i), []source.Spec{{URL: srv.URL}}
+		if i > 0 {
+			c.ID += fmt.Sprint(i)
+		}
+		list = append(list, c)
+	}
+	a := New(Config{BufferBudgetMB: 512, HLS: HLSConfig{Dir: t.TempDir()}, Channels: list}, channel.Timing{}, nil)
 	a.ff.FFmpeg, a.ff.Dir = ff.FFmpeg, t.TempDir()
 	a.cards.minWatch, a.cards.filesLinger = 2*time.Second, 9*time.Second
 	a.cards.cores, a.cards.busyCPU = cores, 1000 // whatever else the computer does
@@ -533,8 +566,14 @@ func cardOverTheChannel(t *testing.T, startBuffer, lost int, codec string, heigh
 		len(ch), float64(len(ch))/25, in.Round(time.Millisecond), out.Round(time.Millisecond), usual.Round(time.Millisecond),
 		soundIn.Round(time.Millisecond), soundOut.Round(time.Millisecond), soundUsual.Round(time.Millisecond),
 		res.LateMs, res.CPUMs, med(before).Round(time.Millisecond), med(during).Round(time.Millisecond))
-	if in > 2*time.Second || out > 2*time.Second {
+	if in > mostPicture || out > usual+mostSound {
 		t.Errorf("a joint paused the picture for %v and %v", in, out)
+	}
+	if max(soundIn, soundOut) > soundUsual+mostSound {
+		t.Errorf("a joint paused the sound for %v and %v", soundIn, soundOut)
+	}
+	if w := wayOf(got[carded], time.Now(), time.Now()); w.dtsBack > 0 || w.pcrBack > 0 || w.ptsTwice > 0 {
+		t.Errorf("times out of order: %v", w)
 	}
 	if d := med(during) - med(before); d > 300*time.Millisecond {
 		t.Errorf("a channel start during a card took %v longer", d)
