@@ -292,6 +292,16 @@ func TestDefaultVersion(t *testing.T) {
 	if a := r.info(u, r.de, "vod_language=en&"+url.Values{"category_id": {strconv.Itoa(cat)}}.Encode(), "Accept-Language", "fr"); a.def() != r.en {
 		t.Errorf("the player names English: default %d, want %d", a.def(), r.en)
 	}
+	// an app of a module asks for the same details
+	w := httptest.NewRecorder()
+	r.h.LineVODInfo(w, httptest.NewRequest("GET", "http://panel.example/v1/vod/1?vod_language=fr", nil), u, movieOffset+r.de)
+	var app versionsAnswer
+	if err := json.Unmarshal(w.Body.Bytes(), &app); err != nil {
+		t.Fatal(err)
+	}
+	if app.def() != r.fr {
+		t.Errorf("a French app: default %d, want %d", app.def(), r.fr)
+	}
 	// a bouquet's language goes before the device's
 	r.exec(`INSERT INTO user_bouquets (user_id, bouquet_id) VALUES ($1, $2)`, u.ID, bqFR)
 	if got := shown(); got != r.fr {

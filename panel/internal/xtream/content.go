@@ -76,7 +76,7 @@ func (h *Handler) LineCatalog(r *http.Request, u *store.User) (map[string]any, e
 
 // LineVODInfo answers get_vod_info for the line (a VOD stream or a library film).
 func (h *Handler) LineVODInfo(w http.ResponseWriter, r *http.Request, u *store.User, id int64) {
-	r = withAsks(r, asksParam(r))
+	r = withAsks(withDevice(r), asksParam(r))
 	if id > movieOffset {
 		h.libraryVODInfo(w, r, u, id)
 		return
@@ -103,7 +103,7 @@ func (h *Handler) LineVODInfo(w http.ResponseWriter, r *http.Request, u *store.U
 // LineSeriesInfo answers get_series_info for the line (its episodes play
 // through LinePlayURL, kind series).
 func (h *Handler) LineSeriesInfo(w http.ResponseWriter, r *http.Request, u *store.User, id int64) {
-	h.seriesInfo(w, withAsks(r, asksParam(r)), u, id)
+	h.seriesInfo(w, withAsks(withDevice(r), asksParam(r)), u, id)
 }
 
 // LineAdultUnlock checks the line's adult PIN for an app's parental lock, as
@@ -112,6 +112,10 @@ func (h *Handler) LineSeriesInfo(w http.ResponseWriter, r *http.Request, u *stor
 func (h *Handler) LineAdultUnlock(w http.ResponseWriter, r *http.Request, u *store.User, pin string) {
 	h.adultUnlock(w, r, u, pin)
 }
+
+// LineFormats are the formats line u may play live channels in ("m3u8",
+// "ts"; empty: none), so that an app asks for one the line gets.
+func (h *Handler) LineFormats(u *store.User) []string { return outputFormats(u) }
 
 // LinePlayURL is a sealed /play/ link of kind live | vod | series for an id
 // as the player API names it (XUI ids and moved VOD streams too, as
