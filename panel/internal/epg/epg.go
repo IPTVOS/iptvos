@@ -622,6 +622,12 @@ func (s *Service) autoMap(ctx context.Context, apply, onlyNew, suggest bool) (*M
 	if err != nil {
 		return nil, err
 	}
+	elsewhere := map[string]string{} // by name without country: a guide chosen by hand
+	for k, m := range decided {
+		if m.chosen != "" {
+			elsewhere[bareKey(k)] = m.chosen
+		}
+	}
 	rules := newMatcher(chans)
 	byID := map[string]store.EPGChannel{}
 	for _, c := range chans {
@@ -652,7 +658,8 @@ func (s *Service) autoMap(ctx context.Context, apply, onlyNew, suggest bool) (*M
 			}
 			lookup = append(with, lookup...)
 		}
-		mind := decided[nameKey(st.Name)] // what a person decided for channels of this name
+		nk := nameKey(st.Name, st.EPGID, st.Category)
+		mind := decided[nk] // what a person decided for channels of this name in this country
 		for _, k := range lookup {
 			if c, ok = byKey[k]; ok && !mind.refused[c.ChannelID] {
 				match = channelKey(c)
@@ -685,7 +692,13 @@ func (s *Service) autoMap(ctx context.Context, apply, onlyNew, suggest bool) (*M
 			continue
 		}
 		if !ok { // no guide by the exact keys: the rules (match.go)
-			if found, is := rules.match(st.Name, country, func(id string) bool { return mind.refused[id] }); is && found.Sure {
+			found, is := rules.match(st.Name, country, func(id string) bool { return mind.refused[id] })
+			if other, has := byID[elsewhere[bareKey(nk)]]; !(is && found.Sure) && has && mind.chosen == "" && !mind.refused[other.ChannelID] {
+				// chosen by hand for a channel of this name in another country, or
+				// where one of the two names none: a person looks at it first
+				found, is = Match{Channel: other, Why: WhyOther, Score: scoreOther}, true
+			}
+			if is && found.Sure {
 				c, ok = found.Channel, true
 			} else if is {
 				res.Unsure++
@@ -727,9 +740,43 @@ func (s *Service) autoMap(ctx context.Context, apply, onlyNew, suggest bool) (*M
 }
 
 // nameKey is what a decision by hand is remembered under: the channel's
-// country and name as the exact keys compare them ("" = a name without a
-// letter: nothing is remembered).
-func nameKey(name string) string { return streamKeys(name)[0] }
+// country and its name as the exact keys compare them ("de:samplesport1";
+// "" = a name without a letter: nothing is remembered). The country is the
+// one its name begins with, else the one its own EPG id ends in, else the
+// one its category's name begins with; a channel nothing tells the country
+// of has a key without one. A decision holds for its key only: the same name
+// in another country is another channel (autoMap suggests the choice there).
+func nameKey(name, epgID, category string) string {
+	country, tag, rest := nameCountry(name)
+	if tag != "" {
+		rest = tag + " " + rest
+	}
+	bare := names.Variants(rest)[0]
+	if bare == "" {
+		return ""
+	}
+	if names.IsUHD(rest) {
+		bare += "uhd"
+	}
+	if country == "" {
+		country = tvgCountry(epgID)
+	}
+	if country == "" {
+		country, _, _ = nameCountry(category)
+	}
+	if country == "" {
+		return bare
+	}
+	return country + ":" + bare
+}
+
+// bareKey is a nameKey without its country.
+func bareKey(key string) string {
+	if _, bare, ok := strings.Cut(key, ":"); ok {
+		return bare
+	}
+	return key
+}
 
 // mind is what a person decided for channels of one name.
 type mind struct {
@@ -777,7 +824,7 @@ func (s *Service) Decide(ctx context.Context, ids []int64, accept bool, other st
 	}
 	ds := make([]store.EPGDecision, 0, len(list))
 	for _, g := range list {
-		d := store.EPGDecision{StreamID: g.StreamID, NameKey: nameKey(g.Stream), Name: g.Stream}
+		d := store.EPGDecision{StreamID: g.StreamID, NameKey: nameKey(g.Stream, g.OwnID, g.Category), Name: g.Stream}
 		switch {
 		case other != "":
 			d.Chosen, d.Refused = other, g.ChannelID
@@ -792,9 +839,10 @@ func (s *Service) Decide(ctx context.Context, ids []int64, accept bool, other st
 }
 
 // Remember notes the guide a person chose for a channel in its editor, for
-// channels of the same name that come later.
-func (s *Service) Remember(ctx context.Context, streamID int64, name, channelID string) {
-	if k := nameKey(name); k != "" && channelID != "" {
+// channels of the same name and country that come later. was: the EPG id the
+// channel had before (its provider's, which may tell the country).
+func (s *Service) Remember(ctx context.Context, streamID int64, name, was, category, channelID string) {
+	if k := nameKey(name, was, category); k != "" && channelID != "" {
 		_ = s.st.DecideEPG(ctx, []store.EPGDecision{{StreamID: streamID, NameKey: k, Name: name, Chosen: channelID}})
 	}
 }

@@ -18,6 +18,7 @@ type EPGSuggestion struct {
 	Source    string `json:"source"`
 	Why       string `json:"why"`
 	Score     int    `json:"score"`
+	OwnID     string `json:"-"` // the EPG id the channel has now (its provider's)
 }
 
 // ReplaceEPGSuggestions puts the suggestions of a run of the matcher in the
@@ -56,7 +57,7 @@ func (s *Store) EPGSuggestions(ctx context.Context, q string, limit, offset int)
 	if err := s.pool.QueryRow(ctx, `SELECT count(*)`+suggestionsFrom, likeEscape(q), nil).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := s.pool.Query(ctx, `SELECT g.stream_id, s.name, COALESCE(c.name, ''), g.channel_id, e.name, e.source, g.why, g.score`+suggestionsFrom+`
+	rows, err := s.pool.Query(ctx, `SELECT g.stream_id, s.name, COALESCE(c.name, ''), g.channel_id, e.name, e.source, g.why, g.score, s.epg_channel_id`+suggestionsFrom+`
 		ORDER BY g.score DESC, s.name, g.stream_id LIMIT $3 OFFSET $4`, likeEscape(q), nil, limit, offset)
 	if err != nil {
 		return nil, 0, err
@@ -68,7 +69,7 @@ func (s *Store) EPGSuggestions(ctx context.Context, q string, limit, offset int)
 // EPGSuggestionsOf returns the suggestions of these channels (nil: of all
 // that match q).
 func (s *Store) EPGSuggestionsOf(ctx context.Context, ids []int64, q string) ([]EPGSuggestion, error) {
-	rows, err := s.pool.Query(ctx, `SELECT g.stream_id, s.name, COALESCE(c.name, ''), g.channel_id, e.name, e.source, g.why, g.score`+suggestionsFrom, likeEscape(q), ids)
+	rows, err := s.pool.Query(ctx, `SELECT g.stream_id, s.name, COALESCE(c.name, ''), g.channel_id, e.name, e.source, g.why, g.score, s.epg_channel_id`+suggestionsFrom, likeEscape(q), ids)
 	if err != nil {
 		return nil, err
 	}

@@ -63,7 +63,7 @@ func TestRuleMatcher(t *testing.T) {
 		{"Terra", "", "", false, ""},            // in two countries
 		{"ES: Terra HD", "", "Terra.es", true, WhySpelling},
 		{"UK: Plain Vision", "", "Plain", false, WhyCountry},
-		{"VIP: Sample 1", "", "Sample.One.uk", false, WhyCountry},
+		{"VIP: Sample 1", "", "Sample.One.uk", false, WhyPrefix},
 		// call signs
 		{"US: Sample Net 7 (WZZQ) Sampletown", "", "WZZQ.us", true, WhyCallSign},
 		{"US: KQQX-TV", "", "Local.12.us", true, WhyCallSign},

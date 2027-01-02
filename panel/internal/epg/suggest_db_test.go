@@ -35,7 +35,7 @@ func TestSuggestionsAndDecisions(t *testing.T) {
 		_, _ = pool.Exec(ctx, `DELETE FROM streams WHERE stream_slug LIKE 'suggest-%'`)
 		_, _ = pool.Exec(ctx, `DELETE FROM categories WHERE name = 'Suggest test'`)
 		_, _ = pool.Exec(ctx, `DELETE FROM epg_sources WHERE name = 'Suggest test'`)
-		_, _ = pool.Exec(ctx, `DELETE FROM epg_aliases WHERE name_key LIKE 'us:zorb%' OR name_key LIKE 'us:vexo%' OR name_key LIKE 'us:quux%'`)
+		_, _ = pool.Exec(ctx, `DELETE FROM epg_aliases WHERE name_key LIKE 'us:zorb%' OR name_key LIKE 'us:vexo%' OR name_key LIKE 'us:quux%' OR name_key LIKE '%trix'`)
 	}
 	clean()
 	defer clean()
@@ -165,5 +165,37 @@ func TestSuggestionsAndDecisions(t *testing.T) {
 	}
 	if got := proposed(loose); got != "Vexo.us feed" {
 		t.Errorf("after forgetting the refusal: proposed %q", got)
+	}
+
+	// A choice by hand holds for the channel's name in its country. The same
+	// name from another country, or where only one of the two tells its
+	// country, is another channel: the choice is proposed there, not applied.
+	if _, err := pool.Exec(ctx, `INSERT INTO epg_channels (source_id, channel_id, name) VALUES ($1, 'Lumo.Sport.1.de', 'Lumo Sport 1')`, src); err != nil {
+		t.Fatal(err)
+	}
+	named := func(slug, name, own string) int64 {
+		t.Helper()
+		id := add(slug, name)
+		if _, err := pool.Exec(ctx, `UPDATE streams SET epg_channel_id = $2 WHERE id = $1`, id, own); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	first := add("first", "Trix")
+	svc.Remember(ctx, first, "Trix", "", "Suggest test", "Lumo.Sport.1.de") // as the channel editor does
+	again, abroad, home := add("again", "Trix HD"), named("abroad", "Trix HD", "trix.hu"), add("home", "DE: Trix")
+	if _, err := svc.AutoMapNew(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if g, _ := guide(again); g != "Lumo.Sport.1.de" {
+		t.Errorf("the same name again, as little known of its country: guide %q, want the chosen one", g)
+	}
+	for what, id := range map[string]int64{"another country's channel of the name": abroad, "a channel of the name with a country": home} {
+		if g, _ := guide(id); g == "Lumo.Sport.1.de" {
+			t.Errorf("%s got the guide chosen for the first, unseen", what)
+		}
+		if got := proposed(id); got != "Lumo.Sport.1.de other" {
+			t.Errorf("%s: proposed %q, want the chosen guide as a suggestion", what, got)
+		}
 	}
 }

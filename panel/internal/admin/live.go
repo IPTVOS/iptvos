@@ -187,7 +187,7 @@ func (h *Handler) updateStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if before != nil && before.EPGChannelID != s.EPGChannelID && s.StreamType == "live" {
-		h.epg.Remember(r.Context(), s.ID, s.Name, s.EPGChannelID) // for channels of this name that come later
+		h.epg.Remember(r.Context(), s.ID, s.Name, before.EPGChannelID, s.CategoryName, s.EPGChannelID) // for channels of this name that come later
 	}
 	h.c.FlushAccessCache(r.Context()) // enabled/disabled affects entitlements
 	httpx.JSON(w, http.StatusOK, s)
