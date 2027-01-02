@@ -249,12 +249,10 @@ type Engine struct {
 	policyChanged bool
 	dirty         bool // a line changed: build now
 	lastBuild     time.Time
-	chans         []uplink.Channel                   // the live channels as the servers get them
-	tcProfiles    map[string]uplink.TranscodeProfile // the own transcoding profiles by key (transcoding.go)
-	tcLimits      map[uint32]transcodeLimits         // what conversion may take of a server
-	chanInfo      map[string]liveChannel             // by channel id ("c<id>"); nil before the first build
-	stoppedRec    map[int64]bool                     // the stopped channels with catch-up: what was recorded of them plays
-	confs         map[int64]chanConf                 // the channels' server settings
+	chans         []uplink.Channel       // the live channels as the servers get them
+	chanInfo      map[string]liveChannel // by channel id ("c<id>"); nil before the first build
+	stoppedRec    map[int64]bool         // the stopped channels with catch-up: what was recorded of them plays
+	confs         map[int64]chanConf     // the channels' server settings
 	hops          map[string]*seed.HopHealth
 	hopSeen       map[hopKey]int // unreachable attempts last reported per hop
 	brokenAt      map[hopAt]time.Time
@@ -274,6 +272,10 @@ type Engine struct {
 	panelConns    func(ctx context.Context, line int64, ip string) int
 	remoteItems   map[uint64]int64 // per title number of a playlist: its movie or series
 	provMax       map[int64]int    // providers with a connection limit (providers.go)
+	// transcoding (transcoding.go): the own profiles by key, and what
+	// conversion may take of a server
+	tcProfiles map[string]uplink.TranscodeProfile
+	tcLimits   map[uint32]transcodeLimits
 	// the provider account pool (pool.go): the pools of the limited
 	// providers, the connections their lines have open elsewhere, the
 	// slots the servers hold, each channel's last account per provider,

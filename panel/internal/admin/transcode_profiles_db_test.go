@@ -249,3 +249,29 @@ func mustJSON(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
 }
+
+// TestCleanTranscodeLogo: a picture that does not compress is made smaller
+// until a stream server takes it.
+func TestCleanTranscodeLogo(t *testing.T) {
+	noise := image.NewNRGBA(image.Rect(0, 0, 900, 900))
+	seed := uint32(1)
+	for i := range noise.Pix {
+		seed = seed*1664525 + 1013904223
+		noise.Pix[i] = byte(seed >> 24)
+	}
+	var in bytes.Buffer
+	if err := png.Encode(&in, noise); err != nil {
+		t.Fatal(err)
+	}
+	out, err := cleanTranscodeLogo(in.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(out))
+	if err != nil || len(out) > transcodeLogoBytes || cfg.Width > transcodeLogoSide || cfg.Width < 64 {
+		t.Errorf("%d bytes, %+v, %v", len(out), cfg, err)
+	}
+	if _, err := cleanTranscodeLogo(bytes.Repeat([]byte{0}, 64)); err == nil {
+		t.Error("no picture passed")
+	}
+}

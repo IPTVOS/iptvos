@@ -175,6 +175,10 @@ func (h *Handler) transcodeLogo(w http.ResponseWriter, r *http.Request) {
 // needs on a 4K picture at a sensible size.
 const transcodeLogoSide = 512
 
+// transcodeLogoBytes is the largest logo a stream server takes
+// (ffsrc.MaxLogoBytes).
+const transcodeLogoBytes = 1 << 20
+
 // cleanTranscodeLogo checks an upload by the rules of the channel logos (a
 // PNG or JPEG, 16 to 4000 pixels a side, at most 4 MB) and writes it anew as
 // a PNG of at most 512 pixels: nothing else the file carries reaches a
@@ -189,17 +193,23 @@ func cleanTranscodeLogo(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, logos.ErrImage
 	}
-	w, ht := cfg.Width, cfg.Height
-	if long := max(w, ht); long > transcodeLogoSide {
-		w, ht = max(1, w*transcodeLogoSide/long), max(1, ht*transcodeLogoSide/long)
+	// smaller until it fits what a stream server takes (a picture of noise
+	// does not compress)
+	for side := transcodeLogoSide; ; side /= 2 {
+		w, ht := cfg.Width, cfg.Height
+		if long := max(w, ht); long > side {
+			w, ht = max(1, w*side/long), max(1, ht*side/long)
+		}
+		out := image.NewNRGBA(image.Rect(0, 0, w, ht))
+		draw.CatmullRom.Scale(out, out.Bounds(), img, img.Bounds(), draw.Src, nil)
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, out); err != nil {
+			return nil, err
+		}
+		if buf.Len() <= transcodeLogoBytes || side <= 64 {
+			return buf.Bytes(), nil
+		}
 	}
-	out := image.NewNRGBA(image.Rect(0, 0, w, ht))
-	draw.CatmullRom.Scale(out, out.Bounds(), img, img.Bounds(), draw.Src, nil)
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, out); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
 }
 
 func (h *Handler) setTranscodeLogo(w http.ResponseWriter, r *http.Request) {
