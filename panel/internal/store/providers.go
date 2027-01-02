@@ -19,6 +19,8 @@ type Provider struct {
 	UserAgent      string     `json:"user_agent"`
 	ProxyEnc       string     `json:"-"`
 	HasProxy       bool       `json:"has_proxy"`
+	ProxyID        *int64     `json:"proxy_id"`       // the proxy its sources go out through, or
+	ProxyGroupID   *int64     `json:"proxy_group_id"` // the group of proxies (0334)
 	Enabled        bool       `json:"enabled"`
 	Notes          string     `json:"notes"`
 	EntryCount     int        `json:"entry_count"`
@@ -67,7 +69,7 @@ const providerCols = `p.id, p.name, p.url_enc, p.host, p.max_connections, p.enfo
 	(SELECT count(*) FROM streams s WHERE s.provider_id = p.id AND s.source_missing_at IS NOT NULL),
 	p.acct_supported, p.acct_auth, p.acct_status, p.acct_max_connections, p.acct_active_cons, p.acct_exp_date,
 	p.acct_unlimited, p.acct_is_trial, p.acct_checked_at, p.acct_error, p.last_diff, p.last_diff_at, p.import_mapping,
-	p.auto_add, p.auto_add_limit, p.auto_add_result`
+	p.auto_add, p.auto_add_limit, p.auto_add_result, p.proxy_id, p.proxy_group_id`
 
 func scanProvider(row interface{ Scan(...any) error }) (*Provider, error) {
 	var p Provider
@@ -76,11 +78,11 @@ func scanProvider(row interface{ Scan(...any) error }) (*Provider, error) {
 	err := row.Scan(&p.ID, &p.Name, &p.URLEnc, &p.Host, &p.MaxConnections, &p.EnforceLimit, &p.UserAgent, &p.ProxyEnc,
 		&p.Enabled, &p.Notes, &p.EntryCount, &p.EntryLive, &p.EntryMovies, &p.EntrySeries, &p.LastFetchedAt, &p.LastError, &p.CreatedAt, &p.StreamCount, &p.MissingCount,
 		&a.Supported, &a.Auth, &a.Status, &a.MaxConnections, &a.ActiveCons, &a.ExpDate, &a.Unlimited, &a.IsTrial, &a.CheckedAt, &a.Error,
-		&diff, &p.LastDiffAt, &mapping, &p.AutoAdd, &p.AutoAddLimit, &auto)
+		&diff, &p.LastDiffAt, &mapping, &p.AutoAdd, &p.AutoAddLimit, &auto, &p.ProxyID, &p.ProxyGroupID)
 	if err != nil {
 		return nil, mapErr(err)
 	}
-	p.HasProxy = p.ProxyEnc != ""
+	p.HasProxy = p.ProxyEnc != "" || p.ProxyID != nil || p.ProxyGroupID != nil
 	if len(diff) > 0 {
 		p.LastDiff = json.RawMessage(diff)
 	}
