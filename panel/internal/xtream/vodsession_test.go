@@ -2,119 +2,223 @@ package xtream
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
 
+	"github.com/IPTVOS/iptvos/panel/internal/auth"
 	"github.com/IPTVOS/iptvos/panel/internal/cache"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
-// TestVersionSwitchSession: a viewer who goes to another language of a film
-// keeps one connection; whoever else watches the film on the line – at
-// another address, with another player, or reading it right now – keeps
-// theirs.
-func TestVersionSwitchSession(t *testing.T) {
+// sessionRig: a line's film sessions without a database. work is what
+// vodSession gives a line that lists every work once ("" for any other line).
+type sessionRig struct {
+	t   *testing.T
+	ctx context.Context
+	c   *cache.Cache
+	h   *Handler
+	u   *store.User
+}
+
+func newSessionRig(t *testing.T, connections int) *sessionRig {
 	ctx := context.Background()
 	c, err := cache.New(ctx, cache.Options{Addr: miniredis.RunT(t).Addr(), UserTTL: time.Minute, ConnWindow: 30 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &Handler{c: c}
-	u := &store.User{ID: 7, MaxConnections: 5}
+	grace := versionLeaveGrace
+	versionLeaveGrace = 60 * time.Millisecond
+	t.Cleanup(func() { versionLeaveGrace = grace })
+	return &sessionRig{t: t, ctx: ctx, c: c, h: &Handler{c: c, auth: &auth.Service{}}, u: &store.User{ID: 7, MaxConnections: connections}}
+}
+
+func (r *sessionRig) try(ip, agent string, item int64, work string) (string, error) {
+	return r.h.lineSession(r.ctx, r.u, cache.VODSession{UserID: r.u.ID, IP: ip, UserAgent: agent, ItemID: item, Work: work})
+}
+
+func (r *sessionRig) play(ip, agent string, item int64, work string) string {
+	r.t.Helper()
+	tag, err := r.try(ip, agent, item, work)
+	if err != nil || tag == "" {
+		r.t.Fatal("session:", tag, err)
+	}
+	return tag
+}
+
+func (r *sessionRig) conns() int {
+	r.t.Helper()
+	n, err := r.c.ActiveConnections(r.ctx, r.u.ID)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return n
+}
+
+func (r *sessionRig) alive(tag string) bool {
+	_, ok, _ := r.c.VODSessionByTag(r.ctx, tag)
+	return ok
+}
+
+// request is one request of a player for its session; the returned func ends it.
+func (r *sessionRig) request(tag string) func() {
+	r.h.readers.add(tag)
+	return func() {
+		if r.h.readers.done(tag) {
+			r.h.relayLeft(tag)
+		}
+	}
+}
+
+// settle waits until a session that was left would have been ended.
+func (r *sessionRig) settle() { time.Sleep(4 * versionLeaveGrace) }
+
+const (
+	home, away = "203.0.113.5", "198.51.100.9"
+	app        = "Player/1"
+)
+
+// TestVersionSwitchSession: a viewer who goes to another language of a film
+// ends up with one connection; whoever else watches the film on the line – at
+// another address, with another player – keeps theirs.
+func TestVersionSwitchSession(t *testing.T) {
+	r := newSessionRig(t, 5)
 	const de, en, fr, other = 11, 12, 13, 20 // three versions of work 3, and another film
-	play := func(ip, agent string, item int64, work string) string {
-		t.Helper()
-		tag, err := h.lineSession(ctx, u, cache.VODSession{UserID: u.ID, IP: ip, UserAgent: agent, ItemID: item, Work: work})
-		if err != nil || tag == "" {
-			t.Fatal("session:", tag, err)
-		}
-		return tag
-	}
-	conns := func() int {
-		t.Helper()
-		n, err := c.ActiveConnections(ctx, u.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return n
-	}
-	alive := func(tag string) bool {
-		_, ok, _ := c.VODSessionByTag(ctx, tag)
-		return ok
-	}
-	// the film in German, then in English: the German session is the one the viewer left
-	a := play("203.0.113.5", "Player/1", de, "3")
-	if again := play("203.0.113.5", "Player/1", de, "3"); again != a {
+	// the film in German, then in English: the player lets go of the German one first
+	a := r.play(home, app, de, "3")
+	end := r.request(a)
+	if again := r.play(home, app, de, "3"); again != a {
 		t.Fatal("a seek made a new session")
 	}
-	b := play("203.0.113.5", "Player/1", en, "3")
-	if alive(a) || !alive(b) || conns() != 1 {
-		t.Fatalf("after the change of language: old alive %v, new alive %v, %d connections", alive(a), alive(b), conns())
+	end()
+	b := r.play(home, app, en, "3")
+	endB := r.request(b)
+	if !r.alive(a) {
+		t.Fatal("the version left was ended at once: a viewer between two requests would lose the place")
 	}
-	// and back again
-	a = play("203.0.113.5", "Player/1", de, "3")
-	if alive(b) || conns() != 1 {
-		t.Fatalf("after the change back: old alive %v, %d connections", alive(b), conns())
-	}
-	// another film is another title: both count, as before
-	o := play("203.0.113.5", "Player/1", other, "")
-	if !alive(a) || conns() != 2 {
-		t.Fatalf("another film: %d connections", conns())
-	}
-	_ = c.EndVODSession(ctx, o)
-	// a viewer at another address watches the French version: two viewers
-	f := play("198.51.100.9", "Player/1", fr, "3")
-	if !alive(a) || !alive(f) || conns() != 2 {
-		t.Fatalf("another address: %d connections", conns())
-	}
-	// another player behind the same address: two viewers
-	g := play("203.0.113.5", "Other/2", en, "3")
-	if !alive(a) || !alive(g) || conns() != 3 {
-		t.Fatalf("another player at the address: %d connections", conns())
-	}
-	_ = c.EndVODSession(ctx, g)
-	_ = c.EndVODSession(ctx, f)
-	// the same player twice behind one address, one of them reading the film: two viewers
-	a = play("203.0.113.5", "Player/1", de, "3")
-	h.readers.add(a)
-	b = play("203.0.113.5", "Player/1", en, "3")
-	if !alive(a) || !alive(b) || conns() != 2 {
-		t.Fatalf("a version somebody reads was ended: %v %v, %d connections", alive(a), alive(b), conns())
-	}
-	h.readers.add(b)
-	// the first one seeks (its request ends, the next one comes): both go on
-	if h.readers.done(a) {
-		h.relayLeft(a)
-	}
-	a2 := play("203.0.113.5", "Player/1", de, "3")
-	if !alive(a2) || !alive(b) || conns() != 2 {
-		t.Fatalf("after a seek of one of two viewers: %v %v, %d connections", alive(a2), alive(b), conns())
-	}
-	_ = c.EndVODSession(ctx, a2)
-	if h.readers.done(b) {
-		h.relayLeft(b)
-	}
-	if !alive(b) {
-		t.Fatal("a session ended with its last reader though no other version was started")
+	r.settle()
+	if r.alive(a) || !r.alive(b) || r.conns() != 1 {
+		t.Fatalf("after the change of language: old alive %v, new alive %v, %d connections", r.alive(a), r.alive(b), r.conns())
 	}
 	// a player that asks for the new language before it lets go of the old one
-	h.readers.add(b)
-	n := play("203.0.113.5", "Player/1", fr, "3")
-	if !alive(b) || conns() != 2 {
-		t.Fatalf("while the old request runs: %d connections", conns())
+	n := r.play(home, app, fr, "3")
+	endN := r.request(n)
+	r.settle()
+	if !r.alive(b) || r.conns() != 2 {
+		t.Fatalf("while the old request runs: old alive %v, %d connections", r.alive(b), r.conns())
 	}
-	if h.readers.done(b) {
-		h.relayLeft(b)
+	endB()
+	r.settle()
+	if r.alive(b) || !r.alive(n) || r.conns() != 1 {
+		t.Fatalf("after the old request ended: old alive %v, %d connections", r.alive(b), r.conns())
 	}
-	if alive(b) || !alive(n) || conns() != 1 {
-		t.Fatalf("after the old request ended: old alive %v, %d connections", alive(b), conns())
+	// another film is another title: both count, as before
+	endN()
+	o := r.play(home, app, other, "")
+	r.settle()
+	if !r.alive(n) || r.conns() != 2 {
+		t.Fatalf("another film: %d connections", r.conns())
+	}
+	_ = r.c.EndVODSession(r.ctx, o)
+	// a viewer at another address watches the German version: two viewers
+	f := r.play(away, app, de, "3")
+	r.settle()
+	if !r.alive(n) || !r.alive(f) || r.conns() != 2 {
+		t.Fatalf("another address: %d connections", r.conns())
+	}
+	// another player behind the same address: two viewers
+	g := r.play(home, "Other/2", en, "3")
+	r.settle()
+	if !r.alive(n) || !r.alive(g) || r.conns() != 3 {
+		t.Fatalf("another player at the address: %d connections", r.conns())
 	}
 	// an episode is the same in another version only with its season and number
-	e1 := play("203.0.113.5", "Player/1", 30, "4:1:2")
-	e2 := play("203.0.113.5", "Player/1", 31, "4:1:3")
-	if !alive(e1) || !alive(e2) {
+	e1 := r.play(home, app, 30, "4:1:2")
+	e2 := r.play(home, app, 31, "4:1:3")
+	r.settle()
+	if !r.alive(e1) || !r.alive(e2) {
 		t.Fatal("another episode took the place of an episode")
+	}
+	// the new session was refused (the line is full elsewhere): the old one is not given up for it
+	full := newSessionRig(t, 1)
+	x := full.play(away, app, de, "3")
+	if tag, err := full.try(home, app, en, "3"); !errors.Is(err, auth.ErrMaxConnections) {
+		t.Fatal("a second address got onto a line with one connection:", tag, err)
+	}
+	full.settle()
+	if !full.alive(x) || full.conns() != 1 {
+		t.Fatal("a session was ended for one that was refused")
+	}
+}
+
+// TestVersionSwitchFullLine: on a line with one connection the other language
+// takes the place of the session before it at once, as any other title from
+// the same address does.
+func TestVersionSwitchFullLine(t *testing.T) {
+	for _, work := range []string{"3", ""} {
+		r := newSessionRig(t, 1)
+		a := r.play(home, app, 11, work)
+		b := r.play(home, app, 12, work)
+		if r.alive(a) || !r.alive(b) || r.conns() != 1 {
+			t.Fatalf("work %q: old alive %v, new alive %v, %d connections", work, r.alive(a), r.alive(b), r.conns())
+		}
+	}
+}
+
+// TestTwoViewersOneAddress: two screens of one household with the same app
+// watch one film in two languages. Neither a seek nor a player that reads in
+// ranges may cost one of them the session, and a third device does not get
+// in. The same holds for a line that lists every language (work "").
+func TestTwoViewersOneAddress(t *testing.T) {
+	for _, work := range []string{"3", ""} {
+		r := newSessionRig(t, 2)
+		a := r.play(home, app, 11, work)
+		endA := r.request(a)
+		b := r.play(home, app, 12, work)
+		endB := r.request(b)
+		// the German one seeks: its request ends …
+		endA()
+		if !r.alive(a) || r.conns() != 2 {
+			t.Fatalf("work %q: between two requests of a seek: alive %v, %d connections", work, r.alive(a), r.conns())
+		}
+		// … a third device elsewhere tries in that moment …
+		if tag, err := r.try(away, app, 50, ""); !errors.Is(err, auth.ErrMaxConnections) {
+			t.Fatalf("work %q: a third device got in: %q %v", work, tag, err)
+		}
+		// … and the next request of the seek comes
+		if a2 := r.play(home, app, 11, work); a2 != a {
+			t.Fatalf("work %q: the seek made a new session", work)
+		}
+		endA = r.request(a)
+		r.settle()
+		if !r.alive(a) || !r.alive(b) || r.conns() != 2 {
+			t.Fatalf("work %q: after the seek: %v %v, %d connections", work, r.alive(a), r.alive(b), r.conns())
+		}
+		// the other way round: the English one is between two requests
+		endB()
+		endB = r.request(b)
+		r.settle()
+		if !r.alive(a) || !r.alive(b) {
+			t.Fatalf("work %q: the later viewer lost the session: %v %v", work, r.alive(a), r.alive(b))
+		}
+		// players that read in ranges: one short request after the other, on both screens
+		for i := 0; i < 6; i++ {
+			endA()
+			endB()
+			time.Sleep(versionLeaveGrace / 3)
+			r.play(home, app, 11, work)
+			endA = r.request(a)
+			r.play(home, app, 12, work)
+			endB = r.request(b)
+		}
+		r.settle()
+		if !r.alive(a) || !r.alive(b) || r.conns() != 2 {
+			t.Fatalf("work %q: range requests: %v %v, %d connections", work, r.alive(a), r.alive(b), r.conns())
+		}
+		if tag, err := r.try(away, app, 50, ""); !errors.Is(err, auth.ErrMaxConnections) {
+			t.Fatalf("work %q: a third device got in: %q %v", work, tag, err)
+		}
 	}
 }

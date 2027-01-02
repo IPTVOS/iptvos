@@ -24,8 +24,8 @@ import (
 //
 //	vs:<tag>                       the session (JSON)
 //	vsk:<uid>:<ip>:<item>:<ep>     -> tag (re-requests and seeks keep the session)
-//	vsw:<uid>:<ip>:<work>          -> tag (the last session on any version of a work:
-//	                               another language takes its place, xtream/vodsession.go)
+//	vsw:<uid>:<ip>:<work>          -> tag (the last session on any version of a work,
+//	                               xtream/vodsession.go)
 //	vsl                            sorted set tag -> last activity (unix ms): who is watching now
 //	vsx:<tag>                      the session was ended (kicked / replaced); the watcher tells its agent
 //
@@ -48,7 +48,8 @@ type VODSession struct {
 	ItemID    int64  `json:"item_id"`              // the movie, or the series of an episode
 	EpisodeID int64  `json:"episode_id,omitempty"` // 0 = a movie
 	// Work: what the title is a version of – its work, for an episode with its
-	// season and number ("12", "12:1:3"); "": the title is alone.
+	// season and number ("12", "12:1:3"); "": the title is alone, or the line
+	// lists every language as its own entry.
 	Work    string `json:"work,omitempty"`
 	NodeID  int    `json:"node_id"` // load balancer holding the file
 	Started int64  `json:"started"` // unix ms
