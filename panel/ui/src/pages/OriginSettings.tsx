@@ -5,9 +5,8 @@ import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { fmtRelative } from '../lib/format';
 import type { SettingsValues } from '../lib/types';
-import { useSaveSettings } from '../lib/queries';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Field, InfoTip, NumberInput, Switch, TipPart, useToast, type Tone } from '../components/ui';
-import { CloudflareResult, useCloudflareCheck } from './CloudflareCheck';
+import { CloudflareResult, useCloudflareCheck, useModeSwitch } from './CloudflareCheck';
 
 interface Step { key: string; state: 'done' | 'todo' | 'problem' | 'optional' }
 interface OriginState {
@@ -42,13 +41,8 @@ export function OriginSettings({ v, set, ro }: { v: SettingsValues; set: Set; ro
   const s = q.data;
   const toast = useToast();
   const qc = useQueryClient();
-  const save = useSaveSettings();
-  // The one click of a notice: it saves this switch alone, whatever else is being edited.
-  const setMode = useMutation({
-    mutationFn: (on: boolean) => save.mutateAsync({ cf_mode: on }),
-    onSuccess: () => { toast(t('admin.saved')); qc.invalidateQueries({ queryKey: ['origin'] }); },
-    onError: (e) => toast((e as Error).message, 'error'),
-  });
+  // The one click of a notice: a dialog says what changes, then this switch alone is saved.
+  const mode = useModeSwitch();
   const cf = useCloudflareCheck();
   const [leaks, setLeaks] = useState<{ findings: Finding[]; main_ips: string[] } | null>(null);
   const check = useMutation({
@@ -66,13 +60,13 @@ export function OriginSettings({ v, set, ro }: { v: SettingsValues; set: Set; ro
       <Alert tone="info" title={t('admin.or_intro_title')}>{t('admin.or_intro')}</Alert>
       {notice === 'mode_off' && (
         <Alert tone="warning" title={t('admin.or_notice_off_title')}
-          action={!ro && <Button size="sm" loading={setMode.isPending} onClick={() => setMode.mutate(true)}>{t('admin.or_notice_switch')}</Button>}>
-          {t('admin.or_notice_off')}
+          action={!ro && <Button size="sm" loading={mode.pending} onClick={() => mode.ask(true)}>{t('admin.or_notice_switch')}</Button>}>
+          {t('admin.or_notice_off', { names: (s!.state.proxied ?? []).join(', ') || '–' })}
         </Alert>
       )}
       {notice === 'mode_unused' && (
         <Alert tone="info" title={t('admin.or_notice_unused_title')}
-          action={!ro && <Button size="sm" loading={setMode.isPending} onClick={() => setMode.mutate(false)}>{t('admin.or_notice_switch_off')}</Button>}>
+          action={!ro && <Button size="sm" loading={mode.pending} onClick={() => mode.ask(false)}>{t('admin.or_notice_switch_off')}</Button>}>
           {t('admin.or_notice_unused', { n: s!.state.seen_direct })}
         </Alert>
       )}

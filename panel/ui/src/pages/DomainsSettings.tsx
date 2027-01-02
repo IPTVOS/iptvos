@@ -105,7 +105,8 @@ export function DomainsSettings() {
     },
     actionsColumn(t('admin.actions'), (x) => <Menu label={t('admin.actions')} items={[
         { label: t('admin.dom_check'), icon: <RefreshCw />, onSelect: () => check.mutate(x.id) },
-        { label: t('admin.cfc_run'), icon: <ShieldCheck />, onSelect: () => checkCf(x) },
+        // the full check only where it can work: a name the panel answers on
+        { label: t(x.node_id != null || !x.enabled ? 'admin.cfc_run_proxied' : 'admin.cfc_run'), icon: <ShieldCheck />, onSelect: () => checkCf(x) },
         ...(isOwner && x.dns_managed ? [{ label: t('admin.dns_sync'), icon: <CloudCog />, onSelect: () => syncDNS.mutate(x.id) }] : []),
         ...(isOwner ? [
           { label: t('admin.edit'), icon: <Pencil />, onSelect: () => setEditing(x) },
