@@ -230,8 +230,13 @@ Minuten.
 | **Ein anderer Dienst antwortet** | Es antwortet etwas, aber nicht dieses Panel, zum Beispiel ein anderer Webserver oder nach einem Umzug der alte Server. |
 | **Noch nicht geprüft** | Die erste Prüfung steht noch aus. |
 
-Über **Aktionen** pro Zeile: **Jetzt prüfen**, **DNS-Eintrag aktualisieren** (nur
-mit Cloudflare DNS), **Bearbeiten** und **Löschen**.
+Über **Aktionen** pro Zeile: **Jetzt prüfen**, **Cloudflare prüfen** (was der
+Proxy von Cloudflare vor dieser Domain für Kunden bedeutet;
+[Sicherheit](./sicherheit.md), Abschnitt 4.1), **DNS-Eintrag aktualisieren** (nur
+mit Cloudflare DNS), **Bearbeiten** und **Löschen**. Bei der Domain eines Streamservers
+und bei einer ausgeschalteten Domain heißt der Eintrag **Prüfen: über
+Cloudflare-Proxy?**: Unter so einem Namen antwortet das Panel nicht, deshalb
+sagt er nur, ob Cloudflare ihn als Proxy bedient.
 
 **Domain hinzufügen** (nur Inhaber):
 
@@ -267,6 +272,11 @@ dabei.“ Nur der Inhaber richtet das ein:
 1. Bei Cloudflare unter My Profile › API Tokens einen Token mit der Berechtigung
    Zone › DNS › Edit für deine Zonen anlegen. Wenn du dort **Client IP Address
    Filtering** ausfüllst, erlaube die Adresse des Hauptservers.
+   Optional, für die Cloudflare-Prüfung ([Sicherheit](./sicherheit.md),
+   Abschnitt 4.1): Zone Settings und Bot Management mit Edit, damit das Panel die
+   Einstellungen der Zone lesen und einen Fehler mit einem Klick beheben kann,
+   und Cache Rules und Zone WAF mit Read. Ohne sie reicht der Token weiterhin
+   für die DNS-Einträge; die Prüfung nennt dann, was sie nicht lesen konnte.
 2. Ihn unter **API-Token** eintragen und **Verbinden** klicken. Das Panel prüft, ob
    der Token deine Zonen und die DNS-Einträge mindestens einer davon sieht. Die
    Karte zeigt **Verbunden** und die gefundenen Zonen. Sie nennt die Zonen (von den
@@ -330,12 +340,15 @@ solange die Stream-Engine 2.0 auf deinem Panel läuft (Kapitel
 | **Backup früh öffnen** | Schalter, an. „Startet ein Kanal und seine Hauptquelle sendet 1,2 Sekunden lang nichts, wird das erste Backup daneben geöffnet; wer zuerst ein Bild hat, läuft. Nur wenn beim Anbieter dafür eine Verbindung frei ist.“ |
 | **Quelle wechseln, wenn das Bild steht** | Schalter, an. „Steht bei einem laufenden Kanal etwa eine halbe Minute lang das Bild oder fehlt der Ton, wird die nächste Quelle daneben geöffnet. Sie übernimmt nur, wenn sich ihr Bild bewegt und sie Ton hat. Nur wenn beim Anbieter dafür eine Verbindung frei ist. Dasselbe gilt für eine Quelle, die dauernd beschädigte Daten liefert (in 10 von 60 Sekunden): Die nächste übernimmt nur, wenn ihre Daten deutlich sauberer sind.“ |
 | **Live-Bilder** | Schalter, an. „Zeigt in der Liste der Live-Streams und im Kanal-Editor ein kleines Standbild jedes laufenden Kanals, etwa alle 45 Sekunden neu, auf einem Server mit vielen Kanälen seltener. Es entsteht aus dem, was der Server ohnehin gerade abspielt: Dafür wird keine Provider-Verbindung geöffnet und kein Kanal gestartet. Erwachsenenkanäle und Kanäle mit der Auslieferung ‚Direkter Stream‘ haben keins.“ Mehr dazu in Kapitel [Live-Streams](./live-streams.md), Abschnitt 3. |
+| **Auslieferungstempo von Filmen und Folgen** | **So schnell, wie der Player liest** (die Vorgabe auf jedem Panel), **3 × Bitrate**, **5 × Bitrate** oder **8 × Bitrate**. „Verhindert, dass ein Programm, das ganze Dateien herunterlädt, die Netzwerkleitung deiner Server füllt, und macht das Kopieren der Bibliothek langsam. Mit einem Vielfachen startet ein Film weiterhin sofort, und ein Sprung ist so schnell wie bisher: Seine ersten drei Minuten gehen so schnell raus, wie der Player liest, danach wird er mit diesem Vielfachen seiner eigenen Bitrate gesendet, pro Zuschauer. Gebremst werden nur Dateien, die in deine Bibliothek importiert wurden, weil das Panel ihre Bitrate gemessen hat; Titel, die von einem Provider durchgereicht werden, nicht. Nie gebremst werden: Vorschauen im Panel, Restream-Lines und Kopien zwischen deinen eigenen Servern.“ Mehr in Kapitel [Bibliothek](./bibliothek.md), Abschnitt 4.2. |
 
 **Speichern** fragt „Zuschauerverteilung ändern?“: „Neue Zuschauer
 folgen sofort der neuen Einstellung; laufende Zuschauer werden nicht
-verschoben.“ Hast du nur **Live-Bilder** geändert, kommt keine Frage. Ein neuer
-Wert für **Zuschauer ohne das Panel** erreicht die Load Balancer innerhalb einer
-Sekunde. Standardserver gibt es nicht: Jeder Live-Kanal nennt seine eigenen
+verschoben.“ Hast du nur **Live-Bilder** oder das **Auslieferungstempo von
+Filmen und Folgen** geändert, kommt keine Frage. Ein neuer Wert für **Zuschauer
+ohne das Panel** oder für das Auslieferungstempo erreicht die Load Balancer
+innerhalb einer Sekunde; das Tempo gilt auch für Filme, die in diesem Moment
+gesendet werden. Standardserver gibt es nicht: Jeder Live-Kanal nennt seine eigenen
 (Kapitel [Live-Streams](./live-streams.md), Abschnitt 5.7).
 
 ### 6.2 Ausgabeformate
@@ -643,6 +656,35 @@ Portal-URL**; die Adresse für eine Box findest du dann an ihrer Line (Kapitel
 | **Eigenes Design (CSS)** | eigenes CSS für das Portal |
 
 Logo und Farbe nutzen auch die E-Mail-Vorlagen und der Newsletter.
+
+#### Suche, Einstellungen und Tonspuren im Portal
+
+Die Startseite des Portals hat neben Live-TV, Filmen, Serien und Favoriten
+**Suche** und **Einstellungen**.
+
+- **Suche** findet Kanäle, Filme und Serien nach dem Namen. Der Zuschauer tippt
+  auf einer Tastatur auf dem Bildschirm (die Ziffern der Fernbedienung tippen
+  auch, die rote Taste löscht); ab zwei Zeichen kommen die Ergebnisse beim
+  Tippen, bis zu 8 je Art. Erwachseneninhalte erscheinen nur bei Lines, die sie
+  ohne PIN sehen.
+- **Einstellungen** gehören zur Box und liegen auf deinem Panel, sie sind also
+  nach einem Neustart noch da: **Sprache**, **Bevorzugte Tonsprache**,
+  **Bevorzugte Untertitel**, **Kanalliste** (**Normal** oder **Groß**), **Uhr**
+  (**24 Stunden** oder **12 Stunden**), **Zeitzone** (**Der Box** oder **Des
+  Anbieters**, das ist die deines Panels), **Bild** (**Einpassen**, **Zoom**,
+  **Optimal**, **Strecken**) und, bei Lines mit PIN-geschützten
+  Erwachseneninhalten, **PIN für Inhalte ab 18** zum Ändern. Eine erste PIN
+  setzt du im Panel, nicht an der Box.
+- Während etwas läuft, öffnet die blaue Taste **Ton, Untertitel, Bild**: die
+  Tonspur und die Untertitel unter denen, die der Stream hat, und das Bild.
+- Ein Film, den es in mehreren Sprachen gibt, hat eine Zeile **Sprache** auf
+  seiner Seite und als erste Zeile hinter der blauen Taste. Änderst du sie,
+  während der Film läuft, geht er in der anderen Sprache an derselben Stelle
+  weiter. Serien haben diese Zeile noch nicht.
+
+Die Wahl von Ton und Untertiteln und **Bild** nutzen den Player einer
+MAG-kompatiblen Box; in einem Emulator oder Browser hängen sie davon ab, was er
+anbietet.
 
 #### Emulatoren und ältere Boxen
 

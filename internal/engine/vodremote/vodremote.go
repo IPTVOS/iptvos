@@ -105,6 +105,9 @@ type Request struct {
 	// Sent is told how many bytes went out since its last call; false
 	// ends the answer.
 	Sent func(n int) bool
+	// Size is told the file's size once its source said it, before the
+	// first byte goes out (never for a link of an HLS title).
+	Size func(n int64)
 }
 
 // Serve answers a viewer's GET or HEAD. An error before the first byte is
@@ -193,6 +196,9 @@ func (rl *Relay) Serve(w http.ResponseWriter, r *http.Request, q Request) error 
 	b := newBody(resp)
 	b.again = func(rng, ifRange string) (*http.Response, error) {
 		return fetch(ctx, client, r, q.Source, target, rng, ifRange)
+	}
+	if q.Size != nil && q.Sealed == "" && b.total > 0 {
+		q.Size(b.total)
 	}
 	b.wait = rl.ResumeWait
 	if b.wait <= 0 {

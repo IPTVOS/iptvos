@@ -28,6 +28,14 @@ type Sink interface {
 	// (false: it was before).
 	TakeBoxMessage(ctx context.Context, userID int64) (*store.BoxMessage, error)
 	TakeBoxNotice(ctx context.Context, userID int64, key string) (bool, error)
+	// TakeBoxCommand hands out the oldest command due for a line's box
+	// (store.ErrNotFound: none); ConfirmBoxCommand notes the box's answer,
+	// MarkBoxCommandsOld that a box asked which knows no commands.
+	TakeBoxCommand(ctx context.Context, userID int64, by string) (*store.BoxCommand, error)
+	ConfirmBoxCommand(ctx context.Context, userID, id int64, result string) (bool, error)
+	MarkBoxCommandsOld(ctx context.Context, userID int64) error
+	// SaveBoxSettings stores what the viewer chose on a box.
+	SaveBoxSettings(ctx context.Context, deviceID int64, v map[string]string) error
 	// SaveProgress / DeleteProgress: where a line stopped watching a title.
 	SaveProgress(ctx context.Context, userID int64, key string, pos, dur float64) error
 	DeleteProgress(ctx context.Context, userID int64, key string) error

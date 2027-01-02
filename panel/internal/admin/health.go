@@ -10,6 +10,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
 	"github.com/IPTVOS/iptvos/panel/internal/notify"
+	"github.com/IPTVOS/iptvos/panel/internal/origin"
 	"github.com/IPTVOS/iptvos/panel/internal/streamlink"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
@@ -203,6 +204,15 @@ func (h *Handler) healthReport(ctx context.Context) (_ []serverHealth, _ []healt
 		}
 	} else {
 		complete = false
+	}
+	// The Cloudflare mode does not fit the requests that arrive (origin.Notice).
+	if h.origin != nil {
+		switch h.origin.Notice() {
+		case origin.NoticeModeOff:
+			global = append(global, healthIssue{Level: "warning", Key: "admin.issue_cf_mode_off", Link: "/settings#origin"})
+		case origin.NoticeModeUnused:
+			global = append(global, healthIssue{Level: "info", Key: "admin.issue_cf_mode_unused", Link: "/settings#origin"})
+		}
 	}
 	// The stream servers' errors (#183): each one is an incident until it
 	// ends (the health watcher, notify.WatchHealth).

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { ArrowLeft, Copy, Download, Film, Radio, Search, Upload } from 'lucide-react';
+import { fitsProxy } from '../lib/upload';
 import { useI18n } from '../lib/i18n';
 import { LANGUAGES } from '../lib/languages';
 import { useBouquets, useCategories, useImportPreview, useImportRun, useLibraries, useProviders, type ImportPhase, type ImportSource } from '../lib/queries';
@@ -117,6 +118,7 @@ export function ImportPage() {
     if (!f) return;
     setUploading(true); setUploadError(''); setGroups(null);
     try {
+      await fitsProxy(f.size);
       const fd = new FormData();
       fd.append('file', f, f.name);
       const res = await fetch('/api/admin/import/upload', { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'iptvos' }, body: fd });

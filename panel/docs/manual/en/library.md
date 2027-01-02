@@ -147,6 +147,56 @@ a free connection to go on.
 **Files of your own** play from the server that has them, or from one with a VOD
 cache (section 4.6).
 
+**How fast a title is sent** is set for the whole panel under **Settings ›
+Streaming › Delivery speed of movies and episodes** (chapter
+[Settings](./settings.md), section 6.1). It stands at **As fast as the player
+reads** until you change it: a player that asks for a whole file gets it as fast
+as the network allows. With a multiple of the bitrate, a program that downloads
+whole files no longer fills the network line of your servers, and copying the
+library takes a share of every film's length. A viewer notices nothing:
+
+- The first three minutes of a film go out at once, so it starts and the player
+  fills its buffer as before. After a pause the player again gets up to three
+  minutes at once.
+- After that the film comes at the chosen multiple of its own bitrate. A player
+  that plays reads less than that, also at double speed. A two-hour film at
+  **5 × the bitrate** takes about 24 minutes to fetch whole.
+- Every new request of the player starts at once, and a skip gets 6 seconds of
+  film at once, sixty times in a row and once a second after that. Skipping
+  through a film is as fast as before.
+- Short answers are never held back: the index at the end of a file, playlists,
+  subtitles and pictures.
+- The speed belongs to the viewer of a title, which is the line at its address
+  (with IPv6 its /64 network). A player that opens several connections, or asks
+  for the title again, does not get more. Two viewers of one line at the same
+  address who watch the same film get twice the speed together.
+
+**Which titles are slowed.** Only a file whose bitrate the panel knows for
+certain: a file imported into your library (Watch Folder, address or upload,
+section 4.6), whose length the stream server measured. Not slowed, whatever you
+set:
+
+- titles passed on from a provider. Their length comes from the provider or from
+  metadata and can be far from the file's, and a film sent by a wrong length
+  would stall;
+- a file whose size and length give less than 1 Mbit/s or more than 150 Mbit/s;
+- the version of a file made for older players, and the HLS form of a file that
+  has such a version;
+- the preview in the panel, lines of the restream kind, and copies of files
+  between your stream servers.
+
+A stream server with an older agent sends as fast as the player reads until you
+update it (chapter [Servers](./servers.md)).
+
+> **Note:** A film with minutes far above three times its average bitrate could
+> wait at **3 × the bitrate** once the three minutes in reserve are used up. If a
+> film of your own stalls with the setting on and plays with it off, choose a
+> higher multiple.
+
+A line that fetches far more of the library than it can watch shows up under
+**Restream suspects** (chapter [Incidents & restream](./incidents-and-restream.md),
+section 3.1).
+
 ### 4.3 Which lines see a library
 
 The same rule applies as for channels (chapter
@@ -426,6 +476,189 @@ is added later is not picked up. UTF-8 is best; an older file in another
 encoding is converted by the language in its name. Files over 2 MB, ones without
 readable times and more than 32 per movie are left out; the movie is imported
 all the same.
+
+### 4.7 Watch Folders
+
+A **Watch Folder** is a directory on a stream server that the server looks
+through for new movies and series. What you copy into it becomes a title of a
+library by itself. The card **Watch Folders** is at the bottom of the
+**Libraries** page, below **Files on the stream servers**: "Directories on the
+stream servers that are scanned for new movies and series. A server only reads
+them; removing a folder here deletes no file and no title."
+
+A server only reads a Watch Folder. It never writes, moves or deletes anything
+in it: the import makes its own copy in the server's library.
+
+#### Adding a folder
+
+1. **Add Watch Folder**.
+2. **Stream server**: "Servers that are connected and have a VOD library."
+3. **Path**: "A directory below one of the directories allowed on this server
+   (watch_roots in its config file). Pick it below or type it." The list below
+   the field shows the allowed directories of the server and, one click
+   further, the directories in them. It shows names of directories only, never
+   files, and at most 200 per directory.
+4. **Contains**: **movies** or **series**. Series files need the season and
+   episode in their name (`Sample Show S01E02.mkv`), as for every import.
+5. **Library**: "New titles from this folder are added to this library." A
+   library with the source "URLs" of the same kind.
+6. **Category** (optional): "New titles are also put into this category of your
+   own."
+7. **Bouquets** (optional, with a category only): "The category is kept in
+   these bouquets, so lines with them see the new titles." A bouquet holds
+   categories, not single titles; that is why the field needs a category.
+8. **Content language** (optional): "The language new titles get their details
+   in." Without it the library's language counts.
+9. **Add Watch Folder**. The server checks the path itself and scans the folder
+   at once.
+
+A server takes up to 200 Watch Folders. The server, the path and the kind of a
+folder cannot be changed later: remove the folder and add it again. **Edit…** changes the library, the category, the
+bouquets and the language. These count for titles that come in from then on;
+titles that are in the library already stay as they are.
+
+#### Which directories are allowed
+
+The panel tells a server a path on its disk, so the server decides by itself
+what it accepts, whatever the panel sends:
+
+- only directories below one of its **allowed directories**. These are set on
+  the server, in `/etc/iptvos/agent.json`, and cannot be set in the panel:
+
+  ```json
+  "vod": { "watch_roots": ["/srv/media", "/mnt/nas"] }
+  ```
+
+  After a change restart the agent: `systemctl restart iptvos-agent`. Without
+  `watch_roots` the only allowed directory is `watch` next to the library the
+  install made (`/var/lib/iptvos/agent/vod/watch`, or
+  `<disk>/iptvos-vod/watch`). `"watch_roots": []` allows none, and a server
+  whose config says `"watch_folders": []` has none by itself either. For a
+  path outside the allowed directories the server always gives the same
+  answer, whether something is there or not.
+- no `..` in the path, and no link that leads out of an allowed directory. A
+  scan does not follow links inside a folder either.
+- nothing in the system's directories (`/etc`, `/usr`, `/root`, `/boot`,
+  `/var/log` and the like), and not the server's own library, cache,
+  recordings or the agent's own data (`/var/lib/iptvos/agent`; the `watch`
+  directory in it is allowed).
+- no folder inside another Watch Folder, also not under another spelling of
+  the same directory.
+- upper and lower case count: `/srv/Media` is not `/srv/media`.
+
+A folder the server does not accept is shown as **Refused by the server**, with
+the reason; nothing in it is read. The agent runs without access to `/home`,
+so a directory there cannot be a Watch Folder.
+
+#### The list
+
+| Column | Content |
+|---|---|
+| **Folder** | The path, below it the server, the kind and the library, or **server config** for a folder from the server's config file |
+| **State** | See below |
+| **Last scan** | When, and "{found} found · {new} new · {skipped} skipped" |
+
+| State | Meaning |
+|---|---|
+| **Watching** | The server scans the folder. |
+| **Off** | Switched off here: the server does not scan it. |
+| **Sending…** | The server has not confirmed the folder yet. Takes a few seconds. |
+| **Refused by the server** | The server does not accept the path; the reason is below. |
+| **Last scan failed** | The folder could not be read; the reason is below, e.g. "The directory is not there. Is the drive mounted?" |
+| **Server not connected** | The folder's server is away. It goes on scanning what it last knew, and the panel takes up the results once it is back. |
+| **No VOD library** | The server has no library (chapter [Servers](./servers.md)). |
+| **Update this stream server** | Its agent is too old for Watch Folders in the panel: **Servers → Update agent**. Folders from its config file go on working. |
+
+The **Folder actions** menu of a folder:
+
+- **Scan now**: "The scan has started." The result is in the list a moment later.
+- **Dry run…**: "What a scan would import now, and under which title. Nothing
+  is imported." Use it before you switch on a large folder, or to see how the
+  panel reads your file names. "No title can be read from this name" marks a
+  series file without season and episode.
+- **Last result…**: the numbers of the last scan and its files.
+- **Edit…**, **Switch off** / **Switch on**.
+- **Remove…**: "The server stops scanning this directory. Its files, the
+  library's files and the titles stay."
+- **Manage in the panel…** (folders from the server's config only, see below).
+
+#### The result of a scan
+
+| Row | Meaning |
+|---|---|
+| **Scanned**, **Took** | When the scan ended and how long it took |
+| **Video files found** | All video files in the folder |
+| **New, now importing** (dry run: **Would be imported**) | Files taken by this scan. They appear in the card **Files on the stream servers**. |
+| **Already imported** | Files the server knows |
+| **Still being written** | The file changed since the server last looked, or is a partial download (`.part`, `.tmp`, `.crdownload`, `.!qb`). It is taken once it stays the same. |
+| **Not readable** | The server may not read the file. Check its permissions. |
+| **Not a video file** | Other files. Subtitles, pictures and info files next to a video are not counted. |
+| **Deleted in the panel before** | You deleted this file from the library. A Watch Folder does not bring it back, under another name either: the server knows the file by its content. A file that was changed counts as a new one. To have it again, import it yourself: **Import file**, **A file on the server (Watch Folder)**, section 4.6. |
+| **Duplicate of a library file** | The same content is in the library already. |
+| **Import failed before** | The import of this file failed; **Import again** is in the card **Files on the stream servers**. |
+| **A link, not followed** | A link to a file or directory. |
+| **Complete, taken in the next pass** | A scan takes at most 500 new files at a time. The rest follows by itself, two seconds later each time, and the number goes down. |
+
+Below the numbers the result lists up to 200 files by name with what became
+of each: "Only the first files are listed."
+
+#### Files that are still being copied, network drives, large folders
+
+- A file is taken only when its size and time have stayed the same between two
+  looks. A periodic scan compares with the scan before; **Scan now**, and the
+  first scan of a folder you just added, look at new files a second time after
+  ten seconds. A file nobody has written to for as long as the two looks are
+  apart is complete and is taken at the first look. A copy that stalls for
+  longer than that and then goes on can still be taken too early: copy under
+  a name ending in `.part` and rename at the end, as most download tools do.
+- The import takes regular files only. A link or a pipe that is put in a
+  file's place after the scan is not followed and not read.
+- The server does not wait for change events of the file system. It looks
+  through each folder every five minutes (`watch_interval` in the agent's
+  config), so folders on NFS or SMB drives work the same as local ones.
+- A scan reads names, sizes and times only. A file the server knows is not
+  opened again. After every 256 entries the scan rests for as long as they
+  took, so that it uses at most about half of one disk's time. Queuing the
+  new files rests in the same way after every file, and one pass queues at
+  most 500; a folder with more goes on by itself. The imports themselves run
+  one after another in the server's import queue, below the priority of
+  viewers.
+
+#### When a drive is not mounted
+
+A folder that is suddenly gone or empty usually means that its drive is not
+mounted. Nothing happens to your library then:
+
+- a Watch Folder only brings files in. No title and no file of the library is
+  removed or marked as missing because its source file is gone;
+- the result says so: **Last scan failed** with "The directory is not there. Is
+  the drive mounted?", or, for a day, "The folder was empty, although it had
+  files before. Is the drive mounted?", both with "No title and no library file was removed
+  or marked as missing because of this.";
+- once the drive is back the next scan goes on. Files it knows are not
+  imported twice.
+
+The library's own disk is another matter: see "The disk is not there" in
+section 4.6.
+
+#### Folders from the server's config file
+
+A server can have Watch Folders in its config file (`watch_folders` in
+`/etc/iptvos/agent.json`); the install gives each server two,
+`…/watch/movies` and `…/watch/series`. They go on working exactly as before
+and are listed with **server config**. Their files go to the first library of
+their kind. You can scan them, make a dry run and see their result, but not
+change them here.
+
+To manage one in the panel: **Manage in the panel…**, choose the library and
+what else its titles get, **Take over**. "From now on the panel's settings
+count for it; files that were imported before are not imported again. Remove
+it here later and the config file counts again." Nothing has to be changed on
+the server. To stop a config folder for good, take it over and switch it off,
+or delete it from the config file.
+
+A server that is not updated yet keeps scanning its config folders; the panel
+shows **Update this stream server** in place of the functions.
 
 ---
 
@@ -775,8 +1008,8 @@ category setting) or **manual**. The page changes nothing.
 | Role | Library |
 |---|---|
 | **Owner**, **Admin** | everything |
-| **Staff** | by the **Movies & series** right: read, or change too; that includes checking and deleting a title's file. Importing and replacing files takes the **Servers** right. **Requests** depend on the **Requests & reports** right. |
-| **Viewer** | sees everything, changes nothing. |
+| **Staff** | by the **Movies & series** right: read, or change too; that includes checking and deleting a title's file. Importing and replacing files takes the **Servers** right. The **Watch Folders** card (section 4.7) goes by **Movies & series** alone. **Requests** depend on the **Requests & reports** right. |
+| **Viewer** | sees everything, changes nothing. The **Watch Folders** card is not shown: it names directories on your servers. |
 | **Reseller** | only **Requests**: make and see their own requests (chapter [The reseller panel](./reseller-panel.md)) |
 
 The panel shows Approve and Decline only to the Owner and Admins.

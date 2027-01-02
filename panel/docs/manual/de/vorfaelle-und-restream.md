@@ -191,6 +191,7 @@ deshalb schon allein dafür gemeldet.
 | Grund | Punkte | Wann |
 |---|---|---|
 | **Ein Stream rund um die Uhr** | +60 | Derselbe Kanal, Film oder dieselbe Folge an 2 der letzten 3 Tage 20 Stunden oder mehr abgespielt (heute zählt mit). Im Detail stehen der Stream und sein längster Tag. |
+| **Kopiert die Bibliothek** | +40 | Ein Hinweis: Die Line hat in den letzten 24 Stunden 20 oder mehr Filme oder Folgen fast vollständig abgeholt, mindestens 24 Stunden Film, und das in weniger als der Hälfte der Zeit, die ihre Verbindungen zum Abspielen brauchen. Im Detail steht zum Beispiel „41 Titel, 63 h Film in 5 h abgeholt“. |
 | **Serveradresse** | +40 | Mindestens eine Adresse gehört zu einem Rechenzentrum oder Hoster. |
 | **Streaming-Tool als Player** | +30 | Der Player meldet sich als Werkzeug, z. B. FFmpeg, curl, wget, Streamlink oder ein Restream-Programm. |
 | **FFmpeg-basierter Player** | +10 | Der Player beginnt mit `Lavf/` (nur, wenn kein Werkzeug erkannt wurde). |
@@ -199,6 +200,50 @@ deshalb schon allein dafür gemeldet.
 | **Mehrere Länder** | +10 | 2 oder mehr Länder |
 
 Mehr als 100 Punkte gibt es nicht.
+
+**Kopiert die Bibliothek** beruht auf einer zweiten Regel: Was die Verbindungen
+einer Line in einer Stunde zeigen können, ist je eine Stunde Film. Das Panel
+zählt, wie viel von jedem Film und jeder Folge an eine Line gesendet wurde, auf
+den Stream-Servern und auf Main, und behält die Zahlen einen Tag. Es ist ein
+Hinweis, kein Befund: Mit 40 Punkten steht die Line in der Liste, und das Team
+wird nur benachrichtigt, wenn ein weiteres Anzeichen dazukommt, zum Beispiel eine
+Serveradresse oder ein Streaming-Tool als Player.
+
+- Ein Titel zählt, sobald 32 MiB von ihm rausgegangen sind, und gilt als fast
+  vollständig abgeholt, wenn 80 % seiner Datei rausgegangen sind und 52 der 64
+  gleich großen Teile der Datei berührt wurden. Ein Teil, der oft gelesen wird,
+  zählt einmal. Eine Box, die für ihre Vorschau den Anfang vieler Filme lädt, ein
+  Player, der eine Szene wiederholt, und ein Zuschauer, der in einen Film
+  hineinschaut, hinterlassen keine Spur.
+- Die Zeit läuft vom Beginn des ersten dieser Titel bis zum Ende des letzten und
+  beträgt mindestens eine Stunde. Die Verbindungen der Line sind ihre **Max.
+  Verbindungen**; bei einer Line ohne Limit ist es die Zahl der Titel, die sie
+  wirklich gleichzeitig abgeholt hat.
+- Unter 20 Titeln und 24 Stunden Film wird nichts gemeldet: Ein Kind, das an einem
+  Nachmittag dreißig Folgen durchgeht, während der Player ganze Dateien lädt,
+  eine Staffel, die in einer App für eine Reise gespeichert wird, eine Familie
+  auf vier Verbindungen, ein Serienmarathon und Abspielen mit doppelter
+  Geschwindigkeit bleiben unter der Regel. Ebenso eine Bar oder ein Hotel auf
+  einer Line ohne Limit, deren Zimmer je eigene Filme sehen.
+- Lines der Art Restream werden nicht gezählt.
+
+Was die Regel nicht findet:
+
+- eine Kopie von weniger als 20 Titeln oder weniger als 24 Stunden Film an einem
+  Tag;
+- eine Kopie, die auf jeder Verbindung der Line höchstens doppelt so schnell ist
+  wie das Ansehen;
+- auf einer Line ohne Limit eine Kopie, die viele Titel gleichzeitig abholt (sie
+  sieht aus wie ebenso viele Zuschauer);
+- Titel, deren Länge das Panel nicht kennt, Titel eines Providers, die als HLS
+  spielen, und von deinen eigenen Dateien die HLS-Form und die Fassung für ältere
+  Player;
+- was ein Stream-Server sendet, der noch nicht aktualisiert ist.
+
+Ist ein **Auslieferungstempo von Filmen und Folgen** eingestellt (Kapitel
+[Einstellungen](./einstellungen.md), Abschnitt 6.1), dauert eine Kopie deiner
+eigenen Dateien viel länger, und die Regel findet sie trotzdem: Das langsamste
+Tempo, das du wählen kannst, ist das Dreifache der Bitrate.
 
 - Ab **30 Punkten** steht eine Line in der Liste, gelb.
 - Ab **60 Punkten** ist sie rot, und das Team bekommt eine Benachrichtigung

@@ -23,7 +23,8 @@ import (
 //
 //	POST /api/admin/lines/bulk    {ids, action, …}   enable | disable | delete | extend | max_connections | expiry |
 //	                                                 bouquets_add | bouquets_remove | bouquets_set | owner | rules (linerules.go) |
-//	                                                 message (on the lines' set-top boxes; linemessages.go)
+//	                                                 message (on the lines' set-top boxes; linemessages.go) |
+//	                                                 box_command (to the lines' set-top boxes; linecommands.go)
 //	POST /api/admin/streams/bulk  {ids, action, …}   enable | disable | delete | name_sync_on | name_sync_off | provider | restart_schedule |
 //	                                                 archive_days | user_agent | referer (live channels with a source) |
 //	                                                 vod_direct | vod_proxy (VOD titles only) |
@@ -177,6 +178,9 @@ type bulkIn struct {
 	SourceUserAgent *string `json:"source_user_agent"`
 	SourceReferer   *string `json:"source_referer"`
 	Text            string  `json:"text"` // lines: a message for their boxes (days: how long it waits)
+	// lines: a command for their boxes (action box_command, linecommands.go)
+	Command  string `json:"command"`
+	StreamID *int64 `json:"stream_id"`
 	// streams: automatic restarts (action restart_schedule)
 	RestartSchedule *store.RestartSchedule `json:"restart_schedule"`
 	// streams: the advanced options to change (action advanced, bulkadvanced.go)
@@ -283,6 +287,10 @@ func (h *Handler) bulkLines(w http.ResponseWriter, r *http.Request) {
 		res.Failed = failed
 	case "message":
 		if res, ok = h.bulkMessage(w, r, in); !ok {
+			return
+		}
+	case "box_command":
+		if res, ok = h.bulkCommand(w, r, in); !ok {
 			return
 		}
 	case "max_connections":

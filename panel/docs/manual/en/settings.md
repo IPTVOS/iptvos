@@ -222,8 +222,12 @@ minutes.
 | **Another service answers** | Something answers, but not this panel, for example another web server or the old server after a move. |
 | **Not checked yet** | The first check is still to come. |
 
-Per row under **Actions**: **Check now**, **Update DNS record** (only with
-Cloudflare DNS), **Edit** and **Delete**.
+Per row under **Actions**: **Check now**, **Check Cloudflare** (what Cloudflare's
+proxy in front of this domain does to customers; [Security](./security.md),
+section 4.1), **Update DNS record** (only with Cloudflare DNS), **Edit** and
+**Delete**. For a stream server's domain and for a domain that is switched off
+the entry reads **Check: proxied by Cloudflare?**: the panel does not answer on
+such a name, so it tells only whether Cloudflare proxies it.
 
 **Add domain** (owner only):
 
@@ -259,6 +263,11 @@ the owner sets this up:
 1. At Cloudflare, under My Profile › API Tokens, create a token with the
    permission Zone › DNS › Edit for your zones. If you fill in **Client IP
    Address Filtering** there, allow the address of the main server.
+   Optional, for the Cloudflare check ([Security](./security.md), section 4.1):
+   Zone Settings and Bot Management with Edit, so that the panel can read the
+   zone's settings and fix a fault with one click, and Cache Rules and Zone WAF
+   with Read. Without them the token stays enough for the DNS records; the
+   check then names what it could not read.
 2. Enter it under **API token** and click **Connect**. The panel checks that the
    token sees your zones and the DNS records of at least one. The card shows
    **Connected** and the zones it found, and names the zones (of the first 50)
@@ -320,11 +329,14 @@ The cards **Stream servers** and **Play certificate** only appear while the
 | **Open the backup early** | Switch, on. "When a channel starts and its main source sends nothing for 1.2 seconds, the first backup is opened beside it; whichever has a picture first plays. Only when the provider has a free connection for it." |
 | **Change source when the picture freezes** | Switch, on. "When the picture of a running channel stands still or its sound is gone for about half a minute, the next source is opened beside it. It takes over only when its picture moves and it has sound. Only when the provider has a free connection for it. The same goes for a source that delivers damaged data all the time (in 10 of 60 seconds): the next one takes over only when its data is clearly cleaner." |
 | **Live pictures** | Switch, on. "Shows a small still picture of every running channel in the live streams list and the channel editor, renewed about every 45 seconds, less often on a server with many channels. It is made from what the server is already playing: no provider connection is opened and no channel is started for it. Adult channels and channels delivered as Direct stream have none." More in chapter [Live Streams](./live-streams.md), section 3. |
+| **Delivery speed of movies and episodes** | **As fast as the player reads** (the default on every panel), **3 × the bitrate**, **5 × the bitrate** or **8 × the bitrate**. "Keeps a program that downloads whole files from filling your servers' network line and makes copying the library slow. With a multiple, a movie still starts at once and a skip is as fast as before: its first three minutes go out as fast as the player reads, then it is sent at this multiple of its own bitrate, per viewer. Only files imported into your library are slowed, because the panel has measured their bitrate; titles passed on from a provider are not. Never slowed: previews in the panel, restream lines and copies between your own servers." More in chapter [Library](./library.md), section 4.2. |
 
 **Save** asks "Change the viewer distribution?": "New viewers follow the new
 setting at once; viewers already watching are not moved." There is no
-question when you only changed **Live pictures**. A new value of
-**Viewers without the panel** reaches the load balancers within a second.
+question when you only changed **Live pictures** or **Delivery speed of movies
+and episodes**. A new value of **Viewers without the panel** or of the delivery
+speed reaches the load balancers within a second; the speed also applies to
+movies that are being sent at that moment.
 There are no default servers: every live channel names its own (chapter
 [Live Streams](./live-streams.md), section 5.7).
 
@@ -624,6 +636,33 @@ is then on its line (chapter [Lines](./lines.md)).
 | **Own design (CSS)** | your own CSS for the portal |
 
 The e-mail templates and the newsletter use this logo and colour too.
+
+#### Search, settings and tracks in the portal
+
+The start page of the portal has **Search** and **Settings** next to live TV,
+movies, series and favourites.
+
+- **Search** finds channels, movies and series by name. The viewer types on a
+  keyboard on the screen (the digits of the remote type too, the red key
+  deletes); results come from two characters on while typing, up to 8 of each
+  kind. Adult content only shows for lines that see it without a PIN.
+- **Settings** belong to the box and are kept on your panel, so they are still
+  there after a restart: **Language**, **Preferred audio language**,
+  **Preferred subtitles**, **Channel list** (**Normal** or **Large**), **Clock**
+  (**24 hours** or **12 hours**), **Time zone** (**Of the box** or **Of the
+  provider**, which is your panel's), **Picture** (**Fit**, **Zoom**,
+  **Optimal**, **Stretch**) and, on lines whose adult content is locked with a
+  PIN, **PIN for adult content** to change it. A first PIN is set in the panel,
+  not at the box.
+- While something plays, the blue key opens **Audio, subtitles, picture**: the
+  audio track and the subtitles among those the stream has, and the picture.
+- A movie that is there in several languages has a row **Language** on its
+  page and as the first row behind the blue key. Changing it while the movie
+  plays goes on in the other language from the same position. Series do not
+  have this row yet.
+
+The audio and subtitle choice and **Picture** use the player of a
+MAG-compatible box; in an emulator or a browser they depend on what it offers.
 
 #### Emulators and older boxes
 
