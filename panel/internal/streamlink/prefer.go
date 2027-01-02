@@ -22,6 +22,13 @@ package streamlink
 // What was recorded (catch-up, Minute Delay) plays from the server that
 // holds it whatever its rule; the rules only order servers that hold the
 // same. Staff previews have no rules.
+//
+// A line can name the server its viewers go to first (store/linedelivery.go).
+// It comes before all of the above, but only among the servers that can take
+// the viewer now: it carries the channel or the title, is not away, drained
+// or over its bandwidth, has a place left, and its own rule does not keep the
+// viewer out. Otherwise the choice is as without it; a line's wish never
+// starts a channel on a server or leaves a viewer without one.
 
 import (
 	"context"
@@ -58,8 +65,9 @@ const (
 type viewerPlace struct {
 	country  string
 	asn      int64
-	noC, noN bool // the country, the network database is not loaded
-	free     bool // the rules do not count: a staff preview, or only one server will do
+	noC, noN bool   // the country, the network database is not loaded
+	free     bool   // the rules do not count: a staff preview, or only one server will do
+	want     uint32 // the server the viewer's line prefers (0: none)
 }
 
 // geoReady tells which GeoIP databases can answer.
@@ -74,7 +82,7 @@ func (e *Engine) geoReady() (country, network bool) {
 // viewerOf found. The network is looked up only when a rule names one (e.mu
 // held).
 func (e *Engine) placeOfViewer(line int64, country string, ip netip.Addr) viewerPlace {
-	p := viewerPlace{country: country, free: line == PreviewLine}
+	p := viewerPlace{country: country, free: line == PreviewLine, want: e.snapshot[line].prefer}
 	rules, networks := false, false
 	for _, s := range e.servers {
 		rules = rules || s.PreferMode != ""
@@ -119,6 +127,12 @@ func (e *Engine) pickServer(d seed.Distribution, targets []seed.Target, ch uint6
 	ruled := false
 	for _, t := range targets {
 		s := e.servers[uint32(lbNum(t.ID))]
+		if p.want != 0 && uint32(lbNum(t.ID)) == p.want && p.rank(s) != rankNever {
+			// the line's server, when it has a place; the channel's turn stays as it is
+			if _, ok := seed.Pick(d, []seed.Target{t}, &seed.Cursor{}); ok {
+				return p.want, true
+			}
+		}
 		ruled = ruled || !p.free && s.PreferMode != ""
 		if r := p.rank(s); r < rankNever {
 			groups[r] = append(groups[r], t)

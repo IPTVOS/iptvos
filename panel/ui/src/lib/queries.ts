@@ -75,6 +75,7 @@ export type UserInput = Partial<{
   vod_listing: string; // '' = the panel's setting | each | work
   play_scheme: PlayScheme; // #192
   parent_pin: string; // MAG lines, '' = 0000
+  prefer_server: number; out_formats: string[]; conn_rule: string; // how the line is served (staff)
 }>;
 
 export function useSaveUser() {

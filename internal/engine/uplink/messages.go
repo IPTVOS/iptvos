@@ -1010,6 +1010,10 @@ type ReportSession struct {
 	// QuietMS (protocol 27): how long ago its player asked last (live HLS).
 	// Main tells by it which channel of an address was left, before Idle does.
 	QuietMS int64 `json:"quiet_ms,omitempty"`
+	// Away (protocol 28): that is longer than a player that watches pauses
+	// between two pieces of this channel (AwayAfter). An older agent does not
+	// say it; Main goes by QuietMS then.
+	Away bool `json:"away,omitempty"`
 	// Skips: how often its connection was too slow for the channel, so that it
 	// lost a piece (MPEG-TS, since the connection began). Additive.
 	Skips int `json:"skips,omitempty"`
@@ -1021,6 +1025,13 @@ type ReportSession struct {
 	// went out to it, one bit each (FileParts). Bytes counts a part read
 	// twice twice; this does not. 0 for HLS and from an older agent.
 	Parts uint64 `json:"parts,omitempty"`
+}
+
+// AwayAfter is how long a live HLS player may ask for nothing while it
+// watches a channel whose longest piece takes target seconds: it asks for the
+// playlist once a piece, and a slow connection takes as long for the piece.
+func AwayAfter(target int) time.Duration {
+	return max(12*time.Second, 2*time.Duration(target)*time.Second)
 }
 
 // FileParts is the bits of the 64 equal parts of a file of size bytes that

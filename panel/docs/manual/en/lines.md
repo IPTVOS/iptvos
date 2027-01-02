@@ -178,6 +178,7 @@ Open it with a click on the line or with **Access** in the row. It contains:
 
 | Section | Content | For |
 |---|---|---|
+| **Access text** | The text to pass on to the customer, with **Copy access** and, on devices that have it, **Share**. You write it under **Settings › Playlist & API › Access text**. | A message to the customer. The panel sends nothing itself. |
 | **M3U playlist** | The links **M3U Plus** and **M3U**, plus **Download** (saves `<username>.m3u`). | Apps that expect a playlist URL or file. |
 | **Enigma2 (Dreambox, Vu+, Gigablue)** | **Install command** and **Bouquet file (userbouquet)**. | The customer runs the command once on the receiver (Telnet / SSH). |
 | **More devices** | **Device**, then its **Link** with **Download**, or its **Install command**. | Satellite receivers and older devices, see below. |
@@ -188,6 +189,11 @@ Good to know:
 
 - If the line belongs to a reseller, the links start with the reseller's DNS.
 - For the **Viewer** role the dialog shows neither password nor links.
+- The **Access text** carries the password. An account that may not read line
+  passwords (the **Viewer** role, a reseller without **See line passwords**)
+  gets no access text.
+- The text comes in the language of the line. A reseller with a text of its
+  own gets that one for its lines.
 - For very old lines you may see "Password not available". Set a new password
   in the form; the links then appear.
 
@@ -269,6 +275,10 @@ line. Besides live channels, TV guide, movies and series it offers:
 
 When the connection was gone, the player goes on by itself once it is back. A list
 that could not be loaded says so and offers **Try again**.
+
+A line whose **Output formats** leave out **Web player** (section 7) reads in the
+player: "This line cannot play channels in the web player. Use an app with your
+access data."
 
 ---
 
@@ -476,6 +486,85 @@ Also:
 - **Allow VPN** (team only): the line is exempt from the VPN / proxy block in
   the settings.
 
+### Delivery
+
+The card **Delivery** in the line's form is for the team only. It holds how the
+line is served. A line has these three values from its package, like the access
+rules above, until you give it another one.
+
+| Field | Effect |
+|---|---|
+| **Preferred stream server** | Viewers of the line go to this server when it can serve what they ask for and has room. Otherwise the normal choice applies: a server that is away, full, in maintenance or does not carry the channel never leaves a viewer without a picture. **None: the normal choice** switches it off. |
+| **Output formats** | **MPEG-TS**, **HLS** and **Web player**, all ticked at first; at least one stays ticked. |
+| **When all connections are in use** | What happens when another viewer wants to play, see below. |
+
+**Output formats** apply to channels and catch-up. Playlists and the player API
+only offer what is ticked. A request that names no format gets one that is
+ticked; a request for another format is refused with "This line cannot be played
+in this format or player." and shows under **Monitor › Refusals** as **output
+format not allowed**. The form warns before you lock something out: without
+**Web player** the web player in the customer area does not play channels and
+catch-up for the line, and without **MPEG-TS** and **HLS** no app gets a picture
+and the line has no playlist. MAG lines are not affected: a box always plays on
+its portal. Restream lines are not affected either. An app of yours that asks
+the panel for a link gets one in a format that is ticked, whatever it asked
+for.
+
+> **Web player is no protection.** The web player tells the panel that it is
+> the web player; an app can say the same and gets HLS then, and nothing else.
+> Untick **Web player** to keep customers out of the player in the customer
+> area, not to keep a stream from being copied.
+
+**When all connections are in use:**
+
+| Choice | Effect |
+|---|---|
+| **Refuse the new one** | The default. Another address is refused until a connection is free. |
+| **The new one plays, the oldest ends** | Another address gets in, and the connection that was opened first ends. |
+| **The new one plays, the longest-running ends** | Another address gets in, and the address that has been watching longest without a break ends. |
+| **One home: another home is refused** | All connections in one home at a time. While somebody watches there, another home is refused, also when connections are free. |
+| **One home: another home takes over** | As before, but another home gets in and ends everything the first one plays. |
+
+**What a home is.** An IPv4 address, or an IPv6 /64 network. A device that has
+both is one home: the panel learns per line which IPv4 address and which IPv6
+network belong together, from the device itself, and forgets it a day after it
+last saw them together. Until it knows, an IPv4 and an IPv6 address count as one
+home while the line has a connection free, and nobody is refused or ended for
+the doubt. What this rule cannot see:
+
+- **Homes that share one address** count as one home: customers of a provider
+  that puts many households behind one address (carrier-grade NAT), and everybody
+  behind the same VPN server.
+- **A phone on mobile data** is another home than the Wi-Fi it left. A viewer
+  who goes from Wi-Fi to mobile data gets in as soon as his last connection is
+  seen to be quiet: with HLS after about 12 to 25 seconds (longer pieces take
+  longer), with MPEG-TS within a few seconds.
+- **A VPN** gives a device another address: it is another home while it is on.
+
+Good to know:
+
+- A viewer changes channel as always, with every rule: his new channel takes
+  the place of the one he played, it is never refused and never waits, and
+  nothing of another viewer ends for it.
+- A device that lost its connection to a rule gets none back while the others
+  watch, however often it tries. So two devices that open their channel again by
+  themselves do not end each other in turns: the second one keeps playing, the
+  first one is told "All connections of this line are in use: another device has
+  taken this one. It plays here again as soon as the other device stops." When
+  the other device stops, or a connection is free, it plays at once. A person
+  who goes back to the first device gets the line when that device has not
+  tried for 15 minutes; a device that keeps trying by itself never does.
+- Nothing ends before the new connection has its place: a player that only
+  looks at a link, or whose start fails, ends nobody.
+- The rule holds on all stream servers and for channels, movies, series,
+  catch-up and recordings. Restream lines have no rule.
+- A viewer the rule refuses reads why, or sees the status video **Too many
+  devices** when it is on. Under **Refusals** the reasons are **in use in
+  another home (One home)** and **connection taken by another device**.
+- **Live Connections** and a line's **Connections** window say when a viewer is
+  not on the line's preferred server, and why: it is away or takes no viewers,
+  it does not carry the channel, or it had no room.
+
 ---
 
 ## 8. More actions
@@ -615,7 +704,9 @@ had taken the command already carry it out.
 **Allowed apps (user agent)**, **ISP lock** and, for the team, **Allow VPN** for
 all selected lines. Every field is on **Leave as is** until you change it. The
 window counts how many lines change before you apply (chapter
-[Mass edit and tools](./mass-edit-and-tools.md), section 4).
+[Mass edit and tools](./mass-edit-and-tools.md), section 4). For the team the
+window also has the group **Delivery**: **Preferred stream server**, **Output
+formats** and **When all connections are in use** (section 7).
 
 For even bigger changes there is **Customers & sales › Mass Edit**.
 
@@ -640,6 +731,8 @@ depth. Also:
   permission **Change line restrictions**, and a reseller without **See line
   passwords** reads a password only once, when it sets it (chapter
   [Resellers and Credits](./resellers-and-credits.md), section 2).
+- The card **Delivery** is for the team: resellers do not see it or its values,
+  in the panel and in the API, and cannot change them, also not in a mass edit.
 - **Set-top box** (messages and commands) reaches their own lines and those of the accounts below them.
 - The form shows the cost and the balance afterwards. If the balance is too low,
   the line cannot be saved.

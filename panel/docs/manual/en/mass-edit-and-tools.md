@@ -191,7 +191,7 @@ else changed this in the meantime."; run the mass edit for it again.
 | **Connections** | Sets **Max connections** (0 = unlimited). |
 | **Expiry date** | "Every selected line expires at the end of this day." |
 | **Bouquets** | **Add**, **Remove** or **Replace**. |
-| **Restrict access** | Countries, addresses, apps, ISP lock and VPN of the lines. See below. |
+| **Restrict access** | Countries, addresses, apps, ISP lock and VPN of the lines; for the team also their **Delivery**. See below. |
 | **18+** | **Show**, **Lock with PIN** or **Hide completely**. |
 | **Content language** | For the team: the language the lines get first when a movie or series is there in several; **From the bouquets** takes a line's own away. |
 | **Set-top box** | A message on the screen of the set-top boxes, or a command: reload the portal, restart, open a channel. Lines without a box are passed over and counted; the boxes take a command in turns, ten a second. |
@@ -213,6 +213,9 @@ Every field of the window is on **Leave as is**; only what you change is set.
 | **Allowed apps (user agent)** | **Set to…** with one per line, or **Any app**. MAG lines in the selection are left without apps. |
 | **ISP lock** | **On**, **Off**, or **Reset the provider**: locked lines forget their provider, and the next use locks them again. |
 | **Allow VPN** (team only) | **On** or **Off**. |
+| **Preferred stream server** (team only) | A stream server, or **None: the normal choice**. |
+| **When all connections are in use** (team only) | One of the five rules (chapter [Lines](./lines.md), section 7). |
+| **Output formats** (team only) | **Set to…** with **MPEG-TS**, **HLS** and **Web player**. The window warns when the choice locks out the web player or all apps. |
 
 Under the fields the window counts: "{n} of {total} change." and how many have
 all of it already. The button **Apply to {n}** carries the same number. What is

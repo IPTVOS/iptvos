@@ -397,6 +397,13 @@ account), resellers have their own sections here:
   from {name}."
 - **Credits** with your credit history.
 - **Unlimited plan** (section 10).
+- **Access text**: what **Copy access** in a line's **Access** dialog gives you to
+  pass on to the customer, one **Text** per **Language** of the line, with
+  placeholders such as `{server}`, `{username}`, `{password}`, `{m3u}` and
+  `{expiry}`. The **Preview** fills it in for a line that does not exist.
+  Without a text of your own the panel's text is used (**Use the panel's
+  text**). Without the permission **See line passwords** the dialog shows no
+  access text.
 
 ### 9.1 Your domain: a CNAME to the main server
 

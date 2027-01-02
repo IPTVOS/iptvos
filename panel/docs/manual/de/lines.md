@@ -186,6 +186,7 @@ Er enthält:
 
 | Abschnitt | Inhalt | Wofür |
 |---|---|---|
+| **Zugangstext** | Der Text zum Weitergeben an den Kunden, mit **Zugang kopieren** und, auf Geräten, die es können, **Teilen**. Du schreibst ihn unter **Einstellungen › Playlist & API › Zugangstext**. | Eine Nachricht an den Kunden. Das Panel verschickt selbst nichts. |
 | **M3U-Playlist** | Die Links **M3U Plus** und **M3U**, dazu **Herunterladen** (speichert `<benutzername>.m3u`). | Apps, die eine Playlist-URL oder -Datei erwarten. |
 | **Enigma2 (Dreambox, Vu+, Gigablue)** | **Installationsbefehl** und **Bouquet-Datei (userbouquet)**. | Den Befehl führt der Kunde einmal auf dem Receiver aus (Telnet / SSH). |
 | **Weitere Geräte** | **Gerät**, dann dessen **Link** mit **Herunterladen** oder dessen **Installationsbefehl**. | Sat-Receiver und ältere Geräte, siehe unten. |
@@ -196,6 +197,11 @@ Gut zu wissen:
 
 - Gehört die Line einem Reseller, beginnen die Links mit dessen DNS.
 - Der Rolle **Betrachter** zeigt der Dialog weder Passwort noch Links.
+- Der **Zugangstext** enthält das Passwort. Ein Konto, das Line-Passwörter
+  nicht lesen darf (die Rolle **Betrachter**, ein Reseller ohne
+  **Line-Passwörter sehen**), bekommt keinen Zugangstext.
+- Der Text kommt in der Sprache der Line. Ein Reseller mit eigenem Text bekommt
+  für seine Lines diesen.
 - Bei sehr alten Lines kann „Passwort nicht verfügbar“ erscheinen. Lege dann im
   Formular ein neues Passwort fest, danach erscheinen die Links.
 
@@ -282,6 +288,10 @@ Neben Live-Kanälen, TV-Guide, Filmen und Serien bietet er:
 War die Verbindung weg, spielt der Player von selbst weiter, sobald sie wieder da
 ist. Eine Liste, die nicht geladen werden konnte, sagt das und bietet **Erneut
 versuchen** an.
+
+Eine Line, deren **Ausgabeformate** den **Webplayer** auslassen (Abschnitt 7),
+liest im Player: „Diese Line kann im Webplayer keine Kanäle abspielen. Nutze
+eine App mit deinen Zugangsdaten.“
 
 ---
 
@@ -499,6 +509,92 @@ Außerdem:
 - **VPN erlauben** (nur Team): Die Line ist von der VPN-/Proxy-Sperre in den
   Einstellungen ausgenommen.
 
+### Auslieferung
+
+Die Karte **Auslieferung** im Formular der Line ist nur für das Team. Sie legt
+fest, wie die Line ausgeliefert wird. Eine Line hat diese drei Werte aus ihrem
+Paket, wie die Zugriffsregeln oben, bis du ihr einen anderen gibst.
+
+| Feld | Wirkung |
+|---|---|
+| **Bevorzugter Stream-Server** | Zuschauer der Line gehen zu diesem Server, wenn er das Gewünschte ausliefern kann und Platz hat. Sonst gilt die normale Auswahl: Ein Server, der weg, voll oder in Wartung ist oder den Kanal nicht führt, lässt nie einen Zuschauer ohne Bild. **Keiner: die normale Auswahl** schaltet das aus. |
+| **Ausgabeformate** | **MPEG-TS**, **HLS** und **Webplayer**, am Anfang alle angehakt; mindestens eines bleibt angehakt. |
+| **Wenn alle Verbindungen belegt sind** | Was passiert, wenn ein anderer Zuschauer spielen will, siehe unten. |
+
+**Ausgabeformate** gelten für Kanäle und Catch-up. Playlists und die Player-API
+bieten nur an, was angehakt ist. Eine Anfrage ohne Format bekommt eines der
+angehakten; eine Anfrage nach einem anderen Format wird mit „Diese Line kann in
+diesem Format oder Player nicht abgespielt werden.“ abgewiesen und steht unter
+**Monitor › Abweisungen** als **Ausgabeformat nicht erlaubt**. Das Formular warnt,
+bevor du etwas aussperrst: Ohne **Webplayer** spielt der Webplayer im
+Kundenbereich für die Line keine Kanäle und kein Catch-up, und ohne **MPEG-TS**
+und **HLS** bekommt keine App ein Bild, und die Line hat keine Playlist.
+MAG-Lines sind nicht betroffen: Eine Box spielt auf ihrem Portal immer.
+Restream-Lines sind ebenfalls nicht betroffen. Eine eigene App, die das Panel
+nach einem Link fragt, bekommt ihn in einem angehakten Format, egal welches sie
+angefragt hat.
+
+> **Webplayer ist kein Schutz.** Der Webplayer sagt dem Panel, dass er der
+> Webplayer ist; eine App kann dasselbe sagen und bekommt dann HLS, und sonst
+> nichts. Hake **Webplayer** ab, um Kunden aus dem Player im Kundenbereich
+> herauszuhalten, nicht um das Kopieren eines Streams zu verhindern.
+
+**Wenn alle Verbindungen belegt sind:**
+
+| Auswahl | Wirkung |
+|---|---|
+| **Die neue abweisen** | Die Vorgabe. Eine andere Adresse wird abgewiesen, bis eine Verbindung frei ist. |
+| **Die neue spielt, die älteste endet** | Eine andere Adresse kommt hinein, und die zuerst geöffnete Verbindung endet. |
+| **Die neue spielt, die am längsten laufende endet** | Eine andere Adresse kommt hinein, und die Adresse, die am längsten ohne Pause schaut, endet. |
+| **Ein Zuhause: ein anderes Zuhause wird abgewiesen** | Alle Verbindungen immer nur in einem Zuhause. Solange dort jemand schaut, wird ein anderes Zuhause abgewiesen, auch wenn Verbindungen frei sind. |
+| **Ein Zuhause: ein anderes Zuhause übernimmt** | Wie zuvor, aber ein anderes Zuhause kommt hinein und beendet alles, was das erste spielt. |
+
+**Was ein Zuhause ist.** Eine IPv4-Adresse oder ein IPv6-/64-Netz. Ein Gerät,
+das beides hat, ist ein Zuhause: Das Panel lernt je Line, welche IPv4-Adresse
+und welches IPv6-Netz zusammengehören, vom Gerät selbst, und vergisst es einen
+Tag, nachdem es sie zuletzt zusammen gesehen hat. Bis es das weiß, zählen eine
+IPv4- und eine IPv6-Adresse als ein Zuhause, solange die Line eine Verbindung
+frei hat, und für den Zweifel wird niemand abgewiesen oder beendet. Was diese
+Regel nicht sehen kann:
+
+- **Haushalte, die sich eine Adresse teilen,** zählen als ein Zuhause: Kunden
+  eines Providers, der viele Haushalte hinter eine Adresse legt (Carrier-Grade
+  NAT), und alle hinter demselben VPN-Server.
+- **Ein Handy im Mobilfunk** ist ein anderes Zuhause als das WLAN, das es
+  verlassen hat. Ein Zuschauer, der vom WLAN in den Mobilfunk wechselt, kommt
+  hinein, sobald seine letzte Verbindung als still erkannt ist: bei HLS nach
+  etwa 12 bis 25 Sekunden (längere Stücke brauchen länger), bei MPEG-TS nach
+  wenigen Sekunden.
+- **Ein VPN** gibt einem Gerät eine andere Adresse: Es ist ein anderes Zuhause,
+  solange es an ist.
+
+Gut zu wissen:
+
+- Ein Zuschauer schaltet um wie immer, bei jeder Regel: Sein neuer Kanal nimmt
+  den Platz des bisherigen ein, wird nie abgewiesen und wartet nie, und nichts
+  von einem anderen Zuschauer endet dafür.
+- Ein Gerät, das durch eine Regel seine Verbindung verloren hat, bekommt keine
+  zurück, solange die anderen schauen, egal wie oft es es versucht. So beenden
+  sich zwei Geräte, die ihren Kanal von selbst wieder öffnen, nicht abwechselnd:
+  Das zweite spielt weiter, das erste liest „Alle Verbindungen dieser Line sind
+  belegt: Ein anderes Gerät hat diese übernommen. Sie läuft hier wieder, sobald
+  das andere Gerät stoppt.“ Stoppt das andere Gerät oder ist eine Verbindung
+  frei, spielt es sofort. Wer zum ersten Gerät zurückgeht, bekommt die Line,
+  wenn dieses Gerät es 15 Minuten lang nicht versucht hat; ein Gerät, das es von
+  selbst immer wieder versucht, bekommt sie nie.
+- Nichts endet, bevor die neue Verbindung ihren Platz hat: Ein Player, der
+  einen Link nur ansieht oder dessen Start scheitert, beendet niemanden.
+- Die Regel gilt auf allen Stream-Servern und für Kanäle, Filme, Serien,
+  Catch-up und Aufnahmen. Restream-Lines haben keine Regel.
+- Ein Zuschauer, den die Regel abweist, liest den Grund oder sieht das
+  Status-Video **Zu viele Geräte**, wenn es an ist. Unter **Abweisungen** heißen die Gründe
+  **in einem anderen Zuhause in Benutzung (Ein Zuhause)** und **Verbindung von anderem
+  Gerät übernommen**.
+- **Live-Verbindungen** und das Fenster **Verbindungen** einer Line sagen, wenn
+  ein Zuschauer nicht auf dem bevorzugten Server der Line ist, und warum: Er ist
+  weg oder nimmt keine Zuschauer, er führt den Kanal nicht, oder er hatte keinen
+  Platz.
+
 ---
 
 ## 8. Weitere Aktionen
@@ -649,7 +745,9 @@ erlauben** für alle ausgewählten Lines. Jedes Feld steht auf **Unverändert
 lassen**, bis du es änderst. Das Fenster zählt, wie viele Lines sich ändern,
 bevor du anwendest (Kapitel
 [Massenbearbeitung und Werkzeuge](./massenbearbeitung-und-werkzeuge.md),
-Abschnitt 4).
+Abschnitt 4). Für das Team hat das Fenster außerdem die Gruppe
+**Auslieferung**: **Bevorzugter Stream-Server**, **Ausgabeformate** und **Wenn
+alle Verbindungen belegt sind** (Abschnitt 7).
 
 Für noch größere Änderungen gibt es **Kunden & Verkauf › Massenbearbeitung**.
 
@@ -675,6 +773,9 @@ Tiefe. Außerdem:
   der Berechtigung **Line-Einschränkungen ändern**, und ein Reseller ohne
   **Line-Passwörter sehen** liest ein Passwort nur einmal, wenn er es setzt
   (Kapitel [Reseller und Credits](./reseller-und-credits.md), Abschnitt 2).
+- Die Karte **Auslieferung** ist für das Team: Reseller sehen sie und ihre
+  Werte nicht, im Panel und in der API, und können sie nicht ändern, auch nicht
+  in einer Massenbearbeitung.
 - **Set-Top-Box** (Nachrichten und Befehle) geht an die eigenen Lines und die der Konten darunter.
 - Das Formular zeigt die Kosten und das Guthaben danach. Reicht das Guthaben
   nicht, lässt sich die Line nicht speichern.

@@ -21,18 +21,21 @@ type sessionRig struct {
 	c   *cache.Cache
 	h   *Handler
 	u   *store.User
+
+	redis *miniredis.Miniredis
 }
 
 func newSessionRig(t *testing.T, connections int) *sessionRig {
 	ctx := context.Background()
-	c, err := cache.New(ctx, cache.Options{Addr: miniredis.RunT(t).Addr(), UserTTL: time.Minute, ConnWindow: 30 * time.Second})
+	mr := miniredis.RunT(t)
+	c, err := cache.New(ctx, cache.Options{Addr: mr.Addr(), UserTTL: time.Minute, ConnWindow: 30 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
 	grace := versionLeaveGrace
 	versionLeaveGrace = 60 * time.Millisecond
 	t.Cleanup(func() { versionLeaveGrace = grace })
-	return &sessionRig{t: t, ctx: ctx, c: c, h: &Handler{c: c, auth: &auth.Service{}}, u: &store.User{ID: 7, MaxConnections: connections}}
+	return &sessionRig{t: t, ctx: ctx, c: c, h: &Handler{c: c, auth: &auth.Service{}}, u: &store.User{ID: 7, MaxConnections: connections}, redis: mr}
 }
 
 func (r *sessionRig) try(ip, agent string, item int64, work string) (string, error) {
@@ -220,5 +223,47 @@ func TestTwoViewersOneAddress(t *testing.T) {
 		if tag, err := r.try(away, app, 50, ""); !errors.Is(err, auth.ErrMaxConnections) {
 			t.Fatalf("work %q: a third device got in: %q %v", work, tag, err)
 		}
+	}
+}
+
+// placeEngine: the stream engine of a line with a rule. All its connections
+// are in use on the stream servers, and the rule lets the next viewer in.
+type placeEngine struct {
+	fullEngine
+	asked, placed int
+}
+
+func (e *placeEngine) LineConnectionsElsewhere(int64, string) int { return 1 }
+func (e *placeEngine) PanelPlace(_ context.Context, _ int64, maxConn int, _ string) int {
+	e.asked++
+	return maxConn
+}
+func (e *placeEngine) PanelPlaced(int64, string)        { e.placed++ }
+func (e *placeEngine) LimitReason(int64, string) string { return "" }
+func (e *placeEngine) SeenAt(int64, string)             {}
+
+// A viewer who comes back to a film he paused, while another one took the
+// line's only connection, gets it by the line's rule like a viewer who
+// starts a film: the film's session is kept longer than it counts.
+func TestPausedFilmComesBackByTheRule(t *testing.T) {
+	r, e := newSessionRig(t, 1), &placeEngine{}
+	r.h.SetStreamEngine(e)
+	film := r.play("192.0.2.1", "tv", 5, "")
+	if err := r.c.EndConnection(r.ctx, r.u.ID, cache.VODMemberPrefix+film+"|192.0.2.1"); err != nil { // not the same as a pause …
+		t.Fatal(err)
+	}
+	if r.alive(film) || r.conns() != 0 {
+		t.Fatal("the connection that was ended goes on")
+	}
+	film = r.play("192.0.2.1", "tv", 5, "")
+	r.redis.FastForward(time.Minute) // … in which it stops counting, and is kept
+	if r.conns() != 0 || !r.alive(film) {
+		t.Fatal("after a pause", r.conns(), r.alive(film))
+	}
+	if again := r.play("192.0.2.1", "tv", 5, ""); again != film || r.conns() != 1 {
+		t.Fatal("the viewer who comes back has no connection", r.conns())
+	}
+	if e.asked != 3 || e.placed != 3 {
+		t.Fatal("the line's rule was not asked", e.asked, e.placed)
 	}
 }
