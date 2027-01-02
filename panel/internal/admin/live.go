@@ -258,6 +258,9 @@ type connectionView struct {
 	Kind      string `json:"kind"`
 	ItemID    int64  `json:"item_id,omitempty"`
 	EpisodeID int64  `json:"episode_id,omitempty"`
+	// Quality: how well the viewer's connection keeps up (nil: not judged –
+	// a film, a recording, a player that pauses, the first half minute).
+	Quality *streamlink.ViewQuality `json:"quality,omitempty"`
 }
 
 // connections lists the stream servers' viewer sessions.

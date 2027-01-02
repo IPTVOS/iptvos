@@ -97,8 +97,9 @@ type Service struct {
 	burst map[int][]time.Time  // channel -> recent sends
 	held  map[int]int          // channel -> messages held back by the rate limit
 
-	inc *incidents // incidents.go
-	dg  *digest    // digest.go: the channel report
+	inc    *incidents // incidents.go
+	remind atomic.Pointer[ReminderRules]
+	dg     *digest // digest.go: the channel report
 }
 
 // SetPanelPaths gives the panel access codes for links in messages.
@@ -224,6 +225,9 @@ func (s *Service) deliver(ctx context.Context, ev Event) {
 	}
 	for _, c := range chans {
 		if !c.Enabled || !slices.Contains(c.Events, ev.Type) {
+			continue
+		}
+		if len(ev.Only) > 0 && !slices.Contains(ev.Only, c.ID) {
 			continue
 		}
 		if c.Kind == "email" && emailDaily(ev) { // e-mail: once a day (daily.go)
