@@ -100,6 +100,11 @@ func (b *ending) Close() error {
 	return b.ReadCloser.Close()
 }
 
+// Gone tells whether why, the end of a sign of life asked for beside a
+// request, means that the request gets no answer either. A proxy that turns a
+// second connection away (its login allows only one) is not gone.
+func Gone(why string) bool { return why == WhySilent || why == WhyUnreachable }
+
 // try sends req through via. A proxy that is silent for SilentAfter is asked
 // for a sign of life beside it: without one the request ends, and the error
 // says that the proxy failed.
@@ -117,7 +122,7 @@ func (s *Session) try(rt http.RoundTripper, via *Proxy, req *http.Request) (*htt
 		f, why := s.Alive(watch, *via)
 		mu.Lock()
 		defer mu.Unlock()
-		if f == FaultProxy && !ended {
+		if f == FaultProxy && Gone(why) && !ended {
 			dead = &Error{Fault: f, Why: why, Err: errors.New("no answer")}
 			cancel()
 		}

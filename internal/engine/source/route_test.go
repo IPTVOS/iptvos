@@ -283,7 +283,8 @@ func TestSilentProxy(t *testing.T) {
 }
 
 // A source that takes its time through a healthy proxy is waited for as long
-// as without one, and the proxy is neither set aside nor passed over.
+// as without one, and the proxy is neither set aside nor passed over, also
+// when it allows one connection only and turns the sign of life away.
 func TestSlowSourceThroughAHealthyProxy(t *testing.T) {
 	inner := tstest.Serve(&tstest.Gen{}, -1, 2*time.Millisecond)
 	src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -292,17 +293,20 @@ func TestSlowSourceThroughAHealthyProxy(t *testing.T) {
 	}))
 	t.Cleanup(src.Close)
 	for _, kind := range []string{"http", "https", "socks5"} {
-		t.Run(kind, func(t *testing.T) {
-			t.Parallel()
-			g := newRig(t, src, kind, kind).product()
-			n, err, took := g.read(src.URL, g.route(1, 2), 12*time.Second)
-			if n == 0 || KindOf(err) != KindStopped || took > 5500*time.Millisecond {
-				t.Fatalf("%d bytes, %v after %v", n, err, took)
-			}
-			if aside, _ := g.aside(1); aside || g.refused(1) != 0 || g.all[1].Conns.Load() != 0 {
-				t.Fatalf("the proxy was blamed for a slow source: %+v", g.pool.States())
-			}
-		})
+		for _, most := range []int{0, 1} {
+			t.Run(fmt.Sprintf("%s most=%d", kind, most), func(t *testing.T) {
+				t.Parallel()
+				g := newRig(t, src, kind, kind).product()
+				g.all[0].Most(most)
+				n, err, took := g.read(src.URL, g.route(1, 2), 12*time.Second)
+				if n == 0 || KindOf(err) != KindStopped || took > 5500*time.Millisecond {
+					t.Fatalf("%d bytes, %v after %v", n, err, took)
+				}
+				if aside, _ := g.aside(1); aside || g.refused(1) != 0 || g.all[1].Conns.Load() != 0 {
+					t.Fatalf("the proxy was blamed for a slow source: %+v", g.pool.States())
+				}
+			})
+		}
 	}
 }
 

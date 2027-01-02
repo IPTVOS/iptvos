@@ -165,7 +165,7 @@ func (r *Runner) pullRouted(ctx context.Context, spec source.Spec, u *url.URL, s
 			f, why := d.Alive(tctx, *via)
 			mu.Lock()
 			defer mu.Unlock()
-			if f == srcproxy.FaultProxy && !told {
+			if f == srcproxy.FaultProxy && srcproxy.Gone(why) && !told {
 				dead = why
 				cancel()
 			}

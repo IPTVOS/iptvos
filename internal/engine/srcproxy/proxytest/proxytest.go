@@ -51,6 +51,7 @@ type Proxy struct {
 	// connection (0: all).
 	breakAfter atomic.Int64
 
+	most    atomic.Int32 // connections at once (0: any number)
 	Conns   atomic.Int32 // connections accepted
 	Turns   atomic.Int32 // messages of the client it answered before the source's bytes flowed
 	Through atomic.Int32 // connections that reached a source
@@ -93,6 +94,17 @@ func (p *Proxy) refuses(target string) bool {
 
 // BreakAfter makes it cut every connection after n bytes of the source.
 func (p *Proxy) BreakAfter(n int64) { p.breakAfter.Store(n) }
+
+// Most makes it close every connection beyond n at once, as a proxy does
+// whose login allows no more.
+func (p *Proxy) Most(n int) { p.most.Store(int32(n)) }
+
+// Open is how many connections it has now.
+func (p *Proxy) Open() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.conns)
+}
 
 // Stop closes the listener and every connection: the proxy is gone.
 func (p *Proxy) Stop() {
@@ -150,6 +162,8 @@ func (p *Proxy) serve() {
 		p.Conns.Add(1)
 		p.mu.Lock()
 		p.conns[c] = true
+		most := int(p.most.Load())
+		many := most > 0 && len(p.conns) > most
 		p.mu.Unlock()
 		go func() {
 			defer func() {
@@ -158,6 +172,9 @@ func (p *Proxy) serve() {
 				delete(p.conns, c)
 				p.mu.Unlock()
 			}()
+			if many {
+				return
+			}
 			mode := int(p.mode.Load())
 			if mode == Silent {
 				_, _ = io.Copy(io.Discard, c)
