@@ -54,6 +54,12 @@ func (h *Handler) engine2Live(w http.ResponseWriter, r *http.Request, u *store.U
 	if h.channelOut(s.ID) && h.outClip(w, r, u, func() bool { return h.channelOut(s.ID) }) {
 		return
 	}
+	if s.StoppedAt != nil { // no server has it; the web player says so, a box shows the picture of a channel that is off
+		if end := time.Now().Add(time.Minute); webPlayer(r) || !h.outClip(w, r, u, func() bool { return time.Now().Before(end) }) {
+			httpx.Text(w, r, h.b, http.StatusForbidden, "error.channel_stopped")
+		}
+		return
+	}
 	dest, limited, err := h.engine2.PlayURL(playCtx(r, u), u.ID, maxConn, httpx.ClientIP(r), s.ID, format != "ts")
 	switch {
 	case limited:

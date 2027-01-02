@@ -888,6 +888,7 @@ func (s *Store) SetStreamStopped(ctx context.Context, ids []int64, by int64, sto
 		sql = `UPDATE streams SET stopped_at = NULL, stopped_by = NULL WHERE id = ANY($1) AND stopped_at IS NOT NULL RETURNING id`
 		args = []any{ids}
 	}
+	defer s.lists.invalidate() // a viewer is told at once
 	rows, err := s.pool.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err

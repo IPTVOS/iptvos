@@ -153,6 +153,7 @@ type RunModeResult struct {
 // in none of the three does not exist.
 func (s *Store) SetRunMode(ctx context.Context, ids []int64, mode string, times *RunTimes, by int64) (RunModeResult, error) {
 	var res RunModeResult
+	defer s.lists.invalidate() // a viewer is told at once
 	err := s.inTx(ctx, func(tx pgx.Tx) (err error) {
 		res, err = setRunMode(ctx, tx, ids, mode, times, by)
 		return err
