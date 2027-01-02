@@ -81,8 +81,7 @@ is down: the status video **Channel offline**, if it is switched on.
 
 The card shows **Receiving** also when nobody watches the channel. The server
 then only reads as much of the stream as it needs for that; the channel itself
-starts with its first viewer, or runs all the time with **Keep running** or
-catch-up.
+starts with its first viewer, or runs all the time in the mode **Live**.
 
 Under the card you see the **last refused attempt** with time and address: for
 this channel (for example a second encoder, or a wrong passphrase), and for the

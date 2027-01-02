@@ -95,6 +95,7 @@ selection is unclear and is cleared.
 |---|---|
 | **Start** | Starts stopped channels, at most 50 at once. |
 | **Stop** / **Restart** | With a confirmation. |
+| **Set mode** | **Live**, **On demand** or **Stopped** for live channels. See below. |
 | **Activate** / **Deactivate** | Lines no longer see deactivated channels. |
 | **Categories** | **Add**, **Remove** or **Replace**. The first category is the main one. |
 | **Bouquets** | **Add** or **Remove**. This only touches bouquets the channel is in on its own, not the bouquets of its category. |
@@ -126,12 +127,24 @@ The result: "Servers changed on {changed} channels; {unchanged} were already
 so." When some were skipped it adds "{n} left as they are: not live channels,
 or no server would be left."
 
+### Set mode
+
+**Set mode** gives all selected live channels one **Mode** (chapter
+[Live Streams](./live-streams.md), section 2), with **Live** for all day or
+between two times. The same button is in the action bar of **Live Streams**.
+
+Before you apply it the panel counts the channels that change. When a provider
+would have more Live channels than connections it says so, for example "42
+channels, 10 connections: 32 will wait". Channels that cannot take the mode are
+named with the reason: **On demand** for a channel with catch-up or one that is
+sent to other platforms, **Live** for a **Direct stream**.
+
 ### Advanced options
 
 **More › Advanced options** sets the options of the channel editor's **Advanced**
 card for the whole selection: **Delivery**, **Transcoding profile**,
 **Lower qualities** with **Lower qualities always ready**, **Start buffer**, **Stream all codecs**, **Allow recording**, **Minute Delay** with **If the recording is
-unavailable**, **Keep running**, **Restart on FPS drop**, **FPS threshold**, **Low
+unavailable**, **Restart on FPS drop**, **FPS threshold**, **Low
 latency on demand**, **Probe size**, **Generate PTS**, **Native frames**,
 **Auto-restart** and **Restart on edit** (chapter
 [Live Streams](./live-streams.md), section 5.6). The **Custom channel SID**
@@ -151,13 +164,12 @@ with the number of channels that change.
 
 The same rules hold as in the channel editor, for every channel by itself:
 **Direct source** and **Direct stream** switch off transcoding, recording and
-catch-up, **Direct stream** also **Keep running**. A channel that already has
+catch-up, **Direct stream** also the mode **Live**. A channel that already has
 everything is left alone and counted ("{n} were like this already.").
 
 A channel that cannot have an option you asked for is not changed at all and is
 named with the reason: a transcoding profile or lower qualities for a channel
-with **Direct source** or **Direct stream**, **Keep running** for a **Direct stream**, hours
-for a channel that is not kept running. A channel somebody else changes while
+with **Direct source** or **Direct stream**. A channel somebody else changes while
 the mass edit runs is not written over; it is listed as failed with "Somebody
 else changed this in the meantime."; run the mass edit for it again.
 
@@ -378,7 +390,7 @@ run.
 
 | Tool | What it does |
 |---|---|
-| **Restart down channels** | Starts active live channels with catch-up or **Keep running** that are not running. At most 50 per run; if there are more, run it again. |
+| **Restart down channels** | Starts active channels in the mode **Live** that are not running. At most 50 per run; if there are more, run it again. |
 | **Restart channels without sound or picture** | Restarts running channels whose picture stands still, or whose sound is missing or silent (the states **Frozen picture** and **No audio** of the channel list). At most 50 per run. |
 | **Check problem sources** | Checks the source of channels marked as not working, at most 30 per run. Each check briefly uses a provider connection. |
 | **Deactivate duplicate channels** | Streams with the same source as an older stream are deactivated, the oldest stays. This includes VOD streams. |

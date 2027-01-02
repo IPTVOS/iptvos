@@ -263,7 +263,7 @@ Die Reihenfolge ist wichtig, weil jeder Schritt auf dem vorigen aufbaut:
 | 1 | **Kategorien** | **Streams › Kategorien** | Wo ein Kanal im Player erscheint. Jeder Stream gehört in eine. |
 | 2 | **Bouquets** | **Streams › Bouquets** | Was eine Line sehen darf. Pakete bestehen aus Bouquets. |
 | 3 | **Provider** | **Streams › Provider** | Die Quelle mit ihrem Verbindungslimit: Das Panel öffnet nie mehr Streams, als der Provider erlaubt. |
-| 4 | **Streams** | **Streams › Live-Streams › M3U importieren** | Jeder Kanal startet mit seinem ersten Zuschauer; nur Kanäle mit Catch-up laufen ständig. |
+| 4 | **Streams** | **Streams › Live-Streams › M3U importieren** | Ein neuer Kanal startet mit seinem ersten Zuschauer (**Auf Abruf**); im Modus **Live** läuft er ständig. |
 | 5 | **Paket** | **Kunden & Verkauf › Pakete** | Was eine Line bekommt: Bouquets, Laufzeit, Verbindungen. |
 | 6 | **Erste Line** | **Kunden & Verkauf › Lines** | Für den Anfang genügt eine Test-Line. |
 | 7 | **Testwiedergabe** | Ein beliebiger Player | Öffne die Line und spiele einen Sender ab. Der Schritt hakt sich wenige Minuten nach dem ersten Abspielen selbst ab. |

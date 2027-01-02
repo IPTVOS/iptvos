@@ -29,20 +29,28 @@ Playlist eines Providers. Wie das geht, steht im Kapitel
 
 Die Kurzform:
 
-> **Ein Kanal läuft, solange jemand schaut. Nur Catch-up hält ihn ständig am
-> Laufen.**
+> **Ein Live-Kanal läuft ständig, ein Kanal auf Abruf läuft, solange jemand
+> schaut, ein gestoppter läuft nicht.**
 
 ---
 
 ## 2. Wann läuft ein Kanal?
 
-Die Stream-Server starten jeden Kanal mit seinem ersten Zuschauer und stoppen
-ihn 60 Sekunden nach dem letzten. Nur ein Kanal mit Catch-up läuft ständig,
-weil er aufgenommen wird. Ein Kanal belegt eine Provider-Verbindung also nur,
-solange jemand schaut oder er aufgenommen wird.
+Jeder Kanal hat einen **Modus**, das erste Feld auf seiner Seite:
 
-Einen Modus gibt es nicht zu wählen: Ein Kanal ohne Catch-up startet immer mit
-seinem ersten Zuschauer, ein Kanal mit Catch-up (Abschnitt 5.6) läuft immer.
+| Modus | Was er tut | Wofür |
+|---|---|---|
+| **Live** | „Läuft ständig, auch ohne Zuschauer. Belegt eine Provider-Verbindung.“ Der erste Zuschauer bekommt das Bild sofort. | Deine wichtigsten Kanäle. |
+| **Auf Abruf** | „Startet mit dem ersten Zuschauer.“ Er stoppt 60 Sekunden nach dem letzten und belegt eine Provider-Verbindung also nur, solange jemand schaut. Die Vorgabe für neue Kanäle. | Alle anderen. |
+| **Gestoppt** | „Läuft nicht, auch nicht für einen Zuschauer.“ **Live** oder **Auf Abruf** startet ihn wieder. | Ein Kanal, der eine Weile ruhen soll. |
+
+Ein Live-Kanal kommt nach allem, was ihn beendet, von selbst wieder: nach einer
+Quelle, die ausfällt, nach einem Neustart oder Update seines Servers. Catch-up
+braucht er dafür nicht. Ein Kanal **mit Catch-up** (Abschnitt 5.6) oder einer,
+der **an andere Plattformen gesendet** wird, ist immer Live, denn dafür muss er
+ständig laufen.
+
+---
 
 ---
 
@@ -50,9 +58,11 @@ seinem ersten Zuschauer, ein Kanal mit Catch-up (Abschnitt 5.6) läuft immer.
 
 ### Zählerleiste
 
-Oben stehen Zähler: **Gesamt**, **Online** (mit „… mit Zuschauern“),
-**Startet…** (nur wenn gerade Kanäle hochfahren), **Ausgefallen**, **Probleme**
-und **Deaktiviert**. Ein Klick filtert die Liste, ein zweiter Klick hebt den
+Oben stehen Zähler: **Gesamt**, **Läuft** (mit „… mit Zuschauern“),
+**Startet…** (nur wenn gerade Kanäle hochfahren), **Im Leerlauf** (auf Abruf,
+niemand schaut), **Ausgefallen**, **Keine freie Verbindung** und **Agent des
+Servers aktualisieren** (nur wenn es welche gibt), **Probleme**, **Gestoppt**
+(nur wenn es welche gibt) und **Deaktiviert**. Ein Klick filtert die Liste, ein zweiter Klick hebt den
 Filter wieder auf. **Zuschauer** und **Eingang** (die Bitrate aller laufenden
 Kanäle) sortieren nach Zuschauern bzw. Bitrate.
 
@@ -63,11 +73,13 @@ Kanal, und die Liste zeigt sie als **Ausgefallen**.
 
 | Status | Bedeutung |
 |---|---|
-| **Online** | Läuft. Dahinter die Laufzeit, gegebenenfalls **Backup-Quelle** (läuft gerade über ein Backup) und z. B. „3× abgebrochen / 24 h“. |
+| **Live** / **Auf Abruf, läuft** | Läuft, mit seinem Modus. Dahinter die Laufzeit, gegebenenfalls **Backup-Quelle** (läuft gerade über ein Backup) und z. B. „3× abgebrochen / 24 h“. |
 | **Startet…** | Der Server fährt den Kanal gerade hoch. |
-| **Ausgefallen** | Der Kanal sollte laufen und läuft nicht: Seine Quellen scheitern, während jemand schaut, ein Kanal mit Catch-up läuft nicht, kein Server kann ihn abspielen oder sein Provider ist deaktiviert. Teammitglieder sehen daneben direkt **Neu starten**, wenn das helfen kann. |
-| **Wartet** | Jeder andere Kanal, der nicht läuft: Er wartet auf den ersten Zuschauer („lief zuletzt …“ oder „noch nicht geschaut“). |
-| **Quelle instabil** / **Quelle ausgefallen** | Ein wartender Kanal, dessen Quelle bei den Prüfungen zuletzt Probleme hatte. |
+| **Ausgefallen** | Der Kanal sollte laufen und läuft nicht: Seine Quellen scheitern, während jemand schaut, ein Live-Kanal läuft nicht, kein Server kann ihn abspielen oder sein Provider ist deaktiviert. Teammitglieder sehen daneben direkt **Neu starten**, wenn das helfen kann. |
+| **Keine freie Verbindung** | Ein Live-Kanal, dessen Provider keine Verbindung mehr frei hat. Er wird erneut versucht und startet von selbst, sobald eine frei ist. |
+| **Agent des Servers aktualisieren** | Ein Live-Kanal, dessen Server einen Agenten hat, der zu alt ist, um einen Kanal am Laufen zu halten. Bis du ihn aktualisierst (**Server → Agent aktualisieren**), startet der Kanal mit seinem ersten Zuschauer. |
+| **Auf Abruf** | Er wartet auf seinen ersten Zuschauer („lief zuletzt …“ oder „noch nicht geschaut“). Ein Live-Kanal mit Uhrzeiten steht außerhalb davon auch so da. |
+| **Quelle instabil** / **Quelle ausgefallen** | Ein Kanal auf Abruf, dessen Quelle bei den Prüfungen zuletzt Probleme hatte. |
 | **Gestoppt** | Im Panel gestoppt; dahinter, seit wann. Er startet nicht, auch nicht für einen Zuschauer, bis du **Starten** oder **Neu starten** drückst. |
 | **Deaktiviert** | Für alle Nutzer ausgeblendet. |
 
@@ -75,7 +87,7 @@ Fährt der Mauszeiger über den Status, siehst du den Grund, warum ein Start
 fehlschlug, pro Server.
 
 Der Status kommt aus den Meldungen der Stream-Server (alle 5 Sekunden). Läuft ein
-Kanal auf irgendeinem Server, gilt er als online. Editor, Filter und die Zahlen
+Kanal auf irgendeinem Server, gilt er als laufend. Editor, Filter und die Zahlen
 über der Liste nutzen denselben Status. Bei **Ausgefallen** steht der Grund
 dabei; bei **Kompakte Zeilen** auf einem kleinen Bildschirm siehst du ihn, wenn
 der Mauszeiger darüber fährt:
@@ -85,7 +97,7 @@ der Mauszeiger darüber fährt:
 | „Die Quelle funktioniert nicht“ | Die Quelle antwortet nicht oder liefert nichts. |
 | „Alle Quellen sind ausgefallen; der nächste Versuch folgt in Kürze“ | Jede Quelle ist mehrmals gescheitert und wird eine Weile geschont (30 Minuten, danach 60). Schaut jemand, versucht der Server alle 30 Sekunden die Quelle, die am ehesten wieder frei ist; nimmt der Kanal nur auf, alle 2 Minuten. |
 | „Sein Provider ist deaktiviert“ | Jede Quelle des Kanals gehört zu einem Provider, den du deaktiviert hast. |
-| „Er hat Catch-up und läuft nicht“ | Ein Kanal mit Catch-up läuft ständig, gerade führt ihn aber kein Server aus. |
+| „Er ist Live und läuft nicht“ | Der Kanal sollte ständig laufen, gerade führt ihn aber kein Server aus. |
 | „Kein Server kann ihn abspielen“ | Kein Server des Kanals kann Zuschauer annehmen (nicht verbunden, wird geleert oder Agent zu alt). |
 | „Der Agent seines Servers ist für diese Quelle zu alt (Server → Agent aktualisieren)“ | Ein Server des Kanals ist verbunden, aber sein Agent kann diese Art von Quelle noch nicht lesen (zum Beispiel MPEG-DASH). Aktualisiere ihn unter **Server → Agent aktualisieren**. |
 
@@ -137,7 +149,8 @@ die Quelle oder nimm eine andere (Abschnitt 5.1).
 
 In der Werkzeugleiste:
 
-- **Alle / Online / Wartet / Ausgefallen / Probleme / Gestoppt / Deaktiviert**,
+- den Modus: **Alle / Live / Auf Abruf / Gestoppt** (ohne die deaktivierten Kanäle;
+  nach dem Zustand filtern die Zähler darüber),
 - **Alle Kategorien** oder eine Kategorie,
 - **Alle Provider**, **Eigene Quellen (kein Provider)** oder ein Provider,
 - **Fernsehen und Radio**, **Nur Fernsehen** oder **Nur Radio**, sobald die
@@ -184,8 +197,8 @@ Jede Zeile hat rechts ihre Aktionen:
 
 | Aktion | Was passiert |
 |---|---|
-| **Starten** / **Stoppen** | Kanäle mit Catch-up: startet den Kanal bzw. beendet ihn. |
-| **Testen** | Kanäle ohne Catch-up: spielt den Kanal kurz, um die Quelle zu prüfen; danach wartet er wieder auf Zuschauer. |
+| **Starten** / **Stoppen** | **Starten** startet einen Live-Kanal oder einen gestoppten; **Stoppen** beendet einen Kanal und setzt seinen Modus auf **Gestoppt**. |
+| **Testen** | Kanäle auf Abruf: spielt den Kanal kurz, um die Quelle zu prüfen; danach wartet er wieder auf Zuschauer. |
 | **Neu starten** | Der Kanal liest seine Quellen neu, beginnend mit der Hauptquelle. Zuschauer sehen einen kurzen Aussetzer. |
 | **Vorschau** | Spielt den Kanal im Browser ab. |
 | **Bearbeiten** | Öffnet den Kanal-Editor (Abschnitt 5). Ein Klick auf die Zeile tut dasselbe. |
@@ -403,6 +416,38 @@ Kanal ausgeschaltet). Wie oft das Panel die Namen prüft (Vorgabe: stündlich), 
 **Einstellungen › Streaming › Titel-Abgleich** ein.
 
 ### 5.2 Details
+
+#### Modus
+
+**Live**, **Auf Abruf** oder **Gestoppt** (Abschnitt 2). Bei **Live** wählst du
+unter **Wann** zwischen **Den ganzen Tag** und **Zwischen zwei Uhrzeiten**: jeden
+Tag **Von** … **Bis**, in der Zeitzone des Panels (**Einstellungen ›
+Allgemein**). Das Ende darf nach Mitternacht liegen, zum Beispiel von 18:00 bis
+02:00. Außerhalb dieser Zeit ist der Kanal auf Abruf.
+
+Gut zu wissen über **Live**:
+
+- Rechne diese Kanäle zu den Verbindungen, die dein Provider dir gibt. Der
+  Zuschauer eines anderen Kanals verdrängt einen Live-Kanal nicht: Sind alle
+  Verbindungen belegt, bekommt dieser Zuschauer dieselbe Antwort wie bei einem
+  ausgelasteten Provider.
+- Mehr Live-Kanäle als Verbindungen: Die überzähligen zeigen **Keine freie
+  Verbindung** und starten, sobald eine frei ist.
+- Auf einem Server mit vielen solchen Kanälen starten sie nacheinander, nicht
+  alle auf einmal. Ein Zuschauer wartet darauf nie.
+- **Auf Abruf** lässt sich nicht wählen, solange der Kanal Catch-up hat oder an
+  andere Plattformen gesendet wird; das steht dann dabei. **Live** lässt sich
+  nicht mit **Direkter Stream** wählen: Dort hat jeder Zuschauer eine eigene
+  Provider-Verbindung.
+- **Stoppen** in der Liste und auf der Seite des Kanals ist der Modus
+  **Gestoppt**; **Starten** bringt den Modus von vorher zurück.
+- Aktualisiere dafür deine Stream-Server (**Server → Agent aktualisieren**).
+- Für viele Kanäle auf einmal: **Modus setzen** in der Aktionsleiste der Liste
+  und unter **Massenbearbeitung** (Kapitel
+  [Massenbearbeitung und Werkzeuge](./massenbearbeitung-und-werkzeuge.md),
+  Abschnitt 3).
+
+#### Die übrigen Felder
 
 Der Block ganz oben. Ein Klick auf das Logo öffnet **Logo wählen oder
 hochladen**.
@@ -847,15 +892,15 @@ jeden Kanal aus, bis du eine wählst.
   letzten. Niemand wartet auf sie, und das Umschalten bleibt so schnell wie ohne
   sie. **Niedrigere Qualitäten immer bereit** lässt sie laufen, solange der Kanal
   läuft, auch ohne Zuschauer über HLS. Der Kanal selbst läuft dadurch nicht weiter;
-  das macht **Dauerhaft laufen lassen**.
+  das macht der Modus **Live**.
 - **Ein Kanal in H.264** hat sie ab dem ersten Zuschauer: Bis eine niedrigere Qualität
   da ist, steht an ihrer Stelle das Original.
 - **Ein Kanal in HEVC oder MPEG-2** kann diese Stelle nicht füllen, denn die
   niedrigeren Qualitäten sind H.264. Der Player, der den Kanal startet, bekommt deshalb
   nur das Original. Die niedrigeren Qualitäten findet er, wenn er den Kanal wieder
   öffnet, meist ab etwa zehn Sekunden nach dem Start des Kanals, und ebenso jeder, der
-  später dazukommt. Mit **Niedrigere Qualitäten immer bereit** und **Dauerhaft laufen
-  lassen** hat sie jeder. Endet eine niedrigere Qualität, werden ihre Zuschauer zum
+  später dazukommt. Mit **Niedrigere Qualitäten immer bereit** und dem Modus **Live**
+  hat sie jeder. Endet eine niedrigere Qualität, werden ihre Zuschauer zum
   Original geschickt. Manche Apps wechseln nicht von selbst zwischen zwei Bildcodecs
   und bleiben beim Original. Ein Gerät, das HEVC nicht abspielen kann, zeigt die
   niedrigeren Qualitäten, aber nichts, solange keine von ihnen läuft.
@@ -933,8 +978,7 @@ Gut zu wissen:
   das Backup daneben, wenn die Hauptquelle nichts sendet, und der erste
   Keyframe geht hinaus, sobald er da ist. Nichts wartet darauf, dass sich der
   Puffer füllt; die ersten Zuschauer eines Kanals bekommen einfach weniger.
-  Mit **Dauerhaft laufen lassen** bekommt auch der erste Zuschauer die
-  Sekunden.
+  Im Modus **Live** bekommt auch der erste Zuschauer die Sekunden.
 - Der Server hält diese Sekunden jedes laufenden Kanals im Speicher, innerhalb
   der üblichen Grenze des Kanals. Was nicht hineinpasst, ist weniger.
 - **HLS:** Wer einen laufenden Kanal als Erster über HLS abruft, findet die
@@ -948,52 +992,6 @@ Gut zu wissen:
   Kanal vor.
 - Aktualisiere dafür deine Stream-Server (**Server → Agent aktualisieren**);
   ein älterer Agent startet Zuschauer beim neuesten Keyframe.
-
-#### Dauerhaft laufen lassen
-
-Ein Kanal startet normalerweise, wenn sein erster Zuschauer kommt, und stoppt
-eine Weile, nachdem der letzte gegangen ist. Mit **Dauerhaft laufen lassen**
-(Karte **Erweitert**, **Betrieb**) lässt sein Quellserver ihn auch ohne
-Zuschauer laufen, der erste Zuschauer bekommt das Bild also sofort: für deine
-wichtigsten Kanäle oder vor einem Spiel. Es ist aus, bis du es einschaltest.
-
-Unter **Wann** wählst du **Den ganzen Tag** oder **Zwischen zwei Uhrzeiten**:
-jeden Tag **Von** … **Bis**, in der Zeitzone des Panels (**Einstellungen ›
-Allgemein**). Das Ende darf nach Mitternacht liegen, zum Beispiel von 18:00 bis
-02:00. Außerhalb dieser Zeit läuft der Kanal wie jeder andere: nur, solange
-jemand schaut.
-
-Gut zu wissen:
-
-- „Er belegt die ganze Zeit eine Provider-Verbindung.“ Rechne diese Kanäle zu
-  den Verbindungen, die dein Provider dir gibt.
-- **Ein Zuschauer hat Vorrang.** Ist das Verbindungslimit eines Providers
-  erreicht (**Provider**, mit durchgesetztem Limit), wird ein Kanal, der nur
-  dauerhaft läuft, nicht gestartet, und einer, der ohne Zuschauer läuft, gibt
-  seine Verbindung an den Kanal eines Zuschauers ab. Er startet wieder, sobald
-  eine Verbindung frei ist.
-- **Nicht bei einem Provider mit Limit, das nicht durchgesetzt wird.** Hat ein
-  Provider **Max. Verbindungen**, aber **Verbindungslimit durchsetzen** ist
-  aus, zählt das Panel seine Verbindungen nicht und kann keine für einen
-  Zuschauer freimachen. Ein Kanal dieses Providers läuft deshalb nicht
-  dauerhaft: Er startet mit seinem ersten Zuschauer. Schalte das Durchsetzen
-  des Limits ein oder setze kein Limit, damit seine Kanäle dauerhaft laufen.
-- Auf einem Server mit vielen solchen Kanälen starten sie nacheinander, etwa
-  fünf pro Sekunde, nicht alle auf einmal. Ein Zuschauer wartet darauf nie.
-- **Stoppen** auf der Seite oder in der Liste des Kanals stoppt ihn, bis du ihn
-  wieder startest, wie bei jedem Kanal. **Wartung › Werkzeuge › Ausgefallene
-  Kanäle neu starten** startet die, die laufen sollten und es nicht tun.
-- Die Prüfung von Kanälen, die niemand schaut (**Einstellungen › Streaming ›
-  Stream-Zustand**), lässt ihn in Ruhe, solange er läuft: Er funktioniert
-  bekanntlich.
-- Geht mit **Direkte Quelle**. Nicht mit **Direkter Stream**: Dort hat jeder
-  Zuschauer eine eigene Provider-Verbindung.
-- Ein Kanal mit Catch-up läuft für seine Aufnahme ohnehin die ganze Zeit.
-- Aktualisiere dafür deine Stream-Server (**Server → Agent aktualisieren**); ein
-  älterer Agent startet den Kanal nur für Zuschauer.
-- Für viele Kanäle auf einmal: **Massenbearbeitung › Mehr › Erweiterte
-  Optionen** (Kapitel [Massenbearbeitung und Werkzeuge](./massenbearbeitung-und-werkzeuge.md),
-  Abschnitt 3).
 
 ### 5.7 Server
 
@@ -1158,7 +1156,7 @@ Nur gespeicherte Zeilen lassen sich scannen. Speichere zuerst.
 Nein. Er ist Teil jeder Stream-Adresse. Brauchst du einen anderen, lege einen neuen Kanal an.
 
 **Mein Kanal stoppt, wenn niemand schaut.**
-So ist es gedacht: Die Stream-Server starten jeden Kanal mit seinem ersten Zuschauer und stoppen ihn 60 Sekunden nach dem letzten (Abschnitt 2). Nur Kanäle mit Catch-up laufen ständig.
+Sein Modus ist **Auf Abruf**: Er startet mit seinem ersten Zuschauer und stoppt 60 Sekunden nach dem letzten. Wähle den Modus **Live**, damit er ständig läuft (Abschnitt 2).
 
 **Catch-up ist an, aber es gibt keine Aufnahmen.**
 Sieh unter **Catch-up** nach, was bei **Aufgenommen auf** steht, und in deinen

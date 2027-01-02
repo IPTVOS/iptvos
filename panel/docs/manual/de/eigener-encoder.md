@@ -86,8 +86,7 @@ wenn es eingeschaltet ist.
 
 Die Karte zeigt **Empfängt** auch, wenn niemand den Kanal schaut. Der Server
 liest dann nur so viel vom Stream, wie er dafür braucht; der Kanal selbst
-startet mit dem ersten Zuschauer oder läuft ständig mit **Dauerhaft laufen
-lassen** oder Catch-up.
+startet mit dem ersten Zuschauer oder läuft im Modus **Live** ständig.
 
 Unter der Karte siehst du den **letzten abgelehnten Versuch** mit Zeit und
 Adresse: für diesen Kanal (zum Beispiel ein zweiter Encoder oder eine falsche

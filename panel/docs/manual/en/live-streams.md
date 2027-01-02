@@ -28,20 +28,27 @@ that works is in the chapter [M3U import & providers](./import-and-providers.md)
 
 The short version:
 
-> **A channel runs while someone watches it. Only catch-up keeps it running
-> all the time.**
+> **A Live channel runs all the time, a channel On demand runs while someone
+> watches it, a Stopped one does not run.**
 
 ---
 
 ## 2. When does a channel run?
 
-The stream servers start every channel with its first viewer and stop it 60
-seconds after the last one. Only a channel with catch-up runs all the time,
-because it is being recorded. So a channel only uses a provider connection
-while someone watches it, or while it is recorded.
+Every channel has a **Mode**, the first field of its page:
 
-There is no mode to choose: a channel without catch-up always starts with its
-first viewer, a channel with catch-up (section 5.6) always runs.
+| Mode | What it does | For |
+|---|---|---|
+| **Live** | "Runs all the time, also without viewers. Uses one provider connection." The first viewer gets the picture at once. | Your main channels. |
+| **On demand** | "Starts with the first viewer." It stops 60 seconds after the last one, so it uses a provider connection only while someone watches. The default for new channels. | All the others. |
+| **Stopped** | "Does not run, not even for a viewer." **Live** or **On demand** starts it again. | A channel you want to rest for a while. |
+
+A Live channel comes back by itself after anything that ends it: a source that
+fails, a restart or an update of its server. It does not need catch-up. A
+channel **with catch-up** (section 5.6) or one **sent to other platforms** is
+always Live, because that needs it all the time.
+
+---
 
 ---
 
@@ -49,9 +56,11 @@ first viewer, a channel with catch-up (section 5.6) always runs.
 
 ### Summary strip
 
-At the top are counters: **Total**, **Online** (with "… watched"),
-**Starting…** (only while channels come up), **Down**, **Problems** and
-**Disabled**. A click filters the list, a second click removes the filter.
+At the top are counters: **Total**, **Running** (with "… watched"),
+**Starting…** (only while channels come up), **Idle** (on demand, nobody
+watches), **Down**, **No free connection** and **Update the server's agent**
+(only when there are any), **Problems**, **Stopped** (only when there are any)
+and **Disabled**. A click filters the list, a second click removes the filter.
 **Viewers** and **Ingest** (the bitrate of all running channels) sort by viewers
 or bitrate.
 
@@ -62,18 +71,20 @@ plays then, and the list shows them as **Down**.
 
 | Status | Meaning |
 |---|---|
-| **Online** | Running. After it the uptime, if it applies **backup source** (running on a backup right now) and e.g. "3× dropped / 24 h". |
+| **Live** / **On demand, running** | Running, with its mode. After it the uptime, if it applies **backup source** (running on a backup right now) and e.g. "3× dropped / 24 h". |
 | **Starting…** | The server is bringing the channel up. |
-| **Down** | The channel should play and does not: its sources fail while someone watches, a channel with catch-up does not run, no server can play it, or its provider is disabled. Team members see **Restart** right next to it when that can help. |
-| **Waiting** | Any other channel that is not running: it waits for its first viewer ("last ran …" or "not watched yet"). |
-| **Source problems** / **Source down** | A waiting channel whose source had problems in the last checks. |
+| **Down** | The channel should play and does not: its sources fail while someone watches, a Live channel does not run, no server can play it, or its provider is disabled. Team members see **Restart** right next to it when that can help. |
+| **No free connection** | A Live channel whose provider has no connection left. It is tried again and starts by itself as soon as one is free. |
+| **Update the server's agent** | A Live channel whose server's agent is too old to keep a channel running. Until you update it (**Servers → Update agent**) the channel starts with its first viewer. |
+| **On demand** | It waits for its first viewer ("last ran …" or "not watched yet"). A Live channel with hours reads like this outside them. |
+| **Source problems** / **Source down** | A channel on demand whose source had problems in the last checks. |
 | **Stopped** | Stopped in the panel; after it, since when. It does not start, not even for a viewer, until you press **Start** or **Restart**. |
 | **Disabled** | Hidden from every user. |
 
 Hover over the status to see why a start failed, per server.
 
 The status comes from the stream servers' reports (every 5 seconds). When a
-channel runs on any server, it counts as online. The editor, the filters and the
+channel runs on any server, it counts as running. The editor, the filters and the
 numbers above the list use the same status. **Down** comes with its reason; with
 **Compact rows** on a small screen, hover over it:
 
@@ -82,7 +93,7 @@ numbers above the list use the same status. **Down** comes with its reason; with
 | "The source does not work" | The source does not answer or delivers nothing. |
 | "Every source failed; the next try comes shortly" | Every source failed several times and is rested for a while (30 minutes, then 60). While someone watches, the server tries the source that is free again soonest every 30 seconds; while the channel only records, every 2 minutes. |
 | "Its provider is disabled" | Every source of the channel belongs to a provider you disabled. |
-| "It has catch-up and does not run" | A channel with catch-up runs all the time, but no server runs it right now. |
+| "It is Live and does not run" | The channel should run all the time, but no server runs it right now. |
 | "No server can play it" | None of the channel's servers can take viewers (not connected, draining or agent too old). |
 | "Its server's agent is too old for this source (Servers → Update agent)" | A server of the channel is connected, but its agent cannot read this kind of source yet (for example MPEG-DASH). Update it under **Servers → Update agent**. |
 
@@ -130,7 +141,8 @@ source or use another one (section 5.1).
 
 In the toolbar:
 
-- **All / Online / Waiting / Down / Problems / Stopped / Disabled**,
+- the mode: **All / Live / On demand / Stopped** (without the disabled channels; the
+  counters above filter by state),
 - **All categories** or one category,
 - **All providers**, **Own sources (no provider)** or one provider,
 - **Television and radio**, **Television only** or **Radio only**, once the list
@@ -176,8 +188,8 @@ Every row has its actions on the right:
 
 | Action | What happens |
 |---|---|
-| **Start** / **Stop** | Channels with catch-up: starts the channel or ends it. |
-| **Test** | Channels without catch-up: plays the channel briefly to check its source; afterwards it waits for viewers again. |
+| **Start** / **Stop** | **Start** starts a Live or a stopped channel; **Stop** ends one and sets its mode to **Stopped**. |
+| **Test** | Channels on demand: plays the channel briefly to check its source; afterwards it waits for viewers again. |
 | **Restart** | The channel reads its sources again, starting with the main source. Viewers see a short stall. |
 | **Preview** | Plays the channel in the browser. |
 | **Edit** | Opens the channel editor (section 5). A click on the row does the same. |
@@ -203,7 +215,7 @@ does not start again, not for a viewer, a preview or an automatic restart, until
 you press **Start** or **Restart**. It stays in your lines' playlists. Its
 catch-up recording pauses while it is stopped; what was recorded before still
 plays, and catch-up viewers are not disconnected. **Stop** is also offered for a
-channel with catch-up that is down.
+Live channel that is down.
 
 What the buttons do on the stream servers:
 
@@ -386,6 +398,35 @@ How often the panel checks the names (hourly by default) you set under
 **Settings › Streaming › Title sync**.
 
 ### 5.2 Details
+
+#### Mode
+
+**Live**, **On demand** or **Stopped** (section 2). With **Live** you choose
+under **When** between **All day** and **Between two times**: every day from
+**From** until **Until**, in the panel's time zone (**Settings › General**). The
+end may lie after midnight, for example from 18:00 until 02:00. Outside these
+hours the channel is on demand.
+
+Good to know about **Live**:
+
+- Count these channels against the connections your provider gives you. A viewer
+  of another channel does not push a Live one out: when all connections are
+  taken, that viewer gets the same answer as when the provider is busy.
+- More Live channels than connections: those that do not fit say **No free
+  connection** and start as soon as one is free.
+- On a server with many such channels they start one after the other, not all at
+  once. A viewer never waits for that.
+- **On demand** cannot be chosen while the channel has catch-up or is sent to
+  other platforms; the card says so. **Live** cannot be chosen with **Direct
+  stream**: there every viewer has a provider connection of their own.
+- **Stop** in the list and on the channel's page is the mode **Stopped**;
+  **Start** brings back the mode it had.
+- Update your stream servers for this (**Servers → Update agent**).
+- For many channels at once: **Set mode** in the action bar of the list and
+  under **Mass Edit** (chapter [Mass edit & tools](./mass-edit-and-tools.md),
+  section 3).
+
+#### The other fields
 
 The block at the top. A click on the logo opens **Choose or upload a logo**.
 
@@ -812,14 +853,14 @@ Off for every channel until you choose one.
   last one. Nobody waits for them, and changing channels stays as fast as without
   them. **Lower qualities always ready** keeps them as long as the channel runs, also
   without viewers over HLS. It does not keep the channel itself running; that is
-  **Keep running**.
+  the mode **Live**.
 - **A channel in H.264** has them from the first viewer on: until a lower quality is
   there, its place is filled with the original.
 - **A channel in HEVC or MPEG-2** cannot fill that place, because the lower qualities
   are H.264. The player that starts the channel therefore gets only the original. It
   finds the lower qualities when it opens the channel again, usually from about ten
   seconds after the channel's start, as does everybody who joins later. With **Lower
-  qualities always ready** and **Keep running** everybody has them. When a
+  qualities always ready** and the mode **Live** everybody has them. When a
   lower quality ends, its viewers are sent to the original. Some apps do not change
   between two picture codecs by themselves and stay with the original. A device that
   cannot play HEVC shows the lower qualities, but nothing while none of them runs.
@@ -891,8 +932,8 @@ Good to know:
 - **A channel that is not running** starts as always: the source is opened,
   the backup beside it if the main source sends nothing, and the first
   keyframe goes out as soon as it is there. Nothing waits for the buffer to
-  fill; the first viewers of a channel simply get less. **Keep running** gives
-  the first viewer the seconds too.
+  fill; the first viewers of a channel simply get less. In the mode **Live** the
+  first viewer gets the seconds too.
 - The server keeps these seconds of every running channel in memory, within
   the channel's usual limit. What does not fit is less.
 - **HLS:** the first viewer who asks for a running channel as HLS finds the
@@ -905,48 +946,6 @@ Good to know:
   with **Direct stream**, where the server keeps nothing of the channel.
 - Update your stream servers for this (**Servers → Update agent**); an older
   agent starts viewers at the newest keyframe.
-
-#### Keep running
-
-A channel normally starts when its first viewer comes and stops a while after
-the last one left. With **Keep running** (card **Advanced**, **Running**) its
-source server keeps it running without viewers, so the first viewer gets the
-picture at once: for your main channels or before a match. It is off unless you
-turn it on.
-
-Under **When** you choose **All day** or **Between two times**: every day from
-**From** until **Until**, in the panel's time zone (**Settings › General**). The
-end may lie after midnight, for example from 18:00 until 02:00. Outside these
-hours the channel runs like any other, only while somebody watches.
-
-Good to know:
-
-- "It holds one provider connection all the time." Count these channels against
-  the connections your provider gives you.
-- **A viewer comes first.** When a provider's connection limit is reached
-  (**Providers**, with the limit enforced), a channel that only keeps running
-  is not started, and one that runs without viewers gives its connection to a
-  viewer's channel. It starts again when a connection is free.
-- **Not on a provider with a limit that is not enforced.** If a provider has
-  **Max connections** but **Enforce the connection limit** is off, the panel
-  does not count its connections and cannot free one for a viewer, so a
-  channel of that provider is not kept running: it starts with its first
-  viewer. Turn the limit's enforcement on, or set no limit, to keep its
-  channels running.
-- On a server with many such channels they start one after the other, about
-  five a second, not all at once. A viewer never waits for that.
-- **Stop** in the channel's page or list stops it until you start it again,
-  as for every channel. **Maintenance › Tools › Restart down channels** starts
-  the ones that should run and do not.
-- The check of channels nobody watches (**Settings › Streaming › Stream
-  health**) leaves it alone while it runs: it is known to work.
-- Works with **Direct source**. Not with **Direct stream**: there every viewer
-  has a provider connection of their own.
-- A channel with catch-up runs all the time anyway for its recording.
-- Update your stream servers for this (**Servers → Update agent**); an older
-  agent starts the channel only for viewers.
-- For many channels at once: **Mass Edit › More › Advanced options** (chapter
-  [Mass edit and tools](./mass-edit-and-tools.md), section 3).
 
 ### 5.7 Servers
 
@@ -1102,7 +1101,7 @@ Only saved rows can be scanned. Save first.
 No. It is part of every stream address. Create a new channel if you need to.
 
 **My channel stops when nobody watches.**
-That is how it works: the stream servers start every channel with its first viewer and stop it 60 seconds after the last one (section 2). Only channels with catch-up run all the time.
+Its mode is **On demand**: it starts with its first viewer and stops 60 seconds after the last one. Choose the mode **Live** to have it run all the time (section 2).
 
 **Catch-up is on, but there are no recordings.**
 Look at what **Recorded on** says under **Catch-up**, and in your notifications
