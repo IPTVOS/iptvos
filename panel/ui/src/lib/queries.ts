@@ -71,6 +71,8 @@ export type UserInput = Partial<{
   reset_isp: boolean;
   allow_vpn: boolean;
   vod_mode: string; // auto | direct | variant (staff)
+  vod_language: string; // '' = the bouquets'
+  vod_listing: string; // '' = the panel's setting | each | work
   play_scheme: PlayScheme; // #192
   parent_pin: string; // MAG lines, '' = 0000
 }>;
@@ -281,7 +283,7 @@ export function useApplyTemplate() {
 export function useSaveBouquet() {
   const invalidate = useInvalidate('bouquets', 'bouquet', 'users', 'vod-libraries', 'categories', 'packages', 'restream-packages', 'setup'); // categories: their bouquet counts; packages: a new bouquet may go into all
   return useMutation({
-    mutationFn: ({ id, body }: { id?: number; body: { name?: string; stream_ids?: number[]; category_ids?: number[]; library_ids?: number[]; all_packages?: boolean } }) =>
+    mutationFn: ({ id, body }: { id?: number; body: { name?: string; stream_ids?: number[]; category_ids?: number[]; library_ids?: number[]; all_packages?: boolean; vod_language?: string } }) =>
       id ? api<Bouquet>('PATCH', `/api/admin/bouquets/${id}`, body) : api<Bouquet>('POST', '/api/admin/bouquets', body),
     onSuccess: invalidate,
   });

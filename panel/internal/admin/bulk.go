@@ -149,6 +149,7 @@ type bulkIn struct {
 	Days           int     `json:"days"`
 	MaxConnections *int    `json:"max_connections"`
 	AdultMode      string  `json:"adult_mode"`
+	VODLanguage    *string `json:"vod_language"` // lines: the content language ("" = none of its own)
 	ExpDate        *string `json:"exp_date"`
 	IDsParam       []int   `json:"values"` // bouquet / category ids
 	OwnerID        *int64  `json:"owner_id"`
@@ -298,6 +299,12 @@ func (h *Handler) bulkLines(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res = patch(map[string]any{"adult_mode": in.AdultMode})
+	case "vod_language":
+		if in.VODLanguage == nil {
+			h.badRequest(w, r, "vod_language is required")
+			return
+		}
+		res = patch(map[string]any{"vod_language": *in.VODLanguage})
 	case "bouquets_add", "bouquets_remove", "bouquets_set":
 		mode := in.Action[len("bouquets_"):]
 		res = h.each(r, in.IDs, http.MethodPatch, h.updateLine, func(id int64) (any, error) {

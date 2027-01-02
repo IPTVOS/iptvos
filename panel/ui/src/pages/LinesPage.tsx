@@ -26,6 +26,7 @@ import {
 } from '../lib/queries';
 import { dateTime, fmtDate, fmtRelative, isExpired } from '../lib/format';
 import { countryName, flag } from '../lib/countries';
+import { LANGUAGES } from '../lib/languages';
 import { StbDevicesSection, StbDeviceList } from './StbDevices';
 import { BoxActionsModal } from './BoxMessages';
 import { LineConnections } from './StreamViewers';
@@ -584,6 +585,8 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
   const [notes, setNotes] = useState(line?.notes ?? '');
   const [adminNotes, setAdminNotes] = useState(line?.admin_notes ?? '');
   const [vodMode, setVodMode] = useState<string>(line?.vod_mode ?? 'auto');
+  const [vodLang, setVodLang] = useState<string>(line?.vod_language ?? '');
+  const [vodListing, setVodListing] = useState<string>(line?.vod_listing ?? '');
   const [status, setStatus] = useState<string>(line?.status ?? 'active');
   const [userLang, setUserLang] = useState(line?.lang_preference ?? lang);
   // staff-only fields
@@ -665,7 +668,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
   const patch: UserInput = {};
   if (line) {
     Object.assign(patch, linePatch(line, {
-      ...lineFields(line), username: mag ? line.username : typedName, notes, status, lang_preference: userLang, adult_mode: adultMode,
+      ...lineFields(line), username: mag ? line.username : typedName, notes, status, lang_preference: userLang, adult_mode: adultMode, vod_language: vodLang, vod_listing: vodListing,
       allowed_ips: listOf(ips), allowed_countries: countries, allowed_uas: mag ? line.allowed_uas ?? [] : listOf(uas), isp_lock: ispLock, allow_vpn: isStaff ? allowVpn : line.allow_vpn, play_scheme: playScheme, parent_pin: parentPin,
       ...(isStaff ? { admin_notes: adminNotes.trim(), vod_mode: vodMode, max_connections: mag ? line.max_connections : maxConn, exp, is_trial: trial, bouquet_ids: bouquetIds, owner: ownerKey } : {}),
     }));
@@ -680,7 +683,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
   // its default package and dates
   const entered = (typedName !== '' && typedName !== generated) || !!(notes || adminNotes || macs || adultPin || parentPin || adultMode || ips.trim())
     || rulesEntered || pickedPkg || status !== 'active' || trial || bouquetIds.length > 0 || pickedBq !== null || ownerKey !== ''
-    || maxConn !== 1 || exp !== addMonths(1) || vodMode !== 'auto' || playScheme !== 'auto';
+    || maxConn !== 1 || exp !== addMonths(1) || vodMode !== 'auto' || playScheme !== 'auto' || vodLang !== '' || vodListing !== '';
   const leave = useLeaveGuard(edit ? dirty : entered);
 
   const submit = async () => {
@@ -706,6 +709,8 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
       if (isStaff && (allowVpn || pkg)) body.allow_vpn = allowVpn; // the team's to set
       if (playScheme !== 'auto') body.play_scheme = playScheme;
       if (adultMode) body.adult_mode = adultMode;
+      if (vodLang) body.vod_language = vodLang;
+      if (vodListing) body.vod_listing = vodListing;
       if (adultPin) body.adult_pin = adultPin;
       if (mag && parentPin) body.parent_pin = parentPin;
       // Unlimited plan: any expiry (without a change the package's duration).
@@ -866,6 +871,22 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
             )}
           </Field>
         </>}
+        <Field label={t('admin.vod_language')} hint={t('admin.line_vod_language_hint')}>
+          {(id) => (
+            <Select id={id} value={vodLang} onChange={(e) => setVodLang(e.target.value)}>
+              <option value="">{t('admin.line_vod_language_inherit')}</option>
+              {LANGUAGES.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+            </Select>
+          )}
+        </Field>
+        <Field label={t('admin.set_vod_listing')} hint={t(`admin.vod_listing_${vodListing || 'default'}_hint`)}>
+          {(id) => (
+            <Select id={id} value={vodListing} onChange={(e) => setVodListing(e.target.value)}>
+              <option value="">{t('admin.vod_listing_default')}</option>
+              {['each', 'work'].map((m) => <option key={m} value={m}>{t(`admin.vod_listing_${m}`)}</option>)}
+            </Select>
+          )}
+        </Field>
       </CardBody></Card>
 
       <Card><CardHeader title={t('admin.adult_section')} /><CardBody className="space-y-4">

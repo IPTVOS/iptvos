@@ -8,7 +8,7 @@ import { Alert, Button, Modal, useToast } from '../components/ui';
 const ACTION_LABELS: Record<string, string> = {
   delete: 'admin.delete', enable: 'admin.bulk_activate', disable: 'admin.bulk_deactivate', extend: 'admin.extend',
   max_connections: 'admin.bulk_connections', message: 'admin.box_message', box_command: 'admin.box_actions',
-  expiry: 'admin.bulk_expiry', owner: 'admin.col_owner', adult_mode: 'admin.adult_short', provider: 'admin.provider',
+  expiry: 'admin.bulk_expiry', owner: 'admin.col_owner', adult_mode: 'admin.adult_short', vod_language: 'admin.vod_language', provider: 'admin.provider',
   transcode: 'admin.tab_encoding', epg_offset: 'admin.epg_offset', restart_schedule: 'admin.auto_restart',
   stop: 'admin.ctl_stop', restart: 'admin.ctl_restart', name_sync_on: 'admin.title_sync', name_sync_off: 'admin.title_sync',
 };

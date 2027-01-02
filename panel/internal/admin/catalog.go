@@ -247,6 +247,8 @@ type bouquetInput struct {
 	LibraryIDs  *[]int   `json:"library_ids"`  // whole libraries (all their movies / series)
 	// a new bouquet only: every package gets it, and so do the lines on those packages (packages are made of bouquets; one made later is in none otherwise)
 	AllPackages bool `json:"all_packages"`
+	// the content language of its films and series ("" = none): a line with it prefers that version of a film
+	VODLanguage *string `json:"vod_language"`
 }
 
 func (h *Handler) saveBouquet(w http.ResponseWriter, r *http.Request, id int) {
@@ -287,10 +289,21 @@ func (h *Handler) saveBouquet(w http.ResponseWriter, r *http.Request, id int) {
 			lids = []int{}
 		}
 	}
+	if in.VODLanguage != nil && !vodparse.ValidLanguage(*in.VODLanguage) {
+		h.badRequest(w, r, "vod_language must be empty or a content language")
+		return
+	}
 	b, err := h.st.SaveBouquet(r.Context(), id, in.Name, ids, cids, lids)
 	if err != nil {
 		h.fail(w, r, err)
 		return
+	}
+	if in.VODLanguage != nil && *in.VODLanguage != b.VODLanguage {
+		if err := h.st.SetBouquetVODLanguage(r.Context(), b.ID, *in.VODLanguage); err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		b.VODLanguage = *in.VODLanguage
 	}
 	if id == 0 && in.AllPackages {
 		if _, err := h.st.AddBouquetToAllPackages(r.Context(), b.ID); err != nil {
