@@ -219,6 +219,9 @@ func fromUplink(list []uplink.Channel) []channel.Config {
 				AutoRestart: c.AutoRestart, RestartOnEdit: c.RestartOnEdit, Transcode: c.Transcode}}
 		for _, s := range c.Sources {
 			spec := source.Spec{URL: s.URL, Proxy: s.Proxy, UserAgent: s.UserAgent, Cookie: s.Cookie, Headers: s.Headers, HLSMaxBandwidth: s.HLSMaxBandwidth}
+			if s.Via != nil { // the channel remembers the proxy it used
+				spec.Route, spec.RouteKey, spec.Proxy = s.Via, c.ID, ""
+			}
 			if p := s.Playout; p != nil {
 				spec.Playout = &source.Playout{Epoch: p.Epoch, Zone: p.Zone}
 				for _, f := range p.Files {

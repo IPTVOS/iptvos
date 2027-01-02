@@ -416,6 +416,7 @@ func (c *Channel) setSources(cfg Config, relayed bool) bool {
 // the headers and the proxy they are read with aside.
 func SameSource(x, y source.Spec) bool {
 	x.UserAgent, x.Cookie, x.Headers, x.Proxy = y.UserAgent, y.Cookie, y.Headers, y.Proxy
+	x.Route, x.RouteKey = y.Route, y.RouteKey
 	return reflect.DeepEqual(x, y)
 }
 

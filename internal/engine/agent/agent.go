@@ -27,6 +27,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/ffsrc"
 	"github.com/IPTVOS/iptvos/internal/engine/hls"
 	"github.com/IPTVOS/iptvos/internal/engine/source"
+	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
 	"github.com/IPTVOS/iptvos/internal/engine/ts"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/internal/engine/vod"
@@ -156,6 +157,9 @@ type Agent struct {
 	rd     *source.Reader
 	pool   *worker.Pool  // nil when workers are disabled
 	ff     *ffsrc.Runner // the sources FFmpeg reads (sources.go)
+	// proxies: the operator's proxies of the sources and their state
+	proxies    *srcproxy.Pool
+	srcProxies []uplink.SourceProxy // Main's table as last applied (mu)
 	// transcodeSlow: the sessions of a channel this server converts too slowly
 	transcodeSlow counts
 	adm           *admission.Controller
@@ -238,6 +242,8 @@ func New(cfg Config, t channel.Timing, log *slog.Logger) *Agent {
 	cfg.FFmpeg.RuntimeDir = ffmpegDir(cfg.FFmpeg.RuntimeDir, cfg.Workers.RuntimeDir)
 	a.ff = ffsrc.New(cfg.FFmpeg, log)
 	a.ff.Library = a.libraryFile
+	a.proxies = newSourceProxies(log) // the operator's proxies the sources go out through (sourceproxies.go)
+	a.rd.Proxies, a.ff.Proxies = a.proxies, a.proxies
 	a.chans.Store(newChanTable(cfg.Channels, nil))
 	a.HLSSession, a.HLSReadyWait = 60*time.Second, 20*time.Second
 	a.hls = newHLSServer(a, cfg.HLS)

@@ -40,8 +40,9 @@ type Proxy struct {
 	Addr string // 127.0.0.1:port
 	// User and Pass: the login it asks for ("": none).
 	User, Pass string
-	// Roots trusts an HTTPS stand-in's certificate.
+	// Roots trusts an HTTPS stand-in's certificate (Cert).
 	Roots *x509.CertPool
+	Cert  *x509.Certificate
 
 	mode atomic.Int32
 	// breakAfter: the bytes of the source it passes on before it cuts the
@@ -67,7 +68,7 @@ func Start(t testing.TB, kind string) *Proxy {
 	p := &Proxy{Kind: kind, Addr: ln.Addr().String(), ln: ln, conns: map[net.Conn]bool{}}
 	if kind == "https" {
 		cert, roots := selfSigned(t)
-		p.Roots = roots
+		p.Roots, p.Cert = roots, cert.Leaf
 		p.ln = tls.NewListener(ln, &tls.Config{Certificates: []tls.Certificate{cert}})
 	}
 	go p.serve()

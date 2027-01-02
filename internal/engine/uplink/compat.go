@@ -102,7 +102,11 @@ import "time"
 // parts of a title's file that went out (an older agent sends none).
 // MsgVODWatch, VODStatus.Watch and VODReady.Folder: the panel manages a
 // server's Watch Folders (an agent without VODStatus.Watch gets none of it
-// and scans its config's folders).
+// and scans its config's folders). MsgSourceProxies, Source.Via and
+// Report.SourceProxies: sources go out through the operator's proxies, one or
+// a group with failover (an agent whose report has no SourceProxies gets
+// neither and keeps the single HTTP proxy of Source.Proxy; a source whose
+// proxies it cannot use is not sent to it).
 const ProtocolVersion = 28
 
 // SetLastContact carries the last contact with Main over an agent upgrade,

@@ -55,6 +55,7 @@ func (a *Agent) remoteRelay() *vodremote.Relay {
 	defer t.mu.Unlock()
 	if t.rl == nil {
 		t.rl = vodremote.New(a.lb.id.HMACKey) // kept over restarts: the links of running HLS titles stay good
+		t.rl.Proxies = a.proxies
 	}
 	return t.rl
 }
