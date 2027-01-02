@@ -226,13 +226,13 @@ Vorschau oder einen automatischen Neustart, bis du **Starten** oder **Neu
 starten** drückst. In den Playlists deiner Lines bleibt er. Seine
 Catch-up-Aufnahme pausiert, solange er gestoppt ist; was vorher aufgenommen
 wurde, läuft weiter, und Catch-up-Zuschauer werden nicht getrennt. **Stoppen** gibt es auch für
-einen Kanal mit Catch-up, der ausgefallen ist.
+einen Live-Kanal, der ausgefallen ist.
 
 Was die Knöpfe auf den Stream-Servern tun:
 
 | Aktion | Was passiert |
 |---|---|
-| **Starten** | Der Kanal startet auf seinem Quellserver (sonst auf dem ersten Server, der Zuschauer annehmen kann). Schaut niemand, stoppt er nach 60 Sekunden wieder. |
+| **Starten** | Der Kanal startet auf seinem Quellserver (sonst auf dem ersten Server, der Zuschauer annehmen kann). Ein Kanal auf Abruf stoppt nach 60 Sekunden wieder, wenn niemand schaut. |
 | **Neu starten** | Jeder Server, auf dem der Kanal läuft, liest die Quellen neu, beginnend mit der Hauptquelle. Die Zuschauer bleiben verbunden; nur wenn sich seine erweiterten Einstellungen seit dem Start geändert haben, verbinden sie sich neu. Läuft der Kanal nirgends, wird er gestartet. |
 | **Stoppen** | Der Kanal wird auf allen Servern angehalten, seine Live-Zuschauer werden getrennt, und er bleibt **Gestoppt** wie oben. |
 

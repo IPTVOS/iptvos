@@ -10,7 +10,6 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
-	"github.com/IPTVOS/iptvos/panel/internal/streamlink"
 )
 
 // A live channel's mode (store/runmode.go): live, on_demand or stopped.
@@ -164,7 +163,7 @@ func (h *Handler) withRunState(list ...*store.Stream) {
 		}
 		switch st, ok := states[s.ID]; {
 		case s.StoppedAt != nil:
-			s.RunState = streamlink.RunStopped
+			s.RunState = store.RunStopped
 		case !s.Enabled:
 		case ok:
 			s.RunState, s.RunReason = st.State, st.Reason
@@ -182,7 +181,7 @@ func (h *Handler) runStates(w http.ResponseWriter, _ *http.Request) {
 	out := map[string]view{}
 	if h.engine2 != nil {
 		for id, st := range h.engine2.RunStates() {
-			if st.State != streamlink.RunIdle && st.State != streamlink.RunStopped && st.State != "" {
+			if st.State != "idle" && st.State != store.RunStopped && st.State != "" {
 				out[strconv.FormatInt(id, 10)] = view(st)
 			}
 		}

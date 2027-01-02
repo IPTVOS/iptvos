@@ -221,7 +221,7 @@ What the buttons do on the stream servers:
 
 | Action | What happens |
 |---|---|
-| **Start** | The channel starts on its source server (else on the first server that can take viewers). When nobody watches, it stops again after 60 seconds. |
+| **Start** | The channel starts on its source server (else on the first server that can take viewers). A channel on demand stops again after 60 seconds when nobody watches. |
 | **Restart** | Every server the channel runs on reads its sources again, starting with the main source. Viewers stay connected; only when its advanced settings changed since it started do they reconnect. When the channel runs nowhere, it is started. |
 | **Stop** | The channel is stopped on every server, its live viewers are disconnected, and it stays **Stopped** as above. |
 

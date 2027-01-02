@@ -217,7 +217,7 @@ func (a *API) channels(w http.ResponseWriter, r *http.Request) {
 			case !s.Enabled:
 				now = streamlink.RunState{}
 			case s.StoppedAt != nil:
-				now = streamlink.RunState{State: streamlink.RunStopped}
+				now = streamlink.RunState{State: store.RunStopped}
 			}
 			v.RunMode, v.RunState, v.RunReason = &s.RunMode, &now.State, &now.Reason
 		}
