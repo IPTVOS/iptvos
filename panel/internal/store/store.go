@@ -84,6 +84,12 @@ type User struct {
 	// PackageRules: the access rules the line has no value of its own for
 	// (RuleKeys); they follow its package (linerules.go).
 	PackageRules []string `json:"package_rules"`
+	// How the line is served (linedelivery.go): the stream server its viewers
+	// go to first (0 = none), the output formats its players may ask for
+	// (empty = all) and the rule when all its connections are in use.
+	PreferServer int      `json:"prefer_server"`
+	OutFormats   []string `json:"out_formats"`
+	ConnRule     string   `json:"conn_rule"`
 }
 
 type Stream struct {
@@ -223,7 +229,8 @@ const userCols = `id, username, password, status, exp_date, max_connections,
 	active_connections, lang_preference, is_trial, created_at, owner_id, password_enc, package_id, notes,
 	adult_mode, adult_pin_hash, allowed_ips, allowed_countries, allowed_uas, kind, customer_id,
 	isp_lock, isp_asn, isp_name, allow_vpn, restream_package_id, extra_connections, COALESCE(portal_token, ''), external_ref, COALESCE(updated_at, created_at),
-	play_scheme, parent_pin, start_hours, started_at, vod_language, vod_listing, package_rules`
+	play_scheme, parent_pin, start_hours, started_at, vod_language, vod_listing, package_rules || package_delivery,
+	COALESCE(prefer_server, 0), out_formats, conn_rule`
 
 func scanUser(row pgx.Row) (*User, error) {
 	var u User
@@ -231,7 +238,8 @@ func scanUser(row pgx.Row) (*User, error) {
 		&u.MaxConnections, &u.ActiveConnections, &u.LangPreference, &u.IsTrial, &u.CreatedAt,
 		&u.OwnerID, &u.PasswordEnc, &u.PackageID, &u.Notes, &u.AdultMode, &u.AdultPinHash, &u.AllowedIPs, &u.AllowedCountries, &u.AllowedUAs, &u.Kind, &u.CustomerID,
 		&u.ISPLock, &u.ISPASN, &u.ISPName, &u.AllowVPN, &u.RestreamPackageID, &u.ExtraConnections, &u.PortalToken, &u.ExternalRef, &u.UpdatedAt,
-		&u.PlayScheme, &u.ParentPin, &u.StartHours, &u.StartedAt, &u.VODLanguage, &u.VODListing, &u.PackageRules)
+		&u.PlayScheme, &u.ParentPin, &u.StartHours, &u.StartedAt, &u.VODLanguage, &u.VODListing, &u.PackageRules,
+		&u.PreferServer, &u.OutFormats, &u.ConnRule)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -1026,6 +1034,10 @@ type UserPatch struct {
 	VODLanguage      *string // the content language ("" = its bouquets', then the player's)
 	VODListing       *string // "" | each | work (VODListings)
 	BouquetIDs       *[]int  // the line's bouquets, saved together with the rest
+	// How the line is served (linedelivery.go).
+	PreferServer *int      // a stream server (0 = none)
+	OutFormats   *[]string // empty = all
+	ConnRule     *string
 }
 
 func (s *Store) UpdateUser(ctx context.Context, id int64, p UserPatch) (*User, error) {
@@ -1081,19 +1093,26 @@ func updateUser(ctx context.Context, q interface {
 			parent_pin      = COALESCE($28, parent_pin),
 			vod_language    = COALESCE($29, vod_language),
 			vod_listing     = COALESCE($30, vod_listing),
+			prefer_server   = CASE WHEN $31::int IS NULL THEN prefer_server ELSE NULLIF($31, 0) END,
+			out_formats     = COALESCE($32::text[], out_formats),
+			conn_rule       = COALESCE($33, conn_rule),
 			-- a rule given another value is the line's own from now on (linerules.go)
 			package_rules   = ARRAY(SELECT x FROM unnest(package_rules) x WHERE NOT (
 				(x = 'countries' AND $15::text[] IS NOT NULL AND NOT ($15::text[] <@ allowed_countries AND $15::text[] @> allowed_countries))
 				OR (x = 'apps' AND $16::text[] IS NOT NULL AND NOT ($16::text[] <@ allowed_uas AND $16::text[] @> allowed_uas))
 				OR (x = 'isp_lock' AND $17::boolean IS NOT NULL AND $17 <> isp_lock)
 				OR (x = 'vpn' AND $19::boolean IS NOT NULL AND $19 <> allow_vpn))),
+			package_delivery = ARRAY(SELECT x FROM unnest(package_delivery) x WHERE NOT (
+				(x = 'server' AND $31::int IS NOT NULL AND $31 <> COALESCE(prefer_server, 0))
+				OR (x = 'formats' AND $32::text[] IS NOT NULL AND NOT ($32::text[] <@ out_formats AND $32::text[] @> out_formats))
+				OR (x = 'conn_rule' AND $33::text IS NOT NULL AND $33 <> conn_rule))),
 			updated_at      = now()
 		WHERE id = $1
 		RETURNING `+userCols,
 		id, p.PasswordHash, p.Status, p.SetExpDate, p.ExpDate, p.MaxConnections, p.LangPreference, p.IsTrial,
 		p.PasswordEnc, p.Notes, p.OwnerID, p.AdultMode, p.AdultPinHash, p.AllowedIPs, p.AllowedCountries, p.AllowedUAs,
 		p.ISPLock, p.ResetISP, p.AllowVPN, p.SetOwner, p.SetCustomer, p.CustomerID, p.Username, p.ExternalRef, p.AdminNotes, p.VODMode,
-		p.PlayScheme, p.ParentPin, p.VODLanguage, p.VODListing))
+		p.PlayScheme, p.ParentPin, p.VODLanguage, p.VODListing, p.PreferServer, p.OutFormats, p.ConnRule))
 }
 
 // VODModes: how a line's devices get movies and series on the 2.0 stream

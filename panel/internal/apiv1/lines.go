@@ -93,6 +93,13 @@ type lineView struct {
 	AllowedUAs       []string `json:"allowed_uas"`
 	ISPLock          bool     `json:"isp_lock"`
 	AllowVPN         bool     `json:"allow_vpn"`
+	// How the line is served: the stream server its viewers go to first
+	// (0 = none), the output formats its players may ask for (ts, hls,
+	// player; empty = all) and the rule when all connections are in use.
+	// for the team's keys only
+	PreferServer *int      `json:"prefer_server,omitempty"`
+	OutFormats   *[]string `json:"out_formats,omitempty"`
+	ConnRule     *string   `json:"conn_rule,omitempty"`
 	// NewPassword: only in the answer of the call that set the password,
 	// and only for an account that may not read line passwords (access
 	// gives it none): the one time it sees it.
@@ -120,6 +127,9 @@ func (a *API) viewNamed(ctx context.Context, u *store.User, names map[int]string
 		IsTrial: u.IsTrial, MACs: []string{}, ExternalRef: u.ExternalRef, Own: ownLine(adminauth.PrincipalFrom(ctx), u),
 		Notes: u.Notes, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt,
 		AllowedCountries: nonNil(u.AllowedCountries), AllowedUAs: nonNil(u.AllowedUAs), ISPLock: u.ISPLock, AllowVPN: u.AllowVPN, AddonIDs: []int{}}
+	if p := adminauth.PrincipalFrom(ctx); p != nil && p.IsStaff() {
+		v.PreferServer, v.OutFormats, v.ConnRule = &u.PreferServer, new(nonNil(u.OutFormats)), &u.ConnRule
+	}
 	if l := addons[u.ID]; l != nil {
 		v.AddonIDs = l
 	}

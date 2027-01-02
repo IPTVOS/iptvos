@@ -25,7 +25,7 @@ func (s *Store) DueChecks(ctx context.Context, t time.Time, id int64) ([]DueChec
 			WHERE p.enabled AND (p.id = s.provider_id OR p.id IN (SELECT provider_id FROM stream_sources WHERE stream_id = s.id)) ORDER BY 1),
 			COALESCE(h.status = 'dead', false)
 		FROM streams s LEFT JOIN stream_health h ON h.stream_id = s.id
-		WHERE ($2 = 0 OR s.id = $2) AND s.stream_type = 'live' AND s.enabled AND s.stopped_at IS NULL AND s.source_url <> '' AND s.source_url NOT LIKE 'playout:%'
+		WHERE ($2 = 0 OR s.id = $2) AND s.stream_type = 'live' AND s.enabled AND s.stopped_at IS NULL AND s.source_url <> '' AND s.source_url NOT LIKE 'playout:%' AND s.source_url NOT LIKE 'ingest:%'
 			AND NOT COALESCE((s.engine_options->>'direct_source')::boolean, false) AND NOT COALESCE((s.engine_options->>'direct_stream')::boolean, false)
 			AND EXISTS (SELECT 1 FROM (SELECT s.provider_id UNION ALL SELECT provider_id FROM stream_sources WHERE stream_id = s.id) x
 				LEFT JOIN providers p ON p.id = x.provider_id WHERE p.enabled IS DISTINCT FROM false)

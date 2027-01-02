@@ -415,6 +415,13 @@ Konten) haben Reseller hier eigene Bereiche:
   von {name}.“
 - **Credits** mit deinem Credit-Verlauf.
 - **Unlimited-Plan** (Abschnitt 10).
+- **Zugangstext**: was **Zugang kopieren** im Dialog **Zugriff** einer Line dir
+  zum Weitergeben an den Kunden liefert, ein **Text** je **Sprache** der Line,
+  mit Platzhaltern wie `{server}`, `{username}`, `{password}`, `{m3u}` und
+  `{expiry}`. Die **Vorschau** füllt ihn für eine Line aus, die es nicht gibt.
+  Ohne eigenen Text gilt der Text des Panels (**Text des Panels verwenden**).
+  Ohne die Berechtigung **Line-Passwörter sehen** zeigt der Dialog keinen
+  Zugangstext.
 
 ### 9.1 Deine Domain: ein CNAME auf den Main-Server
 

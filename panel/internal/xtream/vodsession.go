@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/IPTVOS/iptvos/panel/internal/auth"
 	"github.com/IPTVOS/iptvos/panel/internal/cache"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
+	"github.com/IPTVOS/iptvos/panel/internal/playscheme"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
@@ -17,6 +17,17 @@ import (
 // addresses than ip.
 type LineEngine interface {
 	LineConnectionsElsewhere(line int64, ip string) int
+}
+
+// RuleEngine is the stream engine's part in a line's rule for when all its
+// connections are in use (streamlink/linerule.go): PanelPlace makes room for
+// a connection the panel itself holds (free: how many of maxConn are left
+// for those), LimitReason tells why the last request was refused.
+type RuleEngine interface {
+	PanelPlace(ctx context.Context, line int64, maxConn int, ip string) (free int)
+	PanelPlaced(line int64, ip string) // the connection is there: what the rule ends for it ends now
+	LimitReason(line int64, ip string) string
+	SeenAt(line int64, ip string) // the line's app asked the player API from ip
 }
 
 // vodSession registers (or finds again) the viewer session of a line playing
@@ -27,6 +38,9 @@ type LineEngine interface {
 // use.
 func (h *Handler) vodSession(r *http.Request, u *store.User, itemID, episodeID int64) (string, error) {
 	ctx := r.Context()
+	if r.Method == http.MethodHead { // a request that only looks ends nobody (a line's rule)
+		ctx = playscheme.Probe(ctx)
+	}
 	series := itemID
 	if episodeID > 0 {
 		id, err := h.st.EpisodeItemID(ctx, episodeID)
@@ -60,10 +74,19 @@ func (h *Handler) lineSession(ctx context.Context, u *store.User, want cache.VOD
 		return "", nil // no tracking without Redis; the title still plays
 	}
 	limit := u.MaxConnections
-	if le, ok := h.engine2.(LineEngine); ok && limit > 0 && u.Kind != "restream" { // the line's other devices on the stream servers
-		if limit -= le.LineConnectionsElsewhere(u.ID, ip); limit <= 0 {
-			h.auth.Refused(ctx, u, auth.ErrMaxConnections, ip)
-			return "", auth.ErrMaxConnections
+	full := func() (string, error) {
+		err := h.limitError(u, ip)
+		h.auth.Refused(ctx, u, err, ip)
+		return "", err
+	}
+	if limit > 0 && u.Kind != "restream" { // the line's other devices on the stream servers
+		if re, ok := h.engine2.(RuleEngine); ok { // with the line's rule, also for one who comes back from a pause
+			limit = re.PanelPlace(ctx, u.ID, limit, ip)
+		} else if le, ok := h.engine2.(LineEngine); ok {
+			limit -= le.LineConnectionsElsewhere(u.ID, ip)
+		}
+		if limit <= 0 {
+			return full()
 		}
 	}
 	ok, _, err := h.c.AddConnection(ctx, u.ID, cache.VODMemberPrefix+s.Tag, ip, limit, u.Kind != "restream", u.Kind == "mag")
@@ -71,8 +94,7 @@ func (h *Handler) lineSession(ctx context.Context, u *store.User, want cache.VOD
 		return "", nil
 	}
 	if !ok {
-		h.auth.Refused(ctx, u, auth.ErrMaxConnections, ip)
-		return "", auth.ErrMaxConnections
+		return full()
 	}
 	var left cache.VODSession // the session on another version of the work, read before this one takes its entry
 	leave := false
@@ -81,6 +103,9 @@ func (h *Handler) lineSession(ctx context.Context, u *store.User, want cache.VOD
 	}
 	if err := h.c.StartVODSession(ctx, s); err != nil {
 		return "", nil
+	}
+	if re, ok := h.engine2.(RuleEngine); ok {
+		re.PanelPlaced(u.ID, ip)
 	}
 	if leave {
 		h.leftVersion(left, s)

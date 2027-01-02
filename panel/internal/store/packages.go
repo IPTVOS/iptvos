@@ -72,7 +72,8 @@ const packageSelect = `SELECT p.id, p.name, p.duration_days, p.max_connections, 
 	COALESCE((SELECT array_agg(bouquet_id ORDER BY bouquet_id) FROM package_bouquets pb WHERE pb.package_id = p.id), '{}'),
 	(SELECT count(*) FROM users u WHERE u.package_id = p.id) + (SELECT count(*) FROM line_addons la JOIN users u ON u.id = la.user_id WHERE la.addon_id = p.id AND ` + addonRuns + `), p.price_cents, p.in_shop, p.shop_category_id, p.featured, p.features,
 	p.extra_conn_cents, p.extra_conn_max, p.translations, p.trial_hours, p.badge, p.tagline, p.compare_cents, p.first_only, p.renew_only, p.prices, p.min_prices,
-	p.allowed_countries, p.allowed_uas, p.isp_lock, p.allow_vpn, p.line_kinds, p.is_addon, p.fits_package_ids
+	p.allowed_countries, p.allowed_uas, p.isp_lock, p.allow_vpn, p.line_kinds,
+	COALESCE(p.prefer_server, 0), p.out_formats, p.conn_rule, p.is_addon, p.fits_package_ids
 	FROM packages p`
 
 func scanPackage(row interface{ Scan(...any) error }) (*Package, error) {
@@ -80,7 +81,8 @@ func scanPackage(row interface{ Scan(...any) error }) (*Package, error) {
 	var b, fits []int32
 	if err := row.Scan(&p.ID, &p.Name, &p.DurationDays, &p.MaxConnections, &p.Credits, &p.IsTrial, &p.Enabled,
 		&p.SortOrder, &p.CreatedAt, &b, &p.LineCount, &p.PriceCents, &p.InShop, &p.ShopCategoryID, &p.Featured, &p.Features, &p.ExtraConnCents, &p.ExtraConnMax, &p.Translations, &p.TrialHours, &p.Badge, &p.Tagline, &p.CompareCents, &p.FirstOnly, &p.RenewOnly, &p.Prices, &p.MinPrices,
-		&p.Rules.AllowedCountries, &p.Rules.AllowedUAs, &p.Rules.ISPLock, &p.Rules.AllowVPN, &p.LineKinds, &p.IsAddon, &fits); err != nil {
+		&p.Rules.AllowedCountries, &p.Rules.AllowedUAs, &p.Rules.ISPLock, &p.Rules.AllowVPN, &p.LineKinds,
+		&p.Rules.PreferServer, &p.Rules.OutFormats, &p.Rules.ConnRule, &p.IsAddon, &fits); err != nil {
 		return nil, mapErr(err)
 	}
 	if p.Prices == nil {
@@ -164,6 +166,10 @@ type PackageInput struct {
 	// becomes one, nor the other way round). FitsPackageIDs: nil = unchanged.
 	Addon          bool
 	FitsPackageIDs *[]int
+	// … and of how they are served (linedelivery.go).
+	PreferServer *int // 0 = none
+	OutFormats   *[]string
+	ConnRule     *string
 }
 
 // SavePackage creates (id == 0) or updates a package, or an add-on (in.Addon).
@@ -220,6 +226,13 @@ func (s *Store) SavePackage(ctx context.Context, id int, in PackageInput) (*Pack
 	}
 	if in.FitsPackageIDs != nil {
 		if _, err := tx.Exec(ctx, `UPDATE packages SET fits_package_ids = COALESCE($2::int[], '{}') WHERE id = $1`, id, *in.FitsPackageIDs); err != nil {
+			return nil, mapErr(err)
+		}
+	}
+	if in.PreferServer != nil || in.OutFormats != nil || in.ConnRule != nil {
+		if _, err := tx.Exec(ctx, `UPDATE packages SET prefer_server = CASE WHEN $2::int IS NULL THEN prefer_server ELSE NULLIF($2, 0) END,
+			out_formats = COALESCE($3::text[], out_formats), conn_rule = COALESCE($4, conn_rule) WHERE id = $1`,
+			id, in.PreferServer, in.OutFormats, in.ConnRule); err != nil {
 			return nil, mapErr(err)
 		}
 	}

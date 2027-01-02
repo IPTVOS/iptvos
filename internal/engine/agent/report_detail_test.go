@@ -33,6 +33,18 @@ func TestChannelStateRules(t *testing.T) {
 	}
 }
 
+// A live HLS player asks once a piece: on a channel with long pieces it has
+// not left yet when it would have on one with short ones.
+func TestMarkAway(t *testing.T) {
+	list := []uplink.ReportSession{{Channel: 4, QuietMS: 11000}, {Channel: 4, QuietMS: 13000}, {Channel: 10, QuietMS: 13000}, {Channel: 10, QuietMS: 21000}, {Channel: 0, QuietMS: 13000}}
+	markAway(list, func(ch uint64) int { return int(ch) })
+	for i, want := range []bool{false, true, false, true, true} {
+		if list[i].Away != want {
+			t.Errorf("%d: pieces of %d s, quiet for %d ms: away %v", i, list[i].Channel, list[i].QuietMS, list[i].Away)
+		}
+	}
+}
+
 func TestRedactURLs(t *testing.T) {
 	got := redactURLs(`Get "http://p.example:8080/live/user/secret/1.ts": EOF`)
 	if got != `Get "http://p.example:8080": EOF` {

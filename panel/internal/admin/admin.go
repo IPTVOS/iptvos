@@ -174,6 +174,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	h.registerLines(mux)
 	h.registerAddons(mux)
 	h.registerLineRules(mux)
+	h.registerAccessText(mux)
 	h.registerLineConvert(mux)
 	h.registerCustomers(mux)
 	h.registerFingerprint(mux)
@@ -377,12 +378,16 @@ func (h *Handler) createStream(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, "stream_slug must match "+slugRe.String())
 		return
 	}
-	if err := store.SourceURLError(in.SourceURL); err != nil {
-		h.badRequest(w, r, err.Error())
-		return
-	}
 	if in.StreamType == "" {
 		in.StreamType = "live"
+	}
+	check := store.SourceURLError
+	if in.StreamType == "live" {
+		check = store.ChannelSourceError // or the operator's own encoder
+	}
+	if err := check(in.SourceURL); err != nil {
+		h.badRequest(w, r, err.Error())
+		return
 	}
 	if in.StreamType != "live" && in.StreamType != "vod" {
 		h.badRequest(w, r, "stream_type must be live or vod")

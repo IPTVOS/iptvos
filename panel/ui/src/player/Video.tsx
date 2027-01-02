@@ -36,6 +36,15 @@ export const savePrefs = (p: Prefs) => { try { localStorage.setItem(PREFS, JSON.
 interface Track { index: number; name: string; lang: string }
 const isHLS = (u: string) => /\.m3u8($|\?)/i.test(u);
 
+/** What the panel answered a refused request with: its own short text for the viewer (which rule of the line
+ *  refused him), when the browser lets the page read it. */
+function panelRefusal(xhr: unknown): string {
+  try {
+    const body = (xhr as { responseText?: unknown } | null)?.responseText;
+    return typeof body === 'string' && body.length < 300 && !/[<#{]/.test(body) ? body.trim() : '';
+  } catch { return ''; } // not a text answer
+}
+
 /**
  * Plays live channels (HLS via hls.js, reconnecting on network errors) and
  * films: as the file with the browser's own decoder, or as HLS when the
@@ -161,7 +170,7 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
       const gone = new AbortController();
       const retries = new Retries();
       // Live: reconnect a few times with back-off before giving up.
-      const reconnect = (message: string, refused = false) => {
+      const reconnect = (message: string, refused = false, said = '') => {
         const wait = refused ? null : retries.reconnect();
         if (wait !== null) {
           setState('loading');
@@ -170,7 +179,7 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
         }
         lost.current = !refused;
         setState('error');
-        setError(refused ? t('ui.err_forbidden') : message);
+        setError(refused ? said || t('ui.err_forbidden') : message);
       };
       live.current = !src.live ? null : {
         at: (pos) => retries.at(pos),
@@ -231,7 +240,7 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
             if (hlsURL !== src.url) { setLists({ audio: [], subs: [] }); playNative(src.url); return; } // the file itself is there too
             lost.current = d.type === HlsCtor.ErrorTypes.NETWORK_ERROR && d.response?.code !== 403 && d.response?.code !== 401;
             setState('error');
-            setError(d.response?.code === 403 || d.response?.code === 401 ? t('ui.err_forbidden') : `${d.details}${d.response?.code ? ` (HTTP ${d.response.code})` : ''}`);
+            setError(d.response?.code === 403 || d.response?.code === 401 ? panelRefusal(d.networkDetails) || t('ui.err_forbidden') : `${d.details}${d.response?.code ? ` (HTTP ${d.response.code})` : ''}`);
           });
           h.loadSource(hlsURL);
           h.attachMedia(v);
@@ -249,7 +258,7 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
               return;
             }
             const code = d.response?.code;
-            reconnect(`${d.details}${code ? ` (HTTP ${code})` : ''}`, code === 401 || code === 403);
+            reconnect(`${d.details}${code ? ` (HTTP ${code})` : ''}`, code === 401 || code === 403, panelRefusal(d.networkDetails));
           });
           h.loadSource(src.url);
           h.attachMedia(v);

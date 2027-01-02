@@ -60,7 +60,7 @@ func (s *Store) ReplaceSourceURLs(ctx context.Context, find, repl string, f Repl
 	}
 	// the provider is the source's own: a backup may be another one's
 	cond := func(src string) string {
-		return `s.source_url NOT LIKE 'playout:%'
+		return `s.source_url NOT LIKE 'playout:%' AND ` + src + `.source_url NOT LIKE 'ingest:%'
 		AND ($3::bigint IS NULL OR ` + src + `.provider_id = $3) AND (NOT $4 OR ` + src + `.provider_id IS NULL)
 		AND ($5 = '' OR s.stream_type = $5)
 		AND ($6 = 0 OR EXISTS (SELECT 1 FROM stream_categories sc WHERE sc.stream_id = s.id AND sc.category_id = $6))`

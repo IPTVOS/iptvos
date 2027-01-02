@@ -337,6 +337,18 @@ type Engine struct {
 	reach reachState // viewers and starts by country and network (reach.go, #193)
 
 	groupCursors map[groupKey]*seed.Cursor // the cursors where the servers' rules apply (prefer.go); mu
+
+	// the lines' rules (linerule.go)
+	lost      map[homeAt]lostNote                               // homes that lost a connection to a rule, and take none back
+	limitWhy  map[lineAt]limitNote                              // why a rule refused an address
+	watching  map[lineAt]watchSpan                              // the rule "longest": since when an address watches
+	pairs     map[uint64][]homePair                             // which IPv4 address and IPv6 network of a line are one home
+	apiSeen   map[uint64]addrAt                                 // where a line's app asked the player API last
+	held      map[lineAt]heldNote                               // what the panel holds for a line, read for a viewer's request
+	due       map[lineAt]dueNote                                // what ends when the panel's own connection for a viewer is there
+	ruled     atomic.Int32                                      // how many lines have a rule
+	panelHeld func(ctx context.Context, line int64) []PanelHeld // SetPanelSessions
+	panelEnd  func(ctx context.Context, line int64, id string)
 }
 
 type lbLive struct {
@@ -386,6 +398,10 @@ const probePending = 5 * time.Second
 type lineInfo struct {
 	passHash string
 	maxConn  int
+	// how the line is served (linerule.go)
+	prefer uint32 // the stream server its viewers go to first (0: none)
+	rule   string // store.ConnRules
+	box    bool   // a MAG line
 }
 
 // New loads (or makes once) the link keys and prepares the hub; Start
@@ -977,6 +993,7 @@ func (e *Engine) onReport(rep uplink.Report) {
 	e.slotReport(rep.LB, rep, now)
 	e.hopReport(rep.LB, rep.Relays)
 	e.trackReport(rep.LB, l, rep, now)
+	e.noteReport(rep.LB, now)
 	e.fetchReport(rep.LB, rep.Sessions)
 	for _, o := range rep.Overshares { // an agent before protocol 21 (K-251) that admitted by share
 		key := strconv.FormatUint(o.Outage, 10) + "/" + o.Session
@@ -1061,6 +1078,9 @@ func (e *Engine) Build(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := e.readIngest(ctx, chans); err != nil {
+		return err
+	}
 	playouts, err := e.d.playoutLists(ctx)
 	if err != nil {
 		return err
@@ -1110,10 +1130,14 @@ func (e *Engine) Build(ctx context.Context) error {
 
 	// revocations: lines of the last build that may not watch any more
 	snap := make(map[int64]lineInfo, len(lines))
+	ruled := int32(0)
 	byLine := make(map[int64]line, len(lines))
 	lineOwner := make(map[int64]int64, len(lines))
 	for _, l := range lines {
-		snap[l.ID] = lineInfo{passHash: l.PassHash, maxConn: l.MaxConn}
+		snap[l.ID] = lineInfo{passHash: l.PassHash, maxConn: l.MaxConn, prefer: l.Prefer, rule: l.Rule, box: l.Kind == "mag"}
+		if l.Rule != "" && l.Rule != store.ConnRefuse && l.MaxConn > 0 {
+			ruled++
+		}
 		byLine[l.ID] = l
 		if o := owners[l.ID]; o != nil {
 			lineOwner[l.ID] = *o
@@ -1127,6 +1151,8 @@ func (e *Engine) Build(ctx context.Context) error {
 	e.lineOwner, e.parents = lineOwner, parents
 	prev, noRace, noPoor, startBuf := e.snapshot, e.noRace, e.noPoor, e.startBuf
 	e.snapshot, e.dirty, e.lastBuild = snap, false, now
+	e.ruled.Store(ruled)
+	e.pruneRules(now)
 	e.mu.Unlock()
 	revoke := map[uint64]time.Time{}
 	for id, old := range prev {
@@ -1158,6 +1184,9 @@ func (e *Engine) Build(ctx context.Context) error {
 		ch := uplink.Channel{ID: "c" + strconv.FormatInt(c.ID, 10), Num: uint64(c.ID)}
 		var off bool
 		var place []int
+		if isIngest(c.Source) { // one encoder sends it: no viewer reads the source for itself
+			c.Opts.DirectStream = false
+		}
 		ch.Sources, place, off = channelSources(c, c.Playout.list(0), provs, pooled)
 		applyOptions(&ch, c.Opts)
 		ch.Race = !noRace && mayBeside(ch, provs, 2)
@@ -1822,6 +1851,8 @@ type screenUse struct {
 	since  time.Time // of its newest session
 	seen   time.Time // its last request, where the server tells (live HLS)
 	quiet  bool      // and that was long ago when the server reported
+	away   bool      // … long enough ago for a line's rule (linerule.go)
+	panel  string    // not a screen: a connection the panel holds itself (PanelHeld.ID, linerule.go)
 	active int       // sessions that are read
 	refs   []sessionRef
 	agent  string // the player of its newest session
@@ -1838,7 +1869,9 @@ func (u *screenUse) add(lb uint32, s uplink.ReportSession) {
 }
 
 // connections is how many connections of the line the screen takes.
-func (u *screenUse) connections() int { return max(1, (u.active+titleSessions-1)/titleSessions) }
+func (u *screenUse) connections() int {
+	return max(1, (u.active+titleSessions-1)/titleSessions)
+}
 
 // ended: Main closed the session; its server's next report leaves it out
 // (e.mu held).
@@ -1852,6 +1885,11 @@ type sessionRef struct {
 	lb    uint32
 	sid   string
 	nonce uint64
+	// out: a rule of the line ends it for another viewer; this is who loses
+	// it, and what. held: not a session, but a connection the panel holds
+	// itself for the line (PanelHeld.ID, linerule.go)
+	out  loss
+	held heldRef
 }
 
 // screens is what line ln plays by the servers' fresh reports (e.mu held).
@@ -1872,6 +1910,7 @@ func (e *Engine) screens(ln uint64, now time.Time) map[screen]*screenUse {
 			out[k].add(id, s)
 			if s.QuietMS > 0 {
 				out[k].seen, out[k].quiet = l.repAt.Add(-time.Duration(s.QuietMS)*time.Millisecond), leftChannel(s)
+				out[k].away = s.Away
 			}
 		}
 	}
@@ -1902,17 +1941,23 @@ func makeRoom(list []*screenUse, one bool) []*screenUse {
 // the other channels it asked for whose sessions no report shows yet
 // (e.mu held).
 func (e *Engine) lineUse(ln uint64, addr netip.Addr, ch int64, now time.Time) (n int, before []*screenUse, coming []issued) {
+	return e.lineUseOf(e.screens(ln, now), ln, addr, ch, nil)
+}
+
+// lineUseOf is lineUse for what the line plays by the reports (all). mine:
+// the other addresses that are the viewer himself (alsoMine); nil: none.
+func (e *Engine) lineUseOf(all map[screen]*screenUse, ln uint64, addr netip.Addr, ch int64, mine func(ip string) bool) (n int, before []*screenUse, coming []issued) {
 	self := addr.String()
 	same, room := 0, false // the title itself, opened before
 	titles := map[screen]bool{}
-	for k, u := range e.screens(ln, now) {
+	for k, u := range all {
 		switch {
 		case k.ip == self && k.ch == uint64(ch):
 			if isTitle(k.ch) && u.active > 0 {
 				same += u.connections()
 				room = room || u.active < titleSessions
 			}
-		case k.ip == self:
+		case k.ip == self || mine != nil && mine(k.ip):
 			before = append(before, u)
 		default:
 			n += u.connections()
@@ -1927,7 +1972,7 @@ func (e *Engine) lineUse(ln uint64, addr netip.Addr, ch int64, now time.Time) (n
 		if t.line != ln || (t.ip == addr && (t.ch == uint64(ch) || isTitle(t.ch) || isTitle(uint64(ch)))) || !e.pending(t) {
 			continue
 		}
-		if t.ip == addr {
+		if t.ip == addr || mine != nil && mine(t.ip.String()) {
 			coming = append(coming, t)
 			continue
 		}
@@ -2084,6 +2129,15 @@ func (e *Engine) replaceSessions(old []sessionRef, now time.Time) {
 	}
 	byLB := map[uint32][]uplink.SessionClose{}
 	for _, r := range old {
+		if r.out.line != 0 {
+			e.oust(r.out, now)
+		}
+		if r.held.id != "" { // the panel ends its own, not under the lock
+			if e.panelEnd != nil {
+				go e.panelEnd(context.Background(), int64(r.held.line), r.held.id)
+			}
+			continue
+		}
 		if r.sid == "" { // its server's next report shows a session without a grant, which ends
 			e.tokens = slices.DeleteFunc(e.tokens, func(t issued) bool { return t.nonce == r.nonce && t.lb == r.lb })
 			e.reach.forget(r.lb, r.nonce) // it did not fail to start: its viewer went on

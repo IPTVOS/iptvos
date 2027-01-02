@@ -95,7 +95,7 @@ func (h *Handler) engineConnections(ctx context.Context) []connectionView {
 	out := make([]connectionView, 0, len(list))
 	for _, s := range list {
 		cv := connectionView{ID: engineConnID(s.Server, s.Session), UserID: s.Line, IP: s.IP, UserAgent: s.UserAgent,
-			Created: s.Started.UTC().Format(time.RFC3339), Bytes: s.Bytes, Skips: s.Skips, Server: s.ServerName, Kind: "live"}
+			Created: s.Started.UTC().Format(time.RFC3339), Bytes: s.Bytes, Skips: s.Skips, Server: s.ServerName, Kind: "live", NotPreferred: s.NotPreferred}
 		switch {
 		case s.Channel != 0:
 			cv.Stream = slugs[s.Channel]

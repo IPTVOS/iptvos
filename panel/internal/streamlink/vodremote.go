@@ -59,6 +59,9 @@ func (e *Engine) panelConnections(ctx context.Context, line int64, maxConn int, 
 	if e.panelConns == nil || maxConn <= 0 {
 		return 0
 	}
+	if e.holdForRule(ctx, line, ip) { // a line with a rule counts them itself (linerule.go)
+		return 0
+	}
 	return e.panelConns(ctx, line, ip)
 }
 
@@ -138,6 +141,7 @@ func (e *Engine) remotePlayURL(ctx context.Context, lineID int64, maxConn, other
 	if playscheme.IsProbe(ctx) {
 		e.tokens[len(e.tokens)-1].probe = true
 	} else {
+		e.placed(lineAt{ln, addr}, now)
 		e.replaceSessions(old, now)
 	}
 	e.nameRemote(num, t.ItemID)

@@ -61,7 +61,7 @@ func ForError(err error) (Kind, bool) {
 		return Expired, true
 	case errors.Is(err, auth.ErrBanned), errors.Is(err, auth.ErrDisabled), errors.Is(err, auth.ErrSuspended):
 		return Banned, true
-	case errors.Is(err, auth.ErrMaxConnections):
+	case errors.Is(err, auth.ErrMaxConnections), errors.Is(err, auth.ErrOtherHome), errors.Is(err, auth.ErrTakenOver):
 		return Limit, true
 	case errors.Is(err, auth.ErrIPNotAllowed), errors.Is(err, auth.ErrCountryNotAllowed), errors.Is(err, auth.ErrClientNotAllowed),
 		errors.Is(err, auth.ErrISPNotAllowed), errors.Is(err, auth.ErrVPNNotAllowed), errors.Is(err, auth.ErrMagOnly):

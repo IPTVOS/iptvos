@@ -37,6 +37,18 @@ type LinkHealth struct {
 	// RelayRTTMs is the slowest TCP connect time of its relays to their
 	// parents in its last report (nil: it relays nothing)
 	RelayRTTMs *float64 `json:"relay_rtt_ms,omitempty"`
+	// Ingest: the ports its agent takes own encoders on (nil: an agent
+	// that takes none), why one of them does not listen, and how many
+	// encoders send now (ingest.go).
+	Ingest *ServerIngest `json:"ingest,omitempty"`
+}
+
+// ServerIngest is a server's ingest in its last report.
+type ServerIngest struct {
+	SRTPort   int               `json:"srt_port"`
+	RTMPPort  int               `json:"rtmp_port"`
+	Errors    map[string]string `json:"errors,omitempty"` // per protocol ("srt", "rtmp")
+	Receiving int               `json:"receiving"`
 }
 
 // noteDrop counts a drop of l's control stream (e.mu held).
@@ -71,6 +83,14 @@ func linkHealth(l *lbLive, now time.Time) *LinkHealth {
 	if n := len(l.drops); n > 0 {
 		t := l.drops[n-1]
 		h.LastDrop = &t
+	}
+	if g := l.rep.Ingest; g != nil && l.connected {
+		h.Ingest = &ServerIngest{SRTPort: g.SRTPort, RTMPPort: g.RTMPPort, Errors: g.Errors}
+		for _, c := range g.Channels {
+			if c.Receiving {
+				h.Ingest.Receiving++
+			}
+		}
 	}
 	var worst int64 = -1
 	for _, r := range l.rep.Relays {
@@ -113,6 +133,7 @@ type CarriedChannel struct {
 	Parent     uint32 `json:"parent,omitempty"`
 	ParentName string `json:"parent_name,omitempty"`
 	Timeshift  bool   `json:"timeshift,omitempty"` // it records the channel
+	Encoder    bool   `json:"encoder,omitempty"`   // the channel's main source is an own encoder, not an address
 }
 
 // carried lists the channels server id carries in the plans in force, by
@@ -125,7 +146,7 @@ func (e *Engine) carried(id uint32) []CarriedChannel {
 		if err != nil {
 			continue
 		}
-		c := CarriedChannel{ID: cid, Name: e.chanInfo[ch].Name, Timeshift: p.Timeshift == me}
+		c := CarriedChannel{ID: cid, Name: e.chanInfo[ch].Name, Timeshift: p.Timeshift == me, Encoder: isIngest(e.chanInfo[ch].Source)}
 		parent, in := p.Parent[me]
 		switch {
 		case slices.Contains(e.fellBack[ch], id):
