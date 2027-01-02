@@ -388,6 +388,12 @@ func (s *Store) DeleteUserRefund(ctx context.Context, id int64, refundMinutes in
 	var refunded credit.Amount
 	err := retryDeadlock(func() error { // with a payment for the line (FulfilOrder)
 		return s.inTx(ctx, func(tx pgx.Tx) error {
+			// the line first: a charge for it at the same moment (an add-on, a
+			// renewal) waits and then finds no line, instead of being booked
+			// after the refund was worked out
+			if err := lockLine(ctx, tx, id); err != nil {
+				return err
+			}
 			var err error
 			if refunded, err = refundLineTx(ctx, tx, id, refundMinutes, actorID); err != nil {
 				return err
@@ -590,6 +596,8 @@ func (s *Store) ResetLedger(ctx context.Context, keepBalances bool) (int64, erro
 			`ALTER TABLE credit_log ENABLE TRIGGER credit_log_no_truncate`,
 			`UPDATE credit_chain SET last_id = 0, last_hash = ''`,
 			`ALTER SEQUENCE credit_tx_seq RESTART`,
+			// the rows that paid for add-ons are gone; their numbers will be given to other bookings
+			`UPDATE line_addons SET charge_ids = '{}' WHERE charge_ids <> '{}'`,
 		} {
 			if _, err := tx.Exec(ctx, q); err != nil {
 				return err

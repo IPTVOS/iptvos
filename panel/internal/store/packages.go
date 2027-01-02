@@ -70,7 +70,7 @@ type Package struct {
 const packageSelect = `SELECT p.id, p.name, p.duration_days, p.max_connections, p.credits, p.is_trial, p.enabled,
 	p.sort_order, p.created_at,
 	COALESCE((SELECT array_agg(bouquet_id ORDER BY bouquet_id) FROM package_bouquets pb WHERE pb.package_id = p.id), '{}'),
-	(SELECT count(*) FROM users u WHERE u.package_id = p.id) + (SELECT count(*) FROM line_addons la WHERE la.addon_id = p.id), p.price_cents, p.in_shop, p.shop_category_id, p.featured, p.features,
+	(SELECT count(*) FROM users u WHERE u.package_id = p.id) + (SELECT count(*) FROM line_addons la JOIN users u ON u.id = la.user_id WHERE la.addon_id = p.id AND ` + addonRuns + `), p.price_cents, p.in_shop, p.shop_category_id, p.featured, p.features,
 	p.extra_conn_cents, p.extra_conn_max, p.translations, p.trial_hours, p.badge, p.tagline, p.compare_cents, p.first_only, p.renew_only, p.prices, p.min_prices,
 	p.allowed_countries, p.allowed_uas, p.isp_lock, p.allow_vpn, p.line_kinds, p.is_addon, p.fits_package_ids
 	FROM packages p`

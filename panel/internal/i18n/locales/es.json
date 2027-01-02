@@ -10175,5 +10175,9 @@
   "account.la_renew_hint": "Los paquetes adicionales marcados se renuevan con la línea por el mismo tiempo.",
   "account.la_renew_ends": "No se renueva: termina el {date}",
   "account.la_renew_ends_now": "No se renueva: termina con esta renovación",
-  "account.la_renew_unsold": "{name} no se puede renovar aquí y termina el {date}."
+  "account.la_renew_unsold": "{name} no se puede renovar aquí y termina el {date}.",
+  "admin.addon_remove_no_right": "Termina de inmediato. No se reembolsa nada: el reembolso requiere el permiso para eliminar líneas, y su cuenta no lo tiene.",
+  "admin.addons_follow_end": "Esta línea tiene paquetes adicionales. Reciben la misma fecha de fin. No se cobra a nadie.",
+  "admin.addons_follow_no_end": "Esta línea tiene paquetes adicionales. Sin fecha de fin permanecen tanto como la línea, igual que su paquete. No se cobra a nadie.",
+  "admin.bulk_expiry_addons": "Los paquetes adicionales de estas líneas reciben la misma fecha de fin. No se cobra a nadie."
 }

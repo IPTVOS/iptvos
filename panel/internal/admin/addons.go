@@ -249,7 +249,28 @@ func (h *Handler) addonRenewal(w http.ResponseWriter, r *http.Request, p *admina
 	if !ok {
 		return nil, false
 	}
-	return &store.AddonRenewal{AddonPayer: *pay, Only: only, RefundMinutes: h.set.Get().CreditRefundMinutes}, true
+	minutes, _, err := h.addonRefundMinutes(r)
+	if err != nil {
+		h.fail(w, r, err)
+		return nil, false
+	}
+	return &store.AddonRenewal{AddonPayer: *pay, Only: only, RefundMinutes: minutes}, true
+}
+
+// addonRefundMinutes is the refund window for an add-on the caller takes from
+// a line. As for a line: only an account that may delete lines gets charges
+// back (off: it may still remove the add-on, without a refund).
+func (h *Handler) addonRefundMinutes(r *http.Request) (minutes int, off bool, err error) {
+	if p := principal(r); !p.IsStaff() {
+		rights, err := h.guard.Rights(r.Context(), p)
+		if err != nil {
+			return 0, false, err
+		}
+		if !rights.DeleteLines {
+			return 0, true, nil
+		}
+	}
+	return h.set.Get().CreditRefundMinutes, false, nil
 }
 
 // addonErrors: why an add-on is refused, as the text the caller reads.
@@ -284,6 +305,9 @@ func (h *Handler) failAddon(w http.ResponseWriter, r *http.Request, err error) {
 type lineAddonQuote struct {
 	*store.AddonQuote
 	Free bool `json:"free"`
+	// RefundOff: removing an add-on gives the caller nothing back, whatever
+	// the refund window: its account may not delete lines.
+	RefundOff bool `json:"refund_off"`
 }
 
 func (h *Handler) lineAddons(w http.ResponseWriter, r *http.Request) {
@@ -295,12 +319,17 @@ func (h *Handler) lineAddons(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	q, err := h.st.QuoteAddons(r.Context(), u, list, *pay, h.set.Get().CreditRefundMinutes)
+	minutes, refundOff, err := h.addonRefundMinutes(r)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, lineAddonQuote{AddonQuote: q, Free: pay.Account == nil})
+	q, err := h.st.QuoteAddons(r.Context(), u, list, *pay, minutes)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, lineAddonQuote{AddonQuote: q, Free: pay.Account == nil, RefundOff: refundOff})
 }
 
 func (h *Handler) addLineAddons(w http.ResponseWriter, r *http.Request) {
@@ -379,7 +408,12 @@ func (h *Handler) removeLineAddon(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, "invalid add-on")
 		return
 	}
-	ended, err := h.st.RemoveLineAddon(r.Context(), u0.ID, addon, h.set.Get().CreditRefundMinutes, principalID(r))
+	minutes, _, err := h.addonRefundMinutes(r)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	ended, err := h.st.RemoveLineAddon(r.Context(), u0.ID, addon, minutes, principalID(r))
 	if err != nil {
 		h.fail(w, r, err)
 		return

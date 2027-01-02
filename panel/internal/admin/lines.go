@@ -1058,6 +1058,7 @@ func (h *Handler) updateLine(w http.ResponseWriter, r *http.Request) {
 	} else {
 		_ = h.c.DropUser(r.Context(), u)
 	}
+	h.addonsMoved(r, u0, u, patch.SetExpDate)
 	h.hooks.Publish(r.Context(), "line.updated", u.OwnerID, webhooks.LineData(u))
 	if ev := statusEvent(u0.Status, u.Status); ev != "" {
 		h.hooks.Publish(r.Context(), ev, u.OwnerID, webhooks.LineData(u))
@@ -1092,6 +1093,22 @@ func (h *Handler) deleteLine(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]credit.Amount{"refunded": refunded})
 }
 
+// addonsMoved writes down that an end set by hand took the line's add-ons
+// along: they end with the line, as its package does, and nobody paid for the
+// difference. (Only the team sets an end.)
+func (h *Handler) addonsMoved(r *http.Request, before, after *store.User, set bool) {
+	if !set || h.guard == nil || before.ExpDate == after.ExpDate || before.ExpDate != nil && after.ExpDate != nil && before.ExpDate.Equal(*after.ExpDate) {
+		return
+	}
+	ids, err := h.st.AddonsToLineEnd(r.Context(), after.ID)
+	if err != nil || len(ids) == 0 {
+		return
+	}
+	details, _ := json.Marshal(map[string]any{"addon_ids": ids, "exp_date_before": before.ExpDate, "exp_date": after.ExpDate, "charged": 0})
+	h.guard.Audit(r, store.AuditEntry{Action: "line.addons_end_moved", TargetType: "line", TargetID: strconv.FormatInt(after.ID, 10), TargetName: after.Username,
+		Status: http.StatusOK, Details: details})
+}
+
 // errNeverExpires: a line without an end date is not extended.
 const errNeverExpires = "error.line_never_expires"
 
@@ -1102,6 +1119,7 @@ type extendedLine struct {
 	lineView
 	Charged       credit.Amount      `json:"charged"`
 	AddonsCharged credit.Amount      `json:"addons_charged"`
+	ChargedTotal  credit.Amount      `json:"charged_total"` // Charged + AddonsCharged
 	Addons        []store.PaidAddon  `json:"addons"`
 	AddonsEnded   []store.EndedAddon `json:"addons_ended"`
 }
@@ -1111,7 +1129,10 @@ type extendedLine struct {
 // costs the difference for the time the line still has (store.Renewal).
 // The line's add-ons are renewed with it for the same time and charged in the
 // same step; addon_ids names those to renew instead (an empty list: none),
-// the others run to the old end. Too few credits for all of it: nothing happens.
+// the others run to the old end. Too few credits for all of it: nothing
+// happens – except for a caller that names no add-ons and says so
+// (addons_if_paid, the reseller API for clients that do not know add-ons):
+// the line is renewed alone when the credits cover only it.
 func (h *Handler) extendLine(w http.ResponseWriter, r *http.Request) {
 	u0, _, ok := h.scopedLine(w, r)
 	if !ok {
@@ -1123,6 +1144,8 @@ func (h *Handler) extendLine(w http.ResponseWriter, r *http.Request) {
 		Days      int  `json:"days"` // staff and unlimited plans: any length (without package, or instead of its duration)
 		// AddonIDs: the add-ons to renew with the line (absent: all it has).
 		AddonIDs *[]int `json:"addon_ids"`
+		// AddonsIfPaid (without addon_ids): see above.
+		AddonsIfPaid bool `json:"addons_if_paid"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		h.badRequest(w, r, err.Error())
@@ -1180,6 +1203,7 @@ func (h *Handler) extendLine(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	addons.IfPaid = in.AddonsIfPaid && in.AddonIDs == nil
 	u, err := h.st.ExtendUserWith(r.Context(), u0.ID, days, pkg, charge, addons)
 	if err != nil {
 		h.failCredits(w, r, err)
@@ -1206,6 +1230,7 @@ func (h *Handler) extendLine(w http.ResponseWriter, r *http.Request) {
 	if charge != nil {
 		out.Charged = charge.Credits
 	}
+	out.ChargedTotal = out.Charged + out.AddonsCharged
 	httpx.JSON(w, http.StatusOK, out)
 }
 

@@ -531,6 +531,11 @@ func TestImportXUILines(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE users SET max_connections = CASE username WHEN 'xuitl-one' THEN 4 ELSE 5 END WHERE username IN ('xuitl-one', 'xuitl-trial')`); err != nil {
 		t.Fatal(err)
 	}
+	// line one got an add-on here meanwhile, paid to the end it had
+	if _, err := pool.Exec(ctx, `WITH a AS (INSERT INTO packages (name, duration_days, credits, enabled, is_addon) VALUES ('XUI Lines Test Add-on', 30, 10, true, true) RETURNING id)
+		INSERT INTO line_addons (user_id, addon_id) SELECT u.id, a.id FROM users u, a WHERE u.username = 'xuitl-one'`); err != nil {
+		t.Fatal(err)
+	}
 	exp2 := exp.AddDate(1, 0, 0)
 	c.Lines = slices.Clone(c.Lines[:6])
 	c.Lines[0].ExpDate, c.Lines[0].Password, c.Lines[0].PasswordEnc, c.Lines[0].MaxConnections = &exp2, "pass1b", "e1b", 3
@@ -563,6 +568,10 @@ func TestImportXUILines(t *testing.T) {
 	}
 	if n := count(`SELECT count(*) FROM users WHERE username = 'xuitl-one' AND password = 'hash:pass1b' AND password_enc = 'e1b' AND exp_date = $1 AND max_connections = 3`, exp2); n != 1 {
 		t.Fatal("line one not renewed")
+	}
+	// the end that came with the import is not the add-on's: it ends where it was paid to
+	if n := count(`SELECT count(*) FROM line_addons la JOIN users u ON u.id = la.user_id WHERE u.username = 'xuitl-one' AND la.ends_at = $1`, exp); n != 1 {
+		t.Fatal("the add-on of line one followed the imported end")
 	}
 	if n := count(`SELECT count(*) FROM users WHERE username = 'xuitl-trial' AND max_connections = 5`); n != 1 {
 		t.Fatal("the operator's change was overwritten")

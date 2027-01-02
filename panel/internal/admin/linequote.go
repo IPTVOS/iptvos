@@ -146,7 +146,7 @@ func (h *Handler) quoteLines(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if len(addonPrices) > 0 {
-			sum, lines, err := h.st.RenewalAddons(r.Context(), scope, ids, pkg.ID, pkg.DurationDays, addonPrices)
+			sum, lines, err := h.st.RenewalAddons(r.Context(), scope, ids, pkg.ID, pkg.DurationDays, addonPrices, in.AddonIDs != nil)
 			if err != nil {
 				h.fail(w, r, err)
 				return

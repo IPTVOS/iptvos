@@ -641,6 +641,8 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
 
   // the line's own time while its date is not changed, else the end of the chosen day
   const expAt = line && exp === dateField(line.exp_date) ? line.exp_date : exp ? endOfDay(exp) : null;
+  // an end set by hand takes the line's add-ons along
+  const addonsFollow = !!line && (line.addon_ids ?? []).length > 0 && exp !== dateField(line.exp_date);
   const pkg = choices.find((p) => p.id === pkgId);
   // A new line starts with its package's access rules; they are shown here and can be changed before it is made.
   const pkgUas = useMemo(() => (mag ? [] : pkg?.allowed_uas ?? []), [mag, pkg]); // a MAG line takes no apps: the field is not shown
@@ -869,6 +871,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
               )}
             </Field>}
           </div>
+          {addonsFollow && <Alert tone="info">{t(exp ? 'admin.addons_follow_end' : 'admin.addons_follow_no_end')}</Alert>}
           <Switch checked={trial} onChange={setTrial} label={t('admin.f_trial')} description={t('admin.trial_desc')} />
           <Field label={t('admin.col_owner')} hint={t('admin.owner_hint')}>
             {(id) => (

@@ -165,7 +165,7 @@ export function LineAddonsModal({ line, onClose }: { line: User; onClose: () => 
   };
   const take = (a: LineAddon) => confirm({
     title: t('admin.addon_remove_title', { name: a.name }),
-    description: a.refund > 0 ? t('admin.addon_remove_refund', { credits: creditsText(t, a.refund) }) : t('admin.addon_remove_no_refund'),
+    description: a.refund > 0 ? t('admin.addon_remove_refund', { credits: creditsText(t, a.refund) }) : q.data?.refund_off ? t('admin.addon_remove_no_right') : t('admin.addon_remove_no_refund'),
     confirmLabel: t('admin.remove'), danger: true, success: t('admin.addon_removed', { name: a.name }),
     action: () => remove.mutateAsync({ id: line.id, addon: a.id }),
   });
@@ -219,7 +219,7 @@ export function LineAddonsModal({ line, onClose }: { line: User; onClose: () => 
 
 /**
  * The add-ons a renewal takes along: all ticked; one that is unticked ends with the day the line
- * would have ended. value undefined = all (what the API does when addon_ids is left out).
+ * would have ended. value undefined = those that run to the line's end (what the API does when addon_ids is left out).
  */
 export function RenewAddons({ lineId, value, onChange }: { lineId: number; value: number[] | undefined; onChange: (ids: number[] | undefined) => void }) {
   const { t, lang } = useI18n();
@@ -227,11 +227,9 @@ export function RenewAddons({ lineId, value, onChange }: { lineId: number; value
   const has = q.data?.has ?? [];
   if (has.length === 0) return null;
   const all = has.map((a) => a.id);
-  const ticked = value ?? all;
-  const set = (id: number, on: boolean) => {
-    const next = all.filter((x) => (x === id ? on : ticked.includes(x)));
-    onChange(next.length === all.length ? undefined : next);
-  };
+  // as the API does without addon_ids: one that was left out before stays out until it is ticked
+  const ticked = value ?? has.filter((a) => !a.ends_at).map((a) => a.id);
+  const set = (id: number, on: boolean) => onChange(all.filter((x) => (x === id ? on : ticked.includes(x))));
   return (
     <Field label={t('admin.addons_renew')} hint={t('admin.addons_renew_hint')}>
       {() => (

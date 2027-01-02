@@ -10175,5 +10175,9 @@
   "account.la_renew_hint": "Ticked add-ons are renewed with the line for the same time.",
   "account.la_renew_ends": "Not renewed: ends on {date}",
   "account.la_renew_ends_now": "Not renewed: it ends with this renewal",
-  "account.la_renew_unsold": "{name} cannot be renewed here and ends on {date}."
+  "account.la_renew_unsold": "{name} cannot be renewed here and ends on {date}.",
+  "admin.addon_remove_no_right": "It ends at once. Nothing is refunded: a refund needs the permission to delete lines, which your account does not have.",
+  "admin.addons_follow_end": "This line has add-ons. They get the same end. Nobody is charged.",
+  "admin.addons_follow_no_end": "This line has add-ons. Without an end they stay as long as the line does, like its package. Nobody is charged.",
+  "admin.bulk_expiry_addons": "Add-ons of these lines get the same end. Nobody is charged."
 }

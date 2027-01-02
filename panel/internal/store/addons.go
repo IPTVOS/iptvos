@@ -132,11 +132,28 @@ func (s *Store) AddonByID(ctx context.Context, id int) (*Package, error) {
 	return scanPackage(s.pool.QueryRow(ctx, packageSelect+` WHERE p.id = $1 AND p.is_addon`, id))
 }
 
-// DeleteAddon deletes an add-on no line has (ErrInvalidRef otherwise: lines
-// paid for it).
+// DeleteAddon deletes an add-on no line has any more (ErrInvalidRef
+// otherwise: lines paid for it). Rows that ran out, by their own end or with
+// their line, do not keep it.
 func (s *Store) DeleteAddon(ctx context.Context, id int) error {
-	return s.exec1(ctx, `DELETE FROM packages WHERE id = $1 AND is_addon`, id)
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM line_addons la USING users u WHERE la.addon_id = $1 AND u.id = la.user_id AND NOT `+addonRuns, id); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM packages WHERE id = $1 AND is_addon`, id)
+		if err != nil {
+			return mapErr(err)
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
 }
+
+// addonRuns (SQL, over line_addons la and its line u): the add-on still runs –
+// to its own end, or with a line that has not ended.
+const addonRuns = `(CASE WHEN la.ends_at IS NOT NULL THEN la.ends_at > now() ELSE u.exp_date IS NULL OR u.exp_date > now() END)`
 
 // AddonsFor lists the enabled add-ons account a may sell (its right
 // "packages"), each at what a month costs it in Credits (its price, else the
@@ -187,7 +204,7 @@ func lineAddons(ctx context.Context, q querier, lineID int64, refundMinutes int)
 	rows, err := q.Query(ctx, `
 		SELECT la.addon_id, p.name, la.added_at, la.ends_at, p.fits_package_ids, p.enabled,
 		       COALESCE((SELECT -sum(l.delta) FROM credit_log l
-		                  WHERE l.id = ANY(la.charge_ids) AND l.account_id IS NOT NULL AND l.delta < 0
+		                  WHERE l.id = ANY(la.charge_ids) AND l.line_id = la.user_id AND l.reason = 'line_addon' AND l.account_id IS NOT NULL AND l.delta < 0
 		                    AND l.created_at > now() - make_interval(mins => $2)
 		                    AND NOT EXISTS (SELECT 1 FROM credit_log r WHERE r.refund_of = l.id)), 0)
 		  FROM line_addons la JOIN packages p ON p.id = la.addon_id
@@ -212,6 +229,16 @@ func lineAddons(ctx context.Context, q querier, lineID int64, refundMinutes int)
 // off would give back (refundMinutes: the refund window).
 func (s *Store) LineAddons(ctx context.Context, lineID int64, refundMinutes int) ([]LineAddon, error) {
 	return lineAddons(ctx, s.pool, lineID, refundMinutes)
+}
+
+// AddonsToLineEnd lists the add-ons of a line that end with it: when its end
+// is moved, they move along.
+func (s *Store) AddonsToLineEnd(ctx context.Context, lineID int64) ([]int, error) {
+	rows, err := s.pool.Query(ctx, `SELECT addon_id FROM line_addons WHERE user_id = $1 AND ends_at IS NULL ORDER BY addon_id`, lineID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int])
 }
 
 // AddonIDs maps lines (nil: every line) to the add-ons they have now (lines without are absent).
@@ -285,6 +312,9 @@ type EndedAddon struct {
 	Name     string        `json:"name"`
 	At       *time.Time    `json:"ends_at"`
 	Refunded credit.Amount `json:"refunded"`
+	// Reason "credits": it would have been renewed with the line, but the
+	// account had the credits for the line only (AddonRenewal.IfPaid).
+	Reason string `json:"reason,omitempty"`
 }
 
 // AddonOffer is an add-on as the dialog of a line shows it.
@@ -552,9 +582,16 @@ func dropUnfitAddons(ctx context.Context, tx pgx.Tx, lineID int64, pkgID int, re
 // nil for a renewal: none is renewed, they run to the old end.
 type AddonRenewal struct {
 	AddonPayer
-	// Only: the add-ons to renew (nil: all the line has). One that is left
-	// out, or that Prices does not know, runs to the line's old end.
+	// Only: the add-ons to renew (nil: all the line has to its end – one
+	// that was left out of a renewal before comes back only when it is
+	// named). One that is left out, or that Prices does not know, runs to the
+	// line's old end.
 	Only *[]int
+	// IfPaid (with Only nil: a client that does not know add-ons): when the
+	// account has the credits for the line but not for its add-ons too, the
+	// line is renewed alone and the add-ons end with the old term
+	// (EndedAddon.Reason "credits"), instead of nothing happening.
+	IfPaid bool
 	// Months: the term in whole months when the caller sells months (0: taken
 	// from the days, AddonTermDays).
 	Months int
@@ -606,11 +643,39 @@ func renewAddons(ctx context.Context, tx pgx.Tx, u *User, oldExp *time.Time, day
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM user_bouquets WHERE user_id = $1)`, u.ID).Scan(&own); err != nil {
 		return err
 	}
+	termDays := func(a *LineAddon) int {
+		if a.EndsAt != nil { // left out of a renewal before: from where it is paid to
+			return addonDays(a, *u.ExpDate, now)
+		}
+		return AddonTermDays(days, r.Months)
+	}
+	// a line that has every channel now, or no package, has nothing to renew
+	// an add-on for; one that was left out before is renewed only by name
+	renews := func(a *LineAddon) bool {
+		return r.wants(a.ID) && own && u.PackageID != nil && u.ExpDate != nil && (a.EndsAt == nil || r.Only != nil && r.Agreed == nil)
+	}
+	short := false
+	if r.IfPaid && r.Only == nil && r.Agreed == nil && r.Account != nil {
+		var need, balance credit.Amount
+		for i := range has {
+			if renews(&has[i]) {
+				need += credit.Amount(AddonPrice(int64(r.monthly(has[i].ID)), termDays(&has[i])))
+			}
+		}
+		if need > 0 {
+			if err := tx.QueryRow(ctx, `SELECT credits FROM admins WHERE id = $1 FOR UPDATE`, *r.Account).Scan(&balance); err != nil {
+				return mapErr(err)
+			}
+			short = balance < need
+		}
+	}
 	for i := range has {
 		a := &has[i]
-		// a line that has every channel now, or no package, has nothing to renew an add-on for
-		if !r.wants(a.ID) || !own || u.PackageID == nil || u.ExpDate == nil || r.Agreed != nil && a.EndsAt != nil {
+		if !renews(a) || short {
 			end := EndedAddon{ID: a.ID, Name: a.Name}
+			if renews(a) {
+				end.Reason = "credits"
+			}
 			if oldExp != nil && oldExp.After(now) {
 				at := *oldExp
 				if a.EndsAt != nil && a.EndsAt.Before(at) {
@@ -626,10 +691,7 @@ func renewAddons(ctx context.Context, tx pgx.Tx, u *User, oldExp *time.Time, day
 			r.Ended = append(r.Ended, end)
 			continue
 		}
-		p := PaidAddon{ID: a.ID, Name: a.Name, Days: AddonTermDays(days, r.Months)}
-		if a.EndsAt != nil { // left out of a renewal before: from where it is paid to
-			p.Days = addonDays(a, *u.ExpDate, now)
-		}
+		p := PaidAddon{ID: a.ID, Name: a.Name, Days: termDays(a)}
 		p.Credits = credit.Amount(AddonPrice(int64(r.monthly(a.ID)), p.Days))
 		if r.Agreed != nil {
 			if p.Credits = 0; r.Account != nil {
@@ -654,15 +716,15 @@ func renewAddons(ctx context.Context, tx pgx.Tx, u *User, oldExp *time.Time, day
 // the add-ons Prices knows (at those prices a month) over a term of days,
 // and how many lines pay it. A line's own add-ons only; those that do not
 // fit pkgID (0: each line's own package) are left out, as the renewal does.
-func (s *Store) RenewalAddons(ctx context.Context, owners, ids []int64, pkgID, days int, prices map[int]credit.Amount) (total credit.Amount, lines int, err error) {
+func (s *Store) RenewalAddons(ctx context.Context, owners, ids []int64, pkgID, days int, prices map[int]credit.Amount, named bool) (total credit.Amount, lines int, err error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT u.id, la.addon_id, la.ends_at, u.exp_date
 		  FROM users u JOIN line_addons la ON la.user_id = u.id JOIN packages p ON p.id = la.addon_id
 		 WHERE u.id = ANY($1) AND ($2::bigint[] IS NULL OR u.owner_id = ANY($2)) AND u.exp_date IS NOT NULL
-		   AND (la.ends_at IS NULL OR la.ends_at > now())
+		   AND (la.ends_at IS NULL OR $4 AND la.ends_at > now())
 		   AND EXISTS (SELECT 1 FROM user_bouquets o WHERE o.user_id = u.id)
 		   AND (cardinality(p.fits_package_ids) = 0 OR COALESCE(NULLIF($3, 0), u.package_id) = ANY(p.fits_package_ids))
-		 ORDER BY u.id`, ids, owners, pkgID)
+		 ORDER BY u.id`, ids, owners, pkgID, named)
 	if err != nil {
 		return 0, 0, err
 	}

@@ -561,10 +561,15 @@ func (a *API) extendLine(w http.ResponseWriter, r *http.Request) {
 	a.extended(w, r, u, withAddons(map[string]any{"days": in.Days}, in.AddonIDs))
 }
 
-// withAddons names the add-ons a renewal takes along (nil: all the line has).
+// withAddons names the add-ons a renewal takes along. nil: all the line has
+// to its end – and, as the client may not know add-ons at all, the line
+// alone when the credits do not cover them too (they then end with the old
+// term, addons_ended with reason "credits").
 func withAddons(body map[string]any, ids *[]int) map[string]any {
 	if ids != nil {
 		body["addon_ids"] = *ids
+	} else {
+		body["addons_if_paid"] = true
 	}
 	return body
 }
@@ -594,11 +599,12 @@ func (a *API) extended(w http.ResponseWriter, r *http.Request, u *store.User, bo
 }
 
 // renewalCost is what a renewal cost: charged for the line, addons_charged
-// for the add-ons renewed with it (addons), and those that were not renewed
-// (addons_ended, with the day they end).
+// for the add-ons renewed with it (addons), charged_total for both, and the
+// add-ons that were not renewed (addons_ended, with the day they end).
 type renewalCost struct {
 	Charged       credit.Amount      `json:"charged"`
 	AddonsCharged credit.Amount      `json:"addons_charged"`
+	ChargedTotal  credit.Amount      `json:"charged_total"`
 	Addons        []store.PaidAddon  `json:"addons"`
 	AddonsEnded   []store.EndedAddon `json:"addons_ended"`
 }

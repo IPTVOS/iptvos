@@ -149,7 +149,12 @@ func (h *Handler) changeLinePackage(w http.ResponseWriter, r *http.Request) {
 			bill = &store.LineCharge{AccountID: p.ID(), Reason: "line_package", ActorID: &actor}
 		}
 	}
-	u, ended, err := h.st.ChangeUserPackage(r.Context(), u0.ID, pkg, bill, h.set.Get().CreditRefundMinutes, principalID(r))
+	minutes, _, err := h.addonRefundMinutes(r) // for add-ons that do not fit the new package
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	u, ended, err := h.st.ChangeUserPackage(r.Context(), u0.ID, pkg, bill, minutes, principalID(r))
 	if err != nil {
 		h.failCredits(w, r, err)
 		return

@@ -10175,5 +10175,9 @@
   "account.la_renew_hint": "İşaretli ek paketler hatla birlikte aynı süre için uzatılır.",
   "account.la_renew_ends": "Uzatılmıyor: {date} tarihinde biter",
   "account.la_renew_ends_now": "Uzatılmıyor: bu uzatmayla biter",
-  "account.la_renew_unsold": "{name} burada uzatılamaz ve {date} tarihinde biter."
+  "account.la_renew_unsold": "{name} burada uzatılamaz ve {date} tarihinde biter.",
+  "admin.addon_remove_no_right": "Hemen sona erer. İade yapılmaz: iade için hat silme izni gerekir ve hesabınızda bu izin yoktur.",
+  "admin.addons_follow_end": "Bu hattın ek paketleri var. Onlar da aynı bitiş tarihini alır. Kimseden ücret alınmaz.",
+  "admin.addons_follow_no_end": "Bu hattın ek paketleri var. Bitiş tarihi olmadan, paketi gibi hat durdukça kalırlar. Kimseden ücret alınmaz.",
+  "admin.bulk_expiry_addons": "Bu hatların ek paketleri de aynı bitiş tarihini alır. Kimseden ücret alınmaz."
 }

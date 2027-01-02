@@ -44,6 +44,13 @@ func (a *API) content(w http.ResponseWriter, r *http.Request) (store.ContentScop
 		a.internal(w, r, err)
 		return store.ContentScope{}, false
 	}
+	// an add-on it may sell shows its channels as a package does
+	addons, err := a.st.AddonsFor(r.Context(), p.Admin, a.guard.TrialDefaults())
+	if err != nil {
+		a.internal(w, r, err)
+		return store.ContentScope{}, false
+	}
+	packages = append(packages, addons...)
 	accounts, err := a.guard.Scope(r.Context(), p)
 	if err != nil {
 		a.internal(w, r, err)

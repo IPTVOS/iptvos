@@ -18,7 +18,7 @@ export interface LineAddon { id: number; name: string; added_at: string; ends_at
 export interface AddonOffer { id: number; name: string; bouquet_ids: number[]; monthly: number; days: number; credits: number }
 
 /** What a line has and can get (block: why it takes none, a reason of store/addons.go; free: the caller pays nothing). */
-export interface LineAddons { block: string; has: LineAddon[]; offers: AddonOffer[]; days: number; free: boolean }
+export interface LineAddons { block: string; has: LineAddon[]; offers: AddonOffer[]; days: number; free: boolean; refund_off?: boolean }
 
 /** The team: every add-on; a reseller: the ones it may sell, at its price. */
 export const useAddons = (enabled = true) =>

@@ -473,24 +473,36 @@ func (s *Store) ExtendUser(ctx context.Context, id int64, days int, pkg *Package
 // are renewed for the same time and charged in the same transaction, the
 // others run to the line's old end (nil: none is renewed; addons.go).
 func (s *Store) ExtendUserWith(ctx context.Context, id int64, days int, pkg *Package, charge *LineCharge, addons *AddonRenewal) (*User, error) {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return nil, err
+	var u *User
+	var period credit.Amount
+	if charge != nil {
+		period = charge.Credits
 	}
-	defer tx.Rollback(ctx)
-	if charge != nil && !charge.Free && pkg != nil {
-		t, err := oneTerm(ctx, tx, id, pkg, charge.AccountID)
-		if err != nil {
-			return nil, err
+	// A deletion of the line, or another charge of the account, at the same
+	// moment can make Postgres stop one of the two: it is tried again, from
+	// what the caller passed in.
+	err := retryDeadlock(func() error {
+		if charge != nil {
+			charge.Credits, charge.Upgrade = period, 0
 		}
-		charge.Upgrade = t.renewUpgrade(pkg, charge.Credits)
-		charge.Credits += charge.Upgrade
-	}
-	u, err := extendUserTx(ctx, tx, id, days, pkg, charge, addons)
+		if addons != nil {
+			addons.Renewed, addons.Ended, addons.Charged = nil, nil, 0
+		}
+		return s.inTx(ctx, func(tx pgx.Tx) error {
+			if charge != nil && !charge.Free && pkg != nil {
+				t, err := oneTerm(ctx, tx, id, pkg, charge.AccountID)
+				if err != nil {
+					return err
+				}
+				charge.Upgrade = t.renewUpgrade(pkg, charge.Credits)
+				charge.Credits += charge.Upgrade
+			}
+			var err error
+			u, err = extendUserTx(ctx, tx, id, days, pkg, charge, addons)
+			return err
+		})
+	})
 	if err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	s.lists.invalidate()
@@ -593,6 +605,20 @@ func (c *LineCharge) book(ctx context.Context, tx pgx.Tx, lineID int64) error {
 func (s *Store) ChangeUserPackage(ctx context.Context, id int64, pkg *Package, bill *LineCharge, refundMinutes int, actorID *int64) (*User, []EndedAddon, error) {
 	var u *User
 	var ended []EndedAddon
+	err := retryDeadlock(func() error { // with a deletion of the line at the same moment
+		return s.changeUserPackage(ctx, id, pkg, bill, refundMinutes, actorID, &u, &ended)
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	s.lists.invalidate()
+	return u, ended, nil
+}
+
+// changeUserPackage is one try of ChangeUserPackage, in a transaction.
+func (s *Store) changeUserPackage(ctx context.Context, id int64, pkg *Package, bill *LineCharge, refundMinutes int, actorID *int64, out **User, gone *[]EndedAddon) error {
+	var u *User
+	var ended []EndedAddon
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		ended = nil
 		if bill != nil {
@@ -625,11 +651,8 @@ func (s *Store) ChangeUserPackage(ctx context.Context, id int64, pkg *Package, b
 		ended, err = dropUnfitAddons(ctx, tx, id, pkg.ID, refundMinutes, actorID)
 		return err
 	})
-	if err != nil {
-		return nil, nil, err
-	}
-	s.lists.invalidate()
-	return u, ended, nil
+	*out, *gone = u, ended
+	return err
 }
 
 func (s *Store) DeleteUser(ctx context.Context, id int64) (*User, error) {
