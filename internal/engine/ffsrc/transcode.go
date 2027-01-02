@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"slices"
-	"strconv"
 	"sync"
 	"time"
 
@@ -17,25 +15,17 @@ import (
 )
 
 // Transcoding: a source's packets go through an FFmpeg of their own before the
-// channel gets them. The picture becomes H.264 (at most as high as the
-// profile says, progressive, 8 bit, a keyframe every two seconds), the sound
-// AAC stereo: what every player takes. A normalizer in front of FFmpeg gives
-// it one continuous stream, whatever the source does; when its codecs or the
-// size of its picture change, another FFmpeg goes on.
-
-// A Profile is what a channel is converted to.
-type Profile struct {
-	Height  int    // at most; a smaller picture keeps its size
-	MaxRate string // the highest bit rate of the picture
-	BufSize string
-}
-
-// Profiles by the name the panel sends.
-var Profiles = map[string]Profile{
-	"1080p": {1080, "6M", "12M"},
-	"720p":  {720, "3500k", "7M"},
-	"480p":  {480, "1500k", "3M"},
-}
+// channel gets them, and come out as the channel's profile says (profile.go):
+// by default H.264 of at most the profile's height, progressive, 8 bit, a
+// keyframe every two seconds, and AAC stereo: what every player takes. A
+// normalizer in front of FFmpeg gives it one continuous stream, whatever the
+// source does; when its codecs or the size of its picture change, another
+// FFmpeg goes on.
+//
+// FFmpeg is not the source: when it fails (out of memory, an encoder that is
+// missing, a card that is gone) the source's session goes on and the
+// conversion goes one step down (hardware.go). The source's breaker and its
+// backups never hear of it.
 
 const (
 	// transcodeNice: serving viewers goes first on a busy server.
@@ -45,6 +35,10 @@ const (
 	transcodeMem = 4096 << 20
 	// encoderStall: FFmpeg gets packets and sends nothing for so long.
 	encoderStall = 20 * time.Second
+	// DefaultEncoderStart is the same for its first packets: shorter than the
+	// channel waits for a picture (channel.Timing.PrimaryKeyWait, 15 s), or an
+	// encoder that hangs would be taken for a source without one.
+	DefaultEncoderStart = 10 * time.Second
 	// transcodeQueue is how many batches may wait for FFmpeg; then the source
 	// is read more slowly.
 	transcodeQueue = 512
@@ -54,26 +48,6 @@ const (
 	soundWait = 1500 * time.Millisecond
 )
 
-// transcodeArgs are FFmpeg's arguments. A viewer waits for the first picture:
-// the input is looked at for half a second, not five, and the encoder holds few
-// frames back (sliced threads, a short lookahead), at the same bit rate.
-func transcodeArgs(p Profile, audio []uint16) []string {
-	h := strconv.Itoa(p.Height)
-	args := []string{"-hide_banner", "-nostats", "-loglevel", "error",
-		"-protocol_whitelist", "pipe", "-analyzeduration", "500000", "-threads", "4", "-f", "mpegts", "-i", "pipe:0",
-		"-map", "0:v:0?"}
-	for _, pid := range audio {
-		args = append(args, "-map", "0:i:"+strconv.Itoa(int(pid))+"?")
-	}
-	return append(args, "-dn", "-sn",
-		"-filter_threads", "2", "-vf", "bwdif=mode=send_frame:deint=interlaced,scale=w=-2:h='2*trunc(min("+h+",ih)/2)',format=yuv420p",
-		"-c:v", "libx264", "-threads", "6", "-preset", "veryfast", "-x264-params", "rc-lookahead=5:sync-lookahead=0:sliced-threads=1", "-profile:v", "high", "-crf", "23", "-maxrate", p.MaxRate, "-bufsize", p.BufSize,
-		"-force_key_frames", "expr:gte(t,n_forced*2)",
-		"-c:a", "aac", "-b:a", "160k", "-ac", "2", "-ar", "48000", "-af", "aresample=async=1000",
-		"-max_interleave_delta", "500000", // a sound that stops does not hold up the picture
-		"-max_muxing_queue_size", "4096", "-flush_packets", "1", "-f", "mpegts", "pipe:1")
-}
-
 // nullPacket is a packet every reader drops.
 var nullPacket = func() []byte {
 	p := bytes.Repeat([]byte{0xFF}, ts.PacketSize)
@@ -81,13 +55,26 @@ var nullPacket = func() []byte {
 	return p
 }()
 
-// errEncoder: FFmpeg ended although it still got packets.
-var errEncoder = errors.New("transcoding failed")
+// A Job is one conversion: a channel's profile and who hears about it.
+type Job struct {
+	Channel  string // for the report and the log
+	Profile  Profile
+	AllAudio bool // every audio track (else the first)
+	// Slow (may be nil) hears when the server falls behind, and when it has
+	// caught up.
+	Slow func(bool)
+	// Tap (may be nil) gets the source's own packets, normalized, before they
+	// are converted, and Jumps its count of timestamp jumps: a source that
+	// plays a file in a loop shows it there, not in what FFmpeg makes of it.
+	Tap   func(pkt []byte)
+	Jumps func(uint64)
+}
 
 // Transcode runs run, a source's session, and hands sink its packets as the
-// profile says. It ends as the session does, or when FFmpeg fails. slow (may
-// be nil) hears when the server falls behind, and when it has caught up.
-func (r *Runner) Transcode(ctx context.Context, p Profile, allAudio bool, slow func(bool), sink func([]byte), run func(context.Context, func([]byte)) error) error {
+// job's profile says. It ends as the session does, with the session's error:
+// never because FFmpeg failed.
+func (r *Runner) Transcode(ctx context.Context, job Job, sink func([]byte), run func(context.Context, func([]byte)) error) error {
+	p, slow := job.Profile, job.Slow
 	outer := ctx
 	ctx, cancel := context.WithCancel(outer)
 	defer cancel()
@@ -95,7 +82,11 @@ func (r *Runner) Transcode(ctx context.Context, p Profile, allAudio bool, slow f
 		b     []byte
 		fresh bool     // another FFmpeg from here on: other codecs, another size, one more audio track
 		audio []uint16 // of a fresh one: the PIDs of its sound
+		pic   picture  // and the size of its picture
 	}
+	// before the source is opened: one that is connected and not read would be
+	// taken for a source that stalls
+	r.awaitCards(ctx, p)
 	queue := make(chan chunk, transcodeQueue)
 	heard := make(chan struct{}) // the source sent something
 
@@ -131,7 +122,7 @@ func (r *Runner) Transcode(ctx context.Context, p Profile, allAudio bool, slow f
 			if len(held) == 0 {
 				return
 			}
-			held[0].fresh, held[0].audio = true, active()
+			held[0].fresh, held[0].audio, held[0].pic = true, active(), picture{width, height, slices.ContainsFunc(watch.streams.Streams, func(s ts.Stream) bool { return ts.IsVideo(s.Type) })}
 			mapped = len(held[0].audio)
 			for _, c := range held {
 				put(c)
@@ -177,12 +168,15 @@ func (r *Runner) Transcode(ctx context.Context, p Profile, allAudio bool, slow f
 			}
 			cur, starts = source.GetBatch(batchPackets), false
 		}
-		n := norm.New(norm.Options{AllStreams: allAudio}, func(pkt []byte, start bool) {
+		n := norm.New(norm.Options{AllStreams: job.AllAudio}, func(pkt []byte, start bool) {
 			if start || len(cur) >= batchPackets*ts.PacketSize {
 				flush()
 			}
 			starts = starts || start
 			cur = append(cur, pkt...)
+			if job.Tap != nil {
+				job.Tap(pkt)
+			}
 		})
 		first := true
 		srcErr = run(ctx, func(b []byte) {
@@ -194,6 +188,9 @@ func (r *Runner) Transcode(ctx context.Context, p Profile, allAudio bool, slow f
 					close(heard)
 				}
 				n.Write(b)
+				if job.Jumps != nil {
+					job.Jumps(n.Stats().Jumps)
+				}
 			}
 			source.PutBatch(b)
 			flush()
@@ -210,6 +207,9 @@ func (r *Runner) Transcode(ctx context.Context, p Profile, allAudio bool, slow f
 	if slow != nil {
 		defer slow(false)
 	}
+	j := &conv{channel: job.Channel}
+	r.admit(j, p)
+	defer r.leave(j)
 
 	var next chunk
 	var ok bool
@@ -221,17 +221,54 @@ func (r *Runner) Transcode(ctx context.Context, p Profile, allAudio bool, slow f
 		sink(append(source.GetBatch(1), nullPacket...))
 		next, ok = <-queue
 	}
-	behind := false
+	var (
+		audio  []uint16
+		pic    picture
+		behind = false
+	)
 	for ok {
-		enc, err := r.startIO(transcodeArgs(p, next.audio), true, transcodeNice, r.transcodeAS())
+		if next.fresh {
+			audio, pic = next.audio, next.pic
+		}
+		how, device, onCard := r.how(j)
+		if how == "" {
+			// passed on as it is: the channel normalizes it as any source's
+			if slow != nil && behind {
+				behind = false
+				slow(false)
+			}
+			for ; ok; next, ok = <-queue {
+				sink(next.b)
+			}
+			break
+		}
+		as := r.transcodeAS()
+		if onCard {
+			// a card's driver maps far more address space than it uses
+			as = 0
+		}
+		logo := ""
+		if p.Logo != nil {
+			logo = r.logoFile(p.Logo.PNG) // each time: the file of a profile that changed meanwhile is gone
+		}
+		began := time.Now()
+		enc, err := r.startIO(p.transcodeArgs(how, device, audio, pic, logo), true, transcodeNice, as)
 		if err != nil {
-			source.PutBatch(next.b)
-			_ = end()
-			return &source.Error{Kind: source.KindTransient, Err: fmt.Errorf("%w: %w", errEncoder, err)}
+			if errors.Is(err, errClosed) {
+				source.PutBatch(next.b)
+				break
+			}
+			r.failed(j, p, redact(err.Error()), 0)
+			continue
 		}
 		enc.hard = true // what it still holds when it is stopped is of no use
+		r.runs(j, enc.cmd.Process.Pid, enc.stop)
 		var wg sync.WaitGroup
-		broken := false // FFmpeg took no more
+		var (
+			quit     = make(chan struct{})
+			have     = true  // next is a batch FFmpeg has not got
+			finished = false // FFmpeg got all that was for it
+		)
 		wg.Add(1)
 		go func() { // ends with the source, at other codecs (next), or when FFmpeg is gone
 			defer wg.Done()
@@ -240,8 +277,8 @@ func (r *Runner) Transcode(ctx context.Context, p Profile, allAudio bool, slow f
 			for {
 				_, err := enc.in.Write(next.b)
 				source.PutBatch(next.b)
+				have = false
 				if err != nil {
-					broken = true
 					return
 				}
 				if len(queue) == 0 {
@@ -251,41 +288,63 @@ func (r *Runner) Transcode(ctx context.Context, p Profile, allAudio bool, slow f
 					behind = b
 					slow(b)
 				}
-				if next, ok = <-queue; !ok || next.fresh {
+				select {
+				case next, ok = <-queue:
+					have = ok
+					if !ok || next.fresh {
+						finished = true
+						return
+					}
+				case <-quit:
 					return
 				}
 			}
 		}()
-		o := pump(ctx, enc, func() time.Duration { return encoderStall }, encoderStall, nil, nil, sink)
+		stall := r.encoderStart
+		o := pump(ctx, enc, func() time.Duration { return stall }, r.encoderStart, nil, func() { stall = encoderStall }, sink)
 		enc.stop() // also frees a writer that waits for it
-		failed := o.stalled || o.exitErr != nil
-		if o.stopped || failed {
-			cancel() // and one that waits for the source
-		}
+		close(quit)
 		wg.Wait()
-		failed = failed || broken
-		if outer.Err() != nil || !failed && !ok {
-			break
-		}
-		if failed {
-			if ok && !broken {
+		r.runs(j, 0, nil)
+		if outer.Err() != nil {
+			if have {
 				source.PutBatch(next.b)
 			}
-			if err := end(); !ok && source.KindOf(err) != source.KindStopped {
-				return err // the source ended first: too little for FFmpeg to begin with
-			}
-			why := enc.stderr.String()
-			switch {
-			case o.stalled:
-				why = "nothing came out of it"
-			case why == "" && o.exitErr != nil:
-				why = o.exitErr.Error()
-			case why == "":
-				why = "it ended"
-			}
-			return &source.Error{Kind: source.KindTransient, Err: fmt.Errorf("%w: %s", errEncoder, redact(why))}
+			break
 		}
-		sink(source.GetBatch(1)[:0]) // the next FFmpeg's stream is another one
+		if finished && !o.stalled && o.exitErr == nil {
+			if !ok {
+				break
+			}
+			sink(source.GetBatch(1)[:0]) // the next FFmpeg's stream is another one
+			continue
+		}
+		// FFmpeg failed
+		if finished && !ok {
+			break // the source ended first: too little for FFmpeg to begin with
+		}
+		why := enc.stderr.String()
+		switch {
+		case o.stalled:
+			why = "nothing came out of it"
+		case why == "" && o.exitErr != nil:
+			why = o.exitErr.Error()
+		case why == "":
+			why = "it ended"
+		}
+		if now, _, _ := r.how(j); now != "" { // else the server's limit stopped it (sample)
+			r.failed(j, p, short(redact(why)), time.Since(began))
+		}
+		if !have {
+			select {
+			case next, ok = <-queue:
+			case <-outer.Done():
+				ok = false
+			}
+		}
+		if ok {
+			sink(source.GetBatch(1)[:0]) // what comes now is another stream
+		}
 	}
 	return end()
 }
