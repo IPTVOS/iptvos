@@ -24,21 +24,27 @@ import (
 const GuideCacheDir = "xmltv"
 
 const (
-	guideCacheBytes = 1 << 30         // all guides together
-	guideCacheAge   = 2 * time.Hour   // longer than one is asked for (guideStep)
-	guideRenders    = 2               // guides made at a time
-	guideRenderTime = 5 * time.Minute // for one
-	guideFreeBytes  = 1 << 30         // left free on the disk: with less, no files
-	guideMemBytes   = 128 << 20       // all guides in memory together, when there are no files
-	guideMemAge     = time.Minute     // one in memory after its last player
+	guideCacheBytes = 1 << 30       // all guides together
+	guideCacheAge   = 2 * time.Hour // longer than one is asked for (guideStep)
+	guideRenders    = 2             // guides made at a time
+	guideFreeBytes  = 1 << 30       // left free on the disk: with less, no files
+	guideMemBytes   = 128 << 20     // all guides in memory together, when there are no files
+	guideMemAge     = time.Minute   // one in memory after its last player
 )
 
 // guideWait: how long a guide waits for its turn before the player is asked
 // to come back.
 var guideWait = time.Minute
 
+// guideRenderTime: how long one guide may take to be made.
+var guideRenderTime = 5 * time.Minute
+
 // edgeWait: how long a player behind Cloudflare waits for its guide at all.
 var edgeWait = httpx.EdgeWait
+
+// errEdgeWait: the player behind Cloudflare waited edgeWait; its guide goes
+// on being made.
+var errEdgeWait = errors.New("the guide was not ready within the time a request behind Cloudflare has")
 
 // errGuideBusy: too many guides are made or sent now.
 var errGuideBusy = errors.New("too many guides are requested at once")

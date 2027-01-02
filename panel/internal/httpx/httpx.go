@@ -155,10 +155,11 @@ func SetEdgeMode(on bool) { clientip.SetEdgeMode(on) }
 // EdgeOn reports whether the operator runs the panel behind the CDN.
 func EdgeOn() bool { return clientip.EdgeOn() }
 
-// EdgeWait is how long an answer may take to begin behind the CDN: Cloudflare
-// gives up after 125 seconds (error 524), so what takes longer is cut short
-// before that and the client asked to come back.
-const EdgeWait = 100 * time.Second
+// EdgeWait is how long an answer may take to begin behind the CDN. Cloudflare
+// gives up when the server has sent nothing for its Proxy Read Timeout (125
+// seconds by its documentation, error 524); what takes longer is cut short
+// well before that and the client asked to come back.
+const EdgeWait = 90 * time.Second
 
 // ViaEdge reports whether the request came through the CDN.
 func ViaEdge(r *http.Request) bool { return clientip.ViaEdge(r) }
