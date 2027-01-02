@@ -199,6 +199,12 @@ type LineAddon struct {
 	enabled bool
 }
 
+// Fits reports whether the add-on can be on a line of package id: one that
+// cannot ends at once when the line moves to it.
+func (a *LineAddon) Fits(packageID int) bool {
+	return len(a.fits) == 0 || slices.Contains(a.fits, int32(packageID))
+}
+
 // lineAddons reads the add-ons of a line that still run.
 func lineAddons(ctx context.Context, q querier, lineID int64, refundMinutes int) ([]LineAddon, error) {
 	rows, err := q.Query(ctx, `

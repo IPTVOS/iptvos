@@ -124,7 +124,7 @@ export function RenewLineAddons({ rows, currency, disabled, onToggle }: { rows: 
             </div>
           ))}
           {rows.filter((r) => !r.sold).map((r) => (
-            <p key={r.id} className="text-[13px] text-text-2">{r.ends ? t('account.la_renew_unsold', { name: r.name, date: fmtDate(r.ends, lang) }) : `${r.name}: ${t('account.la_renew_ends_now')}`}</p>
+            <p key={r.id} className="text-[13px] text-text-2">{r.ends ? t('account.la_renew_unsold', { name: r.name, date: fmtDate(r.ends, lang) }) : t('account.la_renew_unfit', { name: r.name })}</p>
           ))}
         </div>
       )}

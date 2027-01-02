@@ -10484,6 +10484,7 @@
   "account.la_renew_ends": "Non renouvelé : se termine le {date}",
   "account.la_renew_ends_now": "Non renouvelé : il se termine avec ce renouvellement",
   "account.la_renew_unsold": "{name} ne peut pas être renouvelé ici et se termine le {date}.",
+  "account.la_renew_unfit": "{name} n'est pas prévu pour ce forfait et se termine dès que le renouvellement est payé.",
   "admin.addon_remove_no_right": "Il prend fin immédiatement. Rien n'est remboursé : un remboursement exige l'autorisation de supprimer des lignes, que votre compte n'a pas.",
   "admin.addons_follow_end": "Cette ligne a des packs additionnels. Ils prennent la même date de fin. Personne n'est débité.",
   "admin.addons_follow_no_end": "Cette ligne a des packs additionnels. Sans date de fin, ils restent aussi longtemps que la ligne, comme son forfait. Personne n'est débité.",

@@ -45,8 +45,8 @@ function abVariants(): Record<string, string> | undefined {
 }
 /** addon: the VOD restream line bought with a live one; line_addon: an add-on of the line (id), renewed or bought. */
 export interface PriceItem { type: 'plan' | 'extra' | 'upgrade' | 'period_discount' | 'addon' | 'addon_discount' | 'line_addon' | 'coupon' | 'rewards'; id?: number; name?: string; n?: number; cents: number }
-/** An add-on of a line in its renewal: sold = the shop renews it (for cents), picked = it is renewed; ends: when it ends if it is not (none = with this renewal: the line has ended). */
-export interface LineAddonPrice { id: number; name: string; sold: boolean; picked: boolean; cents: number; ends?: string }
+/** An add-on of a line in its renewal: sold = the shop renews it (for cents), picked = it is renewed; ends: when it ends if it is not (none = with this renewal: the line has ended, or unfit: the add-on is not for the package). */
+export interface LineAddonPrice { id: number; name: string; sold: boolean; picked: boolean; unfit: boolean; cents: number; ends?: string }
 export interface CheckoutPrice { items: PriceItem[]; total_cents: number; currency: string; coupon_valid: boolean; months?: number; days?: number; line_addons?: LineAddonPrice[] }
 type Method = '11pay' | 'manual';
 

@@ -198,7 +198,7 @@ func TestLineAddonRenewal(t *testing.T) {
 			t.Errorf("the one left out: %+v", r)
 		}
 	}
-	if _, err := e.s.Quote(e.ctx, nil, u, CheckoutRequest{PackageID: pkg, LineAddons: &[]int{gift}}); !errors.Is(err, ErrNotOffered) {
+	if _, err := e.s.Renew(e.ctx, u, CheckoutRequest{PackageID: pkg, LineAddons: &[]int{gift}}, Pay{Method: "manual"}, "", ""); !errors.Is(err, ErrNotOffered) {
 		t.Errorf("renewed an add-on the shop does not sell: %v", err)
 	}
 	o := e.renew(u, CheckoutRequest{PackageID: pkg, LineAddons: &only})

@@ -38,6 +38,8 @@ type CheckoutRequest struct {
 	LineAddons *[]int `json:"line_addon_ids"`
 	// AB: the variants of the storefront's A/B tests the buyer saw ({"<section>": "a"}).
 	AB map[string]string `json:"ab,omitempty"`
+
+	quote bool // the price only (Quote), no order
 }
 
 // PriceItem is a row of the checkout summary; the page words it by type.
@@ -285,9 +287,6 @@ func (s *Service) draft(ctx context.Context, c *store.Customer, u *store.User, r
 		o.Description += " + " + strconv.Itoa(req.Extra) + " extra connections"
 	}
 	if u != nil {
-		if err := s.renewLineAddons(ctx, o, p, u, f, pkg.ID, store.AddonTermDays(per.Days, per.Months), req.LineAddons); err != nil {
-			return nil, nil, err
-		}
 		if err := s.addUpgrade(ctx, o, p, u, f, cur); err != nil {
 			return nil, nil, err
 		}
@@ -295,6 +294,10 @@ func (s *Service) draft(ctx context.Context, c *store.Customer, u *store.User, r
 			if a, err := s.st.AdminByID(ctx, *o.SellerID); err != nil || a.Credits < o.Credits {
 				return nil, nil, ErrNotOffered
 			}
+		}
+		// last: what the seller's credits leave beside the line decides which it can renew
+		if err := s.renewLineAddons(ctx, o, p, u, f, pkg.ID, store.AddonTermDays(per.Days, per.Months), req.LineAddons, !req.quote); err != nil {
+			return nil, nil, err
 		}
 		o.Description += " – " + u.Username
 	}
@@ -375,6 +378,7 @@ func periodName(months int) string {
 
 // Quote prices a checkout (with the coupon, for line packages).
 func (s *Service) Quote(ctx context.Context, c *store.Customer, u *store.User, req CheckoutRequest) (*CheckoutPrice, error) {
+	req.quote = true
 	o, p, err := s.draft(ctx, c, u, req)
 	if err != nil {
 		return nil, err

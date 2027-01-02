@@ -362,8 +362,11 @@ function Renew({ base, line, offer, rewards, viewOnly }: { base: string; line: L
   const [dropped, setDropped] = useState<number[]>([]);
   const [addons, setAddons] = useState<LineAddonPrice[]>([]);
   const renew = useMutation({
-    mutationFn: () => api<CustomerOrder>('POST', `${base}/renew`, { ...req, coupon: price?.coupon_valid ? pay.coupon : undefined, method: pay.method }),
+    // the add-ons by name: the order is refused, not changed, when one of them is no longer renewed here
+    mutationFn: () => api<CustomerOrder>('POST', `${base}/renew`, { ...req, line_addon_ids: price?.line_addons?.filter((a) => a.picked).map((a) => a.id),
+      coupon: price?.coupon_valid ? pay.coupon : undefined, method: pay.method }),
     onSuccess: (o) => { const url = webLink(o.checkout_url); if (url) window.location.href = url; else setParams({ order: o.ref }); },
+    onError: () => { void quote.refetch(); },
   });
   const list = packages.data ?? [];
   // a line package sold for several periods is one entry per period

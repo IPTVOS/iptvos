@@ -10484,6 +10484,7 @@
   "account.la_renew_ends": "Wird nicht verlängert: endet am {date}",
   "account.la_renew_ends_now": "Wird nicht verlängert: endet mit dieser Verlängerung",
   "account.la_renew_unsold": "{name} kann hier nicht verlängert werden und endet am {date}.",
+  "account.la_renew_unfit": "{name} gehört nicht zu diesem Paket und endet, sobald die Verlängerung bezahlt ist.",
   "admin.addon_remove_no_right": "Es endet sofort. Es wird nichts erstattet: Eine Erstattung braucht die Berechtigung, Lines zu löschen, und dein Konto hat sie nicht.",
   "admin.addons_follow_end": "Diese Line hat Zusatzpakete. Sie bekommen dasselbe Ende. Niemand wird belastet.",
   "admin.addons_follow_no_end": "Diese Line hat Zusatzpakete. Ohne Ende bleiben sie so lange wie die Line, wie ihr Paket. Niemand wird belastet.",

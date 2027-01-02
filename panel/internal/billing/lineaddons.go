@@ -279,10 +279,12 @@ type LineAddonPrice struct {
 	ID   int    `json:"id"`
 	Name string `json:"name"`
 	// Sold: it can be renewed with the line here, for Cents; Picked: it is.
-	// Ends: the day it ends when it is not renewed (nil: the line has ended,
-	// and it with this renewal).
+	// Ends: the day it ends when it is not renewed (nil: with this renewal –
+	// the line has ended, or the package is not one the add-on is for:
+	// Unfit).
 	Sold   bool       `json:"sold"`
 	Picked bool       `json:"picked"`
+	Unfit  bool       `json:"unfit"`
 	Cents  int        `json:"cents"`
 	Ends   *time.Time `json:"ends,omitempty"`
 }
@@ -290,14 +292,19 @@ type LineAddonPrice struct {
 // renewLineAddons adds the add-ons of line u to the renewal o: each one the
 // line has to its end and the storefront sells for the new package, unless
 // want (nil: all of them) leaves it out. The others are listed with the day
-// they end, so that no renewal ends one without saying so.
-func (s *Service) renewLineAddons(ctx context.Context, o *store.Order, p *CheckoutPrice, u *store.User, f *store.Storefront, pkgID, termDays int, want *[]int) error {
+// they end, so that no renewal ends one without saying so. A selling
+// reseller whose credits cover the line but not an add-on too still renews
+// the line: that add-on is not sold. strict (an order, not its price): one
+// that is wanted and not renewed here refuses it – the page names the add-ons
+// of its last summary, and nobody pays for other things than it showed.
+func (s *Service) renewLineAddons(ctx context.Context, o *store.Order, p *CheckoutPrice, u *store.User, f *store.Storefront, pkgID, termDays int, want *[]int, strict bool) error {
 	has, err := s.st.ShopLineAddons(ctx, u.ID)
 	if err != nil {
 		return err
 	}
 	var sold map[int]soldAddon
 	own := false
+	var left credit.Amount // what the seller has beside the line's price
 	if len(has) > 0 {
 		if sold, err = s.soldAddons(ctx, f); err != nil {
 			return err
@@ -305,27 +312,31 @@ func (s *Service) renewLineAddons(ctx context.Context, o *store.Order, p *Checko
 		if own, err = s.st.LineHasOwnBouquets(ctx, u.ID); err != nil {
 			return err
 		}
-	}
-	now := time.Now()
-	picked := map[int]bool{}
-	for _, a := range has {
-		row := LineAddonPrice{ID: a.ID, Name: a.Name}
-		x, ok := sold[a.ID]
-		switch {
-		case a.EndsAt != nil:
-			row.Ends = a.EndsAt // left out before: it can be bought again to the line's end
-		case !ok || !own || !x.p.Fits(pkgID):
-			if u.ExpDate.After(now) {
-				row.Ends = u.ExpDate
+		if o.SellerID != nil {
+			a, err := s.st.AdminByID(ctx, *o.SellerID)
+			if err != nil {
+				return ErrNotOffered
 			}
-		default:
-			row.Sold, row.Cents = true, int(store.AddonPrice(int64(x.cents), termDays))
-			row.Picked = want == nil || slices.Contains(*want, a.ID)
-			if u.ExpDate.After(now) {
-				row.Ends = u.ExpDate
+			left = a.Credits - o.Credits
+		}
+	}
+	runs := u.ExpDate.After(time.Now())
+	picked, known := map[int]bool{}, map[int]bool{}
+	for _, a := range has {
+		known[a.ID] = true
+		row := LineAddonPrice{ID: a.ID, Name: a.Name, Unfit: !a.Fits(pkgID)}
+		x, ok := sold[a.ID]
+		credits := credit.Amount(store.AddonPrice(int64(x.credits), termDays))
+		if runs && !row.Unfit {
+			if row.Ends = u.ExpDate; a.EndsAt != nil {
+				row.Ends = a.EndsAt // left out before: it can be bought again to the line's end
 			}
 		}
-		if row.Ends == nil && !row.Sold && !u.ExpDate.After(now) {
+		if ok && own && !row.Unfit && a.EndsAt == nil && (o.SellerID == nil || credits <= left) {
+			row.Sold, row.Cents = true, int(store.AddonPrice(int64(x.cents), termDays))
+			row.Picked = want == nil || slices.Contains(*want, a.ID)
+		}
+		if !row.Sold && !runs {
 			continue // the line has ended and it with it: nothing to say
 		}
 		p.LineAddons = append(p.LineAddons, row)
@@ -333,7 +344,7 @@ func (s *Service) renewLineAddons(ctx context.Context, o *store.Order, p *Checko
 			continue
 		}
 		picked[a.ID] = true
-		credits := credit.Amount(store.AddonPrice(int64(x.credits), termDays))
+		left -= credits
 		o.LineAddons = append(o.LineAddons, store.OrderLineAddon{ID: a.ID, Name: a.Name, Days: termDays, Cents: row.Cents, Credits: credits})
 		p.Items = append(p.Items, PriceItem{Type: "line_addon", ID: a.ID, Name: a.Name, N: termDays, Cents: row.Cents})
 		p.Total += row.Cents
@@ -342,13 +353,10 @@ func (s *Service) renewLineAddons(ctx context.Context, o *store.Order, p *Checko
 	}
 	if want != nil {
 		for _, id := range *want {
-			if !picked[id] {
-				return ErrNotOffered // not an add-on of the line that is renewed here
+			if !known[id] || strict && !picked[id] {
+				return ErrNotOffered // not an add-on of the line, or not renewed here
 			}
 		}
-	}
-	if len(o.LineAddons) > 0 && !s.sellerHas(ctx, o) {
-		return ErrNotOffered
 	}
 	return nil
 }
