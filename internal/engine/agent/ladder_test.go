@@ -16,6 +16,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/source"
 	"github.com/IPTVOS/iptvos/internal/engine/tstest"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
+	"github.com/IPTVOS/iptvos/internal/engine/worker"
 )
 
 // ladderAgent runs the test-pattern channel with lower qualities; program
@@ -228,4 +229,70 @@ func TestQualityOfAViewer(t *testing.T) {
 	waitUntil(t, "the channel itself", 10*time.Second, gets(""))
 	waitUntil(t, "the lower quality", 10*time.Second, gets("480p"))
 	waitUntil(t, "the channel again", 10*time.Second, gets(""))
+}
+
+// An agent update: a viewer of a lower quality goes on at the same address
+// with the same numbers, first with stand-ins, then with the quality again.
+func TestQualitiesHandover(t *testing.T) {
+	bin := buildWorker(t)
+	src := newHTTPSSource(t)
+	rt, err := os.MkdirTemp("", "iw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(rt)
+	f := filepath.Join(t.TempDir(), "ffmpeg")
+	if err := os.WriteFile(f, []byte("#!/bin/sh\nexec cat\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{BufferBudgetMB: 512, HLS: HLSConfig{Dir: t.TempDir()}, FFmpeg: ffsrc.Config{FFmpeg: f, RuntimeDir: t.TempDir(), RlimitASMB: -1},
+		Channels: []channel.Config{{ID: "demo", Sources: []source.Spec{{URL: src.srv.URL + "/ch/1.ts"}}, Options: channel.Options{Qualities: []string{"480p"}}}},
+		Workers:  worker.Config{Binary: bin, RuntimeDir: rt, CAFile: src.ca}}
+	a1 := New(cfg, channel.Timing{}, nil)
+	a1.HLSOptions.MinSegment = 250 * time.Millisecond
+	s1 := httptest.NewServer(a1.Handler())
+	_, body := get(t, http.DefaultClient, s1.URL+"/live/demo.m3u8")
+	list, _, _ := uris(body)
+	if len(list) != 2 {
+		t.Fatalf("master\n%s", body)
+	}
+	own := func(a *Agent) bool {
+		l := a.hls.running("demo").current()
+		return l != nil && len(l.States()) == 1 && l.States()[0].Measured
+	}
+	media := resolve(t, s1.URL+"/live/demo.m3u8", list[1])
+	eventually(t, "the quality's own segments", 10*time.Second, func() bool { get(t, http.DefaultClient, media); return own(a1) })
+	_, before := get(t, http.DefaultClient, media)
+	oldSegs, oldSeq, _ := uris(before)
+
+	s1.Listener.Close()
+	res, err := a1.Freeze(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a2 := New(cfg, channel.Timing{}, nil)
+	a2.HLSOptions.MinSegment = 250 * time.Millisecond
+	defer a2.StopWorkers()
+	defer a2.Close()
+	if err := a2.ResumeFrom(res.State, res.Conns); err != nil {
+		t.Fatal(err)
+	}
+	s2 := httptest.NewServer(a2.Handler())
+	defer s2.Close()
+	s1.Close()
+	a1.Close()
+
+	media = strings.Replace(media, s1.URL, s2.URL, 1)
+	r, after := get(t, http.DefaultClient, media)
+	segs, seq, _ := uris(after)
+	if r.StatusCode != http.StatusOK || len(segs) == 0 || seq < oldSeq || !strings.HasPrefix(segs[0], "480p-") {
+		t.Fatalf("the quality's list after the update: %d, %d → %d\n%s", r.StatusCode, oldSeq, seq, after)
+	}
+	if r, seg := get(t, http.DefaultClient, resolve(t, media, oldSegs[len(oldSegs)-1])); r.StatusCode != http.StatusOK || len(seg) == 0 || seg[0] != 0x47 {
+		t.Errorf("a segment from before the update: %d, %d bytes", r.StatusCode, len(seg))
+	}
+	eventually(t, "the quality again", 10*time.Second, func() bool { get(t, http.DefaultClient, media); return own(a2) })
+	if n := src.conns.Load(); n != 1 {
+		t.Errorf("%d connections to the source", n)
+	}
 }
