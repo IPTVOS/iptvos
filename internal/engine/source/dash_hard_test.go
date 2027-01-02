@@ -1,6 +1,7 @@
 package source
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/ts"
 	"github.com/IPTVOS/iptvos/internal/engine/tstest"
 )
 
@@ -589,6 +591,88 @@ func TestDASHMemory(t *testing.T) {
 			t.Logf("%.1f MB manifest: %.0f MB at the highest, %v, %d segments, %.120v", float64(len(body))/(1<<20), mb, took.Round(time.Millisecond), segs, err)
 			if mb > 72 || took > 10*time.Second {
 				t.Errorf("%.0f MB at the highest in %v, want 64 MB at most", mb, took)
+			}
+		})
+	}
+}
+
+// TestDASHPeriodCodecs: a period with other codecs (an advertisement) begins
+// after a joint, and no program map names a stream of the one period beside
+// a stream of the other, whichever track is read faster.
+func TestDASHPeriodCodecs(t *testing.T) {
+	const vPID, aPID, pmtPID = 0x100, 0x101, 0x1000
+	track := func(pid uint16, period int, typ byte) hlsChunk {
+		b := make([]byte, 0, 27*ts.PacketSize)
+		table := make([]byte, ts.PacketSize)
+		ts.BuildPAT(table, 1, pmtPID, 0, 0)
+		b = append(b, table...)
+		if !ts.BuildPMT(table, pmtPID, ts.PMT{Program: 1, PCRPID: pid, Streams: []ts.Stream{{Type: typ, PID: pid}}}, 0, 0) {
+			t.Fatal("no PMT")
+		}
+		b = append(b, table...)
+		id := byte(0xE0)
+		if pid == aPID {
+			id = 0xC0
+		}
+		for i := range 25 { // a second of PES packets, one in each packet
+			at := int64(period)*90000 + int64(i)*3600
+			pes := []byte{0x47, 0x40 | byte(pid>>8), byte(pid), 0x10 | byte(i&0x0F), 0, 0, 1, id, 0, 0, 0x80, 0x80, 5,
+				0x21 | byte(at>>29)&0x0E, byte(at >> 22), 0x01 | byte(at>>14), byte(at >> 7), 0x01 | byte(at<<1)}
+			b = append(b, append(pes, make([]byte, ts.PacketSize-len(pes))...)...)
+		}
+		return hlsChunk{b: append(GetBatch(64), b...)}
+	}
+	kinds := [][2]byte{{0x1B, 0x0F}, {0x24, 0x81}, {0x1B, 0x0F}, {0x24, 0x0F}, {0x24, 0x81}}
+	for name, slow := range map[string]uint16{"picture behind": vPID, "sound behind": aPID} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancelCause(context.Background())
+			defer cancel(nil)
+			s := &hlsSession{r: NewReader(), ctx: ctx, end: cancel, batchN: 64}
+			s.dash = &dashState{s: s}
+			v, a, out := make(chan hlsChunk, 1), make(chan hlsChunk, 1), make(chan hlsChunk, 1)
+			feed := func(ch chan<- hlsChunk, pid uint16, which int) {
+				defer close(ch)
+				for i, k := range kinds {
+					if pid == slow {
+						time.Sleep(20 * time.Millisecond)
+					}
+					if i > 0 {
+						ch <- hlsChunk{joint: true}
+					}
+					ch <- track(pid, i, k[which])
+				}
+			}
+			go feed(v, vPID, 0)
+			go feed(a, aPID, 1)
+			go s.mux(v, a, out, func() time.Duration { return time.Second }, "")
+			period, maps, frames := 0, 0, 0
+			for c := range out {
+				if c.joint {
+					if maps == 0 || frames < 40 {
+						t.Fatalf("period %d: %d program maps and %d frames before its end", period, maps, frames)
+					}
+					period, maps, frames = period+1, 0, 0
+					continue
+				}
+				for p := c.b; len(p) >= ts.PacketSize; p = p[ts.PacketSize:] {
+					pkt := p[:ts.PacketSize]
+					if ts.PID(pkt) != pmtPID {
+						if _, _, ok := ts.PESTimes(pkt); ok {
+							frames++
+						}
+						continue
+					}
+					var sec ts.Section
+					b, _ := sec.Write(pkt)
+					pm, ok := ts.ParsePMT(b)
+					if !ok || len(pm.Streams) != 2 || pm.Streams[0].Type != kinds[period][0] || pm.Streams[1].Type != kinds[period][1] {
+						t.Fatalf("period %d: a program map with %+v, want %#x", period, pm.Streams, kinds[period])
+					}
+					maps++
+				}
+			}
+			if period != len(kinds)-1 || maps == 0 {
+				t.Fatalf("%d joints, %d program maps after the last, want %d joints", period, maps, len(kinds)-1)
 			}
 		})
 	}

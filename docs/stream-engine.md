@@ -1129,8 +1129,9 @@ proxy and the worker rule (HTTPS in a worker). The panel sends such a source onl
   `suggestedPresentationDelay`, `presentationTimeOffset`, several periods. A document type declaration (and with
   it every entity of its own) is refused, nothing outside the document is ever fetched for the parser.
 - **Limits**, so that no manifest costs a session or the source check more than some tens of megabytes: 8 MB,
-  32 levels, 200 000 elements, 1024 periods, 4096 representations, ids of 256 bytes, 8 KB for one segment's
-  address (after its template is filled in) and 4 MB for the addresses of one list. A live list is the newest 64
+  32 levels, 200 000 elements, 4096 attributes in one element, 1024 periods, 4096 AdaptationSets and as many
+  representations, ids of 256 bytes, 2 KB for a `BaseURL`, 8 KB for one segment's address (after its template is
+  filled in) and 8 MB for the addresses of one list (`TestDASHMemory` measures them: 55 MB at most). A live list is the newest 64
   segments, built from the last period back; a static one has at most 50 000 segments over all its periods. The
   manifest's own words in a reason are cut to 80 bytes. A live manifest is read again after its
   `minimumUpdatePeriod`, but not more often than 0.8 segment durations or one second for every 512 KB of its size.
@@ -1167,18 +1168,25 @@ proxy and the worker rule (HTTPS in a worker). The panel sends such a source onl
   other kinds of tracks than the session started with ends the session (the next one reads what is there).
 - **End:** a live presentation whose manifest becomes `static` has ended. The session plays what was queued and
   really written and ends with the kind `ended`, which the channel counts as a failure of the source and answers
-  with the next source at once. For 12 hours, or until the manifest is live again, further sessions of the source
-  end the same way without sending anything (what the manifest names then is a recording). A manifest that is
-  `static` from the first session on is played from its beginning to its end, each time. A session that takes up
-  a source again continues after the segment that played last for as long as sessions keep asking (10 minutes
-  after the last one), so a source that stood still sends nothing twice.
+  with the next source at once. Until the manifest is live again, or nobody asked for 12 hours, further sessions of
+  the source end the same way without sending anything (what the manifest names then is a recording). A manifest that
+  is `static` from the first session on is played from its beginning to its end, each time; one that names only the
+  end of a presentation (its first segment does not start at 0) is played once and then counts as ended.
+- **Going on:** a session that takes up a source again continues after the segment that played last for as long as
+  sessions keep asking (10 minutes after the last one), so a source that stood still sends nothing twice. A list
+  that ends before the last one (an older copy of the manifest, a clock that was put back) never plays anything
+  again; only a new `availabilityStartTime` (by 2 s or more) or a timeline more than 64 segments back is a packager
+  that began again. What a source's sessions learned (the segment, the end, the clock's distance) is kept by the
+  reader, and by the agent between two worker processes (`Msg.Memory`); it is gone when the agent starts anew.
 - **Errors:** a live segment is read whole before any of it goes on. No byte for half a segment's duration (1 to 4
   s): the request is replaced, twice at most. 404 or 410 at the live edge: the segment is not written yet and is
   asked again for a segment's duration (at least 2 s); then it is left out (a joint), and the third one in a row
   ends the session as a stall with the status. Where the clock counts the segments the wait becomes the clock's
-  distance (at most 30 s; it grows by the wait or by half of itself, whichever is more, is kept for the next
-  sessions of the source for 30 minutes, and shrinks again by a hundredth of a segment with every segment that was
-  there at once). 401 or 403 on a segment: the manifest is asked again at the channel's own address, once per
+  distance (at most 30 s; kept for the next sessions of the source for 30 minutes, and it shrinks again by a hundredth
+  of a segment with every segment that was there at once). When the first segment of a session is not there, or the
+  third one in a row, the segments are looked for: single requests back from the newest one the clock counts, every
+  fourth of 64, within 5 s; the newest that is there sets the distance, and the session ends so that the next one
+  starts there (a packager that stood still, or one that caught up). 401 or 403 on a segment: the manifest is asked again at the channel's own address, once per
   segment and at most every 10 s, and the segment is found again by what names it (period and time or index), as HLS
   finds its by number. A manifest with a timeline or list that names no new segment in two reloads is a stall; a
   session of any playlist (HLS too) in which nothing was asked of the source and nothing sent on for 25 s, or twice
@@ -1215,14 +1223,14 @@ of five: 2.0 to 2.4 ms after the session's start for DASH, 2.0 ms for an HLS mas
 over the same segments (`TestDASHFirstPicture` fails above 100 ms more). `FuzzMPD` runs the parser, the segment
 lists and the numbering, `FuzzMPDSession` the list of a session over all periods. `dash_hard_test.go`: the end of a
 live presentation and the sessions after it, a source that stands still, manifests made to cost memory, the time
-servers' and another host's headers, segments 9 and 13 s late, connections left after a stop (HLS and DASH), a
+servers' and another host's headers, segments 9, 13 and 45 s late, the program maps of periods with other codecs, connections left after a stop (HLS and DASH), a
 period whose start moves, the reload floor.
 
 **Not tested:**
 
 - manifests of real providers and of packagers other than the test source's;
 - HEVC, AC-3 and E-AC-3 in DASH by a test in this repository (the remux code is the HLS reader's, tested there);
-- a period with other codecs than the one before, by a test in this repository;
+- a period with other codecs than the one before with real pictures (the program maps are tested);
 - `SegmentList` and single-file presentations beyond unit tests;
 - manifests of several megabytes against a real source;
 - a presentation that ends and begins again under the same address within 12 hours with a `static` manifest.
