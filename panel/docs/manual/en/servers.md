@@ -446,8 +446,10 @@ and how much they may take."), not on a proxy server:
   and their drivers stay the same: after an agent update it knows them at once.
 - **Now**: the **Processor share of transcoding** ("{pct} % of all cores ·
   limit {limit} %"), the **Channels being converted** and, when there are any,
-  those **Passed on unconverted**. Below, each converted channel with who
-  converts it and its share of the processor; a click opens the channel.
+  those **Passed on unconverted** and the **Lower qualities being made** (with a
+  limit set, also **Together against the limit**). Below, each converted channel and
+  each lower quality (with its size) with who converts it and its share of the
+  processor; a click opens the channel.
 - **Channels converted at once, at most** (0: no limit) and **Processor share
   for transcoding, at most** (0: the default, 80 %; otherwise 10 to 100): no
   new conversion starts above them, so the channels the server only passes on
@@ -456,8 +458,9 @@ and how much they may take."), not on a proxy server:
   of its quota). A conversion that starts counts with an estimate from its
   picture size, frame rate and codec until the server has measured it, so
   channels that start together do not pass the limit together. When the
-  conversions take more than the share for half a minute, the server passes on
-  the channel that started last, one at a time; it is converted again when it
+  conversions take more than the share for half a minute, the server first
+  leaves out lower qualities and then passes on the channel that started last, one
+  at a time; it is converted again when it
   next starts and there is room. Conversions also run at a lower priority than everything else
   the server does. **Save** applies the limits at once.
 

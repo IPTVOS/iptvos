@@ -259,6 +259,8 @@ Neben Live-Kanälen, TV-Guide, Filmen und Serien bietet er:
   Enter. **L** geht zurück zum letzten Kanal.
 - **Pause** bei einem Live-Kanal mit der Leertaste oder **K**. Die Abspieltaste über
   dem Bild oder dieselbe Taste setzt mit dem fort, was gerade läuft.
+- **Qualität** bei einem Live-Kanal, der mehrere hat: **Automatisch** folgt der
+  Verbindung, oder der Kunde bleibt bei einer Größe. Das Menü zeigt, was gerade läuft.
 - **Titel anfragen**: Der Kunde sucht in einer der fünf Sprachen des Panels;
   vorgewählt ist die Sprache des Players.
 - Tasten auf Tastatur, Headset und Sperrbildschirm: Wiedergabe, Pause, nächste

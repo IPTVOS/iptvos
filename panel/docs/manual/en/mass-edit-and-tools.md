@@ -129,8 +129,8 @@ or no server would be left."
 ### Advanced options
 
 **More › Advanced options** sets the options of the channel editor's **Advanced**
-card for the whole selection: **Delivery**, **Transcoding profile**, **Start
-buffer**, **Stream all codecs**, **Allow recording**, **Minute Delay** with **If the recording is
+card for the whole selection: **Delivery**, **Transcoding profile**,
+**Lower qualities** with **Lower qualities always ready**, **Start buffer**, **Stream all codecs**, **Allow recording**, **Minute Delay** with **If the recording is
 unavailable**, **Keep running**, **Restart on FPS drop**, **FPS threshold**, **Low
 latency on demand**, **Probe size**, **Generate PTS**, **Native frames**,
 **Auto-restart** and **Restart on edit** (chapter
@@ -155,8 +155,8 @@ catch-up, **Direct stream** also **Keep running**. A channel that already has
 everything is left alone and counted ("{n} were like this already.").
 
 A channel that cannot have an option you asked for is not changed at all and is
-named with the reason: a transcoding profile for a channel with **Direct
-source** or **Direct stream**, **Keep running** for a **Direct stream**, hours
+named with the reason: a transcoding profile or lower qualities for a channel
+with **Direct source** or **Direct stream**, **Keep running** for a **Direct stream**, hours
 for a channel that is not kept running. A channel somebody else changes while
 the mass edit runs is not written over; it is listed as failed with "Somebody
 else changed this in the meantime."; run the mass edit for it again.

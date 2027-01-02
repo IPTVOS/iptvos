@@ -702,7 +702,8 @@ stereo; your own profiles (below) make what you set. This helps when
 
 - a source sends HEVC (H.265), 4K, MPEG-2 or a sound format that some of your
   viewers' devices do not play,
-- viewers have a slow connection and a smaller picture serves them better.
+- all viewers of a channel have a slow connection and a smaller picture serves
+  them better. For some viewers only, use **Lower qualities** (below).
 
 Good to know:
 
@@ -787,6 +788,60 @@ and why:
 | "The graphics card's encoder failed. The processor converts." | With the last line of the encoder. Look at the card and its driver on the server. One channel that fails leaves the card to the others and stays on the processor for five minutes. When a channel of another profile fails too within two minutes, or the card cannot make its test picture any more, the server leaves the card alone for five minutes. |
 | **Not converted**: "The server's transcoding limit is reached. The channel is passed on as its source sends it." | The server converts as many channels as its limits allow (chapter [Servers](./servers.md), section 6.1). Raise the limit, use a graphics card or another source server. A channel that starts is counted with an estimate until the server has measured it. When the conversions take more than the server's share for half a minute, the channel that started last is passed on, one at a time. It is converted again when it next starts and there is room. |
 | **Not converted**: "The conversion failed. The channel is passed on as its source sends it." | Neither the card nor the processor could convert it, with the last line of the encoder. The server tries again when the channel next starts. |
+
+#### Lower qualities
+
+A viewer on a weak line sees a picture that stops. With **Lower qualities**
+(card **Advanced**, **Output**) his player can go down to a smaller picture and
+come back by itself when the line allows it. Nobody has to do anything.
+
+Choose up to three: **720p**, **480p**, **1080p** or your own profiles that make
+the picture smaller. The channel as it comes stays the first choice ("Original").
+Off for every channel until you choose one.
+
+- It works for viewers who watch over **HLS**: the web player, the channel
+  preview and every app that plays the `.m3u8` address and follows its list of
+  qualities, as almost all do. **MPEG-TS viewers keep the original**: MPEG-TS has no
+  way to change the quality.
+- The source is read once, and the original is never converted for this. Each
+  lower quality is a conversion of its own on **every server with HLS viewers of
+  the channel** and counts against that server's limits (chapter
+  [Servers](./servers.md), section 6.1). That costs processor: start with one
+  channel and one or two qualities.
+- They start with the first viewer over HLS and end about 20 seconds after the
+  last one. The first viewer waits for nothing: until a lower quality is there,
+  its place is filled with the original. **Lower qualities always ready** keeps
+  them as long as the channel runs, also without viewers over HLS. It does not
+  keep the channel itself running; that is **Keep running**.
+- Changing the quality shows no jump: picture and sound of all qualities are cut
+  at the same places. The sound is the channel's own in every quality.
+- From a profile come the size, the highest bit rate, the **Quality** and who
+  converts the picture. The codec is always H.264; the profile's sound, frame rate,
+  keyframes and logo are not used here.
+- A quality that is not smaller than the channel's picture is left out.
+- A line counts one connection, whatever quality its player takes.
+- Catch-up, a **Minute Delay**, recordings and **Send to other platforms** use the
+  original. So does a viewer whose line carries a visible fingerprint. Radio
+  channels have no lower qualities. Not with **Direct source** or **Direct stream**.
+- A player reads the list of qualities when it opens the channel: who is watching
+  when you switch them on gets them the next time. When you switch them off, the
+  viewers go on with the original at once.
+- Update your stream servers for this (**Servers → Update agent**); an older
+  agent offers only the original, and the channel's **Status** card says so.
+
+The **Status** card of a running channel lists under **Lower qualities** each one
+with its server, its bit rate, who converts it and its share of the processor; the
+server's page has the same in the card **Transcoding**. **Live Connections** shows
+next to the channel which lower quality a viewer gets. A quality that is not
+offered says why:
+
+| Shown | Meaning |
+|---|---|
+| "The server's transcoding limit is reached. The channel is offered without this quality." | Raise the limit or choose fewer qualities. Lower qualities go first: a channel that needs its own conversion takes their room. The server tries again every two minutes. |
+| "The server makes this quality more slowly than it plays, so the channel is offered without it. …" | Choose a smaller one, or a faster server. |
+| "The conversion failed. …" | With the last line of the encoder. |
+| "The channel's own picture is not larger than this quality, so it is not needed." | Nothing to do. |
+| "This server's software does not make lower qualities yet and offers only the original. Update the server." | **Servers → Update agent**. |
 
 #### Start buffer
 
