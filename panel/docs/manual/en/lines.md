@@ -629,7 +629,85 @@ depth. Also:
 
 ---
 
-## 10. Frequently asked questions
+## 10. On-screen messages
+
+Viewers see an on-screen message for a few seconds over the picture of a live
+channel: an announcement you write, or a reminder that their line ends. Movies,
+series and catch-up show none. Everything is off until you switch it on. You
+find the page under **Customers & sales › On-screen messages**; your team needs
+the right **Lines & packages**.
+
+### An announcement
+
+1. Click **New announcement** and give it a **Name**; only you and your team
+   see it.
+2. Write the text, at most 160 characters. **EN**, **TR**, **DE**, **FR** and
+   **ES** are the five languages; a bold one has a text. A line sees its own
+   language, and without a text in it the panel's language.
+3. Choose the **Position** and check the **Preview**.
+4. Set **Start** and **End** if it is for a limited time, how many
+   **Times a day per line** it may appear (1 to 24) and its **Duration** (5 to
+   30 seconds).
+5. Under **Audience** you choose **Packages**, **Bouquets**, **Resellers**,
+   **Servers**, **Countries** and **Channels**. Left empty, everybody sees it;
+   with several filled in, a line must match all of them.
+6. Switch on **Show this announcement** and click **Save**.
+
+Write nothing personal: everybody in the audience sees the same text. In the
+list, **State** says whether it is **Running**, **Planned**, **Ended** or
+**Off**, and **Viewers** how many lines saw it in the last 90 days, each
+counted once a day. The panel keeps only what it needs for "times a day": which
+line saw which message today and yesterday.
+
+### The renewal reminder
+
+**Remind viewers before their line ends** shows a text once a day on the
+**Days before the end** you enter, for example 7, 3 and 1. Leave the text empty
+to use the panel's own ("Your subscription ends in 3 days."); in a text of your
+own, **{days}** becomes the number of days. The **Renewal address** stands below
+it. Viewers type it in, so keep it short.
+
+Test lines see the reminder only with **Remind test lines too**. Under **No
+reminder for** you leave out packages, resellers and single lines. A reseller
+with the permission **Own renewal reminder** writes its own text and address for
+its own lines. Lines without an end date, lines that are not active and
+activation codes nobody has used yet are never reminded.
+
+### Show on a line now
+
+**Show on a line now…** is for a look on your own device. Open a live channel
+with a line of yours, choose that line and click **Show**. The message appears
+within about a minute, also while it is switched off, and is not counted.
+
+### When and where messages appear
+
+- A message comes when a viewer has been on a channel for at least 30 seconds,
+  and a line sees two messages at least ten minutes apart. Changing channels is
+  not slowed down.
+- The web player and the portal for set-top boxes draw the message themselves.
+  Apps can do the same with the address `/api/line/cards` (chapter
+  [API & WHMCS](./api-and-whmcs.md)).
+- For every other app the stream server makes a copy of the channel with the
+  message in the picture, for as long as the message lasts. All viewers of the
+  channel who are to see it share one copy, and it opens no further connection
+  to your provider. At the change into the copy the picture can stand still for
+  about half a second.
+- A copy needs processor time. **Copies at the same time per server** (2 unless
+  you change it) is the limit; the copies also count in the limits of the
+  server's **Transcoding** card. Without free capacity the message comes later.
+  If the server gets busy meanwhile, the copy ends and the channels play on.
+- Of some channels no copy can be made: MPEG-2 pictures, and H.265 on a server
+  with a small processor. Switch on **Show it before the channel where no copy
+  is possible** and the viewer sees a still picture with the message for about 7
+  seconds the next time it starts the channel. Without the switch these viewers
+  do not see it. Players that use HLS do not get the still picture.
+- Radio channels and restream lines never get messages.
+- Stream servers need the current version and FFmpeg. The page says when some
+  cannot show messages.
+
+---
+
+## 11. Frequently asked questions
 
 **The customer cannot sign in.**
 Check the status in the list (**Expired**, **Disabled**, **Banned**) and

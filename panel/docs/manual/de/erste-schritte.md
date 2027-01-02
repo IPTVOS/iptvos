@@ -124,7 +124,7 @@ Das Menü ist in Bereiche gegliedert. Im Admin-Panel sind das:
 | Bereich | Was du dort findest |
 |---|---|
 | **Überwachung** | Dashboard, Server, Vorfälle (mit dem Reiter Restream-Verdacht), Live-Verbindungen, Abweisungen, Statistiken |
-| **Kunden & Verkauf** | Kunden, Lines, Pakete, Bestellungen, Shop, Reseller, Massenbearbeitung |
+| **Kunden & Verkauf** | Kunden, Lines, Pakete, Bestellungen, Shop, Reseller, Einblendungen, Massenbearbeitung |
 | **Streams** | Live-Streams, Eigene Kanäle, Provider, EPG, Kategorien, Bouquets, Reihenfolge |
 | **Bibliothek** | VOD OS, Filme, Serien, Anfragen, Bibliotheken |
 | **Support & Meldungen** | Tickets, Problemmeldungen |

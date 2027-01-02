@@ -662,7 +662,88 @@ Tiefe. Außerdem:
 
 ---
 
-## 10. Häufige Fragen
+## 10. Einblendungen
+
+Eine Einblendung sehen Zuschauer einige Sekunden über dem Bild eines
+Live-Senders: eine Ankündigung, die du schreibst, oder die Erinnerung, dass ihre
+Line endet. Filme, Serien und Catch-up zeigen keine. Alles ist aus, bis du es
+einschaltest. Die Seite steht unter **Kunden & Verkauf › Einblendungen**; dein
+Team braucht das Recht **Lines & Pakete**.
+
+### Eine Ankündigung
+
+1. Klicke auf **Neue Ankündigung** und gib ihr einen **Namen**; nur du und dein
+   Team sehen ihn.
+2. Schreib den Text, höchstens 160 Zeichen. **EN**, **TR**, **DE**, **FR** und
+   **ES** sind die fünf Sprachen; eine fett gedruckte hat einen Text. Eine Line
+   sieht ihre Sprache, und ohne Text darin die Sprache des Panels.
+3. Wähle die **Position** und prüfe die **Vorschau**.
+4. Setze **Beginn** und **Ende**, wenn sie nur eine Zeit lang gilt, wie oft sie
+   erscheinen darf (**Mal am Tag je Line**, 1 bis 24) und die **Dauer** (5 bis 30
+   Sekunden).
+5. Unter **Empfänger** wählst du **Pakete**, **Bouquets**, **Reseller**,
+   **Server**, **Länder** und **Sender**. Leer gelassen sehen sie alle; sind
+   mehrere ausgefüllt, muss eine Line zu allen passen.
+6. Schalte **Diese Ankündigung zeigen** ein und klicke auf **Speichern**.
+
+Schreib nichts Persönliches: Alle Empfänger sehen denselben Text. In der Liste
+sagt **Status**, ob sie **Läuft**, **Geplant**, **Beendet** oder **Aus** ist, und
+**Zuschauer**, wie viele Lines sie in den letzten 90 Tagen gesehen haben, jede
+einmal am Tag gezählt. Das Panel behält nur, was es für „Mal am Tag“ braucht:
+welche Line heute und gestern welche Einblendung gesehen hat.
+
+### Die Erinnerung an die Verlängerung
+
+**Zuschauer vor dem Ende ihrer Line erinnern** zeigt einmal am Tag einen Text, an
+den **Tagen vor dem Ende**, die du einträgst, zum Beispiel 7, 3 und 1. Lass den
+Text leer, um den des Panels zu nehmen („Ihr Abo endet in 3 Tagen.“); in
+deinem eigenen Text wird **{days}** zur Zahl der Tage. Darunter steht die
+**Adresse zum Verlängern**. Zuschauer tippen sie ab, halte sie also kurz.
+
+Testlines sehen die Erinnerung nur mit **Auch Testlines erinnern**. Unter **Keine
+Erinnerung für** nimmst du Pakete, Reseller und einzelne Lines aus. Ein Reseller
+mit der Berechtigung **Eigene Erinnerung an die Verlängerung** schreibt für seine
+eigenen Lines Text und Adresse selbst. Lines ohne Ablaufdatum, Lines, die nicht
+aktiv sind, und noch nicht eingelöste Aktivierungscodes werden nie erinnert.
+
+### Jetzt auf einer Line zeigen
+
+**Jetzt auf einer Line zeigen…** ist für den Blick auf deinem eigenen Gerät.
+Öffne mit einer eigenen Line einen Live-Sender, wähle diese Line und klicke auf
+**Zeigen**. Die Einblendung erscheint innerhalb von etwa einer Minute, auch
+solange sie ausgeschaltet ist, und wird nicht gezählt.
+
+### Wann und wo Einblendungen erscheinen
+
+- Eine Einblendung kommt, wenn ein Zuschauer mindestens 30 Sekunden auf einem
+  Sender ist, und eine Line sieht zwei Einblendungen mit mindestens zehn Minuten
+  Abstand. Das Umschalten wird dadurch nicht langsamer.
+- Der Web-Player und das Portal für Set-Top-Boxen zeichnen die Einblendung
+  selbst. Apps können das mit der Adresse `/api/line/cards` auch (Kapitel
+  [API & WHMCS](./api-und-whmcs.md)).
+- Für jede andere App macht der Stream-Server eine Kopie des Senders mit der
+  Einblendung im Bild, solange sie dauert. Alle Zuschauer des Senders, die sie
+  sehen sollen, teilen sich eine Kopie, und sie öffnet keine weitere Verbindung
+  zu deinem Anbieter. Beim Wechsel in die Kopie kann das Bild rund eine halbe
+  Sekunde stehen bleiben.
+- Eine Kopie braucht Prozessorzeit. **Kopien gleichzeitig je Server** (2, solange
+  du nichts änderst) ist die Grenze; die Kopien zählen auch in den Grenzen der
+  Karte **Transcoding** des Servers. Ist nichts frei, kommt die Einblendung
+  später. Bekommt der Server inzwischen viel zu tun, endet die Kopie, und die
+  Sender laufen weiter.
+- Von manchen Sendern ist keine Kopie möglich: bei MPEG-2-Bildern und bei H.265
+  auf einem Server mit kleinem Prozessor. Schalte **Vor dem Sender zeigen, wo
+  keine Kopie möglich ist** ein, dann sieht der Zuschauer beim nächsten Start des
+  Senders rund 7 Sekunden ein Standbild mit der Einblendung. Ohne den Schalter
+  sehen diese Zuschauer sie nicht. Player, die HLS nutzen, bekommen das Standbild
+  nicht.
+- Radiosender und Restream-Lines bekommen nie Einblendungen.
+- Stream-Server brauchen die aktuelle Version und FFmpeg. Die Seite sagt, wenn
+  einige nichts einblenden können.
+
+---
+
+## 11. Häufige Fragen
 
 **Der Kunde kann sich nicht anmelden.**
 Prüfe in der Liste den Status (**Abgelaufen**, **Deaktiviert**, **Gesperrt**)

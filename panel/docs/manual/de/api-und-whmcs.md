@@ -947,6 +947,24 @@ Zahl der Probleme; je Kanal `iptvos_channel_up` und seine Zuschauer. Kanäle,
 die niemand schaut, werden nur gezählt. Bei sehr vielen laufenden Kanälen lässt
 `params: {channels: ["0"]}` die einzelnen Kanäle weg.
 
+### Einblendungen über dem Bild, für eigene Apps
+
+Eine App, die Live-Sender abspielt, kann die [Einblendungen](./lines.md) selbst
+zeichnen, so wie der Web-Player. Sie fragt mit den Zugangsdaten der Line, einige
+Sekunden nach dem Start eines Senders und dann einmal in der Minute:
+
+```
+GET /api/line/cards?username=…&password=…&channel=<ID des Senders>
+{"card": {"id": 4, "text": "Wartung am Sonntag", "seconds": 10, "position": "bottom"}}
+```
+
+`card` ist `null`, wenn nichts zu zeigen ist. Mit einer Adresse zum Verlängern
+steht auch `address` darin. `position` ist `bottom`, `top`, `center`,
+`bottom-left`, `bottom-right`, `top-left` oder `top-right`. Eine Einblendung wird
+einmal ausgegeben und zählt dann als gesehen. Frag nur, wenn die App sie auch
+zeigt: Solange die App einer Line fragt, zeichnen die Stream-Server nichts in das
+Bild dieser Line, außer Ankündigungen für ausgewählte Server.
+
 ## 15. Wer darf was?
 
 Im Panel:
