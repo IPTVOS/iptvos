@@ -236,6 +236,45 @@ repair_support() (
 	echo "Updated the load balancer updater and notices for $version. No restart."
 )
 
+# new_workers: the agent that runs opens the next sources in the worker
+# program that was put in place; the ones it reads stay where they are. Only an
+# agent that cannot do that (an older release) is drained and restarted.
+new_workers() {
+	[ "$(runuser -u iptvos -- "$BIN/iptv-agent" status -config "$CONF" -field workers.follow 2>/dev/null)" = true ] ||
+		runuser -u iptvos -- "$BIN/iptv-agent" drain -config "$CONF" -then restart >/dev/null 2>&1 || true
+}
+
+# update_programs CONFIG_CHANGED: the running agent hands over once to the new
+# program (viewers stay connected); also to the same one when the config got
+# new storage settings (1). Both programs are in place before that, and both
+# of before come back when it fails. Prints updated or current.
+update_programs() {
+	local new_agent=0 new_worker=0 p
+	same_file "$WORK/new/iptv-agent" "$BIN/iptv-agent" && [ "$1" != 1 ] || new_agent=1
+	if [ -x "$WORK/new/iptv-worker" ]; then same_file "$WORK/new/iptv-worker" "$BIN/iptv-worker" || new_worker=1; fi
+	if [ "$new_agent$new_worker" = 00 ]; then
+		echo current
+		return 0
+	fi
+	if [ "$new_worker" = 1 ]; then
+		if [ -f "$BIN/iptv-worker" ]; then cp -p "$BIN/iptv-worker" "$BIN/iptv-worker.old"; fi
+		put_bin "$WORK/new/iptv-worker" iptv-worker
+	fi
+	if [ "$new_agent" = 1 ]; then
+		cp -p "$BIN/iptv-agent" "$BIN/iptv-agent.old"
+		put_bin "$WORK/new/iptv-agent" iptv-agent
+		if ! runuser -u iptvos -- "$BIN/iptv-agent" upgrade -config "$CONF" >/dev/null 2>&1; then
+			for p in iptv-agent iptv-worker; do
+				if [ -f "$BIN/$p.old" ]; then mv -f "$BIN/$p.old" "$BIN/$p"; fi
+			done
+			fail 40 "the running agent did not hand over to the new program; the old one goes on"
+		fi
+	fi
+	rm -f "$BIN/iptv-agent.old" "$BIN/iptv-worker.old"
+	if [ "$new_worker" = 1 ]; then new_workers; fi
+	echo updated
+}
+
 install_agent() {
 	[ -x "$WORK/new/iptv-agent" ] || fail 22 "no downloaded agent"
 	id iptvos >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin iptvos
@@ -341,30 +380,11 @@ EOF
 			new_worker=1
 		fi
 		systemctl restart iptvos-agent
-		# the source workers outlive a restart: new ones by a drain, as below
-		if [ "$new_worker" = 1 ]; then
-			runuser -u iptvos -- "$BIN/iptv-agent" drain -config "$CONF" -then restart >/dev/null 2>&1 || true
-		fi
+		# the source workers outlive a restart
+		if [ "$new_worker" = 1 ]; then new_workers; fi
 		how=updated
 	elif systemctl is-active -q iptvos-agent && [ -x "$BIN/iptv-agent" ]; then
-		# an update: the running agent hands over (viewers stay connected);
-		# also to the same program when the config got new storage settings
-		if ! same_file "$WORK/new/iptv-agent" "$BIN/iptv-agent" || [ "$vod_changed" = 1 ]; then
-			cp -p "$BIN/iptv-agent" "$BIN/iptv-agent.old"
-			put_bin "$WORK/new/iptv-agent" iptv-agent
-			if ! runuser -u iptvos -- "$BIN/iptv-agent" upgrade -config "$CONF" >/dev/null 2>&1; then
-				mv -f "$BIN/iptv-agent.old" "$BIN/iptv-agent"
-				fail 40 "the running agent did not hand over to the new program; the old one goes on"
-			fi
-			rm -f "$BIN/iptv-agent.old"
-			how=updated
-		fi
-		if [ -x "$WORK/new/iptv-worker" ] && ! same_file "$WORK/new/iptv-worker" "$BIN/iptv-worker"; then
-			put_bin "$WORK/new/iptv-worker" iptv-worker
-			runuser -u iptvos -- "$BIN/iptv-agent" drain -config "$CONF" -then restart >/dev/null 2>&1 || true
-			how=updated
-		fi
-		[ "$how" = updated ] || how=current
+		how="$(update_programs "$vod_changed")" || exit $?
 	else
 		put_bin "$WORK/new/iptv-agent" iptv-agent
 		if [ -x "$WORK/new/iptv-worker" ]; then put_bin "$WORK/new/iptv-worker" iptv-worker; fi

@@ -133,7 +133,7 @@ func main() {
 	a.CollectFFmpeg() // FFmpeg processes of an agent that crashed (an old process during a handover stops its own)
 	var handoff *upgrade.Handoff
 	if child != nil {
-		if err := child.Hello(version, agent.CapSources, agent.CapViewers, agent.CapPast, agent.CapIngest); err != nil {
+		if err := child.Hello(version, agent.CapSources, agent.CapViewers, agent.CapPast, agent.CapIngest, agent.CapWorkers); err != nil {
 			fail(1, "handover: hello", "err", err)
 		}
 		handoff, err = child.Receive(time.Minute)
@@ -242,7 +242,7 @@ func main() {
 		next := agent.Freezing{StopWorkers: stopWorkers}
 		return upgrade.Run(ctx, upgrade.Options{Binary: exe, Args: os.Args[1:], Log: log, ReadyTimeout: time.Minute},
 			func(h upgrade.Hello) error {
-				next.Sources, next.Past, next.Ingest = h.Can(agent.CapSources), h.Can(agent.CapPast), h.Can(agent.CapIngest)
+				next.Sources, next.Past, next.Ingest, next.Workers = h.Can(agent.CapSources), h.Can(agent.CapPast), h.Can(agent.CapIngest), h.Can(agent.CapWorkers)
 				if h.Can(agent.CapViewers) {
 					next.Keep = cfg.UpgradeKeep()
 				}

@@ -212,6 +212,8 @@ func newLBRig(t *testing.T, m *fakeMain, more map[string]any, sources ...string)
 	t.Cleanup(func() { lf.Close() })
 	r.log = &logFile{f: lf}
 	copyFile(t, filepath.Join(binDir, "iptv-agent"), r.exe)
+	worker := filepath.Join(dir, "iptv-worker") // beside it, as installed
+	copyFile(t, filepath.Join(binDir, "iptv-worker"), worker)
 	state := filepath.Join(dir, "state")
 	if _, err := uplink.Enroll(context.Background(), m.enrollS.URL, m.enroll.NewCode(testLB), state); err != nil {
 		t.Fatal(err)
@@ -228,7 +230,7 @@ func newLBRig(t *testing.T, m *fakeMain, more map[string]any, sources ...string)
 		chans = append(chans, map[string]any{"id": "c" + strconv.Itoa(101+i), "num": 101 + i, "sources": []any{map[string]any{"url": u}}})
 	}
 	cfg := map[string]any{"listen": r.addr, "buffer_budget_mb": 256, "hls": map[string]any{"dir": r.hlsDir}, "channels": chans,
-		"workers": map[string]any{"binary": filepath.Join(binDir, "iptv-worker"), "runtime_dir": rt},
+		"workers": map[string]any{"binary": worker, "runtime_dir": rt},
 		"main":    map[string]any{"state_dir": state, "play_listen": l.play, "http_listen": l.web}}
 	for k, v := range more {
 		if k == "ca_file" { // the sources' certificate

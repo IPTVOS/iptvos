@@ -282,6 +282,9 @@ func New(cfg Config, t channel.Timing, log *slog.Logger) *Agent {
 	a.ingest.OnPublish = a.encoderArrived
 	a.chans.Store(newChanTable(cfg.Channels, nil))
 	a.syncIngest()
+	if a.pool != nil {
+		go a.renewWorkers(renewEvery, renewAfter)
+	}
 	a.HLSSession, a.HLSReadyWait = 60*time.Second, 20*time.Second
 	a.hls = newHLSServer(a, cfg.HLS)
 	a.ov = newOverlayMgr(a, cfg.Fingerprint)

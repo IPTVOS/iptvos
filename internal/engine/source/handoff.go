@@ -11,6 +11,9 @@ package source
 // counted more than the reader got.
 //
 // HLS: the position goes (hls_handoff.go).
+//
+// A source a worker process reads stays there; what goes is the local socket
+// it sends on (worker/handoff.go).
 
 import (
 	"context"
@@ -54,12 +57,19 @@ type HandedState struct {
 
 	// HLS: the descriptor is a local socket with what was downloaded
 	HLS *handedHLS `json:"hls,omitempty"`
+
+	// A worker's session: the descriptor is the local socket it sends on, Rest
+	// the piece of a packet that was read from it
+	Worker  string `json:"worker,omitempty"`
+	Session string `json:"session,omitempty"`
 }
 
 // Kinds of HandedState.
 const (
 	kindTS  = "ts"
 	kindHLS = "hls"
+	// KindWorker is a session of a worker process.
+	KindWorker = "worker"
 )
 
 // Handed is a source on its way between two processes.
@@ -152,6 +162,50 @@ func (h *Handoff) offer(leave func() bool) {
 	}
 	h.mu.Lock()
 	h.leave = leave
+	h.mu.Unlock()
+}
+
+// Offer and Give are for a session that is read in another process (package
+// worker).
+func (h *Handoff) Offer(leave func() bool) { h.offer(leave) }
+
+// Give is what goes to the next process (Offer).
+func (h *Handoff) Give(out *Handed) { h.give(out) }
+
+// HandoffOf is the handoff of the session that runs with ctx (nil: none).
+func HandoffOf(ctx context.Context) *Handoff { return handoffOf(ctx) }
+
+// FromWorker tells whether From is a worker's session.
+func (h *Handoff) FromWorker() bool {
+	if h == nil {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.From != nil && h.From.State.Kind == KindWorker
+}
+
+// TakeWorker is the worker's session the process before handed over when its
+// source is spec; go on with it (Went), or Close it.
+func (h *Handoff) TakeWorker(spec string) *Handed {
+	if !h.FromWorker() {
+		return nil
+	}
+	h.mu.Lock()
+	from := h.From
+	h.From = nil
+	h.mu.Unlock()
+	if from.State.Spec != spec || from.File == nil {
+		from.Close()
+		return nil
+	}
+	return from
+}
+
+// Went: the session goes on with what TakeWorker returned.
+func (h *Handoff) Went() {
+	h.mu.Lock()
+	h.went = true
 	h.mu.Unlock()
 }
 

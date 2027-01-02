@@ -130,6 +130,11 @@ func (v *tsViewer) ended() error {
 // (the chunked framing decoded by Go's client), and the HLS session's
 // playlist keeps its segments and numbering.
 func TestHandoverKeepsSourceAndViewers(t *testing.T) {
+	t.Run("the worker is attached anew", func(t *testing.T) { handoverKeeps(t, Freezing{Sources: true}) })
+	t.Run("the worker's session is handed over", func(t *testing.T) { handoverKeeps(t, Freezing{Sources: true, Workers: true}) })
+}
+
+func handoverKeeps(t *testing.T, f Freezing) {
 	bin := buildWorker(t)
 	src := newHTTPSSource(t)
 	rt, err := os.MkdirTemp("", "iw")
@@ -163,11 +168,15 @@ func TestHandoverKeepsSourceAndViewers(t *testing.T) {
 
 	// the upgrade: no new connections, freeze, hand over
 	s1.Listener.Close()
-	res, err := a1.Freeze(Freezing{Sources: true})
+	res, err := a1.Freeze(f)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Conns) != 1 || res.TLSLeft != 0 {
+	want := 1 // the viewer's
+	if f.Workers {
+		want++ // and the worker's session
+	}
+	if len(res.Conns) != want || res.TLSLeft != 0 {
 		t.Fatalf("handed %d connections, %d over TLS", len(res.Conns), res.TLSLeft)
 	}
 	framesAtHandover := v.videoFrames()
@@ -219,6 +228,8 @@ func TestHandoverKeepsSourceAndViewers(t *testing.T) {
 	})
 	if st := a2.Status(); len(st.Channels) != 1 || st.Channels[0].Viewers != 2 {
 		t.Fatalf("viewers after the handover: %+v", st.Channels)
+	} else if j := st.Channels[0].Joints; f.Workers && j != 0 {
+		t.Fatalf("%d joints: the session did not go on", j)
 	}
 	entries, _ := os.ReadDir(hlsDir)
 	if len(entries) != 1 {

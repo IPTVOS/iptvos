@@ -105,3 +105,79 @@ func TestHTTPSThroughWorkerSurvivesAgentRestart(t *testing.T) {
 		t.Fatalf("source connections %d, want 1", n)
 	}
 }
+
+// TestRenewWorkers: a channel that plays on without an end leaves the worker
+// of the program before: at once when nobody watches it, else after a day, and
+// its viewer's connection stays.
+func TestRenewWorkers(t *testing.T) {
+	after, every := renewAfter, renewEvery
+	t.Cleanup(func() { renewAfter, renewEvery = after, every })
+	renewEvery = 200 * time.Millisecond
+	for name, day := range map[string]time.Duration{"watched, before a day": time.Hour, "watched, after a day": 2 * time.Second, "nobody watches": time.Hour} {
+		renewAfter = day
+		t.Run(name, func(t *testing.T) {
+			b, err := os.ReadFile(buildWorker(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			bin := filepath.Join(t.TempDir(), "iptv-worker")
+			if err := os.WriteFile(bin, b, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			src := newHTTPSSource(t)
+			rt, err := os.MkdirTemp("", "iw")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer os.RemoveAll(rt)
+			a := New(Config{BufferBudgetMB: 512, Channels: []channel.Config{{ID: "demo", Sources: []source.Spec{{URL: src.srv.URL + "/ch/1.ts"}}}},
+				Workers: worker.Config{Binary: bin, RuntimeDir: rt, CAFile: src.ca}}, channel.Timing{}, nil)
+			defer a.StopWorkers()
+			defer a.Close()
+			s := httptest.NewServer(a.Handler())
+			defer s.Close()
+			v := watchURL(t, s.URL+"/live/demo.ts")
+			defer v.stop() // before the server closes
+			eventually(t, "viewer data", 5*time.Second, func() bool { return v.videoFrames() > 50 })
+			view := func() WorkerView {
+				for _, w := range a.Status().Workers {
+					if w.Sessions > 0 {
+						return w
+					}
+				}
+				return WorkerView{}
+			}
+			was := view()
+			build := exec.Command("go", "build", "-ldflags", "-X main.version=another", "-o", bin+".new", "github.com/IPTVOS/iptvos/cmd/iptv-worker")
+			build.Env = append(os.Environ(), "CGO_ENABLED=0")
+			if out, err := build.CombinedOutput(); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if err := os.Rename(bin+".new", bin); err != nil {
+				t.Fatal(err)
+			}
+			eventually(t, "the worker to be one of before", 5*time.Second, func() bool { w := view(); return w.Outdated || w.PID != was.PID })
+			moved := func() bool { w := view(); return w.PID != 0 && w.PID != was.PID && !w.Outdated }
+			switch name {
+			case "nobody watches":
+				v.stop()
+				eventually(t, "the channel to move", 5*time.Second, moved)
+			case "watched, after a day":
+				eventually(t, "the channel to move", 10*time.Second, moved)
+				n := v.videoFrames()
+				eventually(t, "viewer data from the new worker", 5*time.Second, func() bool { return v.videoFrames() > n+100 })
+				if err := v.ended(); err != nil {
+					t.Errorf("the viewer: %v", err)
+				}
+				if n := src.conns.Load(); n != 2 {
+					t.Errorf("%d connections to the source", n)
+				}
+			default:
+				time.Sleep(time.Second)
+				if w := view(); w.PID != was.PID || src.conns.Load() != 1 {
+					t.Errorf("moved to %+v with %d connections", w, src.conns.Load())
+				}
+			}
+		})
+	}
+}

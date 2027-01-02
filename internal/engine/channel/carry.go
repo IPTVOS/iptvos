@@ -55,7 +55,7 @@ type Carried struct {
 	// Past fetches what the channel's buffer held (buffer.History) and blocks
 	// until it is here; nil from it: there is none. Once soon is closed a
 	// viewer waits for it. nil: the channel begins without it.
-	Past func(soon <-chan struct{}) *buffer.Past
+	Past func(soon <-chan struct{}) *buffer.Past `json:"-"`
 }
 
 // Close gives up what c carries.

@@ -467,7 +467,13 @@ type Freezing struct {
 	Past bool
 	// Ingest: it goes on with the ports of the own encoders (CapIngest)
 	Ingest bool
+	// Workers: it goes on with the sessions the workers read (CapWorkers)
+	Workers bool
 }
+
+// CapWorkers is the capability to go on with a worker's session where the
+// process before was.
+const CapWorkers = "workers"
 
 // CapSources is the capability to go on with a source another process read.
 const CapSources = "sources"
@@ -510,14 +516,20 @@ func (a *Agent) Freeze(f Freezing) (FreezeResult, error) {
 	for _, c := range chs { // a channel whose worker is let go ends by itself: its viewers still read to its end
 		c.KeepBuffer()
 	}
-	if f.StopWorkers {
+	switch {
+	case f.StopWorkers:
 		a.pool.Shutdown()
-	} else {
+	case f.Workers: // their sessions are handed over first
+		a.pool.LetGo()
+	default:
 		a.pool.Detach()
 	}
 	// the sources stop; the buffers stay for the viewers to finish
 	var srcs []upgrade.HandedConn
 	st.Sources, srcs = a.halt(chs, f.Sources)
+	if !f.StopWorkers {
+		a.pool.Detach()
+	}
 	srcs = append(srcs, a.past.hold(chs, f.Past)...)
 	srcs = append(srcs, a.pauseIngest(f.Ingest)...) // an encoder connects again at once
 	for _, o := range outs {

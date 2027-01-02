@@ -81,6 +81,9 @@ type StatusView struct {
 	// Previous is the process from before the last update while it still serves
 	// viewers (kept.go); they are among Viewers
 	Previous *KeptView `json:"previous_process,omitempty"`
+	// WorkersFollow: a worker program that is installed anew gets the sources
+	// by itself (workers.go): an update needs no drain and no second restart
+	WorkersFollow bool `json:"workers_follow"`
 }
 
 // WorkerView is one worker process that reads TLS sources.
@@ -90,6 +93,7 @@ type WorkerView struct {
 	Sessions  int      `json:"sessions"`
 	Adopted   int      `json:"adopted"` // left by the last agent, not taken over yet
 	Dedicated string   `json:"dedicated,omitempty"`
+	Outdated  bool     `json:"outdated,omitempty"` // from before an update: it gets no new source (workers.go)
 	Channels  []string `json:"channels"`
 }
 
@@ -125,6 +129,7 @@ func (a *Agent) Status() StatusView {
 	v := StatusView{Time: now, UptimeSeconds: now.Sub(a.started).Seconds(), Viewers: a.viewers.Load(), Refused: a.refused.Load()}
 	v.Draining = a.drain.on.Load()
 	v.Previous = a.Older()
+	v.WorkersFollow = true
 	if a.lb != nil {
 		v.Link = a.lb.view()
 	}
@@ -132,7 +137,7 @@ func (a *Agent) Status() StatusView {
 	pids := map[string][]int{}
 	for _, w := range a.Workers() {
 		v.Workers = append(v.Workers, WorkerView{ID: w.ID, PID: w.PID, Sessions: w.Sessions, Adopted: w.Adopted,
-			Dedicated: w.Dedicated, Channels: w.Channels})
+			Dedicated: w.Dedicated, Outdated: w.Outdated, Channels: w.Channels})
 		for _, ch := range w.Channels {
 			pids[ch] = append(pids[ch], w.PID)
 		}
