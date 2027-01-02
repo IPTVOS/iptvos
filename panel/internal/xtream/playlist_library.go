@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -64,12 +66,14 @@ func libraryMovieEntries(views []libraryView) []m3uLibEntry {
 	return out
 }
 
-// seriesItemIDs: the series the line sees (for their episodes).
+// seriesItemIDs: the series the line sees (for their episodes), with the
+// other versions of those listed for their work.
 func seriesItemIDs(views []libraryView) []int64 {
 	var ids []int64
 	for _, v := range views {
 		for _, it := range v.items() {
 			ids = append(ids, it.ID)
+			ids = append(ids, v.others[it.ID]...)
 		}
 	}
 	return ids
@@ -84,7 +88,7 @@ func librarySeriesEntries(views []libraryView, eps map[int64][]store.VODEpisode)
 		for i := range items {
 			it := &items[i]
 			group := v.libCatName(v.itemCat(it))
-			for _, e := range eps[it.ID] {
+			for _, e := range withOtherVersions(eps, it.ID, v.others[it.ID]) {
 				name := fmt.Sprintf("%s S%02d E%02d", displayName(it), e.Season, e.Episode)
 				if v.lib.Adult && e.Title != "" {
 					name = e.Title
@@ -95,6 +99,36 @@ func librarySeriesEntries(views []libraryView, eps map[int64][]store.VODEpisode)
 		}
 	}
 	return out
+}
+
+// withOtherVersions: a series' episodes, and those only its other versions
+// have (a line that lists every work once reaches them under this series).
+func withOtherVersions(eps map[int64][]store.VODEpisode, id int64, others []int64) []store.VODEpisode {
+	list := eps[id]
+	if len(others) == 0 {
+		return list
+	}
+	type slot struct{ season, episode int }
+	have := map[slot]bool{}
+	for _, e := range list {
+		have[slot{e.Season, e.Episode}] = true
+	}
+	list = slices.Clone(list)
+	for _, o := range others {
+		for _, e := range eps[o] {
+			if !have[slot{e.Season, e.Episode}] {
+				have[slot{e.Season, e.Episode}] = true
+				list = append(list, e)
+			}
+		}
+	}
+	sort.SliceStable(list, func(i, j int) bool {
+		if list[i].Season != list[j].Season {
+			return list[i].Season < list[j].Season
+		}
+		return list[i].Episode < list[j].Episode
+	})
+	return list
 }
 
 // libraryM3U: the library's movies, then its episodes, as the line sees them.
@@ -110,8 +144,13 @@ func (h *Handler) libraryM3U(r *http.Request, u *store.User) []m3uLibEntry {
 		return nil
 	}
 	lc := h.libCats(ctx, u)
-	out := libraryMovieEntries(libraryViews(ctx, h.st, h.vod, libs, lc, "movie"))
-	series := libraryViews(ctx, h.st, h.vod, libs, lc, "series")
+	movies, series := libraryViews(ctx, h.st, h.vod, libs, lc, "movie"), libraryViews(ctx, h.st, h.vod, libs, lc, "series")
+	if h.perWork(u) {
+		p := h.versionPref(ctx, u)
+		onePerWork(movies, p)
+		onePerWork(series, p)
+	}
+	out := libraryMovieEntries(movies)
 	if ids := seriesItemIDs(series); len(ids) > 0 {
 		eps, err := h.st.PlaylistEpisodes(ctx, ids)
 		if err != nil {

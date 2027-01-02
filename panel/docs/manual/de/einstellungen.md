@@ -151,6 +151,7 @@ Reseller-Gruppe (**Einstellungen › Reseller-Gruppen**) oder ein einzelnes Kont
 |---|---|---|
 | **Neue Kanäle automatisch mit dem Guide verknüpfen** | an | Nach jedem EPG- und Kanal-Import bekommen Kanäle ohne Guide einen. Kapitel [EPG & Logos](./epg-und-logos.md). |
 | **Standard-Inhaltssprache** | **Sprache der Bibliothek** | Die TMDB-Sprache einer neuen Film- oder Serienkategorie ohne Sprachkürzel im Namen (`DE …`). Jede Kategorie kann ihre eigene haben (**Streams › Kategorien**). |
+| **Titel in mehreren Sprachen** | **Jede Sprache** | **Jede Sprache**: „Player listen jede Sprache eines Films oder einer Serie als eigenen Eintrag, wie bisher.“ **Einmal pro Titel**: „Player listen einen Film oder eine Serie einmal, in der Sprache der Line. Die anderen Sprachen bleiben abspielbar und werden von Playern, die sie anzeigen, als Versionen angeboten.“ Eine Line kann ihre eigene Einstellung haben. Kapitel [Bibliothek](./bibliothek.md), Abschnitt 5.5. |
 
 ---
 

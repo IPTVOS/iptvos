@@ -208,6 +208,15 @@ func (s *Service) RunMetadata(ctx context.Context) {
 			}
 			close(work)
 			wg.Wait()
+			// the same film in another language is a version of one work: once for
+			// the whole batch, not per title (store/titleworks.go)
+			ids := make([]int64, len(items))
+			for i, it := range items {
+				ids[i] = it.ID
+			}
+			if err := s.st.GroupWorks(ctx, ids); err != nil {
+				s.log.Warn("log.title_works_failed", "error", err.Error())
+			}
 			if time.Since(shown) >= metadataShown { // a long run: the players see it now and then, not after every 64 titles
 				shown = time.Now()
 				s.Invalidate()
