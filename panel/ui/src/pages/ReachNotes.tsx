@@ -34,7 +34,7 @@ export function StatusNotes({ edit, onEdit, write }: { edit: NoteSubject | null;
   });
   const columns: Column<StatusNote>[] = [
     { key: 'net', header: t('admin.re_col_network'), cell: (n) => <span className="font-medium text-text">{networkName(n)}</span> },
-    { key: 'text', header: t('admin.re_col_text'), className: 'min-w-64 whitespace-normal', cell: (n) => <span className="text-[13px] break-words text-text-2">{text(n)}</span> },
+    { key: 'text', header: t('admin.re_col_text'), cell: (n) => <span className="block max-w-96 text-[13px] break-words whitespace-normal text-text-2 sm:min-w-56">{text(n)}</span> },
     { key: 'for', header: t('admin.re_note_for'), cell: (n) => t(`admin.re_note_${n.audience}`) },
     { key: 'ends', header: t('admin.re_note_ends'), cell: (n) => <span className="text-[13px] text-text-2">{t(new Date(n.ends_at) > new Date() ? 'admin.re_note_until' : 'admin.re_note_over', { when: dateTime(n.ends_at) })}</span> },
     actionsColumn(t('admin.actions'), (n) => write && <Menu label={t('admin.actions')} items={[

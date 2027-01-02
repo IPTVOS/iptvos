@@ -102,7 +102,7 @@ export function ReachPage() {
 
   return (
     <>
-      <PageHeader title={t('admin.nav_reach')} description={t('admin.re_sub')} help={t('admin.re_help')} />
+      <PageHeader title={t('admin.nav_reach')} description={t('admin.re_sub')} help={t('admin.re_help')} helpLabel={t('admin.oi_how')} />
       <div className="space-y-5">
         {q.isError && <Alert tone="danger">{(q.error as Error).message}</Alert>}
         {d && !d.on && <Alert tone="info" title={t('admin.re_off_title')} action={can('settings', 'read') && <Link to="/settings#streaming" className={buttonClass({ size: 'sm' })}>{t('admin.re_settings')}</Link>}>{t('admin.re_off')}</Alert>}
