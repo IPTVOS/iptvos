@@ -158,8 +158,13 @@ type Agent struct {
 	ff     *ffsrc.Runner // the sources FFmpeg reads (sources.go)
 	// transcodeSlow: the sessions of a channel this server converts too slowly
 	transcodeSlow counts
-	adm           *admission.Controller
-	timing        channel.Timing
+	// profiles: Main's own transcoding profiles by name; tcs: the converters
+	// of the channels started here, by channel (sources.go)
+	profiles   atomic.Pointer[map[string]ffsrc.Profile]
+	tcs        sync.Map
+	profileGap time.Duration
+	adm        *admission.Controller
+	timing     channel.Timing
 	// failures: the sources that brought nothing, across the channels' runs
 	failures channel.Failures
 	// mainUp overrides whether Main is connected (tests of the relay's
@@ -236,6 +241,7 @@ func New(cfg Config, t channel.Timing, log *slog.Logger) *Agent {
 	}
 	cfg.FFmpeg.RuntimeDir = ffmpegDir(cfg.FFmpeg.RuntimeDir, cfg.Workers.RuntimeDir)
 	a.ff = ffsrc.New(cfg.FFmpeg, log)
+	a.profileGap = profileGap
 	a.ff.Library = a.libraryFile
 	a.chans.Store(newChanTable(cfg.Channels, nil))
 	a.HLSSession, a.HLSReadyWait = 60*time.Second, 20*time.Second

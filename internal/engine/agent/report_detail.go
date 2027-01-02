@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"math"
 	"os"
 	"regexp"
 	"strconv"
@@ -192,7 +193,9 @@ func (a *Agent) detailReport(rep *uplink.Report, now time.Time) {
 		cs.State, cs.Reason = channelState(st, now)
 		cs.TranscodeSlow = a.transcodeSlow.has(id)
 		if cs.State == uplink.ChannelRunning {
-			if q := c.Quality(); q != (channel.Quality{}) {
+			if q := c.Quality(); q != (channel.Quality{}) || a.sourceLoops(id, now) > 0 {
+				// a converted channel's loops show in its source, before FFmpeg
+				q.Loops = max(q.Loops, a.sourceLoops(id, now))
 				cs.Quality = &uplink.ChannelQuality{Frozen: q.Frozen, NoAudio: q.NoAudio, Silent: q.Silent, Loops: q.Loops}
 			}
 		}
@@ -275,3 +278,33 @@ func rss(pid int) int64 {
 	}
 	return pages * int64(os.Getpagesize())
 }
+
+// transcodeReport adds what this server converts with and what its
+// conversions take: the server's part, and each converted channel's.
+func (a *Agent) transcodeReport(rep *uplink.Report, now time.Time) {
+	a.ff.Detect() // the first report starts the look for cards; it is told when it is done
+	st := a.ff.State(now)
+	tr := &uplink.TranscodeReport{Detected: st.Detected, Running: st.Running, CPUPct: round1(st.CPU)}
+	for _, c := range st.Cards {
+		tc := uplink.TranscodeCard{Kind: c.Kind, Name: c.Name, Driver: c.Driver, Codecs: c.Codecs, Why: c.Why, MaxSessions: c.Max, InUse: c.InUse}
+		if c.Sessions >= 0 {
+			tc.Sessions = &c.Sessions
+		}
+		if c.Load >= 0 {
+			tc.LoadPct = &c.Load
+		}
+		tr.Cards = append(tr.Cards, tc)
+	}
+	for i := range rep.ChannelStates {
+		cs := &rep.ChannelStates[i]
+		if j, ok := st.Jobs[cs.ID]; ok {
+			cs.Transcode = &uplink.ChannelTranscode{Encoder: j.Encoder, Note: j.Note, Detail: j.Detail, CPUPct: round1(j.CPU)}
+			if j.Encoder == "" {
+				tr.PassedOn++
+			}
+		}
+	}
+	rep.Transcode = tr
+}
+
+func round1(v float64) float64 { return math.Round(v*10) / 10 }
