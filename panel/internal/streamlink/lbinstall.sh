@@ -247,21 +247,24 @@ new_workers() {
 # update_programs CONFIG_CHANGED: the running agent hands over once to the new
 # program (viewers stay connected); also to the same one when the config got
 # new storage settings (1). Both programs are in place before that, and both
-# of before come back when it fails. Prints updated or current.
+# of before come back when it fails. HOW is updated or current then. It is
+# called plainly, not in "$(…)" or before ||: there bash would ignore set -e,
+# and a program that did not fit on the disk would pass as an update.
 update_programs() {
 	local new_agent=0 new_worker=0 p
 	same_file "$WORK/new/iptv-agent" "$BIN/iptv-agent" && [ "$1" != 1 ] || new_agent=1
 	if [ -x "$WORK/new/iptv-worker" ]; then same_file "$WORK/new/iptv-worker" "$BIN/iptv-worker" || new_worker=1; fi
 	if [ "$new_agent$new_worker" = 00 ]; then
-		echo current
+		HOW=current
 		return 0
 	fi
+	# the copies first: without room for them nothing has changed
+	if [ "$new_worker" = 1 ] && [ -f "$BIN/iptv-worker" ]; then cp -p "$BIN/iptv-worker" "$BIN/iptv-worker.old"; fi
+	if [ "$new_agent" = 1 ]; then cp -p "$BIN/iptv-agent" "$BIN/iptv-agent.old"; fi
 	if [ "$new_worker" = 1 ]; then
-		if [ -f "$BIN/iptv-worker" ]; then cp -p "$BIN/iptv-worker" "$BIN/iptv-worker.old"; fi
 		put_bin "$WORK/new/iptv-worker" iptv-worker
 	fi
 	if [ "$new_agent" = 1 ]; then
-		cp -p "$BIN/iptv-agent" "$BIN/iptv-agent.old"
 		put_bin "$WORK/new/iptv-agent" iptv-agent
 		if ! runuser -u iptvos -- "$BIN/iptv-agent" upgrade -config "$CONF" >/dev/null 2>&1; then
 			for p in iptv-agent iptv-worker; do
@@ -272,7 +275,7 @@ update_programs() {
 	fi
 	rm -f "$BIN/iptv-agent.old" "$BIN/iptv-worker.old"
 	if [ "$new_worker" = 1 ]; then new_workers; fi
-	echo updated
+	HOW=updated
 }
 
 install_agent() {
@@ -386,7 +389,8 @@ EOF
 		if [ "$new_worker" = 1 ]; then new_workers; fi
 		how=updated
 	elif systemctl is-active -q iptvos-agent && [ -x "$BIN/iptv-agent" ]; then
-		how="$(update_programs "$vod_changed")" || exit $?
+		update_programs "$vod_changed"
+		how="$HOW"
 	else
 		put_bin "$WORK/new/iptv-agent" iptv-agent
 		if [ -x "$WORK/new/iptv-worker" ]; then put_bin "$WORK/new/iptv-worker" iptv-worker; fi
