@@ -22,7 +22,7 @@ const maxAuditBody = 64 << 10
 
 // Not changes: previews, checks of input, lookups.
 var auditSkip = map[string]bool{
-	"streams.preview": true, "lists.preview": true, "providers.check": true, "import.preview": true, "lines.quote": true, "playout.check": true, "streams.bulk_preview": true,
+	"streams.preview": true, "lists.preview": true, "providers.check": true, "import.preview": true, "lines.quote": true, "playout.check": true, "streams.bulk_preview": true, "providers.proxies_check": true,
 	"engine.recordings_check": true, "engine.recordings_rules_preview": true, // planned recordings: nothing is saved
 	"engine.reach_servers_check": true, // a look at a server's play addresses
 	"titles.bulk_preview":        true,
@@ -38,7 +38,7 @@ var auditSkip = map[string]bool{
 // auditByMethod are resources below another one's path that are made,
 // changed and removed on the same path: their action says which it was
 // (vod.watch_folders_create, _update, _delete).
-var auditByMethod = map[string]bool{"vod.watch_folders": true, "status_page.notes": true}
+var auditByMethod = map[string]bool{"vod.watch_folders": true, "status_page.notes": true, "providers.proxies": true, "providers.proxy_groups": true}
 
 var secretKey = regexp.MustCompile(`(?i)pass|secret|token|(^|_|api)key$|private|totp|otp|code|recovery|(^|_)pin$|cookie|authorization|^(find|replace)$`)
 

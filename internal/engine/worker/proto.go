@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/source"
+	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
 )
 
 // Version of the control protocol.
@@ -50,6 +51,9 @@ const (
 	OpStall  = "stall"  // agent → worker: ID, StallMS
 	OpClose  = "close"  // agent → worker: ID; answered by ended (stopped)
 	OpEnded  = "ended"  // worker → agent: ID, Kind, Status, Err
+	// OpAnswered: worker → agent: an answer came through the proxy of
+	// session ID (Msg.Via). An agent that does not know it passes it over.
+	OpAnswered = "answered"
 )
 
 // Msg is one control message.
@@ -72,6 +76,19 @@ type Msg struct {
 	// data sockets (source.InputMark). To an agent that does not say so (an
 	// older one, after a rollback) none is sent: it would pass them on.
 	Counts bool `json:"counts,omitempty"`
+	// Routes (hello, worker → agent): the worker reads sources through the
+	// operator's proxies as it is told. A session of a source with a route
+	// (source.Spec.Route) goes only to such a worker: another one would
+	// read it directly. With open the agent, which keeps the proxies'
+	// state, names the one proxy to go through (Via) or says that the
+	// route's direct way is taken (Direct). ended tells what the proxy did
+	// (source.Error's Proxy fields).
+	Routes        bool            `json:"routes,omitempty"`
+	Via           *srcproxy.Proxy `json:"via,omitempty"`
+	Direct        bool            `json:"direct,omitempty"`
+	ProxyAnswered bool            `json:"proxy_answered,omitempty"`
+	ProxyFault    string          `json:"proxy_fault,omitempty"`
+	ProxyWhy      string          `json:"proxy_why,omitempty"`
 	// Memory is what a reader remembers of a DASH source for its next session
 	// (source.Reader.Memory): in ended for the agent to keep, in open from
 	// it, as the next session may be another worker's.
@@ -85,6 +102,9 @@ type SessionInfo struct {
 	SpecHash string `json:"spec_hash"`
 	Attached bool   `json:"attached"`
 	Dropped  uint64 `json:"dropped"` // batches dropped while no agent read them
+	// Proxy is the source proxy it reads through (0: none), so that the
+	// next agent counts it where it is.
+	Proxy int64 `json:"proxy,omitempty"`
 }
 
 // Conn is a control connection: Send is safe for concurrent use, Recv is
@@ -162,6 +182,7 @@ func endMsg(id string, err error) Msg {
 	var se *source.Error
 	if errors.As(err, &se) {
 		m.Status = se.Status
+		m.ProxyAnswered, m.ProxyFault, m.ProxyWhy = se.ProxyAnswered, se.ProxyFault.String(), se.ProxyWhy
 		if se.Err != nil {
 			m.Err = se.Err.Error()
 		}
@@ -177,7 +198,7 @@ func endError(m Msg) *source.Error {
 	if !ok {
 		k = source.KindTransient
 	}
-	e := &source.Error{Kind: k, Status: m.Status}
+	e := &source.Error{Kind: k, Status: m.Status, ProxyAnswered: m.ProxyAnswered, ProxyFault: srcproxy.FaultOf(m.ProxyFault), ProxyWhy: m.ProxyWhy}
 	if m.Err != "" {
 		e.Err = errors.New(m.Err)
 	}

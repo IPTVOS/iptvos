@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/source"
+	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
 	"github.com/IPTVOS/iptvos/internal/engine/ts"
 )
 
@@ -111,6 +112,8 @@ type proc struct {
 	ctl                *Conn
 	ctlDone            chan struct{} // the control connection ended
 	stopping           bool
+	routes             bool                   // it reads through the proxies it is told (Msg.Routes)
+	answered           map[string]func()      // session id → told when an answer came through its proxy
 	events             map[string]chan Msg    // session id → its opened/ended messages
 	sessions           map[string]string      // session id → channel, sessions of this agent
 	adopted            map[string]SessionInfo // sessions left by the last agent, not claimed yet
@@ -326,7 +329,7 @@ func (p *Pool) connect(dir, id string, wait time.Duration) (*proc, Msg, error) {
 		c.Close()
 		return nil, Msg{}, fmt.Errorf("worker protocol %d, want %d", m.Version, Version)
 	}
-	w := &proc{id: id, dir: dir, ctl: conn, ctlDone: make(chan struct{}), events: map[string]chan Msg{},
+	w := &proc{id: id, dir: dir, ctl: conn, ctlDone: make(chan struct{}), events: map[string]chan Msg{}, routes: m.Routes, answered: map[string]func(){},
 		sessions: map[string]string{}, adopted: map[string]SessionInfo{}, emptySince: time.Now()}
 	return w, m, nil
 }
@@ -394,6 +397,15 @@ func (p *Pool) readCtl(w *proc) {
 		m, err := w.ctl.Recv()
 		if err != nil {
 			break
+		}
+		if m.Op == OpAnswered {
+			p.mu.Lock()
+			f := w.answered[m.ID]
+			p.mu.Unlock()
+			if f != nil {
+				f()
+			}
+			continue
 		}
 		if m.Op != OpOpened && m.Op != OpEnded {
 			continue
@@ -610,7 +622,7 @@ func (p *Pool) Shutdown() {
 // place finds a worker with room for a session of channel and reserves the
 // slot, starting a worker when none has room. A quarantined channel gets a
 // worker of its own.
-func (p *Pool) place(channel, id string, ev chan Msg) (*proc, error) {
+func (p *Pool) place(channel, id string, ev chan Msg, routed bool) (*proc, error) {
 	find := func() *proc {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -623,8 +635,8 @@ func (p *Pool) place(channel, id string, ev chan Msg) (*proc, error) {
 		}
 		var best *proc
 		for _, w := range p.workers {
-			if w.stopping || w.dedicated != ded || w.load() >= p.cfg.PerWorker {
-				continue
+			if w.stopping || w.dedicated != ded || w.load() >= p.cfg.PerWorker || (routed && !w.routes) {
+				continue // a worker of before the proxies would read a routed source directly
 			}
 			if best == nil || w.load() > best.load() || (w.load() == best.load() && w.id < best.id) { // fill the fullest first
 				best = w
@@ -656,10 +668,10 @@ func (p *Pool) place(channel, id string, ev chan Msg) (*proc, error) {
 		return nil, err
 	}
 	p.mu.Lock()
-	if p.gone || w.stopping { // closed meanwhile, or the new worker died at once
+	if p.gone || w.stopping || (routed && !w.routes) { // closed meanwhile, the new worker died at once, or it is an old binary
 		p.mu.Unlock()
 		go p.stopProc(w)
-		return nil, errors.New("worker pool closed or worker died at start")
+		return nil, errors.New("worker pool closed, worker died at start or cannot use proxies")
 	}
 	p.workers[w.id] = w
 	w.sessions[id] = channel
@@ -688,10 +700,26 @@ func (p *Pool) claim(channel, specHash string, ev chan Msg) (*proc, string) {
 	return nil, ""
 }
 
+// leftWith is the proxy of a session the last agent left for channel and
+// spec (0: it has none); false: there is no such session.
+func (p *Pool) leftWith(channel, specHash string) (proxy int64, ok bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, w := range p.workers {
+		for _, si := range w.adopted {
+			if !w.stopping && si.Channel == channel && si.SpecHash == specHash {
+				return si.Proxy, true
+			}
+		}
+	}
+	return 0, false
+}
+
 func (p *Pool) release(w *proc, id string) {
 	p.mu.Lock()
 	delete(w.sessions, id)
 	delete(w.events, id)
+	delete(w.answered, id)
 	if w.load() == 0 {
 		w.emptySince = time.Now()
 	}
@@ -707,6 +735,13 @@ func (p *Pool) isGone() bool {
 // Run reads one source session of channel in a worker process, with the
 // same contract as source.Reader.Run.
 func (p *Pool) Run(ctx context.Context, channel string, spec source.Spec, stall func() time.Duration, sink func([]byte)) error {
+	return p.run(ctx, channel, spec, nil, false, nil, stall, sink)
+}
+
+// run is Run; a source with a route goes through via (direct: directly),
+// and answered is told when an answer came through the proxy. A session the
+// last agent left is taken over as it is, through the proxy it has.
+func (p *Pool) run(ctx context.Context, channel string, spec source.Spec, via *srcproxy.Proxy, direct bool, answered func(), stall func() time.Duration, sink func([]byte)) error {
 	if err := spec.Validate(); err != nil {
 		return &source.Error{Kind: source.KindDead, Err: err}
 	}
@@ -716,7 +751,7 @@ func (p *Pool) Run(ctx context.Context, channel string, spec source.Spec, stall 
 	if w == nil {
 		id = randomID(8)
 		var err error
-		if w, err = p.place(channel, id, ev); err != nil {
+		if w, err = p.place(channel, id, ev, source.Routed(spec)); err != nil {
 			if ctx.Err() != nil || p.isGone() {
 				return &source.Error{Kind: source.KindStopped, Err: context.Canceled}
 			}
@@ -724,8 +759,13 @@ func (p *Pool) Run(ctx context.Context, channel string, spec source.Spec, stall 
 			return &source.Error{Kind: source.KindTransient, Err: err}
 		}
 		defer p.release(w, id)
+		if answered != nil {
+			p.mu.Lock()
+			w.answered[id] = answered
+			p.mu.Unlock()
+		}
 		cur := stall()
-		if err := w.ctl.Send(Msg{Op: OpOpen, ID: id, Channel: channel, Spec: &spec, StallMS: cur.Milliseconds(), Memory: p.remembered(spec.URL)}); err != nil {
+		if err := w.ctl.Send(Msg{Op: OpOpen, ID: id, Channel: channel, Spec: &spec, Via: via, Direct: direct, StallMS: cur.Milliseconds(), Memory: p.remembered(spec.URL)}); err != nil {
 			return &source.Error{Kind: source.KindTransient, Err: fmt.Errorf("worker: %w", err)}
 		}
 		select {
@@ -905,7 +945,7 @@ type Runner struct {
 // reader handed on packets already; its later sessions start there.
 func (r *Runner) Run(ctx context.Context, spec source.Spec, stall func() time.Duration, sink func([]byte)) error {
 	if r.pool != nil && (Uses(spec) || r.local.NeedsWorker(spec)) {
-		return r.pool.Run(ctx, r.channel, spec, stall, sink)
+		return r.inWorker(ctx, spec, stall, sink)
 	}
 	sent := false
 	err := r.local.Run(ctx, spec, stall, func(b []byte) { sent = sent || len(b) > 0; sink(b) })
@@ -913,7 +953,61 @@ func (r *Runner) Run(ctx context.Context, spec source.Spec, stall func() time.Du
 		if sent {
 			sink(source.GetBatch(1))
 		}
+		return r.inWorker(ctx, spec, stall, sink)
+	}
+	return err
+}
+
+// inWorker reads a session in a worker process. The proxies' state is the
+// agent's (the local reader's pool): it chooses the proxy of a source with a
+// route, the worker reads through that one and says how it went, and the
+// next one is tried here.
+func (r *Runner) inWorker(ctx context.Context, spec source.Spec, stall func() time.Duration, sink func([]byte)) error {
+	if !source.Routed(spec) {
 		return r.pool.Run(ctx, r.channel, spec, stall, sink)
+	}
+	if r.local.Proxies == nil {
+		return &source.Error{Kind: source.KindTransient, Err: srcproxy.ErrNoProxy}
+	}
+	if id, ok := r.pool.leftWith(r.channel, SpecHash(spec)); ok {
+		// a session of the last agent: it goes on, and counts on the proxy it has
+		var l *srcproxy.Lease
+		if id != 0 {
+			l = r.local.Proxies.Hold(*spec.Route, id, spec.RouteKey, spec.URL)
+			defer l.Release()
+		}
+		err := r.pool.run(ctx, r.channel, spec, nil, false, nil, stall, sink)
+		var e *source.Error
+		if l != nil && errors.As(err, &e) {
+			l.Broke(e.ProxyFault, e.ProxyWhy)
+		}
+		return err
+	}
+	err := r.local.Proxies.Each(ctx, *spec.Route, spec.RouteKey, spec.URL, func(via *srcproxy.Proxy, answered func()) (srcproxy.Fault, string, error) {
+		var once sync.Once
+		told := func() { once.Do(answered) }
+		out := sink
+		if via == nil { // no proxy whose answer the worker could tell of: the data does
+			out = func(b []byte) {
+				if len(b) > 0 {
+					told()
+				}
+				sink(b)
+			}
+		}
+		err := r.pool.run(ctx, r.channel, spec, via, via == nil, told, stall, out)
+		var e *source.Error
+		if !errors.As(err, &e) {
+			return srcproxy.FaultNone, "", err
+		}
+		if e.ProxyAnswered {
+			told() // its message may have been lost
+		}
+		return e.ProxyFault, e.ProxyWhy, err
+	})
+	var e *source.Error
+	if err != nil && !errors.As(err, &e) {
+		return &source.Error{Kind: source.KindTransient, Err: err}
 	}
 	return err
 }

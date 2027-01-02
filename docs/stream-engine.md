@@ -1003,6 +1003,35 @@ seed is skipped there; the guide is still computed from the library files' durat
 (`playout.Schedule`), so a 2.0 list whose files are shorter or longer drifts from it until the next start; the
 editor's "transcode" mode and audio language are not used (copy only, the first audio track).
 
+**Mixed lists** (protocol 28, `panel/internal/store/playoutmix.go`, `internal/engine/vod/prepared`): a list joins
+its files by copying them into one MPEG-TS, each file with one constant timestamp offset. At a joint the picture
+size, the frame rate, the bit rate, the H.264/HEVC profile and level and the audio sample rate and channel count may
+change (parameter sets and ADTS headers are in the stream); the video codec, the audio codec and the number of audio
+tracks may not (the PMT stays). A channel with a format (`playout_channels.format`, e.g. `h264/aac`) therefore plays a
+title with other codecs as a **prepared copy**: `vod_copies` names every copy a server should keep (the whole list;
+what is not on it is deleted), the server makes them one at a time in the slot class `prepare` (below every other
+conversion) as `<library>/<id>/playout.<key>.mp4`, and reports queued, building with percent, ready with length and
+size, no room or failed in `vod.copies`. The copies take at most a fifth of the disk (`place.CopiesShare`), in the order
+of the list, which is the order the titles play in; one that is on the list no more is kept for a day and goes first when
+the room is needed. A copy whose length differs from its source by more than 2 s and 2 % is a failed one. Video is copied or encoded to H.264 (size and frame rate untouched, a key frame every
+2 s), audio copied or encoded to AAC, AC-3 or E-AC-3; no audio filter runs. HDR becomes
+BT.709 (zscale, tonemap), an interlaced picture is deinterlaced (bwdif). `PlayoutFile.copy` plays a copy,
+`PlayoutFile.audio` names the audio tracks of the file that play (the channel's language, and the second one; a
+title without the second carries its first twice). Both go only to agents of protocol 28; an older agent gets the titles that have the format as they
+are and the others are left out. A channel without a format is sent exactly the list it was sent before. What
+plays is one line (`store.PlayoutLine`), from which the servers' lists and the guide are made: when the list changes, the
+title on air becomes the line's lead (`Playout.lead`), to its end or to a fixed time, and the list begins after it
+(`epoch`, with fixed times `from`); `store.AnchorPlayout` notes it with the settings in force. A changed format or
+language takes effect once as many titles can play so as play now, or no copy is left to make; another source server
+takes over by the same rule. An agent of protocol 28 takes a changed list of the same channel (`Playout.key`) at the next
+joint instead of restarting. The lists are kept (`Engine.playoutLists`) until `store.PlayoutRevision` changes.
+A shuffled channel is sent several rounds of its list in orders that follow from its seed; sets (a Watch Folder, a
+series, a category) are rows of the list the panel refreshes once a minute. Verified in CI's image with FFmpeg 7.1
+(`TestPlayoutMixedFiftyJoints`): four files that differ in size, frame rate, sample rate and channels, one of them a
+prepared copy, through 58 joints: no decode error, video DTS and audio PTS always forward and no step over 0.25 s,
+sound minus picture at each file's start within 0.1 s and the same from round to round within 5 ms. Not measured:
+players other than FFmpeg's decoder.
+
 **Verified** (`go test ./internal/engine/ffsrc/ ./internal/engine/source/`, Linux with FFmpeg 7.1 in Docker and on
 CI): UDP unicast plain and in RTP from a Go sender, multicast on Linux; RTMP from an FFmpeg RTMP listener; SRT from
 an FFmpeg SRT listener; an MP4 over HTTP paced to real time and a missing one dead; a loop of three 2 s files
@@ -1593,6 +1622,31 @@ Limits: while Main is away no new channel can start on a pooled provider (runnin
 connections elsewhere are known only for its line, every 5 min; an account removed or disabled keeps its running
 channels until they stop; an account change reaches the pool with the next channel build (5 s); while a backup of the
 same provider plays, the channel's look at its primary (up to 15 s) opens a second connection on the same slot.
+
+## Source proxies (`internal/engine/srcproxy`, `agent/sourceproxies.go`, `panel/internal/streamlink/sourceproxies.go`, migration 0334)
+
+The operator's own proxies that sources go out through: HTTP, HTTPS (TLS to the proxy) and SOCKS5 with the name
+resolved by the proxy. A provider uses none, one proxy or a group (ordered, or shared by open connections).
+
+| Part | What it does |
+|---|---|
+| One place | `srcproxy.Dialer` opens the way through a proxy (its own CONNECT and SOCKS5; a plain `http://` target through an HTTP or HTTPS proxy is sent in forward form, as before) and `Dialer.Transport` makes an `http.Transport` of it. `srcproxy.Session` is the `http.RoundTripper` of one source session: its first request chooses the proxy and everything after it (playlist, segments, keys, redirects, a reconnect) goes the same way. MPEG-TS over HTTP, HLS (`source`), the worker processes (`worker`: the agent chooses, the worker gets `via`), titles of playlists (`vodremote`) and the panel's own requests to a provider use it. A reader that makes its own HTTP client takes `Session` as its transport |
+| Whose fault | The session's verdict (`srcproxy.Judge`): the proxy's fault is no connection to it, its TLS, 407, a SOCKS5 refusal of the login; it is set aside and the next one is tried at once. A second proxy is always tried, more inside the start's budget (5 s). The target's: a proxy that answers and refuses to go there (CONNECT with another status, SOCKS5 "not allowed") is passed over for this host and port for 5 minutes, and carries everything else. A status of the source (403, 404, 5xx through a tunnel) is never the proxy's. Unclear (no answer through a tunnel, 502/503/504 from the proxy, SOCKS5 "host unreachable"): the next proxy is tried once, and the first is passed over for the source when the next one gets an answer; two unclear ends in one start end it |
+| Silence | A request without an answer after 1 s (`SilentAfter`) asks the proxy for a sign of life on a second connection (`Dialer.Alive`: the SOCKS5 greeting and login, or any answer of an HTTP proxy), which has 2 s. None: the proxy failed. Only silence or no connection counts there: a proxy whose login allows one connection turns the second away and is healthy. A healthy proxy in front of a slow source leaves the source its full time |
+| Set aside | 5 minutes (`AsideFor`), then `Alive` checks it beside the starts (`Pool.Check`); no viewer's start tries it. All set aside: the one set aside the longest is tried, or the source is read directly when the group says so (`Route.Direct`, off by default) and every proxy of the route is known here and down. Down means seen failing in this very start or looked at again before it goes directly (`Pool.confirm`, at most 2 s), so that a break of the server's own network does not lead past the proxies afterwards; while the direct way gets answers a look of the last 30 s will do, renewed beside the starts. A proxy missing from the table (`ErrNoProxy`), one passed over, a full one and one in a private network the panel does not enter (`WhyPrivate`) are not down. What was set aside goes along in an agent upgrade. A break in the middle of a running session never moves it; a clear proxy fault in the middle sets the proxy aside and the session's reconnect chooses again |
+| Sticky | Per group and key (the channel's id, `title/<id>`, `provider/<id>`): the proxy used last is preferred while it works and has room |
+| Limit | A proxy's connection limit counts open source sessions. Every server holds what it uses and at most 4 more of a limit with plenty left (`sourceProxyTick`); a start that needs one beyond that asks Main (`POST /lb/v1/source-proxy`, 2 s; not while the link is down, and after one wait in vain not before Main is heard again), and so does the panel's own pool, which holds nothing in reserve. After its own start Main gives nothing out until every server has reported (at most 15 s). A report names the part a server goes by (`State.Conns`); it counts until the next report, also when Main gave it before its own start. What a server no longer uses can be given to another one after 4 to 9 s: Main takes the part back with the next list and waits for a report from after it. Titles leave no idle connection at a proxy with a limit. A server that is cut off counts with its last report for 2 minutes (`slotGone`), an agent without routes with its running channels. A full proxy is skipped, all full: `ErrFull`, never directly |
+| Link | Additive in protocol 28: `Source.Via` (the route by proxy ids), the `source_proxies` message (the table of the proxies this server's channels and asked titles need, with logins and its shares; nothing of other proxies) and `Report.SourceProxies` (each proxy's state on that server; its presence says the agent reads routes). An agent without it gets the single HTTP proxy in `Source.Proxy` when the route's first proxy is one, and is not sent a source that needs more (`srcProto`, `sourceProtocol`); a title's answer is fitted the same way (`titleRoute`). The table goes out before the channel lists, and is carried over an upgrade |
+| Not proxied | UDP, RTP, SRT, RTMP and RTSP sources are read directly. A file address FFmpeg reads uses the HTTP proxies of the route only (FFmpeg's `http_proxy` in its environment, without a `no_proxy` of the agent's), one after the other (`ffsrc.pullRouted` asks the proxy itself whose fault a failure was), and is not read without one |
+| Panel | `provider.Gate` has the panel's own pool: playlist download, `player_api`, the source check, the titles the panel passes on and the guides of a provider (`GuideClient`: on its host, or named by its playlist, `providers.guide_hashes`). `providers.proxy_enc` (the single proxy of before) is turned into an entry at the panel's start (`AdoptLegacyProxies`); until then, and for one that cannot be read, the old path is used unchanged. The check asks the panel's own address through the proxy for a one-time path (`/api/proxy-echo/<nonce>`) and reads the exit address from that request |
+
+Tested with local stand-ins (`srcproxy/proxytest`: HTTP, HTTPS and SOCKS5, one that never answers, one that breaks
+after n bytes, 407, a refusal, 502): `srcproxy` (pool, failover, limits), `source/route_test.go` (every kind
+against `http://` and `https://` sources with the round trips counted, HLS on one proxy, silence with the real time
+limits), `ffsrc/route_test.go` (needs FFmpeg), `agent/sourceproxies_test.go`, `worker/route_test.go`,
+`vodremote/route_test.go`, `streamlink/sourceproxies_e2e_test.go` (Main, a stream server and a group whose first
+proxy refuses the login), `admin/sourceproxies_db_test.go`. Not verified on a real server or against a real proxy
+service.
 
 ## Own encoders: SRT and RTMP ingest (`internal/engine/ingest`, `agent/ingest.go`, `panel/internal/streamlink/ingest.go`)
 

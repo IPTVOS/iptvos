@@ -851,6 +851,12 @@ func TestWatchFolderKey(t *testing.T) {
 	if len(r.taken()) != 1 || r.KeyOf(1) != "first" || !r.Covers(1, "first", filepath.Join(kids, "k.mkv")) {
 		t.Fatalf("taken %v, key %q", r.taken(), r.KeyOf(1))
 	}
+	// where in the folder a file lies: the panel plays a folder's part by it
+	for p, want := range map[string]string{"k.mkv": "", "xmas/k.mkv": "xmas", "xmas/old/k.mkv": "xmas/old"} {
+		if dir, ok := r.Inside(1, "first", filepath.Join(kids, filepath.FromSlash(p))); !ok || dir != want {
+			t.Errorf("inside %s: %q %v, want %q", p, dir, ok, want)
+		}
+	}
 	for _, c := range []struct {
 		id        int64
 		key, path string

@@ -368,6 +368,8 @@ func (l *LB) onMessage(m uplink.Message) {
 		l.vodImportMessage(m)
 	case uplink.MsgVODWatch:
 		l.vodWatchMessage(m)
+	case uplink.MsgVODCopies:
+		l.vodCopiesMessage(m)
 	case uplink.MsgChannels:
 		l.a.ApplyTranscoding(m.Transcoding) // first: a channel that starts finds its profile
 		n := l.a.ApplyChannels(fromUplink(m.Channels))
@@ -385,6 +387,10 @@ func (l *LB) onMessage(m uplink.Message) {
 		}
 	case uplink.MsgProviders:
 		l.a.ApplyProviders(m.Providers)
+	case uplink.MsgSourceProxies:
+		if m.SourceProxies != nil {
+			l.a.ApplySourceProxies(m.SourceProxies.List)
+		}
 	case uplink.MsgFingerprint:
 		l.applyFingerprint(m.Fingerprint)
 	case uplink.MsgPictures:
@@ -706,6 +712,7 @@ func (l *LB) report() uplink.Report {
 		}
 	}
 	rep.Proxy = l.proxyReport()
+	rep.SourceProxies = &uplink.SourceProxyReport{States: l.a.proxies.States()}
 	return rep
 }
 

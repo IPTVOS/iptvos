@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -105,6 +106,61 @@ func (r *Runner) Probe(ctx context.Context, args ...string) ([]byte, error) {
 func (r *Runner) FFmpegRun(ctx context.Context, args ...string) error {
 	_, err := r.run(ctx, r.FFmpeg, append([]string{"-hide_banner", "-nostdin", "-y", "-loglevel", "error"}, args...))
 	return err
+}
+
+// FFmpegProgress runs FFmpeg with args and tells at how far into the output
+// it is, about twice a second.
+func (r *Runner) FFmpegProgress(ctx context.Context, at func(time.Duration), args ...string) error {
+	var errb tailBuffer
+	return r.stream(ctx, r.FFmpeg, append([]string{"-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-nostats", "-progress", "pipe:1"}, args...),
+		&progressWriter{at: at}, &errb)
+}
+
+// Filters tells whether FFmpeg has all of these filters.
+func (r *Runner) Filters(ctx context.Context, names ...string) bool {
+	out, err := r.run(ctx, r.FFmpeg, []string{"-hide_banner", "-loglevel", "error", "-filters"})
+	if err != nil {
+		return false
+	}
+	has := map[string]bool{}
+	for _, l := range strings.Split(string(out), "\n") {
+		if f := strings.Fields(l); len(f) >= 3 {
+			has[f[1]] = true
+		}
+	}
+	for _, n := range names {
+		if !has[n] {
+			return false
+		}
+	}
+	return true
+}
+
+// progressWriter reads FFmpeg's -progress lines.
+type progressWriter struct {
+	at   func(time.Duration)
+	rest []byte
+}
+
+func (w *progressWriter) Write(p []byte) (int, error) {
+	w.rest = append(w.rest, p...)
+	for {
+		i := bytes.IndexByte(w.rest, '\n')
+		if i < 0 {
+			break
+		}
+		line := string(w.rest[:i])
+		w.rest = w.rest[i+1:]
+		if v, ok := strings.CutPrefix(line, "out_time_us="); ok {
+			if us, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil && us >= 0 {
+				w.at(time.Duration(us) * time.Microsecond)
+			}
+		}
+	}
+	if len(w.rest) > 4096 { // no line is that long
+		w.rest = w.rest[:0]
+	}
+	return len(p), nil
 }
 
 func (r *Runner) run(ctx context.Context, bin string, args []string) ([]byte, error) {

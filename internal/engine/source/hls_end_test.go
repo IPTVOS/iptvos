@@ -114,7 +114,7 @@ func TestQuietSessionEnds(t *testing.T) {
 	t.Parallel()
 	rd := NewReader()
 	rd.quiet = 1500 * time.Millisecond
-	s, done, err := rd.newHLSSession(context.Background(), Spec{URL: "http://source.example/a.m3u8"}, func() time.Duration { return time.Second }, 64, nil)
+	s, done, err := rd.newHLSSession(context.Background(), Spec{URL: "http://source.example/a.m3u8"}, func() time.Duration { return time.Second }, 64, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

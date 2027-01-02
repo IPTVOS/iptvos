@@ -62,13 +62,15 @@ Die Kurzform:
      Stream-Server die Quellen dieses Providers lesen. Ein eigener User-Agent des
      Kanals geht vor. Ein geänderter User-Agent unterbricht laufende Kanäle
      nicht; sie senden ihn ab ihrer nächsten Verbindung zum Provider.
-   - **Ausgehender Proxy**: Playlist-Downloads, Prüfungen und Ingest laufen über
-     diesen HTTP-Proxy, sodass der Provider die IP deines Servers nie sieht.
+   - **Ausgehender Proxy**: **Keiner (direkt)**, einer deiner Proxys oder eine
+     Gruppe (siehe [Proxys](#proxys)). Playlist-Downloads, Konto- und
+     Quellenprüfungen und die Quellen selbst gehen darüber hinaus, sodass der
+     Provider die Adresse des Proxys statt der deiner Server sieht.
 8. **Notizen** (nur im Panel sichtbar), dann speichern.
 
 Beim Bearbeiten bleibt das Feld **M3U-URL** leer: Leer lassen behält die
-aktuelle URL. Ein gesetzter Proxy lässt sich mit **Proxy entfernen** löschen. Laufende Kanäle nutzen
-einen geänderten Proxy ab ihrer nächsten Verbindung zur Quelle.
+aktuelle URL. Laufende Kanäle nutzen einen geänderten Proxy ab ihrer nächsten
+Verbindung zur Quelle.
 
 ---
 
@@ -76,7 +78,7 @@ einen geänderten Proxy ab ihrer nächsten Verbindung zur Quelle.
 
 | Spalte | Inhalt |
 |---|---|
-| **Name** | Mit Host und Kennzeichen: **Deaktiviert**, **Proxy**, „… neu“ (neue, noch nicht importierte Einträge seit dem letzten Neuladen), „… Quellen weg“ (Kanäle, deren Eintrag aus der Playlist verschwunden ist). |
+| **Name** | Mit Host und Kennzeichen: **Deaktiviert**, **Proxy** (er nutzt einen Proxy oder eine Gruppe), „… neu“ (neue, noch nicht importierte Einträge seit dem letzten Neuladen), „… Quellen weg“ (Kanäle, deren Eintrag aus der Playlist verschwunden ist). |
 | **Verbindungen** | Belegte / erlaubte Verbindungen, darunter die Kanäle, die sie gerade belegen, oder „inaktiv“. |
 | **Provider-Konto** | Bei Xtream-Codes-Lines: Status, Ablaufdatum und „… / … live“ (offene Verbindungen der Line insgesamt). Sonst „reines M3U (keine Kontoinfos)“. |
 | **Einträge** | Anzahl der Einträge der Playlist und wann sie geladen wurde. |
@@ -87,6 +89,116 @@ Rechts: **Durchsuchen** (öffnet die Provider-Seite), **Playlist neu laden**,
 
 Löschst du einen Provider, behalten seine Kanäle ihre Quell-URL, sind aber nicht
 mehr mit ihm verknüpft.
+
+### Proxys
+
+Unter **Streams › Provider › Proxys** stehen deine eigenen Proxys zum Lesen der
+Quellen. Ein Provider nutzt dann **Keiner (direkt)**, einen Proxy oder eine
+Gruppe (**Ausgehender Proxy** in seinem Formular). Das Panel holt Proxys
+nirgendwoher: Du trägst die ein, die du betreibst oder mietest.
+
+**Neuer Proxy**:
+
+1. **Name**: leer übernimmt die Adresse.
+2. **Art**: **HTTP**, **HTTPS** (die Verbindung zum Proxy selbst ist
+   verschlüsselt) oder **SOCKS5 (der Proxy löst Namen auf)**.
+3. **Adresse** und **Port**, dazu **Benutzer** und **Passwort**, falls der Proxy
+   sie verlangt. Das Passwort wird verschlüsselt gespeichert und nie wieder
+   angezeigt. Für eine andere Adresse oder einen anderen Port musst du es neu
+   eingeben.
+4. **Land**: deine eigene Notiz, zwei Buchstaben.
+5. **Verbindungen höchstens**: 0 = keine Grenze. Die über den Proxy gelesenen
+   Quellen werden über alle Server und das Panel zusammen gezählt. Ein Server
+   ohne Verbindung zum Panel zählt zwei Minuten lang mit dem, was er zuletzt
+   hatte; einer, der noch nicht aktualisiert wurde, wird mitgezählt, aber nicht
+   an die Grenze gebunden.
+   Eine Verbindung, die ein Server nicht mehr braucht, kann ein anderer erst
+   nach rund zehn Sekunden nutzen. Eine HLS-Quelle kann mehrere Verbindungen
+   zum Proxy gleichzeitig öffnen, und schweigt eine Quelle eine Sekunde lang,
+   wird kurz geprüft, ob der Proxy noch antwortet: Lass für beides Platz, wenn
+   der Proxy selbst streng begrenzt.
+6. **Aktiviert**: Solange er aus ist, läuft nichts über ihn. Ein Provider, der
+   nur diesen Proxy nutzt, wird dann nicht gelesen.
+
+**Liste einfügen** nimmt einen Proxy pro Zeile: `host:port`,
+`host:port:benutzer:passwort`, `benutzer:passwort@host:port` oder mit der Art
+davor (`socks5://…`). Zeilen, die ihre Art nicht nennen, bekommen die, die du
+über der Liste wählst. Nicht lesbare Zeilen werden mit ihrer Nummer genannt und
+bleiben im Feld stehen, die anderen werden eingetragen. Ein Proxy, den es schon
+gibt, wird nicht doppelt eingetragen.
+
+| Spalte | Inhalt |
+|---|---|
+| **Proxy** | Name, Art, deine Länder-Notiz, Adresse und Benutzer. |
+| **Zustand** | **Funktioniert**, **Noch nicht genutzt**, **Aus** oder **Zurückgestellt** mit dem Server, der ihn zurückgestellt hat, seit wann und warum. Ein Proxy, der funktioniert, aber manche Quellen nicht erreicht, nennt die Zahl der Adressen, für die er übergangen wird. Jeder Stream-Server und das Panel beurteilen einen Proxy von dort, wo sie stehen. |
+| **Letzte Prüfung** | Ob das Panel ihn erreicht hat, wie lange das dauerte und über welche Adresse und welches Land er herauskommt. |
+| **Verbindungen** | Gerade über ihn gelesene Quellen / die höchstens erlaubten. |
+| **Genutzt von** | Die Provider und Gruppen, die ihn nutzen. |
+
+**Prüfen** prüft einen Proxy sofort; das Panel prüft außerdem alle zehn Minuten
+jeden aktivierten Proxy, außer einen, dessen Verbindungen alle belegt sind. Eine
+Prüfung ist für einen Moment eine weitere Verbindung zum Proxy. Um zu sehen, wo ein Proxy herauskommt, ruft das Panel
+über ihn seine eigene Adresse auf. Dafür muss die Adresse des Panels
+(`PUBLIC_URL` oder **Panel-URL** in den Einstellungen) vom Proxy aus erreichbar
+sein; sonst meldet die Prüfung „erreichbar, Ausgangsadresse nicht gesehen“.
+
+**Gruppen** sind für mehr als einen Proxy pro Provider. **Neue Gruppe**: ein
+**Name**, die **Reihenfolge** (**Der Reihe nach**: Der erste funktionierende
+Proxy wird genutzt, die nächsten nur, wenn er ausfällt; **Gleichmäßig
+verteilt**: Eine neue Quelle geht an den Proxy mit den wenigsten Verbindungen)
+und die Proxys in der Reihenfolge, die du ihnen gibst.
+
+- Lässt sich eine Quelle wegen des Proxys nicht öffnen (er ist nicht
+  erreichbar, antwortet nicht oder lehnt die Anmeldung ab), wird sofort der
+  nächste Proxy der Gruppe genutzt und der ausgefallene für 5 Minuten
+  **Zurückgestellt**. Ein Proxy, der die Verbindung annimmt und dann schweigt,
+  fällt nach drei Sekunden auf. Das hält nur den ersten Start auf, die nächsten
+  gehen an ihm vorbei. Nach den 5 Minuten wird er neben den laufenden Kanälen
+  geprüft und wieder genutzt, sobald er funktioniert.
+- Ein Proxy, der funktioniert, aber eine Quelle nicht erreicht oder die
+  Verbindung dorthin ablehnt, wird nur für die Adresse dieser Quelle 5 Minuten
+  lang übergangen. Alle anderen Kanäle laufen weiter über ihn.
+- Ein Fehler der Quelle selbst, etwa 403 oder 404, wird dem Proxy nicht
+  angelastet, eine langsam antwortende Quelle auch nicht.
+- Ein laufender Stream wird nicht verlegt, nur weil sein Proxy langsam ist.
+- Ein Kanal geht wieder zu dem Proxy, den er zuletzt genutzt hat, und eine
+  Playlist bleibt mit ihren Segmenten und Schlüsseln auf einem Proxy, weil viele
+  Provider einen Link an die Adresse binden, von der er geöffnet wurde.
+- Sind alle Proxys einer Gruppe zurückgestellt, wird der am längsten
+  zurückgestellte versucht. **Direkt lesen, wenn kein Proxy funktioniert**
+  ändert das: Die Quelle wird dann ohne Proxy gelesen, und der Provider sieht
+  die Adressen deiner Server. Es ist aus, solange du es nicht einschaltest. Es
+  gilt nur, wenn für diesen Server alle Proxys der Gruppe ausgefallen sind,
+  nicht wenn eine Quelle abgelehnt wird, eine Grenze erreicht ist oder ein Proxy
+  in einem Netz liegt, in das das Panel nicht geht. Vorher werden die Proxys
+  noch einmal geprüft, das kann bis zu zwei Sekunden dauern. Ein direkt gestarteter
+  Stream bleibt so, bis er endet.
+- Ein Proxy, dessen Verbindungen alle belegt sind, wird übersprungen; gilt das
+  für alle, wird die Quelle nicht geöffnet.
+
+Das Löschen eines Proxys oder einer Gruppe, die ein Provider nutzt, fragt
+vorher nach und nennt die Provider. Ein Provider, der seinen einzigen Proxy
+oder seine Gruppe verliert, hat danach keinen Proxy mehr: Seine Quellen werden
+dann direkt gelesen.
+
+Das Panel geht nicht zu Proxys im eigenen oder einem anderen privaten Netz, wie
+bei allen Adressen, die du einträgst. Mit `ALLOW_PRIVATE_SOURCES=1` in der
+`.env` des Panels tut es das. Stream-Server nutzen solche Proxys immer.
+
+Das EPG des Providers geht denselben Weg wie seine Playlist: ein EPG auf dem
+Host des Providers und eines, das seine Playlist nennt.
+
+Quellen über SRT, RTMP, RTSP, UDP und RTP können nicht über einen Proxy laufen
+und werden direkt gelesen. Eine Dateiadresse, die FFmpeg liest, läuft nur über
+HTTP-Proxys, innerhalb einer Gruppe auch vom einen zum nächsten, und wird nicht
+gelesen, wenn der Provider keinen hat. Ein
+Stream-Server, der noch nicht aktualisiert wurde, nutzt den ersten Proxy der
+Auswahl, wenn er ein HTTP-Proxy ist, ohne den Wechsel innerhalb der Gruppe;
+steht eine andere Art vorn, liest er die Quellen des Providers erst nach dem
+Update.
+
+Ein Proxy, der vor dieser Version bei einem Provider eingetragen war, steht
+hier unter dem Namen des Providers, und der Provider nutzt ihn wie zuvor.
 
 ---
 

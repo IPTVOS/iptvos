@@ -77,6 +77,12 @@ type Config struct {
 	Options         // the settings of plan §8 (#102, options.go)
 }
 
+// EveryStream tells whether viewers get every stream the source brings: as
+// set, and always of a file list, which brings only the tracks it names.
+func (c Config) EveryStream() bool {
+	return c.AllStreams || slices.ContainsFunc(c.Sources, func(s source.Spec) bool { return s.Playout != nil })
+}
+
 // Timing holds the channel's rules; zero fields take the plan's defaults.
 type Timing struct {
 	IdleStop       time.Duration // 60 s
@@ -307,7 +313,7 @@ func start(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logge
 	} else {
 		var joints uint64
 		var n *norm.Normalizer
-		n = norm.New(norm.Options{AllStreams: cfg.AllStreams}, func(pkt []byte, start bool) {
+		n = norm.New(norm.Options{AllStreams: cfg.EveryStream()}, func(pkt []byte, start bool) {
 			// a start point that joined a new session (or a clock jump) is
 			// marked in the buffer: HLS puts a discontinuity there
 			if start {
@@ -424,9 +430,15 @@ func (c *Channel) setSources(cfg Config, relayed bool) bool {
 }
 
 // SameSource tells whether x and y read the same: the user agent, the cookie,
-// the headers and the proxy they are read with aside.
+// the headers and the proxy they are read with aside. Two file lists under
+// one key are the same source: the one that plays follows the other
+// (source.Playout.Key).
 func SameSource(x, y source.Spec) bool {
 	x.UserAgent, x.Cookie, x.Headers, x.Proxy = y.UserAgent, y.Cookie, y.Headers, y.Proxy
+	if x.Playout != nil && y.Playout != nil && x.Playout.Key != "" && x.Playout.Key == y.Playout.Key {
+		x.Playout = y.Playout
+	}
+	x.Route, x.RouteKey = y.Route, y.RouteKey
 	return reflect.DeepEqual(x, y)
 }
 
