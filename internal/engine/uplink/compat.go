@@ -92,7 +92,9 @@ import "time"
 // Version 28 adds VODImport.Record: a part of a channel's recording becomes a
 // library file. MsgPushes and Report.Pushes: channels sent on to other
 // platforms. Playout.Zone: 24/7 channels with titles at fixed times.
-// Channel.Transcode (an older agent passes the channel on as it is).
+// Channel.Transcode (an older agent passes the channel on as it is), the
+// operator's own profiles and the server's limits (Message.Transcoding) and
+// what a server converts with (Report.Transcode).
 // Channel.KeepRunning (an older agent starts the channel on demand). Main
 // asks only agents of 28 for these. VODFile.SubsRev, SubsURL and SubsAsk,
 // Report.VODSubs: subtitles Main adds to a ready file (an older agent leaves

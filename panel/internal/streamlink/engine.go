@@ -284,6 +284,10 @@ type Engine struct {
 	panelConns    func(ctx context.Context, line int64, ip string) int
 	remoteItems   map[uint64]int64 // per title number of a playlist: its movie or series
 	provMax       map[int64]int    // providers with a connection limit (providers.go)
+	// transcoding (transcoding.go): the own profiles by key, and what
+	// conversion may take of a server
+	tcProfiles map[string]uplink.TranscodeProfile
+	tcLimits   map[uint32]transcodeLimits
 	// the provider account pool (pool.go): the pools of the limited
 	// providers, the connections their lines have open elsewhere, the
 	// slots the servers hold, each channel's last account per provider,
@@ -1088,6 +1092,14 @@ func (e *Engine) Build(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	tcProfiles, err := e.d.ownProfiles(ctx)
+	if err != nil {
+		return err
+	}
+	tcLimits, err := e.d.transcodeLimits(ctx)
+	if err != nil {
+		return err
+	}
 	bq, err := e.d.bouquetChannels(ctx)
 	if err != nil {
 		return err
@@ -1252,6 +1264,7 @@ func (e *Engine) Build(ctx context.Context) error {
 	e.pushes, e.pushTo = pushes, pushTo
 	e.chans, e.chanInfo, e.confs, e.provMax, e.chanSrc, e.chanRows, e.chanFirst, e.provOff = list, info, confs, provMax, chanSrc, chanRows, chanFirst, provOff
 	e.stoppedRec = stoppedRec
+	e.tcProfiles, e.tcLimits = tcProfiles, tcLimits
 	denied := e.deniedSessions(now, byLine, &chanAccess{live: live, stopped: stoppedRec, adult: adult, bq: bq, sets: map[int]map[int64]bool{}})
 	e.mu.Unlock()
 	for id, list := range denied {

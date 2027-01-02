@@ -41,7 +41,11 @@ export interface ShopText { headline?: string; subline?: string; trust?: string;
 /** package id -> months ("0" = a line package's own term that is not whole months) -> own price by currency (none = automatic) */
 export type SFPeriods = Record<string, Record<string, Record<string, number>>>;
 /** The periods each package is sold for here (a package without an entry: its default periods). */
-export interface SFOfferPeriods { line?: SFPeriods; restream?: SFPeriods }
+export interface SFOfferPeriods {
+  line?: SFPeriods; restream?: SFPeriods;
+  /** add-on id -> the storefront's own price for a month by currency (none: the panel's) */
+  line_addons?: Record<string, Record<string, number>>;
+}
 
 export type SFStatus = 'draft' | 'published' | 'disabled';
 export interface Storefront {
@@ -144,7 +148,10 @@ export interface OfferRestream {
   id: number; name: string; kind: 'live' | 'vod'; max_connections: number; in_shop: boolean; operator_cents: number; price_cents: number; sold: boolean;
   trial_days: number; discounts: Record<string, number> | null; periods: OfferPeriod[] | null; custom: boolean;
 }
+/** An add-on of lines as the storefront prices it, a month: the panel's price, a reseller's cost and floor, the own price, the price without one, what a customer pays here (0 = not sold). */
+export interface OfferAddon { id: number; name: string; credits: number; operator_cents: number; min_cents: number; own_cents: number; auto_cents: number; price_cents: number }
 export interface OfferData {
+  line_addons?: OfferAddon[] | null;
   currency: string; packages: OfferPackage[] | null; restream: OfferRestream[] | null; categories: { id: number; name: string }[] | null; trials: { id: number; name: string }[] | null;
   open_orders?: number; // unpaid orders of the panel's checkout
 }

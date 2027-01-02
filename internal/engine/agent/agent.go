@@ -166,8 +166,15 @@ type Agent struct {
 	ingestCfg ingest.Config
 	// transcodeSlow: the sessions of a channel this server converts too slowly
 	transcodeSlow counts
-	adm           *admission.Controller
-	timing        channel.Timing
+	// profiles: Main's own transcoding profiles by name; tcs: the converters
+	// of the channels started here, by channel (sources.go)
+	profiles atomic.Pointer[map[string]ffsrc.Profile]
+	// transcoding: what Main sent last, for the process that takes over
+	transcoding atomic.Pointer[uplink.Transcoding]
+	tcs         sync.Map
+	profileGap  time.Duration
+	adm         *admission.Controller
+	timing      channel.Timing
 	// failures: the sources that brought nothing, across the channels' runs
 	failures channel.Failures
 	// mainUp overrides whether Main is connected (tests of the relay's
@@ -248,6 +255,7 @@ func New(cfg Config, t channel.Timing, log *slog.Logger) *Agent {
 	}
 	cfg.FFmpeg.RuntimeDir = ffmpegDir(cfg.FFmpeg.RuntimeDir, cfg.Workers.RuntimeDir)
 	a.ff = ffsrc.New(cfg.FFmpeg, log)
+	a.profileGap = profileGap
 	a.ff.Library = a.libraryFile
 	a.ingest, a.ingestCfg = ingest.New(cfg.Ingest, log), cfg.Ingest
 	a.ingest.OnPublish = a.encoderArrived

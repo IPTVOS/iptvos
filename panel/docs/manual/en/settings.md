@@ -52,6 +52,7 @@ appear as tabs above the page.
 | | **Playlist & API** | Messages to customers, playlist links, limits, access text | 7 |
 | | **Set-top boxes** | MAG portal and box security | 10 |
 | | **Logos** | Logo library, chapter [EPG & logos](./epg-and-logos.md) | – |
+| | **Transcoding** | The transcoding profiles, chapter [Live Streams](./live-streams.md), section 5.6, Transcoding | – |
 | **Security** | **Protection**, **Origin protection**, **Countries**, **Blocked IPs**, **Blocked networks**, **Never block**, **User agents**, **Temporary bans**, **Networks** | chapter [Security](./security.md) | – |
 | **Messages** | **E-mail** | Sending, templates, ticket mailbox | 8 |
 | | **Notifications** | Telegram, e-mail, webhook, channel report | 9 |
@@ -1153,6 +1154,7 @@ only **On this panel**.
 | Empty a log completely | ✓ | – | – | – |
 | **Changed settings**: reset; **Export / import**: import | ✓ | ✓ | area **Settings**, write | – |
 | **Logos** section | ✓ | ✓ | area **Channels** | ✓ |
+| **Transcoding** section | ✓ | ✓ | area **Channels** | ✓ |
 
 Viewers see most sections read-only. **Integrations**, **Status**, **Data & logs**
 and the e-mail templates show them no data. Resellers do not see the settings.

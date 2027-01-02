@@ -177,6 +177,7 @@ func New(cfg *config.Config, b *i18n.Bundle, log *i18n.Logger, a *auth.Service, 
 
 func (h *Handler) Register(mux *http.ServeMux) {
 	h.registerLines(mux)
+	h.registerAddons(mux)
 	h.registerLineRules(mux)
 	h.registerAccessText(mux)
 	h.registerLineConvert(mux)
@@ -199,6 +200,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	h.registerWebhooks(mux)
 	h.registerPreview(mux)
 	h.registerPlayout(mux)
+	h.registerTranscodeProfiles(mux)
 	h.registerGeo(mux)
 	h.registerAudit(mux)
 	h.registerNotify(mux)

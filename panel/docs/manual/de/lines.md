@@ -449,6 +449,67 @@ kleineres kostet nichts, und es wird nichts erstattet. Änderungen durch das Tea
 sind kostenlos. Testlines haben diese Aktion nicht: Sie wechseln das Paket beim
 Verlängern.
 
+### Zusatzpakete auf einer Line
+
+**Aktionen › Zusatzpakete…** in der Liste oder **Zusatzpakete…** in der Karte
+**Paket** des Formulars öffnet die Zusatzpakete der Line (was ein Zusatzpaket
+ist: Kapitel [Pakete](./pakete.md), Abschnitt 7).
+
+- **Auf dieser Line** listet die Zusatzpakete, die die Line hat, und wann jedes
+  endet. **Entfernen** beendet eines sofort. Seine Credits kommen nur zurück,
+  wenn es innerhalb der **Erstattungsfrist für Credits** bezahlt wurde
+  (**Einstellungen › Allgemein**); das Fenster sagt vor dem Bestätigen, ob und
+  wie viel. Danach wird nichts erstattet. Ein Reseller-Konto ohne die
+  Berechtigung **Lines löschen** kann ein Zusatzpaket entfernen, bekommt aber
+  nichts zurück – wie bei einer Line.
+- **Kann hinzugefügt werden** listet die Zusatzpakete, die zum Paket der Line
+  passen, jedes mit seinem Preis pro Monat, den Tagen, für die es bezahlt wird,
+  und den Credits für diese Tage. Hake eines oder mehrere an; darunter siehst
+  du, wann die Line endet, die **Kosten** und das Guthaben danach.
+  **Hinzufügen** zieht die Credits sofort ab. Reichen sie nicht, wird nichts
+  hinzugefügt.
+
+Eine Line mit Zusatzpaketen zeigt deren Anzahl in der Liste neben ihrem Paket.
+
+**Verlängern:** Die Zusatzpakete der Line werden für dieselbe Zeit mitverlängert,
+und das Fenster zeigt ihren Preis als eigene Zeile **Zusatzpakete**. Ein Paket
+über einen oder mehrere Monate kostet für jeden Monat den Monatspreis des
+Zusatzpakets; andere Laufzeiten werden nach Tagen berechnet. Unter
+**Zusatzpakete mitverlängern** nimmst du den Haken bei einem Zusatzpaket weg, das
+du nicht verlängern willst: Es endet dann an dem Tag, an dem die Line geendet
+hätte. Reichen die Credits nicht für die Line und ihre Zusatzpakete zusammen,
+wird nichts verlängert. Beim Verlängern mehrerer Lines auf einmal werden alle
+ihre Zusatzpakete mitverlängert. Ein Zusatzpaket, das nicht für das Paket ist,
+mit dem du verlängerst, lässt sich nicht anhaken: Es endet sofort. Eines, das du
+einmal ausgelassen hast, steht beim nächsten Mal ohne Haken da und wird erst
+wieder verlängert, wenn du es anhakst.
+
+**Andere Änderungen:**
+
+- **Paket wechseln…**: Ein Zusatzpaket, das nicht für das neue Paket ist, endet
+  sofort; seine Credits kommen nur innerhalb der Erstattungsfrist zurück. Die
+  anderen bleiben.
+- **Line löschen** beendet ihre Zusatzpakete; was sie innerhalb der
+  Erstattungsfrist gekostet haben, kommt zusammen mit den eigenen Buchungen der
+  Line zurück.
+- **Ablaufdatum von Hand gesetzt** (das Team, im Formular oder per
+  Massenbearbeitung): Die Zusatzpakete bekommen dasselbe Ende, und niemand wird
+  belastet; das Formular sagt es. Ohne Ende bleiben sie so lange wie die Line.
+- **Anderer Besitzer**: Die Zusatzpakete bleiben auf der Line. Es wird nichts
+  berechnet oder erstattet.
+- **Ausschalten der Line** hält die Zeit des Zusatzpakets nicht an, so wie es
+  die Zeit der Line nicht anhält.
+- **Eine Line, die jeden Kanal bekommt** (keine eigenen Bouquets mehr, zum
+  Beispiel nach dem Wechsel in ein Paket ohne Bouquets), sieht alles; ihre
+  Zusatzpakete fügen dann nichts hinzu. Sie bleiben bis zu ihrem Ende und werden
+  nicht verlängert.
+- **Eine Verlängerung durch den Kunden** im Kundenbereich führt die
+  Zusatzpakete der Line auf, angehakt, mit ihren Preisen. Die angehakten werden
+  mit der Line verlängert; eines, bei dem der Kunde den Haken entfernt, oder
+  eines ohne Shop-Preis endet an dem Tag, an dem die Line geendet hätte, und der
+  Kunde erfährt das vor dem Bezahlen. Siehe [Pakete](./pakete.md), Abschnitt 7,
+  „Zusatzpakete im Shop“.
+
 ---
 
 ## 7. Zugriff einschränken

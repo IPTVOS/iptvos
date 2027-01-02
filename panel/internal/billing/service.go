@@ -812,7 +812,7 @@ func (s *Service) fulfilPaid(ctx context.Context, o *store.Order, paidCents *int
 		if errors.Is(err, store.ErrInsufficientCredits) {
 			msg = "the seller has not enough credits – top up and confirm the order again"
 		}
-		if now, e := s.st.OrderByID(ctx, o.ID); e == nil && o.Kind == "renew" && now.UserID == nil {
+		if now, e := s.st.OrderByID(ctx, o.ID); e == nil && (o.Kind == "renew" || o.Kind == "line_addons") && now.UserID == nil {
 			msg = "the line was deleted"
 		}
 		_ = s.st.SetOrderStatus(ctx, o.ID, "failed", notDelivered+msg)
@@ -833,7 +833,7 @@ func (s *Service) fulfilPaid(ctx context.Context, o *store.Order, paidCents *int
 				"amount": FormatAmount(n) + " " + paid.Currency})
 		}
 	}
-	if u != nil && o.Kind == "renew" {
+	if u != nil && (o.Kind == "renew" || o.Kind == "line_addons") {
 		_ = s.c.DropUser(ctx, u)
 		s.c.FlushAccessCache(ctx)
 	}
@@ -873,7 +873,7 @@ func (s *Service) publishLines(ctx context.Context, o *store.Order, u *store.Use
 	if s.hooks == nil {
 		return
 	}
-	event := map[string]string{"line": "line.created", "renew": "line.extended"}[o.Kind]
+	event := map[string]string{"line": "line.created", "renew": "line.extended", "line_addons": "line.updated"}[o.Kind]
 	if strings.Contains(o.DeliveryNote, store.NoteNeverExpires) { // paid, but there was nothing to extend
 		event = ""
 	}
@@ -882,6 +882,13 @@ func (s *Service) publishLines(ctx context.Context, o *store.Order, u *store.Use
 	with := func(u *store.User) func(full bool) any {
 		return func(full bool) any {
 			data := webhooks.LineData(u)
+			if o.Kind == "renew" || o.Kind == "line_addons" { // the line's add-ons, as the panel's own events of a line carry them
+				ids := []int{}
+				if m, err := s.st.AddonIDs(ctx, []int64{u.ID}); err == nil && m[u.ID] != nil {
+					ids = m[u.ID]
+				}
+				data["addon_ids"] = ids
+			}
 			if data["order"] = o.Ref; !full {
 				data["order"] = o.WithoutAccess().Ref
 			}

@@ -34,11 +34,14 @@ export function LinePrice({ quote: q, action, unlimited }: { quote: { data?: Lin
       {d.skipped > 0 && <Alert tone="info">{t('admin.quote_skipped', { n: d.skipped.toLocaleString(formatLocale()) })}</Alert>}
       {!d.free && (
         <div className="space-y-2 text-sm">
-          {d.upgrade > 0 && action === 'extend' && (
-            <div className={row}><span className="text-muted">{t('admin.quote_period')}</span><span className="tabular-nums">{creditsText(t, Number((d.credits - d.upgrade).toFixed(1)))}</span></div>
+          {(d.upgrade > 0 || (d.addons ?? 0) > 0) && action === 'extend' && (
+            <div className={row}><span className="text-muted">{t('admin.quote_period')}</span><span className="tabular-nums">{creditsText(t, Number((d.credits - d.upgrade - (d.addons ?? 0)).toFixed(1)))}</span></div>
           )}
           {d.upgrade > 0 && (
             <div className={row}><span className="text-muted">{many ? t('admin.quote_upgrade_lines', { n: d.upgraded.toLocaleString(formatLocale()) }) : t('admin.quote_upgrade')}</span><span className="tabular-nums">{creditsText(t, d.upgrade)}</span></div>
+          )}
+          {(d.addons ?? 0) > 0 && (
+            <div className={row}><span className="text-muted">{many ? t('admin.quote_addons_lines', { n: (d.addon_lines ?? 0).toLocaleString(formatLocale()) }) : t('admin.quote_addons')}</span><span className="tabular-nums">{creditsText(t, d.addons ?? 0)}</span></div>
           )}
           <div className={row}><span className="text-muted">{t('admin.cost')}</span>
             <span className="text-right font-medium tabular-nums">{creditsText(t, d.credits)} · {t('admin.balance_after', { n: Number((balance - d.credits).toFixed(1)) })}</span></div>
@@ -73,6 +76,7 @@ export function ChangePackageModal({ line, onClose, onChanged }: { line: User; o
     try {
       const r = await change.mutateAsync({ id: line.id, package_id: pkgId });
       toast(r.charged > 0 ? t('admin.package_changed_charged', { name: pkg?.name ?? '', credits: creditsText(t, r.charged) }) : t('admin.package_changed', { name: pkg?.name ?? '' }));
+      if (r.addons_ended?.length) toast(t('admin.addons_ended_package', { names: r.addons_ended.map((a) => a.name).join(', ') }));
       onChanged?.();
       onClose();
     } catch (e) { setError((e as Error).message); }
@@ -94,6 +98,7 @@ export function ChangePackageModal({ line, onClose, onChanged }: { line: User; o
           <div className="flex justify-between gap-4"><span className="text-muted">{t('admin.change_package_expiry')}</span><span className="text-right">{line.start_hours ? fromFirstUse(waitingDays(line), t) : line.exp_date ? dateTime(line.exp_date) : t('admin.never')}</span></div>
           {pkgId > 0 && <LinePrice quote={quote} action="package" unlimited />}
         </div>
+        {(line.addon_ids ?? []).length > 0 && <Alert tone="info">{t('admin.change_package_addons')}</Alert>}
       </>}
     </Modal>
   );

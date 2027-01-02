@@ -12,13 +12,13 @@ export function useSettingsSections() {
   return useMemo(() => {
     const labels: Record<string, string> = {
       general: t('admin.settings_general'), 'status-page': t('admin.set_status_page'), account: t('admin.hql_nav'), 'reseller-groups': t('admin.reseller_groups'), shop: t('admin.nav_shop_settings'), domains: t('admin.settings_tab_domains'), integrations: t('admin.settings_tab_integrations'),
-      streaming: t('admin.settings_tab_streaming'), playlist: t('admin.settings_tab_playlist'), stb: t('admin.settings_tab_stb'), logos: t('admin.settings_tab_logos'),
+      streaming: t('admin.settings_tab_streaming'), playlist: t('admin.settings_tab_playlist'), stb: t('admin.settings_tab_stb'), logos: t('admin.settings_tab_logos'), transcoding: t('admin.tc_title'),
       protection: t('admin.sec_group_protection'), origin: t('admin.or_nav'), countries: t('admin.sec_tab_countries'), 'blocked-ips': t('admin.sec_tab_ips'), 'blocked-networks': t('admin.sec_tab_asns'),
       'never-block': t('admin.sec_tab_allow'), 'user-agents': t('admin.sec_tab_uas'), bans: t('admin.sec_tab_bans'), networks: t('admin.sec_tab_networks'),
       mail: t('admin.settings_tab_mail'), notify: t('admin.settings_tab_notify'), system: t('admin.set_system'), data: t('admin.settings_tab_data'),
       changed: t('admin.set_changed'), transfer: t('admin.set_transfer'),
     };
-    const shown = Object.keys(labels).filter((x) => (x !== 'logos' || logos) && (x !== 'shop' || shop) && (x !== 'account' || isOwner));
+    const shown = Object.keys(labels).filter((x) => ((x !== 'logos' && x !== 'transcoding') || logos) && (x !== 'shop' || shop) && (x !== 'account' || isOwner));
     return { label: (x: string) => labels[x] ?? x, shown };
   }, [t, logos, shop, isOwner]);
 }

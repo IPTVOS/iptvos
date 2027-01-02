@@ -996,10 +996,10 @@ func (s *Store) TicketChannels(ctx context.Context, lineID *int64, owners []int6
 		sql, scope = head+`(
 			EXISTS (SELECT 1 FROM users u WHERE u.owner_id = ANY($1::bigint[])
 			        AND NOT EXISTS (SELECT 1 FROM user_bouquets ub WHERE ub.user_id = u.id))
-			OR EXISTS (SELECT 1 FROM users u JOIN user_bouquets ub ON ub.user_id = u.id
+			OR EXISTS (SELECT 1 FROM users u JOIN line_bouquets ub ON ub.user_id = u.id
 			           JOIN bouquet_streams bs ON bs.bouquet_id = ub.bouquet_id
 			           WHERE u.owner_id = ANY($1::bigint[]) AND bs.stream_id = s.id)
-			OR EXISTS (SELECT 1 FROM users u JOIN user_bouquets ub ON ub.user_id = u.id
+			OR EXISTS (SELECT 1 FROM users u JOIN line_bouquets ub ON ub.user_id = u.id
 			           JOIN bouquet_categories bc ON bc.bouquet_id = ub.bouquet_id
 			           JOIN stream_categories sc ON sc.category_id = bc.category_id
 			           WHERE u.owner_id = ANY($1::bigint[]) AND sc.stream_id = s.id))

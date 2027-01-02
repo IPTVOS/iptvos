@@ -427,6 +427,48 @@ hour** (amber from 3, then it is also an error, section 2.2), **Connected
 since**, **Last report**, **Ping**, **Slowest relay connect** (the slowest
 connection to the servers it pulls channels from) and **Last drop**.
 
+**Transcoding** ("What this server converts with, what its conversions take now,
+and how much they may take."), not on a proxy server:
+
+- **Graphics cards**: when its agent starts, the server looks for graphics
+  cards with a short test encode ("The server is looking for graphics cards
+  with a short test encode."). For **NVIDIA (NVENC)**, **Intel Quick Sync** and
+  **VAAPI** it shows the codecs the card encoded (**H.264**, **H.265**), the
+  **Card**, its **Driver**, the **Sessions in use** ("{n} of {max}" when the
+  driver limits them, and "{n} with other programs" when other programs use the
+  card too) and the **Card load**. A card that is there but cannot be used
+  shows **Not available** and "Not available, because: …" with the reason, for
+  example a driver that is not installed or an FFmpeg without the encoder.
+  "No graphics card found. The processor converts." is the normal case on a
+  server without one. A channel that starts while the server still looks waits
+  for the answer, eight seconds at most, and only on a server that has a card.
+  The server keeps the cards it can use for as long as its FFmpeg, its cards
+  and their drivers stay the same: after an agent update it knows them at once.
+- **Now**: the **Processor share of transcoding** ("{pct} % of all cores ·
+  limit {limit} %"), the **Channels being converted** and, when there are any,
+  those **Passed on unconverted**. Below, each converted channel with who
+  converts it and its share of the processor; a click opens the channel.
+- **Channels converted at once, at most** (0: no limit) and **Processor share
+  for transcoding, at most** (0: the default, 80 %; otherwise 10 to 100): no
+  new conversion starts above them, so the channels the server only passes on
+  keep their share. A channel over a limit is passed on as its source sends it
+  and says so. The share is of the cores the server may use (in a container:
+  of its quota). A conversion that starts counts with an estimate from its
+  picture size, frame rate and codec until the server has measured it, so
+  channels that start together do not pass the limit together. When the
+  conversions take more than the share for half a minute, the server passes on
+  the channel that started last, one at a time; it is converted again when it
+  next starts and there is room. Conversions also run at a lower priority than everything else
+  the server does. **Save** applies the limits at once.
+
+What a server needs for a graphics card: the card's driver (for NVIDIA the
+proprietary driver with its encode library; for Intel and AMD the VAAPI driver
+of the card) and an FFmpeg that has the encoder (`h264_nvenc`, `hevc_nvenc`,
+`h264_qsv`, `hevc_qsv`, `h264_vaapi`, `hevc_vaapi`). The stream servers use the
+FFmpeg of Ubuntu's own package; when it lacks an encoder, the card says so by
+name. The installer installs no drivers. After installing a driver, restart the
+agent on the server (`systemctl restart iptvos-agent`): it looks again.
+
 **Disks and storage** shows each disk of the server with its mount point and
 "{used} of {total}", then the **Movie library** (or the **Movie cache** of a
 server that only caches movies) and the **Recordings** disk with how full it is,

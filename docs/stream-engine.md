@@ -1017,6 +1017,112 @@ sampled at the end and no pid file left after the agent stopped. The agent's `Cl
 and starts no new one. Not measured: whether wall time and media time drift apart over many joints of a long loop
 (the pacer steps 40 ms past the last PCR, the normalizer 40 ms past the last timestamp of either stream). Not verified: real multicast networks and interfaces, real RTMP/SRT providers, long runs.
 
+## Transcoding (`internal/engine/ffsrc/transcode.go`, `profile.go`, `hardware.go`, `agent/sources.go`)
+
+A channel with a transcoding profile (`Channel.Transcode`) is read as always; what the source sends goes through one
+FFmpeg process (MPEG-TS in on stdin, MPEG-TS out on stdout) and its output goes into the channel like a source's
+bytes. Only the server that reads the source converts (never a relay), so recording, catch-up, HLS and every server
+below get the converted channel.
+
+**Profiles** (`ffsrc.Profile`). Three are built in (`1080p`, `720p`, `480p`: H.264, AAC stereo, deinterlaced,
+encoder automatic). The operator's own (panel table `transcode_profiles`, migration 0320, key `p<id>`) are typed
+values only: codec `h264`/`hevc`, height 144–2160 or the source's, frame rate 10–60 or the source's, quality 16–35,
+highest bit rate 200–50000 kbit/s, keyframe distance 1–10 s, deinterlace, sound `aac`/`mp2`/`ac3` with 1, 2 or 6
+channels and 32–640 kbit/s (AC-3 5.1 from 192: its encoder refuses less; `TestAudioPairs` runs every pair), loudness
+evened out (`dynaudnorm` over half a second: what it holds the sound back is less than the muxer's
+`max_interleave_delta`, so the first picture is not late, `TestLoudnessStart`), encoder `auto`/`card`/`cpu`, and a logo (PNG, corner,
+size, margin, opacity). There is no field that carries text to FFmpeg: every argument is built in Go from these
+values (`Profile.transcodeArgs`), and both sides check the ranges (`store.TranscodeSpec.Clean` in the panel,
+`Profile.Check` in the agent; `TestOwnProfilesToServers` holds them together). An operator who could type FFmpeg
+arguments could read files of the stream server with them (`-i /etc/…`, `movie=` in a filter, `-f tee`), and the
+panel's account would reach every server's disk.
+
+**To the servers** (protocol 28, additive). The `channels` message carries `transcoding`: the own profiles the
+server's channels name (with the logo's bytes) and the server's limits (`max_channels`, `max_cpu`); both are part of
+the list's hash, so a changed profile is sent again. The agent (`ApplyTranscoding`) checks each profile, keeps them
+by key and restarts the running channels whose profile changed or is new to this agent (they ran passed on), one
+after another with 2 s between (`Channel.Restart`: the source is read again, the viewers stay). What Main sent last
+goes to the process that takes over in an upgrade with the channel list (`handoverState.Transcoding`); an older
+process hands none over, and Main's next list converts the channels that run. An agent that does not know a channel's profile
+(an older one, or a profile that failed its check) passes the channel on as it is and logs it.
+
+**Graphics cards** (`hardware.go`). FFmpeg is the distribution's package (Ubuntu's `ffmpeg`, installed by both
+installers), not a build of ours; which encoders it has is read from `ffmpeg -encoders`, and that alone says
+nothing about the server. So the agent finds out by doing it, once in the background with its first report to
+Main (`Runner.Detect`; a conversion that starts before it is done waits for it, 8 s at most and only where a card's device
+file is, `awaitCards`; its source is opened after that, so it is not taken for one that stalls; the cards that can
+be used are kept in the runtime directory, `cards.json`, under a key of FFmpeg's file, the kernel, the device files
+and the drivers, so an agent that starts again knows them at once; what could not be used is looked at again beside
+that, and a card that rested too; on a server without a device file the look starts when one appears): where a device is there at all (`/dev/nvidia[0-9]*` for NVENC,
+`/dev/dri/renderD*` for Quick Sync and VA-API) it encodes a second of a test picture per card kind and codec with
+the arguments a channel gets (`Profile.testArgs`, 15 s timeout). What encoded is what the card can do (`Card.Codecs`);
+what failed is kept with its reason (`Card.Why`: the build has no such encoder, or FFmpeg's last line, for example a
+driver library that is missing). For NVENC ten encodes are started at once: the number that run is the driver's
+session limit (`Card.Max`; consumer cards allow few). Card name, driver version, all programs' sessions and the
+card's load come from `nvidia-smi` (at most every 10 s); for the others the vendor and driver of the render node
+from `/sys/class/drm`. NVENC also decodes on the card where it can (`-hwaccel cuda`, FFmpeg decodes itself what the
+card does not take); Quick Sync and VA-API decode on the processor: their hardware decoders fail on streams the
+software decoder plays, and a decoder that fails is a black channel. Those two also keep to a bit rate (three
+quarters of the highest as the target): what "constant quality" means differs from driver to driver.
+
+**The ladder** (`Runner.Transcode`). Each session of the source decides anew: a card that can make the codec and
+has a session free (unless the profile says processor); else the processor, if the server's limits leave room;
+else the channel is passed on as its source sends it. When the encoder ends by itself (out of memory, the card gone,
+an encoder that is missing) the session goes one step down and goes on with the same source connection: a card's
+failure to the processor (that channel leaves the card alone for 5 min; the card itself rests for 5 min only when
+channels of two different profiles fail on it within 2 min or the test encode that follows a failure fails too: one
+profile or source that a card cannot take is not the card), the processor's to passing on (an encode that ran a
+minute is started once more first). An encoder that takes packets and sends nothing counts as failed after 10 s at its
+start, before the channel gives a source without a picture up (15 s), and after 20 s later. **FFmpeg's failure is never the source's**: `Transcode` returns only what the
+source's reader returns, so the channel's breaker and its backups see the source alone
+(`TestEncoderFailureIsNotTheSource`). Each step is reported in the channel's state (`ChannelState.Transcode`:
+encoder, note `no_card`/`card_full`/`card_failed`/`limit`/`failed`, FFmpeg's last line, processor share), so a
+channel is never black or unconverted without a reason the panel shows.
+
+**Load and limits.** FFmpeg runs at nice 5 and with the address-space limit of the other FFmpeg processes (none for
+a card's encoder: the driver maps the card's memory). The agent reads each conversion's processor time from
+`/proc/<pid>/stat` (Linux) and reports its share of all cores, per channel and in sum, with the cards' sessions
+(`Report.Transcode`); the cores are those the process may use (`GOMAXPROCS`, which follows a container's quota).
+A channel counts once, whatever sessions it has (the one that ends beside the one that takes its place), for
+`max_channels` and for a card's sessions. Until a conversion was measured after its FFmpeg ran 5 s it counts as an estimate
+(`Profile.estimate`: height² × frame rate × codec, or what conversions of the same kind were measured to take), so
+twenty channels that start together are admitted as if they were already running. A conversion on the processor
+starts only while the others' sum plus its own estimate is within the server's limit (`max_cpu`, default 80 %; one
+that would be alone always starts) and fewer than `max_channels` run (0: no limit); over it the channel is passed
+on (note `limit`). When the measured sum stays over the limit for 30 s, the conversion admitted last (one on the
+processor first) is passed on with the same note, one each 30 s, and stays so until its source's next session. The panel stores the limits per server (`engine_servers.transcode_max`, `transcode_cpu`; `PUT
+/api/admin/engine/servers/{id}/transcoding`) and shows report and limits on the server's page.
+
+**Logo.** The panel takes a PNG or JPEG by the rules of the channel logos (16–4000 px a side, at most 4 MB),
+decodes it and writes it anew as a PNG of at most 512 px; only that reaches a server. The agent writes it into
+FFmpeg's runtime directory under a name made of its hash and gives FFmpeg the path as a second input; size and
+margin are computed in Go from the source's picture (16:9 when it is not known yet). A radio channel gets none.
+FFmpeg is told the file's format (`-f image2 -c:v png`); the files of logos no profile has any more are removed when
+Main's profiles arrive (`Runner.KeepLogos`), and a conversion that starts writes its own again.
+
+**Loops.** A source that plays a file in a loop shows in its timestamps, which FFmpeg's output no longer has. The
+packets are therefore measured before the conversion (`channel.LoopMeter` on the normalized input), and the
+channel's quality report takes the count from there (`TestTranscodeLoop`).
+
+**Start of a viewer.** The converted stream enters the channel's hub like any other, so a viewer who joins a
+running channel gets the bytes from the last keyframe at once; the profile's keyframe distance (2 s unless changed)
+is what the source's is for a channel passed on. `TestTranscodeJoinTime` measures both against the same source
+(median and worst of the joins) and fails when the converted channel is slower by more than 50 ms in the median.
+The channel's own start takes longer than a passed-on one's, as before: FFmpeg looks at the input for 0.5 s.
+
+**Verified** on macOS without FFmpeg, with a stand-in `ffmpeg` script (`hardware_test.go`): detection (no card,
+NVIDIA, a driver limit of three sessions, a build without the encoder, a missing driver, one codec only, no
+FFmpeg), the ladder (card, HEVC on the card, processor as the profile says, no card, a card that cannot make the
+codec, a card that goes away, a full card, everything failing, the limit of channels, the processor's share), the
+arguments, FFmpeg's failure not ending the source's session, loops, own profiles through the agent
+(`TestOwnProfiles`) and from the panel to a server (`TestOwnProfilesToServers`). **Not verified here, they need
+FFmpeg**: `TestTranscode*` with real codecs (`TestTranscodeProfileReal`: HEVC, 30 frames, AC-3 5.1 and MP2 with a
+logo; `TestTranscodeJoinTime`); they run in the CI image. **Not verified anywhere: a real graphics card.** The
+arguments for NVENC, Quick Sync and VA-API, `-hwaccel cuda`, the session probe and the `nvidia-smi` fields are
+written from FFmpeg's and the drivers' documentation; only a server with a card shows whether they hold. Until
+then the test encode decides: what does not encode there is "not available, because …", and the processor
+converts.
+
 ## HLS sources (`internal/engine/source/hls.go`, #89)
 
 An `http(s)://` source whose path ends in `.m3u8` (or one that answers with an `mpegurl` Content-Type) is read as
