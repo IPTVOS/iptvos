@@ -58,6 +58,11 @@ type bulkJob struct {
 	done   atomic.Int64 // ids handled (progress)
 	// messageSent: the sender's limit has counted it (bulkMessage)
 	messageSent atomic.Bool
+	// commandTurn: how many boxes of a command have their turn (bulkCommand);
+	// withdrawn: the sender took it back, withdrawnN commands no box had taken
+	commandTurn atomic.Int64
+	withdrawn   atomic.Bool
+	withdrawnN  atomic.Int64
 
 	mu       sync.Mutex
 	finished time.Time
@@ -84,6 +89,7 @@ type bulkJobView struct {
 	UnclearIDs   []int64         `json:"unclear_ids,omitempty"` // once done: changes that broke off without an answer, made or not
 	NeverExpires int             `json:"never_expires,omitempty"`
 	NoBox        int             `json:"no_box,omitempty"`
+	Withdrawn    *int64          `json:"withdrawn,omitempty"` // a mass action of commands that was taken back: how many no box had taken
 	Disconnected int             `json:"disconnected,omitempty"`
 	Restarting   int             `json:"restarting,omitempty"`
 	Unchanged    int             `json:"unchanged,omitempty"`
@@ -102,6 +108,10 @@ func (j *bulkJob) view() bulkJobView {
 		NeverExpires: j.res.NeverExpires, NoBox: j.res.NoBox, Unchanged: j.res.Unchanged, Starting: j.res.Starting, Started: j.start}
 	if v.Failed == nil {
 		v.Failed = []bulkFail{}
+	}
+	if j.withdrawn.Load() {
+		n := j.withdrawnN.Load()
+		v.Withdrawn = &n
 	}
 	if !j.finished.IsZero() {
 		f := j.finished
