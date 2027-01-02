@@ -24,7 +24,8 @@ package streamlink
 // outage for everybody begins and ends, and gives one at most.
 // It is a finding when all of that holds in two checks in a row: "worse", or
 // "gone" when at most a tenth arrives. It ends when the network arrives again
-// in five checks in a row, or when nobody of it was sent there for an hour.
+// in five checks in a row, or when nobody of it was sent there for an hour in
+// which the server reported (a server that stays away: after a day).
 //
 // A finding says what the numbers show and what the panel and the other
 // servers saw of the server's addresses (reachdiag.go), never why.
@@ -56,6 +57,7 @@ const (
 	reachRoundSent  = 5 // … a round: so many starts of the others
 	reachRoundLost  = 3 // … and so many of the network that did not arrive
 	reachQuietAfter = time.Hour
+	reachAwayFor    = 24 * time.Hour   // a finding waits this long for its server to report again
 	reachFindLines  = 2000             // lines named in a finding at most
 	reachDiagEvery  = 15 * time.Minute // the play addresses of an open finding are looked at again
 	reachMaxOpen    = 500              // open findings at most
@@ -183,6 +185,7 @@ type reachOpen struct {
 	others        []ReachOther
 	good          int
 	lastStart     time.Time
+	lastFresh     time.Time // its server reported
 	dirty         bool
 	checking      bool
 	checks        *ReachChecks
@@ -347,7 +350,7 @@ func (r *reachState) look(now time.Time, conf ReachSettings, servers map[uint32]
 			st = s
 		}
 		f := &reachOpen{key: k, network: r.names[k.net.asn], state: st, since: time.Unix(since, 0).UTC(), found: now,
-			sent: c.sent, arrived: c.sent - c.failed, lines: map[uint64]struct{}{}, lastStart: now}
+			sent: c.sent, arrived: c.sent - c.failed, lines: map[uint64]struct{}{}, lastStart: now, lastFresh: now}
 		for line, m := range r.pairs[k].marks {
 			if m.failing() {
 				f.note(line, true)
@@ -372,7 +375,11 @@ func (r *reachState) look(now time.Time, conf ReachSettings, servers map[uint32]
 			continue
 		}
 		c := caseOf(k)
-		if c.sent > 0 {
+		if c.fresh {
+			f.lastFresh = now
+		}
+		// while its server is away nobody is sent there: that says nothing of the network
+		if c.sent > 0 || !c.fresh && now.Sub(f.lastFresh) < reachAwayFor {
 			f.lastStart = now
 		}
 		switch {
@@ -434,7 +441,7 @@ func (e *Engine) reachJudge(ctx context.Context, now time.Time, conf ReachSettin
 			r.finds.open = map[reachPairKey]*reachOpen{}
 		}
 		for _, f := range list {
-			f.lastStart = now
+			f.lastStart, f.lastFresh = now, now
 			r.finds.open[f.key] = f
 		}
 		r.finds.loaded = true

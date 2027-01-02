@@ -296,3 +296,22 @@ func TestDaysNormal(t *testing.T) {
 		}
 	})
 }
+
+// A server with a finding is away for over an hour, and the network still
+// does not arrive when it is back: that is one finding, not two.
+func TestDaysAwayInFinding(t *testing.T) {
+	d := newDays(t, 4, 1, 17, equalNets(6, 120)...)
+	d.fails = blocked(19, 24, 2)
+	d.away = func(h float64, _ uint32) bool { return h >= 20 && h < 21.3 }
+	d.run(5.5)
+	if len(d.found) != 1 || d.found[0].ended != "" {
+		t.Errorf("%q", d.log)
+	}
+	d.viewers, d.away = nil, func(float64, uint32) bool { return true } // and for good
+	if d.run(24.5); d.found[0].ended != "" {
+		t.Errorf("away for a day: %q", d.log)
+	}
+	if d.run(1); d.found[0].ended != "quiet" {
+		t.Errorf("away for longer: %q", d.log)
+	}
+}
