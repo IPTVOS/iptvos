@@ -210,7 +210,7 @@ oder der Stream-Schlüssel im Encoder ist vertippt oder veraltet. „falsche ode
 fehlende Passphrase“: die Passphrase im Encoder. „Adresse nicht erlaubt“: Die
 Adresse des Encoders steht nicht unter **Erlaubte Adressen**.
 
-**Mein Encoder wurde angenommen, und kurz darauf wird nichts mehr akzeptiert.**
+**Nach mehreren falschen Versuchen wird der Encoder auch mit den richtigen Einstellungen abgelehnt.**
 Nach vielen abgelehnten Versuchen in einer Minute bekommt eine Adresse für den
 Rest dieser Minute keine Antwort. Korrigiere die Einstellung und warte eine
 Minute.

@@ -201,7 +201,7 @@ key in the encoder is mistyped or an old one. "wrong or missing passphrase":
 the encoder's passphrase. "address not allowed": the encoder's address is not
 in **Allowed addresses**.
 
-**My encoder was let in and a moment later nothing is accepted any more.**
+**After several wrong attempts the encoder is refused even with the right settings.**
 After many refused attempts in a minute an address is not answered for the rest
 of that minute. Correct the setting and wait a minute.
 
