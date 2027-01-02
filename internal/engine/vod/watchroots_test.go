@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
+	"github.com/IPTVOS/iptvos/internal/engine/vod/ingest"
 )
 
 // TestWatchRootsDefault: where the panel may name Watch Folders on a server
@@ -61,5 +62,45 @@ func TestWatchRootsDefault(t *testing.T) {
 	}
 	if refused[1] != "" || refused[2] == "" {
 		t.Fatalf("refused: %v", refused)
+	}
+	n.Close()
+
+	// `"watch_folders": []`: this server has no Watch Folders, so the panel
+	// gets no root by itself; with "watch_roots" it gets those
+	off := cfg
+	off.WatchFolders = []ingest.Folder{}
+	if got := roots(off); len(got) != 0 {
+		t.Fatalf("watch_folders []: %v", got)
+	}
+	off.WatchRoots = []string{media}
+	if got := roots(off); !reflect.DeepEqual(got, []string{media}) {
+		t.Fatalf("watch_folders [] with watch_roots: %v", got)
+	}
+
+	// the agent's state is the server's own, also when the whole layout is
+	// inside it: a folder in it is refused, one in the layout's "watch" is not
+	state := filepath.Dir(root)
+	in := cfg
+	in.KeepDir = state
+	in.WatchRoots = []string{state, watch}
+	for _, d := range []string{filepath.Join(state, "play"), filepath.Join(watch, "series")} {
+		if err := os.MkdirAll(d, 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := open(t, in)
+	defer m.Close()
+	if got := m.Watch().State().Roots; !reflect.DeepEqual(got, []string{watch}) {
+		t.Fatalf("roots with the state above the layout: %v", got)
+	}
+	m.Watch().Order(uplink.VODWatchOrder{Set: true, Folders: []uplink.VODWatchFolder{
+		{ID: 1, Path: filepath.Join(watch, "series"), Kind: "series"}, {ID: 2, Path: filepath.Join(state, "play"), Kind: "movie"},
+		{ID: 3, Path: watch, Kind: "movie"}}})
+	refused = map[int64]string{}
+	for _, f := range m.Watch().State().Folders {
+		refused[f.ID] = f.Refused
+	}
+	if refused[1] != "" || refused[2] == "" || refused[3] != uplink.VODWatchErrOverlap {
+		t.Fatalf("refused with the state above the layout: %v", refused)
 	}
 }

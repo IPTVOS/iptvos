@@ -25,7 +25,15 @@ type Folder struct {
 	// scanned now.
 	ID  int64 `json:"id,omitempty"`
 	Off bool  `json:"off,omitempty"`
+	// Key: the panel's random name of the folder. A folder with the same
+	// ID and another key is another folder.
+	Key string `json:"key,omitempty"`
 }
+
+// namesFor: how long after a scan, or after Main asked for them, the
+// reports carry a result's file names; then they are held back (Main keeps
+// them) and a report stays small.
+var namesFor = 20 * time.Second
 
 // VideoExts are the file types a Watch Folder picks up.
 var VideoExts = map[string]bool{".mkv": true, ".mp4": true, ".m4v": true, ".avi": true, ".mov": true, ".ts": true,
@@ -52,9 +60,20 @@ const (
 	maxReportNames  = 2000
 	// viewFor: how long the report goes by the last look at the folders'
 	// directories before it asks for a new one
-	viewFor   = 30 * time.Second
-	walkBatch = 256
-	walkRest  = 50 * time.Millisecond
+	viewFor = 30 * time.Second
+	// maxReportBytes bounds the file names of one report by their size too.
+	maxReportBytes = 256 << 10
+	// maxTake: how many new files one pass queues. A folder with more goes
+	// on by itself after takePause, so that a large folder does not keep
+	// the disk (one synced job file per new file) from the viewers.
+	maxTake   = 500
+	takePause = 2 * time.Second
+	// listingsKept answers to directory listings stay in the reports for
+	// listingFor, each under its request's ref.
+	listingsKept = 4
+	listingFor   = 30 * time.Second
+	walkBatch    = 256
+	walkRest     = 50 * time.Millisecond
 )
 
 // Watcher scans Watch Folders on an interval: the folders of the config
@@ -75,10 +94,14 @@ type Watcher struct {
 	// new files again after it instead of leaving them to the next scan.
 	Settle time.Duration
 	// Roots are the directories the panel may name folders in; Own the
-	// server's own directories (library, cache, recordings), which no
-	// folder may be, be in or be above.
+	// server's own directories (library, cache, recordings, the agent's
+	// state), which no folder may be, be in or be above. Free are
+	// directories made for Watch Folders that lie in an own one (the
+	// "watch" directory of a default layout below the agent's state): a
+	// folder may be in those.
 	Roots []string
 	Own   []string
+	Free  []string
 	// Index gives a lookup of the files the import knows (Pipeline.Index);
 	// Add queues one, found by the panel's folder (0: one of the config).
 	Index func() func(path string, size int64, mod time.Time) (Stage, bool)
@@ -93,19 +116,27 @@ type Watcher struct {
 
 	scanning sync.Mutex // one scan at a time
 
-	mu      sync.Mutex
-	panel   []Folder
-	seen    map[int64]map[string]fileState // folder → path → what the last look saw
-	last    map[int64]*uplink.VODWatchResult
-	dry     map[int64]*uplink.VODWatchResult
-	busy    map[int64]bool
-	full    map[int64]bool      // the folder had video files at its last scan that found any
-	empty   map[int64]time.Time // since when it has none
-	listing *uplink.VODWatchListing
-	view    *watchView // the folders as last looked at (Report never touches the disk)
-	dirty   bool       // the panel's list changed since
-	viewing bool       // a look for the report is running
-	reqs    chan uplink.VODWatchScan
+	mu        sync.Mutex
+	panel     []Folder
+	seen      map[int64]map[string]fileState // folder → path → what the last look saw
+	last      map[int64]*uplink.VODWatchResult
+	dry       map[int64]*uplink.VODWatchResult
+	busy      map[int64]bool
+	full      map[int64]bool      // the folder had video files at its last scan that found any
+	empty     map[int64]time.Time // since when it has none
+	listings  []keptListing
+	listOne   sync.Mutex         // one directory listing at a time
+	pending   map[int64][]string // complete files a pass left for the next one, by folder
+	namesTill time.Time          // Main asked for the held names: in the reports until then
+	view      *watchView         // the folders as last looked at (Report never touches the disk)
+	dirty     bool               // the panel's list changed since
+	viewing   bool               // a look for the report is running
+	reqs      chan uplink.VODWatchScan
+}
+
+type keptListing struct {
+	uplink.VODWatchListing
+	at time.Time
 }
 
 type fileState struct {
@@ -176,45 +207,76 @@ func (w *Watcher) Order(o uplink.VODWatchOrder) {
 		list := make([]Folder, 0, len(o.Folders))
 		for _, f := range o.Folders {
 			if f.ID > 0 && len(list) < maxPanelFolders {
-				list = append(list, Folder{Path: f.Path, Kind: f.Kind, ID: f.ID, Off: f.Off})
+				list = append(list, Folder{Path: f.Path, Kind: f.Kind, ID: f.ID, Off: f.Off, Key: f.Key})
 			}
 		}
 		sort.Slice(list, func(i, j int) bool { return list[i].ID < list[j].ID })
 		w.mu.Lock()
+		was := map[int64]Folder{}
+		for _, f := range w.panel {
+			was[f.ID] = f
+		}
+		same := len(was) == len(list)
+		var fresh []int64 // new here, or switched on: scanned at once
+		for _, f := range list {
+			old, had := was[f.ID]
+			same = same && had && old == f
+			if had && (old.Key != f.Key || old.Path != f.Path || old.Kind != f.Kind) {
+				had = false // another folder under an old number: nothing of the old one is its
+				w.forget(f.ID)
+			}
+			if !f.Off && (!had || old.Off) {
+				fresh = append(fresh, f.ID)
+			}
+			delete(was, f.ID)
+		}
+		for id := range was {
+			w.forget(id)
+		}
 		w.panel, w.dirty = list, true
-		for _, m := range []map[int64]*uplink.VODWatchResult{w.last, w.dry} {
-			for id := range m {
-				if id > 0 && !hasFolder(list, id) {
-					delete(m, id)
-				}
-			}
-		}
-		for id := range w.seen {
-			if id > 0 && !hasFolder(list, id) {
-				delete(w.seen, id)
-				delete(w.full, id)
-				delete(w.empty, id)
-			}
-		}
+		reqs := w.reqs
 		w.mu.Unlock()
-		if w.File != "" {
-			b, _ := json.Marshal(list)
-			tmp := w.File + ".tmp"
-			if err := os.WriteFile(tmp, b, 0o640); err == nil {
-				err = os.Rename(tmp, w.File)
+		if !same {
+			if w.File != "" {
+				b, _ := json.Marshal(list)
+				tmp := w.File + ".tmp"
+				err := os.WriteFile(tmp, b, 0o640)
+				if err == nil {
+					err = os.Rename(tmp, w.File)
+				}
 				if err != nil {
 					w.log().Warn("watch folders: the panel's list not kept", "err", err)
 				}
 			}
+			w.log().Info("watch folders: the panel's list applied", "folders", len(list))
 		}
-		w.log().Info("watch folders: the panel's list applied", "folders", len(list))
+		for _, id := range fresh {
+			if reqs == nil {
+				break // not running
+			}
+			select {
+			case reqs <- uplink.VODWatchScan{Folder: id, Ref: "-"}:
+			default:
+			}
+		}
+	}
+	if o.Names {
+		w.mu.Lock()
+		w.namesTill = time.Now().Add(namesFor)
+		w.mu.Unlock()
+		w.changed()
 	}
 	if o.List != nil {
 		go func(q uplink.VODWatchList) { // reads a directory: not on the control stream's goroutine
+			w.listOne.Lock()
 			l := w.List(q.Path)
+			w.listOne.Unlock()
 			l.Ref = q.Ref
 			w.mu.Lock()
-			w.listing = &l
+			w.listings = append(w.listings, keptListing{l, time.Now()})
+			if n := len(w.listings) - listingsKept; n > 0 {
+				w.listings = append([]keptListing(nil), w.listings[n:]...)
+			}
 			w.mu.Unlock()
 			w.changed()
 		}(*o.List)
@@ -226,12 +288,58 @@ func (w *Watcher) Order(o uplink.VODWatchOrder) {
 		if reqs == nil {
 			continue // not running
 		}
+		if s.Ref == "" {
+			s.Ref = "-"
+		}
 		select {
 		case reqs <- s:
 		default:
 			w.log().Warn("watch folders: too many scans asked for, one dropped", "folder", s.Folder)
 		}
 	}
+}
+
+// forget drops what is known of a folder's directory (mu held).
+func (w *Watcher) forget(id int64) {
+	delete(w.last, id)
+	delete(w.dry, id)
+	delete(w.seen, id)
+	delete(w.full, id)
+	delete(w.empty, id)
+	delete(w.pending, id)
+}
+
+// Covers reports whether the panel's folder id, under this key, is one the
+// server has now and path is in it: only then a file found there is named
+// as that folder's (a number that meets another folder names nothing).
+func (w *Watcher) Covers(id int64, key, path string) bool {
+	if id <= 0 {
+		return false
+	}
+	w.mu.Lock()
+	v := w.view
+	w.mu.Unlock()
+	if v == nil {
+		return false
+	}
+	for _, f := range v.list {
+		if f.id == id && f.Key == key && f.root != "" && !refusal(f.refused) {
+			return path == f.root || below(path, f.root)
+		}
+	}
+	return false
+}
+
+// KeyOf is the key of the panel's folder id ("": none).
+func (w *Watcher) KeyOf(id int64) string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, f := range w.panel {
+		if f.ID == id {
+			return f.Key
+		}
+	}
+	return ""
 }
 
 func hasFolder(list []Folder, id int64) bool {
@@ -270,6 +378,7 @@ func (w *Watcher) folders() []watched {
 }
 
 func (w *Watcher) check(panel []Folder) []watched {
+	ids := dirs{}
 	conf := make([]watched, 0, len(w.Folders))
 	for i, f := range w.Folders {
 		root, err := filepath.Abs(f.Path)
@@ -294,12 +403,17 @@ func (w *Watcher) check(panel []Folder) []watched {
 				others = append(others, resolved(c.root))
 			}
 		}
-		x.root, x.refused, x.detail = w.allowed(f.Path, over >= 0, append(others, taken...))
+		x.root, x.refused, x.detail = w.allowedIn(ids, f.Path, over >= 0, append(others, taken...))
 		if x.refused == "" && f.Kind != KindMovie && f.Kind != KindSeries {
 			x.root, x.refused, x.detail = "", uplink.VODWatchErrPath, "kind must be movie or series"
 		}
 		if !refusal(x.refused) {
 			if over >= 0 {
+				// taken over: walked as the config wrote it (a link in its
+				// path included), so its files are the ones known already
+				if x.root != "" {
+					x.root = conf[over].root
+				}
 				conf = append(conf[:over], conf[over+1:]...)
 			}
 			if x.root != "" {
@@ -371,37 +485,54 @@ func (w *Watcher) Report() *uplink.VODWatch {
 		return st
 	}
 	st.Roots = v.roots
-	names := 0
+	now := time.Now()
+	type held struct {
+		r  **uplink.VODWatchResult
+		at time.Time
+	}
+	var all []held
 	for _, f := range v.list {
-		s := uplink.VODWatchState{ID: f.id, Path: f.Path, Kind: f.Kind, Off: f.Off, Scanning: w.busy[f.id], Last: w.last[f.id], Dry: w.dry[f.id]}
+		s := uplink.VODWatchState{ID: f.id, Path: f.Path, Kind: f.Kind, Off: f.Off, Key: f.Key, Scanning: w.busy[f.id], Last: w.last[f.id], Dry: w.dry[f.id]}
 		if refusal(f.refused) {
 			s.Refused, s.Detail = f.refused, f.detail
 		}
 		st.Folders = append(st.Folders, s)
-		names += resultNames(s.Last) + resultNames(s.Dry)
 	}
-	if names > maxReportNames { // the newest results keep their names
-		var all []**uplink.VODWatchResult
-		for i := range st.Folders {
-			for _, r := range []**uplink.VODWatchResult{&st.Folders[i].Last, &st.Folders[i].Dry} {
-				if resultNames(*r) > 0 {
-					all = append(all, r)
-				}
+	for i := range st.Folders {
+		for _, r := range []**uplink.VODWatchResult{&st.Folders[i].Last, &st.Folders[i].Dry} {
+			if resultNames(*r) > 0 {
+				all = append(all, held{r, (*r).At.Add(time.Duration((*r).Ms) * time.Millisecond)})
 			}
 		}
-		sort.SliceStable(all, func(i, j int) bool { return (*all[i]).At.After((*all[j]).At) })
-		left := maxReportNames
-		for _, r := range all {
-			if n := len((*r).Files); n <= left {
-				left -= n
-				continue
-			}
-			short := **r // the kept result is not changed
-			short.Files, short.More = nil, true
-			*r, left = &short, 0
+	}
+	// the newest results first; names go out for a while after their scan
+	// (or after Main asked), within the report's bounds
+	sort.SliceStable(all, func(i, j int) bool { return all[i].at.After(all[j].at) })
+	names, bytes := maxReportNames, maxReportBytes
+	for _, h := range all {
+		r := *h.r
+		size := 0
+		for _, f := range r.Files {
+			size += len(f.Name) + len(f.Reason) + 24
+		}
+		short := *r // the kept result is not changed
+		short.Files = nil
+		switch {
+		case now.Sub(h.at) >= namesFor && !now.Before(w.namesTill):
+			short.Held = true // Main has them from the reports after the scan
+		case len(r.Files) <= names && size <= bytes:
+			names, bytes = names-len(r.Files), bytes-size
+			continue
+		default:
+			short.More = true // too many for one report: the older results go without
+		}
+		*h.r = &short
+	}
+	for _, l := range w.listings {
+		if now.Sub(l.at) < listingFor {
+			st.Listings = append(st.Listings, l.VODWatchListing)
 		}
 	}
-	st.Listing = w.listing
 	return st
 }
 
@@ -474,6 +605,16 @@ func (w *Watcher) scan(ctx context.Context, f watched, req uplink.VODWatchScan) 
 		res.Error = code
 		if err != nil {
 			res.Detail = err.Error()
+		}
+	}
+	// asked: new files are looked at again after Settle. apart: how far
+	// apart the two looks at a file are in this kind of scan; a file nobody
+	// wrote to for that long is as complete as one seen the same twice
+	asked := req.Ref != "" || req.Dry
+	apart := w.Settle
+	if !asked {
+		if apart = w.Interval; apart <= 0 {
+			apart = 5 * time.Minute
 		}
 	}
 	root := f.root
@@ -582,7 +723,9 @@ func (w *Watcher) scan(ctx context.Context, f watched, req uplink.VODWatchScan) 
 			switch {
 			case st.size == 0:
 				skip(name, uplink.VODWatchSkipWriting)
-			case same && start.Sub(st.since) >= w.Settle:
+			case same && start.Sub(st.since) >= w.Settle, apart > 0 && start.Sub(st.mod) >= apart:
+				// the same at two looks; or not written to for as long as
+				// two looks are apart: complete, taken at the first look
 				take = append(take, file{path, name, st})
 			default: // new or changed: not yet
 				fresh = append(fresh, file{path, name, st})
@@ -600,7 +743,6 @@ func (w *Watcher) scan(ctx context.Context, f watched, req uplink.VODWatchScan) 
 	}
 	// a scan that was asked for does not leave new files to the next one:
 	// it looks at them again after Settle
-	asked := req.Ref != "" || req.Dry
 	if res.Error == "" && asked && len(fresh) > 0 {
 		select {
 		case <-ctx.Done():
@@ -622,9 +764,15 @@ func (w *Watcher) scan(ctx context.Context, f watched, req uplink.VODWatchScan) 
 	}
 	if res.Error == "" {
 		sort.Slice(take, func(i, j int) bool { return take[i].path < take[j].path })
+		var later []string
 		for _, x := range take {
 			if !req.Dry {
-				if err := w.Add(x.path, f.Kind, max(f.id, 0)); err != nil {
+				if res.New >= maxTake || ctx.Err() != nil { // the next pass takes them (Run)
+					later = append(later, x.path)
+					res.Skipped[uplink.VODWatchSkipLater]++
+					continue
+				}
+				if err := w.add(ctx, x.path, f); err != nil {
 					log.Warn("watch folder: not queued", "path", x.path, "err", err)
 					skip(x.name, uplink.VODWatchSkipUnread)
 					continue
@@ -634,6 +782,17 @@ func (w *Watcher) scan(ctx context.Context, f watched, req uplink.VODWatchScan) 
 			if len(news) < maxScanNames {
 				news = append(news, uplink.VODWatchFile{Name: x.name})
 			}
+		}
+		if !req.Dry {
+			w.mu.Lock()
+			if w.pending == nil {
+				w.pending = map[int64][]string{}
+			}
+			delete(w.pending, f.id)
+			if len(later) > 0 {
+				w.pending[f.id] = later
+			}
+			w.mu.Unlock()
 		}
 		first := false
 		w.mu.Lock()
@@ -689,6 +848,108 @@ func (w *Watcher) scan(ctx context.Context, f watched, req uplink.VODWatchScan) 
 	return res
 }
 
+// add queues one file and then rests as long as that took (at most
+// walkRest): queuing writes a synced job file, and a folder of many new
+// files must not keep the disk from the viewers.
+func (w *Watcher) add(ctx context.Context, path string, f watched) error {
+	t := time.Now()
+	err := w.Add(path, f.Kind, max(f.id, 0))
+	select {
+	case <-ctx.Done():
+	case <-time.After(min(time.Since(t), walkRest)):
+	}
+	return err
+}
+
+// takeMore queues the next files a pass left over (at most maxTake per
+// folder) and reports whether some are still left. The folder's last
+// result counts them as new instead of as left for later.
+func (w *Watcher) takeMore(ctx context.Context) bool {
+	w.scanning.Lock()
+	defer w.scanning.Unlock()
+	w.mu.Lock()
+	ids := make([]int64, 0, len(w.pending))
+	for id := range w.pending {
+		ids = append(ids, id)
+	}
+	w.mu.Unlock()
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	var away error
+	if w.Away != nil {
+		away = w.Away()
+	}
+	left := false
+	for _, f := range w.folders() {
+		w.mu.Lock()
+		list := w.pending[f.id]
+		w.mu.Unlock()
+		if len(list) == 0 {
+			continue
+		}
+		if f.Off || f.root == "" || f.refused != "" || away != nil || ctx.Err() != nil {
+			w.mu.Lock()
+			delete(w.pending, f.id) // the next scan of the folder finds them again
+			w.mu.Unlock()
+			continue
+		}
+		n := min(len(list), maxTake)
+		lookup := func(string, int64, time.Time) (Stage, bool) { return "", false }
+		if w.Index != nil {
+			lookup = w.Index()
+		}
+		added, failed := 0, 0
+		for _, path := range list[:n] {
+			st, err := os.Lstat(path)
+			if err != nil || !st.Mode().IsRegular() {
+				failed++
+				continue
+			}
+			if _, ok := lookup(path, st.Size(), st.ModTime()); ok {
+				added++ // queued meanwhile (an import by its path)
+				continue
+			}
+			if err := w.add(ctx, path, f); err != nil {
+				w.log().Warn("watch folder: not queued", "path", path, "err", err)
+				failed++
+				continue
+			}
+			added++
+		}
+		w.mu.Lock()
+		if rest := list[n:]; len(rest) > 0 {
+			w.pending[f.id], left = append([]string(nil), rest...), true
+		} else {
+			delete(w.pending, f.id)
+		}
+		if r := w.last[f.id]; r != nil {
+			c := *r // a result that went out is not changed
+			c.Skipped = map[string]int{}
+			for k, v := range r.Skipped {
+				c.Skipped[k] = v
+			}
+			c.New += added
+			if c.Skipped[uplink.VODWatchSkipLater] -= n; c.Skipped[uplink.VODWatchSkipLater] <= 0 {
+				delete(c.Skipped, uplink.VODWatchSkipLater)
+			}
+			if failed > 0 {
+				c.Skipped[uplink.VODWatchSkipUnread] += failed
+			}
+			if len(c.Skipped) == 0 {
+				c.Skipped = nil
+			}
+			w.last[f.id] = &c
+		}
+		w.mu.Unlock()
+	}
+	return left
+}
+
+func (w *Watcher) waiting() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return len(w.pending) > 0
+}
+
 // relName is a path below root as a result lists it.
 func relName(root, path string) string {
 	rel, err := filepath.Rel(root, path)
@@ -713,8 +974,9 @@ func statCode(err error) string {
 	return uplink.VODWatchErrUnread
 }
 
-// Run scans until ctx ends: once at the start, then every interval, and
-// when Main asks for a scan (Order).
+// Run scans until ctx ends: once at the start, then every interval, when
+// Main asks for a scan and when Main names a new folder (Order). A pass
+// that left complete files for later (maxTake) goes on after takePause.
 func (w *Watcher) Run(ctx context.Context) {
 	iv := w.Interval
 	if iv <= 0 {
@@ -728,15 +990,18 @@ func (w *Watcher) Run(ctx context.Context) {
 	defer t.Stop()
 	w.Scan(ctx)
 	for {
+		var more <-chan time.Time // a pass left files for the next one
+		if w.waiting() {
+			more = time.After(takePause)
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 			w.Scan(ctx)
+		case <-more:
+			w.takeMore(ctx)
 		case r := <-reqs:
-			if r.Ref == "" {
-				r.Ref = "-"
-			}
 			w.ScanFolder(ctx, r)
 		}
 	}

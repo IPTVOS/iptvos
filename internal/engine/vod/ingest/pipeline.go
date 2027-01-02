@@ -26,8 +26,11 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
+
+	"golang.org/x/sys/unix"
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/vod/ffx"
@@ -109,10 +112,16 @@ type Job struct {
 	Sidecars []Sidecar `json:"-"`
 	// Pinned: Config.Pin opened the source when it was added; it is never
 	// read by its path, also when Pin no longer knows it (fails closed).
-	Pinned  bool      `json:"pinned,omitempty"`
-	Folder  int64     `json:"folder,omitempty"` // the panel's Watch Folder that found the source (0: none, or one of the config)
-	Created time.Time `json:"created"`
-	Updated time.Time `json:"updated"`
+	Pinned bool  `json:"pinned,omitempty"`
+	Folder int64 `json:"folder,omitempty"` // the panel's Watch Folder that found the source (0: none, or one of the config)
+	// FolderKey: that folder's key then (Folder.Key). Found: a Watch Folder
+	// found the source (one of the config too): it is opened without
+	// following a link at its name, and a file whose content was deleted
+	// in the panel before is not imported under another name.
+	FolderKey string    `json:"folder_key,omitempty"`
+	Found     bool      `json:"found,omitempty"`
+	Created   time.Time `json:"created"`
+	Updated   time.Time `json:"updated"`
 }
 
 // Media is what the pipeline needs from FFmpeg (FFmedia; tests use fakes).
@@ -181,6 +190,8 @@ type Pipeline struct {
 	mu      sync.Mutex
 	cond    *sync.Cond
 	jobs    map[string]*Job
+	bySrc   map[string][]*Job // the jobs of a source path (Add asks for every file of a folder)
+	gone    map[string]bool   // the content (goneKey) of the jobs that were removed
 	queue   map[Stage][]string
 	running map[string]time.Time // job → when its current stage started
 	paused  bool                 // waiting for Writable
@@ -207,7 +218,7 @@ func Open(cfg Config, media Media, slots *ffx.Slots, log *slog.Logger) (*Pipelin
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	p := &Pipeline{cfg: cfg, media: media, slots: slots, log: log, ctx: ctx, cancel: cancel,
-		jobs: map[string]*Job{}, queue: map[Stage][]string{}, running: map[string]time.Time{}}
+		jobs: map[string]*Job{}, bySrc: map[string][]*Job{}, gone: map[string]bool{}, queue: map[Stage][]string{}, running: map[string]time.Time{}}
 	p.cond = sync.NewCond(&p.mu)
 	if !cfg.Hold {
 		if err := p.Load(); err != nil {
@@ -236,6 +247,8 @@ func (p *Pipeline) Load() error {
 	}
 	for _, j := range list {
 		p.jobs[j.ID] = &j
+		p.bySrc[j.Source] = append(p.bySrc[j.Source], &j)
+		p.markGone(&j)
 		if !j.Stage.Final() {
 			p.queue[j.Stage] = append(p.queue[j.Stage], j.ID)
 		}
@@ -325,15 +338,55 @@ func (p *Pipeline) Add(path, kind string) (Job, bool, error) {
 // AddWithSubs is Add for a source that comes with its subtitles as WebVTT
 // files (Job.Subs; they must stay until the job is final).
 func (p *Pipeline) AddWithSubs(path, kind string, subs []Subtitle) (Job, bool, error) {
-	return p.add(path, kind, subs, 0)
+	return p.add(path, kind, subs, false, 0, "")
 }
 
-// AddFound is Add for a file the panel's Watch Folder folder found.
-func (p *Pipeline) AddFound(path, kind string, folder int64) (Job, bool, error) {
-	return p.add(path, kind, nil, folder)
+// AddFound is Add for a file a Watch Folder found (folder: the panel's
+// folder, 0 for one of the config; key: that folder's key). The file is
+// opened without following a link at its name and must be a regular file:
+// whoever writes in the folder cannot put a link there between the scan
+// and this.
+func (p *Pipeline) AddFound(path, kind string, folder int64, key ...string) (Job, bool, error) {
+	k := ""
+	if len(key) > 0 {
+		k = key[0]
+	}
+	return p.add(path, kind, nil, true, folder, k)
 }
 
-func (p *Pipeline) add(path, kind string, subs []Subtitle, folder int64) (Job, bool, error) {
+// openFound opens a source a Watch Folder found: no link at its name, a
+// regular file, and never a wait (a pipe put in its place).
+func openFound(path string) (*os.File, os.FileInfo, error) {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		if errors.Is(err, unix.ELOOP) || errors.Is(err, unix.EMLINK) {
+			return nil, nil, fmt.Errorf("%w: %s is a link", ErrNotFile, path)
+		}
+		return nil, nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil {
+		unix.Close(fd)
+		return nil, nil, err
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFREG {
+		unix.Close(fd)
+		return nil, nil, ErrNotFile
+	}
+	if err := unix.SetNonblock(fd, false); err != nil {
+		unix.Close(fd)
+		return nil, nil, err
+	}
+	f := os.NewFile(uintptr(fd), path)
+	info, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	return f, info, nil
+}
+
+func (p *Pipeline) add(path, kind string, subs []Subtitle, found bool, folder int64, key string) (Job, bool, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return Job{}, false, err
@@ -342,6 +395,12 @@ func (p *Pipeline) add(path, kind string, subs []Subtitle, folder int64) (Job, b
 		return Job{}, false, err
 	}
 	st, pinned, err := p.stat(abs)
+	if found && !pinned && err == nil {
+		var f *os.File
+		if f, st, err = openFound(abs); err == nil {
+			f.Close()
+		}
+	}
 	if err != nil {
 		return Job{}, false, err
 	}
@@ -350,7 +409,7 @@ func (p *Pipeline) add(path, kind string, subs []Subtitle, folder int64) (Job, b
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for _, j := range p.jobs {
+	for _, j := range p.bySrc[abs] {
 		// a removed job's file may come again when it is asked for (#71);
 		// the Watch Folder asks Has first, so it never takes it back itself
 		if j.Source == abs && j.Size == st.Size() && j.ModTime.Equal(st.ModTime()) && j.Stage != StageRemoved && !p.faulty(j) {
@@ -359,11 +418,12 @@ func (p *Pipeline) add(path, kind string, subs []Subtitle, folder int64) (Job, b
 	}
 	now := time.Now().UTC()
 	j := &Job{ID: newID(), Source: abs, Kind: kind, Size: st.Size(), ModTime: st.ModTime(), Stage: StageHash, Subs: subs, Pinned: pinned,
-		Folder: folder, Created: now, Updated: now}
+		Folder: folder, FolderKey: key, Found: found, Created: now, Updated: now}
 	if err := p.save(j); err != nil {
 		return Job{}, false, err
 	}
 	p.jobs[j.ID] = j
+	p.bySrc[abs] = append(p.bySrc[abs], j)
 	p.queue[StageHash] = append(p.queue[StageHash], j.ID)
 	p.cond.Broadcast()
 	return *j, true, nil
@@ -408,6 +468,41 @@ func (p *Pipeline) open(path string, pinned bool) (*os.File, error) {
 		return f, err
 	}
 	return os.Open(path)
+}
+
+func goneKey(quick string, size int64) string { return quick + "/" + strconv.FormatInt(size, 10) }
+
+// markGone remembers the content of a removed job (mu held).
+func (p *Pipeline) markGone(j *Job) {
+	if j.Stage == StageRemoved && j.QuickHash != "" {
+		p.gone[goneKey(j.QuickHash, j.Size)] = true
+	}
+}
+
+// openJob opens a job's source for the hashes: one a Watch Folder found
+// as when it was added, with no link at its name.
+func (p *Pipeline) openJob(j *Job) (*os.File, error) {
+	if j.Found && !j.Pinned {
+		f, _, err := openFound(j.Source)
+		return f, err
+	}
+	return p.open(j.Source, j.Pinned)
+}
+
+// still says that the source a Watch Folder found is a regular file at
+// its name before FFmpeg reads it by that name.
+func (p *Pipeline) still(j *Job) error {
+	if !j.Found || j.Pinned {
+		return nil
+	}
+	st, err := os.Lstat(j.Source)
+	if err != nil {
+		return err
+	}
+	if !st.Mode().IsRegular() {
+		return fmt.Errorf("%w: %s", ErrNotFile, j.Source)
+	}
+	return nil
 }
 
 // source is what a stage's FFmpeg runs read of a source: a pinned one as
@@ -505,6 +600,7 @@ func (p *Pipeline) Remove(id string) error {
 			continue
 		}
 		d.Stage, d.Error, d.Updated = StageRemoved, "", now
+		p.markGone(d)
 		if err := p.save(d); err != nil {
 			p.mu.Unlock()
 			return err
@@ -795,7 +891,7 @@ func (p *Pipeline) candidates(j *Job) []*Job {
 }
 
 func (p *Pipeline) hash(j *Job) error {
-	f, err := p.open(j.Source, j.Pinned)
+	f, err := p.openJob(j)
 	if err != nil {
 		return err
 	}
@@ -804,6 +900,21 @@ func (p *Pipeline) hash(j *Job) error {
 		return err
 	}
 	j.QuickHash, j.Size = q, size
+	if j.Found {
+		// the same content was deleted in the panel before (under this or
+		// another name): a Watch Folder does not bring it back. An import
+		// asked for by its path does.
+		p.mu.Lock()
+		gone := p.gone[goneKey(q, size)]
+		if gone {
+			p.jobs[j.ID].QuickHash = q
+		}
+		p.mu.Unlock()
+		if gone {
+			j.Stage = StageRemoved
+			return nil
+		}
+	}
 	// the lookup and this job's entry in the index are one step under mu
 	// (in run), so of two equal files hashed at once one sees the other
 	p.mu.Lock()
@@ -824,7 +935,7 @@ func (p *Pipeline) hash(j *Job) error {
 // verify decides a candidate duplicate on the full hashes.
 func (p *Pipeline) verify(j *Job) error {
 	if j.FullHash == "" {
-		f, err := p.open(j.Source, j.Pinned)
+		f, err := p.openJob(j)
 		if err != nil {
 			return err
 		}
@@ -879,6 +990,9 @@ func (p *Pipeline) verify(j *Job) error {
 }
 
 func (p *Pipeline) probe(j *Job) error {
+	if err := p.still(j); err != nil {
+		return err
+	}
 	ctx, src, done, err := p.source(p.ctx, j.Source, j.Pinned)
 	if err != nil {
 		return err
@@ -949,6 +1063,9 @@ func (p *Pipeline) conform(j *Job) error {
 	}
 	part := filepath.Join(dir, ".vod.mp4.part")
 	os.Remove(part) // a run cut off by a restart starts over
+	if err := p.still(j); err != nil {
+		return err
+	}
 	ctx, src, done, err := p.source(p.ctx, j.Source, j.Pinned)
 	if err != nil {
 		return err

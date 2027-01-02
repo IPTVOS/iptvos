@@ -542,7 +542,7 @@ func (a *Agent) vodReport(rep *uplink.Report) {
 	}
 	for _, r := range n.Unlisted(maxReady) {
 		rep.VODReady = append(rep.VODReady, uplink.VODReady{ID: r.ID, Kind: r.Kind, Name: r.Name, Size: r.Size, ETag: r.ETag,
-			Duration: r.Duration, NeedsVariant: r.NeedsVariant, HLS: r.HLS, Folder: r.Folder})
+			Duration: r.Duration, NeedsVariant: r.NeedsVariant, HLS: r.HLS, Folder: r.Folder, FolderKey: r.FolderKey})
 	}
 }
 

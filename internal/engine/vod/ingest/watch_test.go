@@ -9,11 +9,15 @@ import (
 	"reflect"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
+	"github.com/IPTVOS/iptvos/internal/engine/vod/ffx"
 )
 
 // tempDir is a temporary directory by its real path (on macOS the system's
@@ -90,10 +94,12 @@ func TestWatchPathRules(t *testing.T) {
 		{"another case than the root", filepath.Join(base, "MEDIA", "movies"), false, nil, "", uplink.VODWatchErrOutside},
 		{"another unicode form than the root", nfd, false, nil, "", uplink.VODWatchErrOutside},
 		{"through a root that is a link", filepath.Join(base, "rootlink", "movies"), false, nil, movies, ""},
-		{"through a root that leads to a system directory", filepath.Join(base, "sysroot", "bin"), false, nil, "", uplink.VODWatchErrSystem},
-		{"a system directory", "/usr/bin", false, nil, "", uplink.VODWatchErrSystem},
-		{"a system directory that is not there", "/proc/iptvos-none", false, nil, "", uplink.VODWatchErrSystem},
-		{"the file system's root", "/", false, nil, "", uplink.VODWatchErrSystem},
+		{"through a root that leads to a system directory", filepath.Join(base, "sysroot", "bin"), false, nil, "", uplink.VODWatchErrOutside},
+		// outside the roots the answer is the same, whatever is there
+		{"a system directory", "/usr/bin", false, nil, "", uplink.VODWatchErrOutside},
+		{"a system directory that is not there", "/proc/iptvos-none", false, nil, "", uplink.VODWatchErrOutside},
+		{"the file system's root", "/", false, nil, "", uplink.VODWatchErrOutside},
+		{"a system directory the config names", "/usr/bin", true, nil, "", uplink.VODWatchErrSystem},
 		{"the server's own directory", lib, false, nil, "", uplink.VODWatchErrSystem},
 		{"in the server's own directory", filepath.Join(lib, "x"), false, nil, "", uplink.VODWatchErrSystem},
 		{"above the server's own directory", media, false, nil, "", uplink.VODWatchErrSystem},
@@ -468,7 +474,7 @@ func TestWatchList(t *testing.T) {
 		t.Fatalf("%+v: files, hidden directories, links and the server's own directories are not listed", l)
 	}
 	for path, code := range map[string]string{base: uplink.VODWatchErrOutside, root + "/../..": uplink.VODWatchErrPath,
-		filepath.Join(root, "up"): uplink.VODWatchErrOutside, "/usr": uplink.VODWatchErrSystem, own: uplink.VODWatchErrSystem,
+		filepath.Join(root, "up"): uplink.VODWatchErrOutside, "/usr": uplink.VODWatchErrOutside, own: uplink.VODWatchErrSystem,
 		filepath.Join(root, "none"): uplink.VODWatchErrMissing, filepath.Join(root, "file.mkv"): uplink.VODWatchErrNotDir} {
 		if l := w.List(path); l.Error != code || len(l.Dirs) != 0 {
 			t.Errorf("%s: %+v, want %s", path, l, code)
@@ -506,10 +512,26 @@ func TestWatchLargeFolder(t *testing.T) {
 	if first.Found != n || first.New != 0 {
 		t.Fatalf("%+v", first)
 	}
+	// a pass takes maxTake files; the rest is named as left for later and
+	// the next passes take it without another walk
 	take := w.ScanFolder(ctx, uplink.VODWatchScan{Folder: 1})
-	if take.New != n || len(take.Files) != maxScanNames || !take.More {
-		t.Fatalf("new %d, names %d, more %v", take.New, len(take.Files), take.More)
+	if take.New != min(n, maxTake) || take.Skipped[uplink.VODWatchSkipLater] != n-take.New || len(take.Files) != maxScanNames || !take.More {
+		t.Fatalf("new %d, later %d, names %d, more %v", take.New, take.Skipped[uplink.VODWatchSkipLater], len(take.Files), take.More)
 	}
+	passes, t0 := 1, time.Now()
+	for w.waiting() {
+		w.takeMore(ctx)
+		passes++
+	}
+	if got := len(w.taken()); got != n {
+		t.Fatalf("%d of %d taken after %d passes", got, n, passes)
+	}
+	for _, f := range w.State().Folders {
+		if f.ID == 1 && (f.Last.New != n || f.Last.Skipped[uplink.VODWatchSkipLater] != 0) {
+			t.Fatalf("the result after the passes: new %d, %v", f.Last.New, f.Last.Skipped)
+		}
+	}
+	t.Logf("%d passes of at most %d files, the later ones in %d ms", passes, maxTake, time.Since(t0).Milliseconds())
 	known := w.ScanFolder(ctx, uplink.VODWatchScan{Folder: 1})
 	if known.Known != n || known.New != 0 {
 		t.Fatalf("%+v", known)
@@ -583,6 +605,61 @@ func TestWatchReport(t *testing.T) {
 		t.Fatalf("the kept result was changed: %d", len(res.Files))
 	}
 
+	// names are bounded by their size too
+	long := mkdir(t, media, "long")
+	for j := range 190 {
+		write(t, filepath.Join(long, strings.Repeat("n", 200), strings.Repeat("m", 200), strings.Repeat("o", 200), strconv.Itoa(j)+".dat"), []byte("x"))
+	}
+	wide := []uplink.VODWatchFolder{{ID: 50, Path: long, Kind: KindMovie}}
+	for i := range 8 {
+		dir := mkdir(t, media, "w"+strconv.Itoa(i))
+		for j := range 190 {
+			write(t, filepath.Join(dir, strings.Repeat("n", 200), strings.Repeat("m", 200), strings.Repeat("o", 200), strconv.Itoa(j)+".dat"), []byte("x"))
+		}
+		wide = append(wide, uplink.VODWatchFolder{ID: int64(51 + i), Path: dir, Kind: KindMovie})
+	}
+	r.Order(uplink.VODWatchOrder{Set: true, Folders: wide})
+	for _, f := range wide {
+		if res := r.ScanFolder(ctx, uplink.VODWatchScan{Folder: f.ID}); len(res.Files) != 190 {
+			t.Fatalf("folder %d: %+v", f.ID, res)
+		}
+	}
+	size, with := 0, 0
+	for _, f := range r.State().Folders {
+		for _, x := range f.Last.Files {
+			size += len(x.Name)
+		}
+		if len(f.Last.Files) > 0 {
+			with++
+		} else if !f.Last.More || f.Last.Held {
+			t.Fatalf("cut for its size: %+v", f.Last)
+		}
+	}
+	if size > maxReportBytes || with == 0 || with == len(wide) {
+		t.Fatalf("%d bytes of names in the report, %d of %d results with names", size, with, len(wide))
+	}
+
+	// a while after the scan the names are held back, until Main asks
+	was := namesFor
+	namesFor = 300 * time.Millisecond
+	defer func() { namesFor = was }()
+	time.Sleep(350 * time.Millisecond)
+	for _, f := range r.Report().Folders {
+		if len(f.Last.Files) != 0 || !f.Last.Held || f.Last.Skipped[uplink.VODWatchSkipUnknown] != 190 {
+			t.Fatalf("names sent again though nothing changed: folder %d %+v", f.ID, f.Last)
+		}
+	}
+	r.Order(uplink.VODWatchOrder{Names: true})
+	with = 0
+	for _, f := range r.Report().Folders {
+		if len(f.Last.Files) > 0 {
+			with++
+		}
+	}
+	if with == 0 {
+		t.Fatal("asked for the names: none came")
+	}
+
 	// more folders than a server takes: the rest is left out
 	var many []uplink.VODWatchFolder
 	for i := range maxPanelFolders + 5 {
@@ -591,5 +668,402 @@ func TestWatchReport(t *testing.T) {
 	r.Order(uplink.VODWatchOrder{Set: true, Folders: many})
 	if st := r.State(); len(st.Folders) != maxPanelFolders {
 		t.Fatalf("%d folders", len(st.Folders))
+	}
+}
+
+// TestWatchOutsideSame: outside the allowed roots the pick list and the
+// check of a folder give one answer, whatever is there: a directory, a
+// file, nothing, something that cannot be read; also where a link in a
+// root leads out.
+func TestWatchOutsideSame(t *testing.T) {
+	base := tempDir(t)
+	root := mkdir(t, base, "media")
+	mkdir(t, base, "home", "one", "private")
+	write(t, filepath.Join(base, "home", "one", "private", "file"), []byte("k"))
+	locked := mkdir(t, base, "home", "locked")
+	mkdir(t, locked, "in")
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(locked, 0o750) })
+	link(t, filepath.Join(base, "home"), filepath.Join(root, "l"))
+	r := newRig(root)
+	for _, p := range []string{"home", "home/one/private", "home/one/private/file", "home/none", "home/one/private/none", "home/locked", "home/locked/in",
+		"media/l", "media/l/one", "media/l/none", "media/l/locked/in", "media/l/one/private/file"} {
+		path := filepath.Join(base, p)
+		if l := r.List(path); l.Error != uplink.VODWatchErrOutside || len(l.Dirs) != 0 {
+			t.Errorf("List(%s): %+v", p, l)
+		}
+		if dir, code, detail := r.allowed(path, false, nil); dir != "" || code != uplink.VODWatchErrOutside || detail != "" {
+			t.Errorf("allowed(%s): %q %q %q", p, dir, code, detail)
+		}
+	}
+	// inside a root the answers still tell them apart
+	if l := r.List(filepath.Join(root, "none")); l.Error != uplink.VODWatchErrMissing {
+		t.Errorf("in the root, not there: %+v", l)
+	}
+}
+
+// TestWatchListPipe: the pick list opens directories only. A pipe named as
+// the path makes no listing wait, and several requests each keep their own
+// answer.
+func TestWatchListPipe(t *testing.T) {
+	base := tempDir(t)
+	root := mkdir(t, base, "media")
+	mkdir(t, root, "a")
+	fifo := filepath.Join(root, "pipe")
+	if err := unix.Mkfifo(fifo, 0o640); err != nil {
+		t.Skip(err)
+	}
+	r := newRig(root)
+	done := make(chan uplink.VODWatchListing, 1)
+	go func() { done <- r.List(fifo) }()
+	select {
+	case l := <-done:
+		if l.Error != uplink.VODWatchErrNotDir {
+			t.Fatalf("%+v", l)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the listing waits for the pipe")
+	}
+	told := make(chan struct{}, 16)
+	r.Changed = func() { told <- struct{}{} }
+	r.Order(uplink.VODWatchOrder{List: &uplink.VODWatchList{Ref: "one", Path: root}})
+	r.Order(uplink.VODWatchOrder{List: &uplink.VODWatchList{Ref: "two", Path: fifo}})
+	r.Order(uplink.VODWatchOrder{List: &uplink.VODWatchList{Ref: "three", Path: ""}})
+	got := map[string]uplink.VODWatchListing{}
+	for deadline := time.Now().Add(5 * time.Second); len(got) < 3 && time.Now().Before(deadline); {
+		select {
+		case <-told:
+		case <-time.After(50 * time.Millisecond):
+		}
+		for _, l := range r.Report().Listings {
+			got[l.Ref] = l
+		}
+	}
+	if len(got) != 3 || !reflect.DeepEqual(got["one"].Dirs, []string{"a"}) || got["two"].Error != uplink.VODWatchErrNotDir ||
+		!reflect.DeepEqual(got["three"].Dirs, []string{root}) {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// TestWatchNewFolderScanned: a folder the panel names is scanned at once,
+// not at the next interval, and a file nobody wrote to for as long as two
+// looks are apart comes in with the first look.
+func TestWatchNewFolderScanned(t *testing.T) {
+	base := tempDir(t)
+	root := mkdir(t, base, "media")
+	kids := mkdir(t, root, "kids")
+	write(t, filepath.Join(kids, "new.mkv"), []byte("k"))
+	old := filepath.Join(kids, "old.mkv")
+	write(t, old, []byte("k"))
+	then := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(old, then, then); err != nil {
+		t.Fatal(err)
+	}
+	r := newRig(root)
+	r.Interval, r.Settle = time.Hour, 300*time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go r.Run(ctx)
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		r.Watcher.mu.Lock()
+		running := r.reqs != nil
+		r.Watcher.mu.Unlock()
+		if running {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("not running")
+		}
+	}
+	r.Order(uplink.VODWatchOrder{Set: true, Folders: []uplink.VODWatchFolder{{ID: 7, Path: kids, Kind: KindMovie, Key: "k7"}}})
+	for deadline := time.Now().Add(5 * time.Second); len(r.taken()) < 2; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("taken %v: the next scan is in an hour", r.taken())
+		}
+	}
+
+	// a plain scan (the interval's) takes the complete file at its first look too
+	plain := mkdir(t, root, "plain")
+	older := filepath.Join(plain, "older.mkv")
+	write(t, older, []byte("k"))
+	if err := os.Chtimes(older, then, then); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(plain, "fresh.mkv"), []byte("k"))
+	q := newRig(root)
+	q.Settle = time.Minute
+	q.Folders = []Folder{{Path: plain, Kind: KindMovie}}
+	q.Scan(context.Background())
+	if got := q.taken(); !reflect.DeepEqual(got, []string{older}) {
+		t.Fatalf("first look took %v", got)
+	}
+}
+
+// TestWatchTakeOverLink: a folder of the config whose path goes through a
+// link, taken over by the panel, is walked as the config wrote it: no file
+// is queued a second time and none that was deleted comes back.
+func TestWatchTakeOverLink(t *testing.T) {
+	base := tempDir(t)
+	disk := mkdir(t, base, "mnt", "disk", "movies")
+	link(t, filepath.Join(base, "mnt", "disk"), filepath.Join(base, "media"))
+	conf := filepath.Join(base, "media", "movies") // as the config names it
+	write(t, filepath.Join(disk, "a.mkv"), []byte("a"))
+	write(t, filepath.Join(disk, "gone.mkv"), []byte("g"))
+	r := newRig(filepath.Join(base, "media"))
+	r.Folders = []Folder{{Path: conf, Kind: KindMovie}}
+	ctx := context.Background()
+	r.Scan(ctx)
+	r.Scan(ctx)
+	if len(r.taken()) != 2 {
+		t.Fatalf("the config's folder took %v", r.taken())
+	}
+	r.mu.Lock()
+	r.stage[filepath.Join(conf, "gone.mkv")] = StageRemoved // deleted in the panel
+	r.mu.Unlock()
+	r.Order(uplink.VODWatchOrder{Set: true, Folders: []uplink.VODWatchFolder{{ID: 3, Path: conf, Kind: KindMovie, Key: "k3"}}})
+	r.Scan(ctx)
+	res := r.ScanFolder(ctx, uplink.VODWatchScan{Folder: 3})
+	if len(r.taken()) != 2 || res == nil || res.Known != 1 || res.Skipped[uplink.VODWatchSkipDeleted] != 1 {
+		t.Fatalf("after the takeover: taken %v, %+v", r.taken(), res)
+	}
+	if !r.Covers(3, "k3", filepath.Join(conf, "a.mkv")) {
+		t.Error("the folder does not cover its file as the config's path names it")
+	}
+}
+
+// TestWatchFolderKey: a folder is its number and its key. A number that
+// comes with another key is another folder: what was seen under the old
+// one is forgotten, and a file found by the old one is not the new one's.
+func TestWatchFolderKey(t *testing.T) {
+	base := tempDir(t)
+	root := mkdir(t, base, "media")
+	kids, docs := mkdir(t, root, "kids"), mkdir(t, root, "docs")
+	write(t, filepath.Join(kids, "k.mkv"), []byte("k"))
+	r := newRig(root)
+	file := filepath.Join(base, "state.json")
+	r.File = file
+	ctx := context.Background()
+	r.Order(uplink.VODWatchOrder{Set: true, Folders: []uplink.VODWatchFolder{{ID: 1, Path: kids, Kind: KindMovie, Key: "first"}}})
+	r.Scan(ctx)
+	r.Scan(ctx)
+	if len(r.taken()) != 1 || r.KeyOf(1) != "first" || !r.Covers(1, "first", filepath.Join(kids, "k.mkv")) {
+		t.Fatalf("taken %v, key %q", r.taken(), r.KeyOf(1))
+	}
+	for _, c := range []struct {
+		id        int64
+		key, path string
+	}{{1, "other", filepath.Join(kids, "k.mkv")}, {1, "", filepath.Join(kids, "k.mkv")}, {1, "first", filepath.Join(docs, "k.mkv")},
+		{1, "first", kids + "2/k.mkv"}, {2, "first", filepath.Join(kids, "k.mkv")}, {0, "", filepath.Join(kids, "k.mkv")}} {
+		if r.Covers(c.id, c.key, c.path) {
+			t.Errorf("covers %d %q %s", c.id, c.key, c.path)
+		}
+	}
+	// the panel was restored: number 1 is another folder now
+	r.Order(uplink.VODWatchOrder{Set: true, Folders: []uplink.VODWatchFolder{{ID: 1, Path: docs, Kind: KindMovie, Key: "second"}}})
+	r.folders()
+	if r.Covers(1, "first", filepath.Join(kids, "k.mkv")) || r.Covers(1, "second", filepath.Join(kids, "k.mkv")) {
+		t.Error("the old folder's file is the new folder's")
+	}
+	if st := r.State(); len(st.Folders) != 1 || st.Folders[0].Key != "second" || st.Folders[0].Last != nil {
+		t.Fatalf("the new folder has the old one's result: %+v", st.Folders)
+	}
+	// the key is kept over a restart
+	again := newRig(root)
+	again.File = file
+	again.Load()
+	if again.KeyOf(1) != "second" {
+		t.Fatalf("key after a restart %q", again.KeyOf(1))
+	}
+	// the same path under a new key (removed and added again): looked at anew
+	r.Order(uplink.VODWatchOrder{Set: true, Folders: []uplink.VODWatchFolder{{ID: 1, Path: docs, Kind: KindMovie, Key: "third"}}})
+	r.Watcher.mu.Lock()
+	seen := len(r.seen[1])
+	r.Watcher.mu.Unlock()
+	if seen != 0 {
+		t.Error("what the old folder saw is kept")
+	}
+}
+
+// TestWatchSameDirectory: two spellings of one directory are one directory
+// (a file system that folds case): the second folder overlaps the first,
+// and the server's own directory is its own under any spelling.
+func TestWatchSameDirectory(t *testing.T) {
+	base := tempDir(t)
+	root := mkdir(t, base, "media")
+	kids := mkdir(t, root, "kids")
+	if _, err := os.Stat(filepath.Join(root, "KIDS")); err != nil {
+		t.Skip("this file system tells upper and lower case apart")
+	}
+	lib := mkdir(t, root, "library")
+	r := newRig(root)
+	r.Own = []string{lib}
+	r.Order(uplink.VODWatchOrder{Set: true, Folders: []uplink.VODWatchFolder{{ID: 1, Path: kids, Kind: KindMovie},
+		{ID: 2, Path: filepath.Join(root, "KIDS"), Kind: KindMovie}, {ID: 3, Path: filepath.Join(root, "LIBRARY", "x"), Kind: KindMovie},
+		{ID: 4, Path: filepath.Join(root, "Kids", "sub"), Kind: KindMovie}}})
+	want := map[int64]string{1: "", 2: uplink.VODWatchErrOverlap, 3: uplink.VODWatchErrSystem, 4: uplink.VODWatchErrOverlap}
+	mkdir(t, kids, "sub")
+	mkdir(t, lib, "x")
+	for _, f := range r.State().Folders {
+		if f.Refused != want[f.ID] {
+			t.Errorf("folder %d %s: refused %q, want %q", f.ID, f.Path, f.Refused, want[f.ID])
+		}
+	}
+	if l := r.List(filepath.Join(root, "LIBRARY")); l.Error != uplink.VODWatchErrSystem {
+		t.Errorf("the library under another spelling is listed: %+v", l)
+	}
+}
+
+// TestWatchSwappedFile: whoever writes in a Watch Folder puts a link, or a
+// pipe, where a file was between the scan and the import: the import takes
+// neither, for a folder of the config too.
+func TestWatchSwappedFile(t *testing.T) {
+	base := tempDir(t)
+	root := mkdir(t, base, "media")
+	kids := mkdir(t, root, "kids")
+	secret := filepath.Join(base, "secret.mkv")
+	write(t, secret, []byte("secret"))
+	p, err := Open(Config{StateDir: mkdir(t, base, "state"), LibraryDir: mkdir(t, base, "lib")}, &fakeMedia{}, ffx.NewSlots(2, 1), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	for name, swap := range map[string]func(path string) error{
+		"link.mkv": func(path string) error { return os.Symlink(secret, path) },
+		"pipe.mkv": func(path string) error { return unix.Mkfifo(path, 0o640) },
+	} {
+		path := filepath.Join(kids, name)
+		write(t, path, []byte("k"))
+		os.Remove(path)
+		if err := swap(path); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { _, _, err := p.AddFound(path, KindMovie, 0); done <- err }()
+		select {
+		case err := <-done:
+			if !errors.Is(err, ErrNotFile) {
+				t.Errorf("%s: %v, want not a regular file", name, err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: the import waits for it", name)
+		}
+	}
+	// swapped after it was queued: the hash does not follow the link either
+	path := filepath.Join(kids, "late.mkv")
+	write(t, path, []byte("late"))
+	j, _, err := p.AddFound(path, KindMovie, 4, "k4")
+	if err != nil || !j.Found || j.Folder != 4 || j.FolderKey != "k4" {
+		t.Fatalf("%+v %v", j, err)
+	}
+	os.Remove(path)
+	if err := os.Symlink(secret, path); err != nil {
+		t.Fatal(err)
+	}
+	p.Start()
+	if got := waitStage(t, p, j.ID, StageFailed); !strings.Contains(got.Error, "not a regular file") {
+		t.Fatalf("%+v", got)
+	}
+	// an import by its path (an admin named the file) follows a link as before
+	byPath := filepath.Join(kids, "named.mkv")
+	if err := os.Symlink(secret, byPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := p.Add(byPath, KindMovie); err != nil {
+		t.Fatalf("import by path: %v", err)
+	}
+}
+
+// TestWatchDeletedRenamed: a file whose title was deleted in the panel and
+// that gets another name in its Watch Folder is known by its content and
+// not imported again; an import by its path brings it back.
+func TestWatchDeletedRenamed(t *testing.T) {
+	base := tempDir(t)
+	dir := mkdir(t, base, "in")
+	a, b, c := filepath.Join(dir, "a.mkv"), filepath.Join(dir, "b.mkv"), filepath.Join(dir, "c.mkv")
+	write(t, a, []byte("the movie that is deleted"))
+	p := open(t, filepath.Join(base, "state"), filepath.Join(base, "lib"), &fakeMedia{})
+	defer p.Close()
+	ja, _, err := p.AddFound(a, KindMovie, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStage(t, p, ja.ID, StageReady)
+	if err := p.Remove(ja.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(a, b); err != nil {
+		t.Fatal(err)
+	}
+	jb, _, err := p.AddFound(b, KindMovie, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStage(t, p, jb.ID, StageRemoved)
+	info, _ := os.Stat(b)
+	if stage, ok := p.Index()(b, info.Size(), info.ModTime()); !ok || stage != StageRemoved {
+		t.Fatalf("a scan sees it as %q %v, want removed", stage, ok)
+	}
+	// other content under the old name comes in
+	write(t, a, []byte("another movie, same name"))
+	jn, _, err := p.AddFound(a, KindMovie, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStage(t, p, jn.ID, StageReady)
+	// named by an admin: imported again
+	if err := copyFile(b, c); err != nil {
+		t.Fatal(err)
+	}
+	jc, _, err := p.Add(c, KindMovie)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStage(t, p, jc.ID, StageReady)
+}
+
+// TestAddManyJobs: queuing a file looks its path up and does not pass over
+// every job there is.
+func TestAddManyJobs(t *testing.T) {
+	base := tempDir(t)
+	dir := mkdir(t, base, "in")
+	p, err := Open(Config{StateDir: mkdir(t, base, "state"), LibraryDir: mkdir(t, base, "lib")}, &fakeMedia{}, ffx.NewSlots(2, 1), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	n := 2000
+	if v, err := strconv.Atoi(os.Getenv("IPTVOS_WATCH_FILES")); err == nil && v > 0 {
+		n = v
+	}
+	paths := make([]string, n)
+	for i := range n {
+		paths[i] = filepath.Join(dir, fmt.Sprintf("f%06d.mkv", i))
+		write(t, paths[i], []byte(strconv.Itoa(i)))
+	}
+	var first, last time.Duration
+	t0 := time.Now()
+	for i, path := range paths {
+		t1 := time.Now()
+		if _, fresh, err := p.AddFound(path, KindMovie, 0); err != nil || !fresh {
+			t.Fatal(fresh, err)
+		}
+		if i < n/10 {
+			first += time.Since(t1)
+		} else if i >= n-n/10 {
+			last += time.Since(t1)
+		}
+	}
+	total := time.Since(t0)
+	for _, path := range paths[:10] {
+		if _, fresh, err := p.AddFound(path, KindMovie, 0); err != nil || fresh {
+			t.Fatalf("queued twice: %v %v", fresh, err)
+		}
+	}
+	t.Logf("%d files queued in %d ms: %.2f ms a file (the first tenth %.2f ms, the last tenth %.2f ms a file)", n, total.Milliseconds(),
+		float64(total.Microseconds())/1000/float64(n), float64(first.Microseconds())/1000/float64(n/10), float64(last.Microseconds())/1000/float64(n/10))
+	if last > 5*first+time.Second {
+		t.Errorf("queuing gets slower with the jobs there are: first tenth %v, last tenth %v", first, last)
 	}
 }
