@@ -365,3 +365,44 @@ func TestRTMPIdleWritesNothing(t *testing.T) {
 		t.Fatalf("after the keyframe: %v", pts)
 	}
 }
+
+// HEVC in the enhanced form (the codec named "hvc1") becomes an H.265 stream
+// that starts at a random access picture with its parameter sets.
+func TestRTMPEnhancedHEVC(t *testing.T) {
+	vps, sps, pps := []byte{0x40, 0x01, 0x0C}, []byte{0x42, 0x01, 0x01}, []byte{0x44, 0x01, 0xC1}
+	conf := append([]byte{0x90, 'h', 'v', 'c', '1'}, make([]byte, 23)...)
+	conf[5], conf[5+21], conf[5+22] = 1, 0xFF, 3 // four-byte NAL lengths, three arrays
+	for _, set := range [][]byte{vps, sps, pps} {
+		conf = append(conf, set[0]>>1&0x3F, 0, 1, 0, byte(len(set)))
+		conf = append(conf, set...)
+	}
+	picture := func(kind byte, first byte) []byte { // kind 1: with a composition time, 3: without
+		b := []byte{0x90 | kind, 'h', 'v', 'c', '1'}
+		if kind == 1 {
+			b = append(b, 0, 0, 40)
+		}
+		nal := append([]byte{first, 0x01}, bytes.Repeat([]byte{0x55}, 400)...)
+		return append(binary.BigEndian.AppendUint32(b, uint32(len(nal))), nal...)
+	}
+	var out []byte
+	p := barePublisher(func(b []byte) { out = append(out, b...); source.PutBatch(b) })
+	m := &flvMux{p: p, since: time.Now().Add(-time.Minute)}
+	m.video(0, conf)
+	m.video(0, picture(3, 0x02))  // a trailing picture before the first keyframe: left out
+	m.video(40, picture(1, 0x26)) // IDR_W_RADL
+	m.video(80, picture(3, 0x02))
+	p.flush()
+	r, err := tstest.Check(out, 0x100, 0x24)
+	if err != nil || r.Keyframes != 1 {
+		t.Fatalf("the output: %v, %d keyframes", err, r.Keyframes)
+	}
+	pts, dts := times(out, 0x100)
+	if len(pts) != 2 || pts[0]-dts[0] != 40*90 || dts[1]-dts[0] != 40*90 || pts[1] != dts[1] {
+		t.Errorf("times: PTS %v DTS %v", pts, dts)
+	}
+	for _, set := range [][]byte{vps, sps, pps} {
+		if !bytes.Contains(out, append([]byte{0, 0, 1}, set...)) {
+			t.Errorf("parameter set %x is not in the output", set)
+		}
+	}
+}

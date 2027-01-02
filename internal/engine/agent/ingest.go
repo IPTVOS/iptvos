@@ -73,9 +73,14 @@ func (a *Agent) encoderArrived(id string) {
 	}
 }
 
-func listenPort(addr, def string) int {
+// listenPort is the port of a listening address (listening: where the port
+// is open now, "" while it is not), else that of the configured one.
+func listenPort(listening, addr, def string) int {
 	if addr == "" {
 		addr = def
+	}
+	if listening != "" {
+		addr = listening
 	}
 	_, p, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -96,8 +101,8 @@ func refusalOf(r *ingest.Refusal) *uplink.IngestRefusal {
 // encoders of this server's channels do.
 func (a *Agent) ingestReport() *uplink.IngestReport {
 	st := a.ingest.Status()
-	rep := &uplink.IngestReport{SRTPort: listenPort(a.ingestCfg.SRTListen, ingest.DefaultSRTListen),
-		RTMPPort: listenPort(a.ingestCfg.RTMPListen, ingest.DefaultRTMPListen), Refused: refusalOf(st.Refused)}
+	rep := &uplink.IngestReport{SRTPort: listenPort(a.ingest.Addr(ingest.SRT), a.ingestCfg.SRTListen, ingest.DefaultSRTListen),
+		RTMPPort: listenPort(a.ingest.Addr(ingest.RTMP), a.ingestCfg.RTMPListen, ingest.DefaultRTMPListen), Refused: refusalOf(st.Refused)}
 	if len(st.Errors) > 0 {
 		rep.Errors = st.Errors
 	}
