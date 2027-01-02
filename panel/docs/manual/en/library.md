@@ -874,7 +874,51 @@ may see, with language, quality and subtitles, and open one of them first,
 first match wins: the version the viewer watched last, the content language of
 the line, that of its bouquets, the language of the player or device if it
 tells, the language of the category the title was opened from, the main
-version.
+version. A series counts as watched in the version a player marked it in; an
+episode the series lacks in that language and that was watched in another one
+does not change it.
+
+**In the web player.** On a line with **One per title** a movie or series
+stands once in the lists, in **Continue watching**, under **Favorites** and in
+the search, whichever of its versions was watched or marked; the search also
+finds it under the title another version has. Its page shows the languages as
+buttons below the description: "Deutsch", "English", and with the picture where
+two have the same language ("English (1080p)", "English (4K)"). The page opens
+with the version named first above. Where neither the line nor its bouquets
+have a content language, the language the viewer chose last in this browser
+counts as the player's, else the language of the browser. What a viewer
+chooses on a title's page is kept for that title in this browser. The title,
+the description and the list of episodes follow the chosen language.
+
+While a title plays, **Audio & subtitles** holds the audio tracks of the file
+and the other versions in one list, under **Audio**. A language the file has as
+a track is not listed a second time, and a version with another picture names
+it ("Deutsch (1080p)"), as the picture changes with it. Another version goes on
+at the same position. If it does not play, the player returns to the version
+before and says so: "Français could not be played. Playback goes on in
+Deutsch."
+
+A series keeps its language, for the next episode too. An episode the series
+does not have in that language plays in another one: its row names that
+language, and the player says "This episode is not there in Deutsch. It plays
+in English." While an episode plays, the list holds the versions that have this
+episode.
+
+On a line with **Each language** the lists stay as they are: every language is
+an entry of its own, with its own position and favourite. The page of an entry
+offers the other versions as buttons all the same and starts with the one that
+was opened, so a viewer changes the language without looking for the other
+entry.
+
+**The customer's own language.** In the customer area, on the page of a line,
+**Self service** has **Content language** for lines with **One per title**: one
+of the content languages, or **From the provider**. It is the same value as the
+**Content language** of the line in the panel, so the last one to save it sets
+it; with **From the provider** the line has none of its own and the languages
+of its bouquets count. A line may change it twenty times a day, and every
+change is in the **Audit Log** (`lines.vod_language`). There is no setting for
+a preferred subtitle language: the web player keeps the subtitles chosen last
+per browser.
 
 **The same language twice.** Two versions in one language are usually the same
 movie in another quality (1080p and 4K) or another cut. Apps that know versions
@@ -950,6 +994,12 @@ the categories in their order, with their titles.
 If a line is missing a library, the page names it: "Not reached by these
 bouquets: …". Each category is marked **automatic** (from the library's
 category setting) or **manual**. The page changes nothing.
+
+Titles in several languages (section 5.5) are listed as the line lists them:
+once per title, by its content language, on a line with **One per title**, else
+every language. Below such a title stand the languages its page in the web
+player offers, its own first ("DE · EN"). For **Bouquets** and **No bouquets**
+the panel's setting and the languages of the chosen bouquets count.
 
 ---
 
