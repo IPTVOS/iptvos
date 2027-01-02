@@ -574,7 +574,8 @@ Good to know:
   run as the profile says" below.
 - A smaller picture is not enlarged. Interlaced pictures become progressive.
   HDR is not converted: its colours look pale.
-- Subtitles and teletext in the stream are not passed on. With **Stream all codecs**
+- A converted channel carries no DVB subtitles and no teletext: what the source
+  sends of them is left out, also with **Stream all codecs**. With **Stream all codecs**
   every audio track is converted, otherwise the first.
 - Everyone gets the converted channel, also catch-up. A change applies when the
   channel next starts, or at once with **Restart on edit**.
@@ -597,10 +598,10 @@ which cannot be changed itself. Every value is a number or a choice from a list:
 | **Highest bit rate** | 200 to 50000 kbit/s. The picture never takes more. |
 | **Quality** | 16 (the best picture, the most data) to 35; 23 is a good start. Quick Sync and VAAPI cards go by the highest bit rate only. |
 | **Keyframe every** | 1 to 10 seconds. A player starts at a keyframe: shorter means a quicker start and a little more data. |
-| **Deinterlace** | Interlaced pictures become progressive; others are left alone. |
+| **Deinterlace** | Interlaced pictures become progressive; others are left alone. When the **Picture size** is not **As the source**, this is always done: an interlaced picture cannot be resized cleanly. |
 | **Sound codec** | **AAC** plays everywhere, **MP2** is for old boxes (mono or stereo), **AC-3** for receivers and home cinema. |
-| **Sound channels**, **Sound bit rate** | **Mono**, **Stereo** or **5.1**, and a bit rate the codec can make of them. |
-| **Even out the loudness** | Quiet passages get louder and loud ones quieter, so channels sound alike. |
+| **Sound channels**, **Sound bit rate** | **Mono**, **Stereo** or **5.1**, and a bit rate the codec can make of them. AC-3 in 5.1 takes at least 192 kbit/s. |
+| **Even out the loudness** | Quiet passages get louder and loud ones quieter, so channels sound alike. The server looks half a second ahead for it and holds the sound back by about a quarter of a second; picture and sound stay in step, and the first picture comes as quickly as without. |
 | **Who converts the picture** | **Automatic**: the server's graphics card if it has one that can make the codec and has a session free, otherwise the processor. **Graphics card**: the same, and the channel says so when it had to take the processor because the server has no card. **Processor**: always the processor. |
 
 **Logo on the picture**: **Upload** takes a PNG (its transparency is kept) or a
@@ -617,7 +618,9 @@ A profile that channels use shows "{n} channels use this profile" with their
 names. Saving it restarts only these channels, one after another: they read
 their sources again, their viewers stay connected and see a short pause.
 **Delete** of a profile in use asks first what its channels get **Instead**:
-**No transcoding**, a built-in profile or another one of yours.
+**No transcoding**, a built-in profile or another one of yours. When somebody
+else changed the profile while your window was open, **Save** says so and saves
+nothing: reload the page and make your change again.
 
 The **Transcoding profile** of a channel and of **Advanced options** for many
 channels (chapter
@@ -633,8 +636,8 @@ and why:
 | **Processor**, **NVIDIA (NVENC)**, **Intel Quick Sync**, **VAAPI** | Who converts the channel now, with its share of the server's processor and the server's name. |
 | "The profile asks for a graphics card, but this server has none that can make the codec. The processor converts." | Choose **Automatic**, or give the channel a source server with a card. |
 | "Every session of the graphics card is taken. The processor converts." | Some cards' drivers allow only a few encodes at once. The channel goes back to the card when it next starts and a session is free. |
-| "The graphics card's encoder failed. The processor converts." | With the last line of the encoder. Look at the card and its driver on the server. |
-| **Not converted**: "The server's transcoding limit is reached. The channel is passed on as its source sends it." | The server converts as many channels as its limits allow (chapter [Servers](./servers.md), section 6.1). Raise the limit, use a graphics card or another source server. |
+| "The graphics card's encoder failed. The processor converts." | With the last line of the encoder. Look at the card and its driver on the server. One channel that fails leaves the card to the others and stays on the processor for five minutes. When a second channel fails within two minutes, or the card cannot make its test picture any more, the server leaves the card alone for five minutes. |
+| **Not converted**: "The server's transcoding limit is reached. The channel is passed on as its source sends it." | The server converts as many channels as its limits allow (chapter [Servers](./servers.md), section 6.1). Raise the limit, use a graphics card or another source server. A channel that starts is counted with an estimate until the server has measured it. When the conversions take more than the server's share for half a minute, the channel that started last is passed on, one at a time. It is converted again when it next starts and there is room. |
 | **Not converted**: "The conversion failed. The channel is passed on as its source sends it." | Neither the card nor the processor could convert it, with the last line of the encoder. The server tries again when the channel next starts. |
 
 #### Keep running

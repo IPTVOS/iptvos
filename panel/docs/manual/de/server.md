@@ -464,7 +464,11 @@ brauchen und wie viel sie brauchen dürfen.“), nicht bei einem Proxy-Server:
   **Nicht verfügbar** und „Nicht verfügbar, weil: …“ mit dem Grund, zum
   Beispiel ein Treiber, der nicht installiert ist, oder ein FFmpeg ohne den
   Encoder. „Keine Grafikkarte gefunden. Der Prozessor wandelt um.“ ist der
-  Normalfall auf einem Server ohne Karte.
+  Normalfall auf einem Server ohne Karte. Ein Kanal, der startet, während der
+  Server noch sucht, wartet auf die Antwort, höchstens acht Sekunden und nur
+  auf einem Server mit Karte. Der Server behält, was er gefunden hat, solange
+  sein FFmpeg, seine Karten und ihre Treiber dieselben bleiben: Ein
+  Agent-Update sucht nicht neu.
 - **Jetzt**: der **Prozessoranteil des Transcodings** („{pct} % aller Kerne ·
   Limit {limit} %“), die **Kanäle in Umwandlung** und, wenn es welche gibt, die
   Zahl bei **Unverändert weitergegeben**. Darunter jeder umgewandelte Kanal mit dem,
@@ -474,7 +478,15 @@ brauchen und wie viel sie brauchen dürfen.“), nicht bei einem Proxy-Server:
   **Prozessoranteil für Transcoding, höchstens** (0: der Standard, 80 %; sonst
   10 bis 100): Darüber startet keine neue Umwandlung, damit die Kanäle, die der
   Server nur weitergibt, ihren Anteil behalten. Ein Kanal über einem Limit wird
-  so weitergegeben, wie die Quelle ihn sendet, und meldet das. Umwandlungen
+  so weitergegeben, wie die Quelle ihn sendet, und meldet das. Der Anteil
+  bezieht sich auf die Kerne, die der Server nutzen darf (in einem Container:
+  auf dessen Kontingent). Eine Umwandlung, die startet, zählt mit einer
+  Schätzung aus Bildgröße, Bildrate und Codec, bis der Server sie gemessen
+  hat; so überschreiten Kanäle, die gemeinsam starten, das Limit nicht
+  gemeinsam. Brauchen die Umwandlungen eine halbe Minute lang mehr als den
+  Anteil, gibt der Server den zuletzt gestarteten Kanal weiter, einen nach dem
+  anderen; er wird wieder umgewandelt, wenn er das nächste Mal startet und
+  Platz ist. Umwandlungen
   laufen außerdem mit niedrigerer Priorität als alles andere, was der Server
   tut. **Speichern** wendet die Limits sofort an.
 

@@ -599,7 +599,8 @@ Gut zu wissen:
   unter „Wenn es nicht so läuft, wie das Profil sagt“ beschrieben.
 - Ein kleineres Bild wird nicht vergrößert. Aus Halbbildern werden Vollbilder.
   HDR wird nicht umgerechnet: Die Farben wirken blass.
-- Untertitel und Videotext im Stream werden nicht weitergegeben. Mit
+- Ein umgewandelter Kanal trägt keine DVB-Untertitel und keinen Videotext: Was
+  die Quelle davon sendet, entfällt, auch mit **Alle Codecs streamen**. Mit
   **Alle Codecs streamen** wird jede Tonspur umgewandelt, sonst die erste.
 - Alle bekommen den umgewandelten Kanal, auch beim Catch-up. Eine Änderung gilt
   ab dem nächsten Start des Kanals, mit **Neustart beim Bearbeiten** sofort.
@@ -623,10 +624,10 @@ lässt. Jeder Wert ist eine Zahl oder eine Auswahl aus einer Liste:
 | **Höchste Bitrate** | 200 bis 50000 kbit/s. Mehr braucht das Bild nie. |
 | **Qualität** | 16 (das beste Bild, die meisten Daten) bis 35; 23 ist ein guter Anfang. Quick-Sync- und VAAPI-Karten richten sich nur nach der höchsten Bitrate. |
 | **Keyframe alle** | 1 bis 10 Sekunden. Ein Player startet an einem Keyframe: kürzer heißt schnellerer Start und etwas mehr Daten. |
-| **Deinterlacing** | Bilder im Zeilensprung werden progressiv; andere bleiben unberührt. |
+| **Deinterlacing** | Bilder im Zeilensprung werden progressiv; andere bleiben unberührt. Ist die **Bildgröße** nicht **Wie die Quelle**, geschieht das immer: Ein Bild im Zeilensprung lässt sich nicht sauber skalieren. |
 | **Ton-Codec** | **AAC** läuft überall, **MP2** ist für alte Boxen (Mono oder Stereo), **AC-3** für Receiver und Heimkino. |
-| **Tonkanäle**, **Ton-Bitrate** | **Mono**, **Stereo** oder **5.1** und eine Bitrate, die der Codec daraus machen kann. |
-| **Lautstärke angleichen** | Leise Stellen werden lauter, laute leiser, damit Kanäle ähnlich klingen. |
+| **Tonkanäle**, **Ton-Bitrate** | **Mono**, **Stereo** oder **5.1** und eine Bitrate, die der Codec daraus machen kann. AC-3 in 5.1 braucht mindestens 192 kbit/s. |
+| **Lautstärke angleichen** | Leise Stellen werden lauter, laute leiser, damit Kanäle ähnlich klingen. Der Server schaut dafür eine halbe Sekunde voraus und hält den Ton etwa eine Viertelsekunde zurück; Bild und Ton bleiben synchron, und das erste Bild kommt so schnell wie ohne. |
 | **Wer das Bild umwandelt** | **Automatisch**: die Grafikkarte des Servers, wenn sie den Codec kann und eine Sitzung frei hat, sonst der Prozessor. **Grafikkarte**: dasselbe, und der Kanal meldet es, wenn er den Prozessor nehmen musste, weil der Server keine Karte hat. **Prozessor**: immer der Prozessor. |
 
 **Logo im Bild**: **Hochladen** nimmt ein PNG (die Transparenz bleibt erhalten)
@@ -645,7 +646,9 @@ ihren Namen. Beim Speichern starten nur diese Kanäle neu, einer nach dem
 anderen: Sie lesen ihre Quellen neu, ihre Zuschauer bleiben verbunden und sehen
 eine kurze Pause. **Löschen** fragt bei einem Profil in Gebrauch zuerst, was
 seine Kanäle **Stattdessen** bekommen: **Kein Transcoding**, ein eingebautes
-Profil oder ein anderes von dir.
+Profil oder ein anderes von dir. Hat jemand anderes das Profil geändert,
+während dein Fenster offen war, meldet **Speichern** das und speichert nichts:
+Lade die Seite neu und nimm deine Änderung erneut vor.
 
 Das **Transcoding-Profil** eines Kanals und von **Erweiterte Optionen** für
 viele Kanäle (Kapitel
@@ -661,8 +664,8 @@ wer ihn umwandelt und warum:
 | **Prozessor**, **NVIDIA (NVENC)**, **Intel Quick Sync**, **VAAPI** | Wer den Kanal gerade umwandelt, mit seinem Anteil am Prozessor des Servers und dem Namen des Servers. |
 | „Das Profil verlangt eine Grafikkarte, aber dieser Server hat keine, die den Codec kann. Der Prozessor wandelt um.“ | Wähle **Automatisch** oder gib dem Kanal einen Quellserver mit Karte. |
 | „Alle Sitzungen der Grafikkarte sind belegt. Der Prozessor wandelt um.“ | Die Treiber mancher Karten erlauben nur wenige Kodierungen gleichzeitig. Der Kanal geht zurück auf die Karte, wenn er das nächste Mal startet und eine Sitzung frei ist. |
-| „Der Encoder der Grafikkarte ist ausgefallen. Der Prozessor wandelt um.“ | Mit der letzten Zeile des Encoders. Sieh dir Karte und Treiber auf dem Server an. |
-| **Nicht umgewandelt**: „Das Transcoding-Limit des Servers ist erreicht. Der Kanal wird so weitergegeben, wie die Quelle ihn sendet.“ | Der Server wandelt so viele Kanäle um, wie seine Limits erlauben (Kapitel [Server](./server.md), Abschnitt 6.1). Erhöhe das Limit, nutze eine Grafikkarte oder einen anderen Quellserver. |
+| „Der Encoder der Grafikkarte ist ausgefallen. Der Prozessor wandelt um.“ | Mit der letzten Zeile des Encoders. Sieh dir Karte und Treiber auf dem Server an. Ein einzelner Kanal, der scheitert, lässt die Karte den anderen und bleibt selbst fünf Minuten beim Prozessor. Scheitert innerhalb von zwei Minuten ein zweiter Kanal oder schafft die Karte ihr Testbild nicht mehr, lässt der Server die Karte fünf Minuten in Ruhe. |
+| **Nicht umgewandelt**: „Das Transcoding-Limit des Servers ist erreicht. Der Kanal wird so weitergegeben, wie die Quelle ihn sendet.“ | Der Server wandelt so viele Kanäle um, wie seine Limits erlauben (Kapitel [Server](./server.md), Abschnitt 6.1). Erhöhe das Limit, nutze eine Grafikkarte oder einen anderen Quellserver. Ein Kanal, der startet, zählt mit einer Schätzung, bis der Server ihn gemessen hat. Brauchen die Umwandlungen eine halbe Minute lang mehr als den Anteil des Servers, wird der zuletzt gestartete Kanal weitergegeben, einer nach dem anderen. Er wird wieder umgewandelt, wenn er das nächste Mal startet und Platz ist. |
 | **Nicht umgewandelt**: „Die Umwandlung ist fehlgeschlagen. Der Kanal wird so weitergegeben, wie die Quelle ihn sendet.“ | Weder Karte noch Prozessor konnten ihn umwandeln, mit der letzten Zeile des Encoders. Der Server versucht es wieder, wenn der Kanal das nächste Mal startet. |
 
 #### Dauerhaft laufen lassen
