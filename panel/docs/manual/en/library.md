@@ -147,6 +147,56 @@ a free connection to go on.
 **Files of your own** play from the server that has them, or from one with a VOD
 cache (section 4.6).
 
+**How fast a title is sent** is set for the whole panel under **Settings ›
+Streaming › Delivery speed of movies and episodes** (chapter
+[Settings](./settings.md), section 6.1). It stands at **As fast as the player
+reads** until you change it: a player that asks for a whole file gets it as fast
+as the network allows. With a multiple of the bitrate, a program that downloads
+whole files no longer fills the network line of your servers, and copying the
+library takes a share of every film's length. A viewer notices nothing:
+
+- The first three minutes of a film go out at once, so it starts and the player
+  fills its buffer as before. After a pause the player again gets up to three
+  minutes at once.
+- After that the film comes at the chosen multiple of its own bitrate. A player
+  that plays reads less than that, also at double speed. A two-hour film at
+  **5 × the bitrate** takes about 24 minutes to fetch whole.
+- Every new request of the player starts at once, and a skip gets 6 seconds of
+  film at once, sixty times in a row and once a second after that. Skipping
+  through a film is as fast as before.
+- Short answers are never held back: the index at the end of a file, playlists,
+  subtitles and pictures.
+- The speed belongs to the viewer of a title, which is the line at its address
+  (with IPv6 its /64 network). A player that opens several connections, or asks
+  for the title again, does not get more. Two viewers of one line at the same
+  address who watch the same film get twice the speed together.
+
+**Which titles are slowed.** Only a file whose bitrate the panel knows for
+certain: a file imported into your library (Watch Folder, address or upload,
+section 4.6), whose length the stream server measured. Not slowed, whatever you
+set:
+
+- titles passed on from a provider. Their length comes from the provider or from
+  metadata and can be far from the file's, and a film sent by a wrong length
+  would stall;
+- a file whose size and length give less than 1 Mbit/s or more than 150 Mbit/s;
+- the version of a file made for older players, and the HLS form of a file that
+  has such a version;
+- the preview in the panel, lines of the restream kind, and copies of files
+  between your stream servers.
+
+A stream server with an older agent sends as fast as the player reads until you
+update it (chapter [Servers](./servers.md)).
+
+> **Note:** A film with minutes far above three times its average bitrate could
+> wait at **3 × the bitrate** once the three minutes in reserve are used up. If a
+> film of your own stalls with the setting on and plays with it off, choose a
+> higher multiple.
+
+A line that fetches far more of the library than it can watch shows up under
+**Restream suspects** (chapter [Incidents & restream](./incidents-and-restream.md),
+section 3.1).
+
 ### 4.3 Which lines see a library
 
 The same rule applies as for channels (chapter
@@ -427,6 +477,192 @@ encoding is converted by the language in its name. Files over 2 MB, ones without
 readable times and more than 32 per movie are left out; the movie is imported
 all the same.
 
+Subtitles can also be added to a title **after** its import, by upload or from
+OpenSubtitles: section 5.2, "Subtitles".
+
+### 4.7 Watch Folders
+
+A **Watch Folder** is a directory on a stream server that the server looks
+through for new movies and series. What you copy into it becomes a title of a
+library by itself. The card **Watch Folders** is at the bottom of the
+**Libraries** page, below **Files on the stream servers**: "Directories on the
+stream servers that are scanned for new movies and series. A server only reads
+them; removing a folder here deletes no file and no title."
+
+A server only reads a Watch Folder. It never writes, moves or deletes anything
+in it: the import makes its own copy in the server's library.
+
+#### Adding a folder
+
+1. **Add Watch Folder**.
+2. **Stream server**: "Servers that are connected and have a VOD library."
+3. **Path**: "A directory below one of the directories allowed on this server
+   (watch_roots in its config file). Pick it below or type it." The list below
+   the field shows the allowed directories of the server and, one click
+   further, the directories in them. It shows names of directories only, never
+   files, and at most 200 per directory.
+4. **Contains**: **movies** or **series**. Series files need the season and
+   episode in their name (`Sample Show S01E02.mkv`), as for every import.
+5. **Library**: "New titles from this folder are added to this library." A
+   library with the source "URLs" of the same kind.
+6. **Category** (optional): "New titles are also put into this category of your
+   own."
+7. **Bouquets** (optional, with a category only): "The category is kept in
+   these bouquets, so lines with them see the new titles." A bouquet holds
+   categories, not single titles; that is why the field needs a category.
+8. **Content language** (optional): "The language new titles get their details
+   in." Without it the library's language counts.
+9. **Add Watch Folder**. The server checks the path itself and scans the folder
+   at once.
+
+A server takes up to 200 Watch Folders. The server, the path and the kind of a
+folder cannot be changed later: remove the folder and add it again. **Edit…** changes the library, the category, the
+bouquets and the language. These count for titles that come in from then on;
+titles that are in the library already stay as they are.
+
+#### Which directories are allowed
+
+The panel tells a server a path on its disk, so the server decides by itself
+what it accepts, whatever the panel sends:
+
+- only directories below one of its **allowed directories**. These are set on
+  the server, in `/etc/iptvos/agent.json`, and cannot be set in the panel:
+
+  ```json
+  "vod": { "watch_roots": ["/srv/media", "/mnt/nas"] }
+  ```
+
+  After a change restart the agent: `systemctl restart iptvos-agent`. Without
+  `watch_roots` the only allowed directory is `watch` next to the library the
+  install made (`/var/lib/iptvos/agent/vod/watch`, or
+  `<disk>/iptvos-vod/watch`). `"watch_roots": []` allows none, and a server
+  whose config says `"watch_folders": []` has none by itself either. For a
+  path outside the allowed directories the server always gives the same
+  answer, whether something is there or not.
+- no `..` in the path, and no link that leads out of an allowed directory. A
+  scan does not follow links inside a folder either.
+- nothing in the system's directories (`/etc`, `/usr`, `/root`, `/boot`,
+  `/var/log` and the like), and not the server's own library, cache,
+  recordings or the agent's own data (`/var/lib/iptvos/agent`; the `watch`
+  directory in it is allowed).
+- no folder inside another Watch Folder, also not under another spelling of
+  the same directory.
+- upper and lower case count: `/srv/Media` is not `/srv/media`.
+
+A folder the server does not accept is shown as **Refused by the server**, with
+the reason; nothing in it is read. The agent runs without access to `/home`,
+so a directory there cannot be a Watch Folder.
+
+#### The list
+
+| Column | Content |
+|---|---|
+| **Folder** | The path, below it the server, the kind and the library, or **server config** for a folder from the server's config file |
+| **State** | See below |
+| **Last scan** | When, and "{found} found · {new} new · {skipped} skipped" |
+
+| State | Meaning |
+|---|---|
+| **Watching** | The server scans the folder. |
+| **Off** | Switched off here: the server does not scan it. |
+| **Sending…** | The server has not confirmed the folder yet. Takes a few seconds. |
+| **Refused by the server** | The server does not accept the path; the reason is below. |
+| **Last scan failed** | The folder could not be read; the reason is below, e.g. "The directory is not there. Is the drive mounted?" |
+| **Server not connected** | The folder's server is away. It goes on scanning what it last knew, and the panel takes up the results once it is back. |
+| **No VOD library** | The server has no library (chapter [Servers](./servers.md)). |
+| **Update this stream server** | Its agent is too old for Watch Folders in the panel: **Servers → Update agent**. Folders from its config file go on working. |
+
+The **Folder actions** menu of a folder:
+
+- **Scan now**: "The scan has started." The result is in the list a moment later.
+- **Dry run…**: "What a scan would import now, and under which title. Nothing
+  is imported." Use it before you switch on a large folder, or to see how the
+  panel reads your file names. "No title can be read from this name" marks a
+  series file without season and episode.
+- **Last result…**: the numbers of the last scan and its files.
+- **Edit…**, **Switch off** / **Switch on**.
+- **Remove…**: "The server stops scanning this directory. Its files, the
+  library's files and the titles stay."
+- **Manage in the panel…** (folders from the server's config only, see below).
+
+#### The result of a scan
+
+| Row | Meaning |
+|---|---|
+| **Scanned**, **Took** | When the scan ended and how long it took |
+| **Video files found** | All video files in the folder |
+| **New, now importing** (dry run: **Would be imported**) | Files taken by this scan. They appear in the card **Files on the stream servers**. |
+| **Already imported** | Files the server knows |
+| **Still being written** | The file changed since the server last looked, or is a partial download (`.part`, `.tmp`, `.crdownload`, `.!qb`). It is taken once it stays the same. |
+| **Not readable** | The server may not read the file. Check its permissions. |
+| **Not a video file** | Other files. Subtitles, pictures and info files next to a video are not counted. |
+| **Deleted in the panel before** | You deleted this file from the library. A Watch Folder does not bring it back, under another name either: the server knows the file by its content. A file that was changed counts as a new one. To have it again, import it yourself: **Import file**, **A file on the server (Watch Folder)**, section 4.6. |
+| **Duplicate of a library file** | The same content is in the library already. |
+| **Import failed before** | The import of this file failed; **Import again** is in the card **Files on the stream servers**. |
+| **A link, not followed** | A link to a file or directory. |
+| **Complete, taken in the next pass** | A scan takes at most 500 new files at a time. The rest follows by itself, two seconds later each time, and the number goes down. |
+
+Below the numbers the result lists up to 200 files by name with what became
+of each: "Only the first files are listed."
+
+#### Files that are still being copied, network drives, large folders
+
+- A file is taken only when its size and time have stayed the same between two
+  looks. A periodic scan compares with the scan before; **Scan now**, and the
+  first scan of a folder you just added, look at new files a second time after
+  ten seconds. A file nobody has written to for as long as the two looks are
+  apart is complete and is taken at the first look. A copy that stalls for
+  longer than that and then goes on can still be taken too early: copy under
+  a name ending in `.part` and rename at the end, as most download tools do.
+- The import takes regular files only. A link or a pipe that is put in a
+  file's place after the scan is not followed and not read.
+- The server does not wait for change events of the file system. It looks
+  through each folder every five minutes (`watch_interval` in the agent's
+  config), so folders on NFS or SMB drives work the same as local ones.
+- A scan reads names, sizes and times only. A file the server knows is not
+  opened again. After every 256 entries the scan rests for as long as they
+  took, so that it uses at most about half of one disk's time. Queuing the
+  new files rests in the same way after every file, and one pass queues at
+  most 500; a folder with more goes on by itself. The imports themselves run
+  one after another in the server's import queue, below the priority of
+  viewers.
+
+#### When a drive is not mounted
+
+A folder that is suddenly gone or empty usually means that its drive is not
+mounted. Nothing happens to your library then:
+
+- a Watch Folder only brings files in. No title and no file of the library is
+  removed or marked as missing because its source file is gone;
+- the result says so: **Last scan failed** with "The directory is not there. Is
+  the drive mounted?", or, for a day, "The folder was empty, although it had
+  files before. Is the drive mounted?", both with "No title and no library file was removed
+  or marked as missing because of this.";
+- once the drive is back the next scan goes on. Files it knows are not
+  imported twice.
+
+The library's own disk is another matter: see "The disk is not there" in
+section 4.6.
+
+#### Folders from the server's config file
+
+A server can have Watch Folders in its config file (`watch_folders` in
+`/etc/iptvos/agent.json`); the install gives each server two,
+`…/watch/movies` and `…/watch/series`. They go on working exactly as before
+and are listed with **server config**. Their files go to the first library of
+their kind. You can scan them, make a dry run and see their result, but not
+change them here.
+
+To manage one in the panel: **Manage in the panel…**, choose the library and
+what else its titles get, **Take over**. "From now on the panel's settings
+count for it; files that were imported before are not imported again. Remove
+it here later and the config file counts again." Nothing has to be changed on
+the server. To stop a config folder for good, take it over and switch it off,
+or delete it from the config file.
+
+A server that is not updated yet keeps scanning its config folders; the panel
+shows **Update this stream server** in place of the functions.
+
 ---
 
 ## 5. Movies and series
@@ -517,6 +753,50 @@ file** (section 4.6, "Faulty files").
 **Plays from** names the servers. **Servers…** changes them for all links of the
 title: tick the servers, or none for Main (section 4.2).
 
+**Subtitles** lists the subtitles of a movie; for a series, the button with the
+subtitle symbol next to an episode opens the same list for that episode. A
+subtitle that came with the file (in it, or as a file beside it at the import)
+shows **From the file** and cannot be changed here. The ones you add show
+**Uploaded** or **OpenSubtitles**. Per language a title has at most one added
+subtitle with the whole text and one **Forced** (only the foreign-language
+parts); a new one of the same kind replaces it. A movie or an episode takes at
+most 32 added subtitles; beyond that the panel says "This title already has 32
+added subtitles, the most a title can have. Delete one first."
+
+- **Upload**: a `.srt` or `.vtt` file of at most 1 MB, with its **Language**;
+  tick **Only the foreign-language parts (forced)** or **For the hearing
+  impaired** where that is what it is. The panel reads UTF-8, UTF-16 and the
+  older character set of the language, keeps bold, italic and underlined and
+  removes every other markup. Archives, HTML pages and files without readable
+  times are refused with the reason.
+- **Search subtitles**: needs the OpenSubtitles account (chapter
+  [Settings](./settings.md), section 4) and a title with a TMDB or IMDb number.
+  Choose the **Language**; the list shows each file's release name, its
+  downloads and the marks **Trusted uploader**, **Hearing
+  impaired**, **Forced** and **Machine-translated** (those only with **Machine
+  translations too**). Searching costs nothing; **Take** uses one download of
+  your account. The window says how many are left. If the panel says
+  "OpenSubtitles counted the download, but the file did not arrive", try again
+  a few minutes later: the panel first reads the same link again, which costs
+  no download.
+- In a subtitle's menu: **Replace with a file**, **Search another** and
+  **Delete**.
+- For a series the card has **Get missing subtitles**: choose the **Season**,
+  and every episode of it that has no subtitle in one of the wanted languages
+  gets one, one after the other, as far as the account's downloads go. What
+  could not be found yet is asked about again later.
+
+How an added subtitle reaches the viewers:
+
+| The title plays from | What happens |
+|---|---|
+| a file on your stream servers | The file gets the subtitle within about a minute, on its server and then on every server that holds a copy; the film is not converted again. It stays when you **Replace file** and goes when you delete it. The card says which players see it: "Apps show added subtitles when they play the HLS address (.m3u8); the plain file address (.mp4) carries none." If the file has a subtitle of its own in the same language, the added one is listed after it with a number ("eng 2"); a player that picks by language takes the file's own, the viewer can choose the other. |
+| a link of a provider | "This title plays from a link, not from a file on your stream servers. Added subtitles show in the web player only; apps and other players get the link as it is, without them." The web player shows them also when it runs on another address than the panel. The panel fetches nothing for such titles by itself. |
+
+If the card says **Update this stream server**, that server runs an older
+version; update it (chapter [Servers](./servers.md)) and the subtitles follow.
+Titles of adult libraries get no subtitles here.
+
 **In the apps** shows the categories and bouquets. Under **Category in the apps**
 you place the title in a category by hand; **Automatic (genre)** follows the
 library's setting. A later import leaves a category you set as it is.
@@ -533,6 +813,13 @@ title too, and a season keeps its own name, plot and poster. Title and plot are
 texts of one language: the title that keeps its language keeps yours, the new
 one gets its own from TMDB in its language and shows yours only until then. The
 same goes for an episode's title and plot.
+
+**Versions.** The **Versions** card lists the other titles that are the same
+movie or series, each with its library, language and quality (section 5.5).
+**Same title as…** makes this title a version of another one you search for,
+**Separate** takes it out again, **Group automatically** takes back what you
+decided by hand, and **Make main version** in a version's menu names the one a
+line gets when nothing says which language it wants.
 
 **Details by hand.** For your own recordings, sport, or titles TMDB does not
 know, **Edit details…** opens every field: **Title**, **Year**, **Release
@@ -612,6 +899,114 @@ with it:
 
 A series with a new episode moves up under "Recently added" in the apps.
 
+### 5.5 One movie, several languages
+
+The same movie from a German and an English group stays two titles, each with
+its own links, category, bouquets and id. The panel only notes that they are
+the same movie: they are **versions** of it. Nothing is merged, moved or
+deleted, and every link and favourite that worked before still works.
+
+**How titles become versions**
+
+- **By themselves**: titles of the same kind with the same TMDB number are
+  versions of each other, across libraries, as soon as their metadata is
+  fetched. **Fix match…** moves a title to the versions of the movie you pick.
+  Titles without a TMDB number stay alone, and so do titles of adult libraries.
+- **For the titles you already have**: **Maintenance › Tools › One title per
+  film** (chapter [Mass edit & tools](./mass-edit-and-tools.md), section 9).
+- **By hand** on the **Versions** card of a title: **Same title as…** and
+  **Separate**. What you decide by hand stays: no later fetch, no **Fix
+  match…** and no run of the tool changes it. Only **Group automatically** on
+  the same card takes it back: "What was decided by hand for this title is
+  taken back. It goes with the other titles that have its TMDB id; without a
+  TMDB id it stands alone."
+
+Becoming versions changes nothing a viewer sees. As long as the setting below
+is **Each language**, lists, ids, watch positions and connections are what they
+were; only the details of a title also name its versions, which apps that do
+not know them ignore.
+
+**Split by language…** keeps the new titles as versions of the same movie. When
+the panel folds a second copy of a title into the first one, the title that
+stays keeps the copy's place among the versions.
+
+**What the players list**
+
+**Settings › General › A title in several languages** decides it for all lines;
+a line can have its own setting (chapter [Lines](./lines.md)).
+
+| Option | Effect |
+|---|---|
+| **Each language** | "Players list every language of a film or series as an entry of its own, as before." This is the default, and the lists are the same as without versions. |
+| **One per title** | "Players list a film or series once, in the language of the line. The other languages stay playable and are offered as versions by players that show them." |
+
+With **One per title** the apps, the playlist and the portal of a box list each
+movie and series once, under the id of one version. The other versions are not
+listed but still play and still answer with their details. A series shows the
+episodes of the listed version; an episode or season only another version has
+appears in its place and plays in that version's language.
+
+**Under which id a movie is listed**, first match wins:
+
+1. the **Content language** of the line,
+2. the **Content language** of its bouquets, in the order of the bouquets,
+3. the **Main version**, and if the line may not see it, the oldest version it
+   may see.
+
+What a viewer watches and the language of a device do not change this id, and a
+version imported later never takes the place of one that fits as well. The id
+stays until you change one of the three for the line, or the line loses the
+version.
+
+**Favourites and the setting.** Every id keeps playing and keeps answering, in
+both settings. What can change is the list: when you switch a line to **One
+per title**, or change its content language, that of its bouquets or the main
+version, a movie can be listed under another id than before. A favourite an app
+stored under the old id still plays. An app that shows only favourites it
+finds in its list can drop it from the favourites until the viewer adds the
+movie again. Back on **Each language** every id is listed again.
+
+**Versions to choose from.** Apps that know versions show every version a line
+may see, with language, quality and subtitles, and open one of them first,
+first match wins: the version the viewer watched last, the content language of
+the line, that of its bouquets, the language of the player or device if it
+tells, the language of the category the title was opened from, the main
+version.
+
+**The same language twice.** Two versions in one language are usually the same
+movie in another quality (1080p and 4K) or another cut. Apps that know versions
+offer both, told apart by their quality and their name. All other apps show one
+of them with **One per title**: the main version, else the older one. To have
+every app list both, use **Separate** on one of them: it is a movie of its own
+again. **Edit details…** gives it a name that tells it apart.
+
+A file with several audio tracks counts for each of its languages. The panel
+reads the languages of the audio and subtitle tracks from the files it has
+probed; for the files you already have this runs in the background after the
+update.
+
+**Rights.** A line sees, is offered and gets by default only the versions its
+bouquets contain; the rules for adult content apply to each version. A line
+with only the English library never sees the German version, also not as a
+choice.
+
+**Watching.** With **Each language** every version has its own watch position,
+as before, and removing one from **Continue watching** removes that one. With
+**One per title** a position is kept for the movie, not for one language:
+whoever continues in another version is offered the newest position,
+**Continue watching** shows the movie once, and removing it removes the movie.
+Switching the setting deletes no position; both read what is stored.
+
+**Connections.** Another language is another title, so a viewer who changes the
+language is treated like one who starts the next movie. On a line whose
+connections are all in use, the new version takes the place of what the same
+address played before. On a line with room, the version that was left can count
+as a connection for a short while longer, until the panel sees that nobody
+reads it; with **One per title** it ends that version a few seconds after the
+change where it passes the movie on itself. Nothing that somebody is watching
+is ended for it: two viewers of one line who watch the same movie at the same
+time count as two, in the same language or not.
+
 ---
 
 ## 6. Requests
@@ -660,8 +1055,11 @@ category setting) or **manual**. The page changes nothing.
 | Role | Library |
 |---|---|
 | **Owner**, **Admin** | everything |
-| **Staff** | by the **Movies & series** right: read, or change too; that includes checking and deleting a title's file. Importing and replacing files takes the **Servers** right. **Requests** depend on the **Requests & reports** right. |
+| **Staff** | by the **Movies & series** right: read, or change too; that includes checking and deleting a title's file and adding or deleting its subtitles. Importing and replacing files takes the **Servers** right. **Requests** depend on the **Requests & reports** right. |
 | **Viewer** | sees everything, changes nothing. |
+
+| **Staff** | by the **Movies & series** right: read, or change too; that includes checking and deleting a title's file. Importing and replacing files takes the **Servers** right. The **Watch Folders** card (section 4.7) goes by **Movies & series** alone. **Requests** depend on the **Requests & reports** right. |
+| **Viewer** | sees everything, changes nothing. The **Watch Folders** card is not shown: it names directories on your servers. |
 | **Reseller** | only **Requests**: make and see their own requests (chapter [The reseller panel](./reseller-panel.md)) |
 
 The panel shows Approve and Decline only to the Owner and Admins.

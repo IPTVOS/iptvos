@@ -56,8 +56,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/IPTVOS/iptvos/panel/internal/clientip"
 )
 
 // MainSitesFile is the file in the panel's data dir that lists Main's names
@@ -286,10 +284,11 @@ func (e *Engine) mainID() uint32 {
 }
 
 // mainProxied: Caddy forwards Main's viewers to its agent (its report
-// says so) and the panel is not behind a CDN (e.mu held; withDefaults).
+// says so) and the panel's address does not run through a CDN (e.mu held;
+// withDefaults).
 func (e *Engine) mainProxied(id uint32) bool {
 	l := e.live[id]
-	return l != nil && l.rep.Proxied && !clientip.EdgeOn()
+	return l != nil && l.rep.Proxied && !behindEdge(e.defaultPlay())
 }
 
 // mainDefault is the address Main's viewers get while its list is empty

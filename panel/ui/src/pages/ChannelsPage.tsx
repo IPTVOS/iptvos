@@ -4,7 +4,7 @@ import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-route
 import { rememberList } from '../lib/backToList';
 import {
   Antenna, Check, CirclePlay, Copy, Download, Eye, Film, Gauge, Images, Link2, Pencil, Plus, Radar, RefreshCcw, Repeat, Rows3, Rows4,
-  Snowflake, Trash2, Tv, Fingerprint, RotateCw, Square, VolumeX, Cpu,
+  Snowflake, Trash2, Tv, Fingerprint, RotateCw, Square, VolumeX, Cpu, PackageX,
 } from 'lucide-react';
 import { readPref, writePref } from '../lib/browserPref';
 import { useI18n } from '../lib/i18n';
@@ -164,6 +164,7 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
   const noServer = useMemo(() => new Set(noServerQ.data?.ids ?? []), [noServerQ.data]);
   const vodKind = kind === 'vod' ? oneOf(VOD_KINDS, params.get('vod'), 'all') : 'all';
   const catFilter = Number(params.get('cat')) || 0;
+  const radioFilter = kind === 'live' ? oneOf(['', 'radio', 'tv'] as const, params.get('kind'), '') : '';
   const provFilter = Number(params.get('prov')) || 0;
   const urlQ = params.get('q') ?? '';
   const sortParam = params.get('sort') ?? '';
@@ -285,9 +286,10 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
       (vodKind === 'all' || (vodKind === 'series') === !!s.episode) &&
       (!provFilter || (provFilter === -1 ? !s.provider_id : s.provider_id === provFilter)) &&
       (!catFilter || s.category_ids.includes(catFilter)) &&
+      (!radioFilter || (radioFilter === 'radio') === !!s.radio) &&
       matchesIssue(issue, { status: statusOf(s), quality: qualityOf(live[s.id], health.data, s.id), noServer: noServer.has(s.id), noEPG: !s.epg_channel_id }) &&
       (!needle || (idOnly ? s.id === idOnly : haystack.get(s.id)!.includes(needle))));
-  }, [all, q, state, vodKind, provFilter, catFilter, issue, live, health.data, starting, tick, haystack, v2, noServer]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [all, q, state, vodKind, provFilter, catFilter, radioFilter, issue, live, health.data, starting, tick, haystack, v2, noServer]); // eslint-disable-line react-hooks/exhaustive-deps
   const episodes = useMemo(() => all.filter((s) => s.episode).length, [all]);
 
   // Summary strip: one pass over all channels of this kind.
@@ -373,6 +375,7 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
               <div className="flex items-center gap-1.5">
                 <span className="max-w-44 truncate font-medium text-text lg:max-w-52 2xl:max-w-80">{s.name}</span>
                 {s.is_adult && <Badge tone="danger" className="px-1.5 py-0 text-[10px]">18+</Badge>}
+                {s.radio && <Badge className="px-1.5 py-0 text-[10px]">{t('admin.radio_badge')}</Badge>}
                 {s.name_sync && !!s.provider_id && <span title={t('admin.title_sync_on_hint')} className="text-violet"><RefreshCcw className="size-3" /></span>}
               </div>
               {!dense && <code className="block truncate text-xs text-muted">{s.stream_slug}</code>}
@@ -407,7 +410,7 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
       },
       !vod && {
         key: 'quality', header: t('admin.col_quality'), title: t('admin.col_quality'), hideBelow: 'sm', width: 'w-14',
-        sortValue: (s) => { const f = qualityOf(live[s.id], health.data, s.id); return (f.frozen ? 8 : 0) + (f.noAudio ? 4 : 0) + (f.loops > 0 ? 2 : 0) + (f.lowBitrate ? 1 : 0); },
+        sortValue: (s) => { const f = qualityOf(live[s.id], health.data, s.id); return (f.frozen ? 16 : 0) + (f.noAudio ? 8 : 0) + (f.loops > 0 ? 4 : 0) + (f.input ? 2 : 0) + (f.lowBitrate ? 1 : 0); },
         cell: (s) => <QualityIcons f={qualityOf(live[s.id], health.data, s.id)} />,
       },
       !vod && {
@@ -486,7 +489,8 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
 
   const visibleCats = (cats.data ?? []).filter((c) => c.category_type === kind);
   const count = (f: StateFilter) => (f === 'all' ? summary.total : f === 'online' ? summary.online + summary.starting : f === 'ready' ? all.filter((s) => statusOf(s) === 'ready').length : f === 'down' ? summary.down : f === 'problems' ? summary.problems : f === 'stopped' ? summary.stopped : summary.disabled);
-  const filtered = !!(q || state !== 'all' || vodKind !== 'all' || catFilter || provFilter || issue);
+  const filtered = !!(q || state !== 'all' || vodKind !== 'all' || catFilter || provFilter || radioFilter || issue);
+  const anyRadio = useMemo(() => kind === 'live' && all.some((s) => s.radio), [all, kind]);
   const chip = (f: StateFilter) => () => setParam({ state: state === f ? null : f });
   if (legacy) return <Navigate to={`/channels/${legacy}`} replace />;
   return (
@@ -556,6 +560,13 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
               {(providers.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </Select>
           )}
+          {(anyRadio || radioFilter) && (
+            <Select value={radioFilter} onChange={(e) => setParam({ kind: e.target.value })} aria-label={t('admin.radio_filter')} className="w-full sm:w-36">
+              <option value="">{t('admin.radio_filter')}</option>
+              <option value="tv">{t('admin.radio_filter_tv')}</option>
+              <option value="radio">{t('admin.radio_filter_radio')}</option>
+            </Select>
+          )}
           {kind === 'live' && (
             <Select value={issue} onChange={(e) => setParam({ issue: e.target.value })} aria-label={t('admin.issue_filter')} className="w-full sm:w-40">
               <option value="">{t('admin.issue_filter')}</option>
@@ -563,6 +574,7 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
               <option value="frozen">{t('admin.st_frozen')}</option>
               <option value="no_audio">{t('admin.st_no_audio')}</option>
               <option value="looping">{t('admin.issue_looping')}</option>
+              <option value="damaged_input">{t('admin.st_input_damaged')}</option>
               <option value="low_bitrate">{t('admin.st_low_bitrate')}</option>
               <option value="failing">{t('admin.issue_failing')}</option>
               <option value="no_epg">{t('admin.issue_no_epg')}</option>
@@ -639,13 +651,14 @@ function Chip({ label, value, sub, tone, active, title, onClick }: {
 /** Quality problems as icons (nothing when the picture is fine); the tooltip explains. */
 function QualityIcons({ f }: { f: QualityFlags }) {
   const { t } = useI18n();
-  if (!f.frozen && !f.noAudio && !f.loops && !f.lowBitrate && !f.slow) return null;
+  if (!f.frozen && !f.noAudio && !f.loops && !f.lowBitrate && !f.slow && !f.input) return null;
   return (
     <span className="inline-flex items-center gap-1">
       {f.frozen && <span className="text-danger" title={`${t('admin.st_frozen')} – ${t('admin.st_frozen_hint')}`}><Snowflake className="size-4" /></span>}
       {f.noAudio && <span className="text-warning" title={`${t('admin.st_no_audio')} – ${t('admin.st_no_audio_hint')}`}><VolumeX className="size-4" /></span>}
       {f.loops > 0 && <span className="text-warning" title={`${t('admin.st_looping', { n: f.loops })} – ${t('admin.st_looping_hint')}`}><Repeat className="size-4" /></span>}
       {f.slow && <span className="text-danger" title={`${t('admin.st_transcode_slow')} – ${t('admin.st_transcode_slow_hint')}`}><Cpu className="size-4" /></span>}
+      {f.input && <span className="text-warning" title={`${t('admin.st_input_damaged')} – ${t('admin.st_input_damaged_hint', { s: f.input.seconds })} ${t('admin.ed_input_counts', { ...f.input })}`}><PackageX className="size-4" /></span>}
       {f.lowBitrate && <span className="text-muted" title={`${t('admin.st_low_bitrate')} – ${t('admin.st_low_bitrate_hint')}`}><Gauge className="size-4" /></span>}
     </span>
   );

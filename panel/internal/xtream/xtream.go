@@ -17,6 +17,7 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"github.com/IPTVOS/iptvos/internal/engine/pace"
 	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 	"github.com/IPTVOS/iptvos/panel/internal/clientip"
 	"io"
@@ -73,6 +74,12 @@ type Handler struct {
 	// their providers want to be asked (nil: the address alone)
 	relay  *vodremote.Relay
 	titles TitleSources
+	// pace sends the titles the panel passes on at about watching speed;
+	// fetches counts what the lines fetch of them (vodrelay.go)
+	pace    pace.Set
+	fetches Fetches
+	// readers: the sessions whose title a request reads right now (vodsession.go)
+	readers relayReaders
 }
 
 // SetStatusClips plays a video instead of an error when a line may not watch.
@@ -137,6 +144,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /stb/api/login", h.stbLogin)
 	mux.HandleFunc("POST "+portalTokenPrefix+"/stb/api/login", h.stbLogin) // the per-line portal's sign-in
 	mux.HandleFunc("GET /stb/api/ping", h.stbPing)
+	mux.HandleFunc("POST /stb/api/command", h.stbCommandDone)
+	mux.HandleFunc("GET /stb/api/settings", h.stbSettings)
+	mux.HandleFunc("POST /stb/api/settings", h.stbSaveSettings)
 	h.registerPortal(mux) // the customer area's routes: package account
 	h.registerStalker(mux)
 	player.HandleFunc("GET /xmltv.php", h.xmltv)
@@ -195,7 +205,7 @@ func (h *Handler) authenticateFor(r *http.Request, username, password string, ch
 		r = withSTB(r, app)
 	}
 	if u != nil {
-		r = r.WithContext(i18n.WithLang(r.Context(), h.b.ForRequest(r, u.LangPreference)))
+		r = withDevice(r.WithContext(i18n.WithLang(r.Context(), h.b.ForRequest(r, u.LangPreference))))
 	}
 	if err == nil && !(stb && app) { // a portal app's calls come from its vendor's servers: the stream server checks and records the TV
 		if cerr := check(r.Context(), u, httpx.ClientIP(r), r.UserAgent()); cerr != nil {
@@ -254,6 +264,9 @@ func (h *Handler) gate(w http.ResponseWriter, r *http.Request) bool {
 		httpx.Text(w, r, h.b, http.StatusForbidden, "error.client_blocked")
 		return false
 	}
+	if h.edgeHeld(w, r, ip) {
+		return false
+	}
 	if v.APIPerMinute > 0 {
 		if n, err := h.c.Hit(ctx, "rl:api:"+clientip.RateKey(ip), time.Minute); err == nil && n > int64(v.APIPerMinute) {
 			h.auth.RefusedRequest(refusals.RateLimit, ip)
@@ -279,12 +292,59 @@ func (h *Handler) failedLogin(r *http.Request, username string) {
 	}
 	n, err := h.c.Hit(r.Context(), "bf:"+clientip.RateKey(ip), 15*time.Minute)
 	if err == nil && n >= int64(v.BruteforceMax) {
+		if h.holdEdge(r.Context(), ip) {
+			return
+		}
 		_ = h.c.BanIP(r.Context(), ip, "bruteforce", time.Duration(v.BruteforceBanMinutes)*time.Minute)
 		h.log.Warn("log.ip_banned", "ip", ip, "user", username, "count", strconv.FormatInt(n, 10))
 		alert.Send(h.notify, alert.Event{Type: alert.TypeSecurity, Level: alert.LevelWarning, Key: "notify.ip_banned", Link: "/settings#bans",
 			Args:   map[string]string{"ip": ip, "user": username, "count": strconv.FormatInt(n, 10), "minutes": strconv.Itoa(v.BruteforceBanMinutes)},
 			Dedupe: "ip_banned:" + ip})
 	}
+}
+
+// An address of Cloudflare's networks is the address of a request that came
+// from there without a visitor the panel takes Cloudflare's word for
+// (clientip.From). It is not one viewer's, so no ban is written for it. Such
+// requests are limited by that address instead, tightly: edgePerMinute of
+// them a minute, and none for edgeHold once wrong sign-ins from it reached
+// the limit.
+const (
+	edgePerMinute = 30
+	edgeHold      = 15 * time.Minute
+)
+
+// holdEdge holds back the unnamed requests from ip when it is one of
+// Cloudflare's addresses (true: no ban is to be written).
+func (h *Handler) holdEdge(ctx context.Context, ip string) bool {
+	if !clientip.EdgeAddr(ip) {
+		return false
+	}
+	if set, _ := h.c.KVSetNX(ctx, "bf:edge:"+clientip.RateKey(ip), "1", edgeHold); set {
+		h.log.Warn("log.edge_held", "ip", ip, "minutes", strconv.Itoa(int(edgeHold/time.Minute)))
+	}
+	return true
+}
+
+// edgeHeld refuses a request whose address is one of Cloudflare's while such
+// requests are held back or come too fast (true: answered).
+func (h *Handler) edgeHeld(w http.ResponseWriter, r *http.Request, ip string) bool {
+	if !clientip.EdgeAddr(ip) || h.set.Allowed(ip) {
+		return false
+	}
+	ctx, key := r.Context(), clientip.RateKey(ip)
+	_, held, _ := h.c.KVGet(ctx, "bf:edge:"+key)
+	if !held && clientip.EdgeLooked() { // before the first look at the names nothing says which requests name nobody for good
+		n, err := h.c.Hit(ctx, "rl:edge:"+key, time.Minute)
+		held = err == nil && n > edgePerMinute
+	}
+	if !held {
+		return false
+	}
+	h.auth.RefusedRequest(refusals.RateLimit, ip)
+	w.Header().Set("Retry-After", "60")
+	httpx.Text(w, r, h.b, http.StatusTooManyRequests, "error.rate_limited")
+	return true
 }
 
 // lineLocked: a username with BruteforceMax wrong passwords in 15 minutes
@@ -701,6 +761,10 @@ func (h *Handler) playerAPI(w http.ResponseWriter, r *http.Request) {
 	case "get_play_tracks": // web player: languages of a library movie or episode
 		id, _ := strconv.ParseInt(r.Form.Get("stream_id"), 10, 64)
 		httpx.JSON(w, http.StatusOK, h.playTracks(ctx, u, id))
+	case "get_subtitle": // web player: a subtitle added to a title that plays without HLS of ours
+		id, _ := strconv.ParseInt(r.Form.Get("stream_id"), 10, 64)
+		sub, _ := strconv.ParseInt(r.Form.Get("sub"), 10, 64)
+		h.subtitle(w, r, u, id, sub)
 	case "get_short_epg", "get_simple_data_table":
 		h.shortEPG(w, r, u, action)
 	default:
@@ -899,6 +963,12 @@ func (h *Handler) streamEntry(base string, num int, s store.Stream, catID string
 		e["container_extension"] = streamContainer(&s)
 	} else {
 		e["stream_type"] = "live"
+		if s.Radio {
+			e["radio"] = 1             // for players that know it (the web player shows the logo)
+			if h.set.Get().RadioType { // what apps with a radio section look for; others drop the channel
+				e["stream_type"] = "radio_streams"
+			}
+		}
 		e["custom_sid"] = s.EngineOptions.CustomSID // the channel's Custom Channel SID (#102): Enigma2 links the guide by it
 		e["epg_channel_id"] = s.EPGKey()
 		e["tv_archive"], e["tv_archive_duration"] = archiveFlags(s)
@@ -1014,15 +1084,20 @@ func (h *Handler) lineMessage(r *http.Request, u *store.User) string {
 	return strings.Join(parts, " · ")
 }
 
-// m3uCatchup tells the player in a channel's #EXTINF line that it has
+// m3uCatchup is what a channel's #EXTINF line says beside the usual: that it
+// is a radio station, and that it has
 // catch-up: with "shift" it asks for the channel's own address with
 // ?utc=<start>&lutc=<now> (shiftOf).
 func m3uCatchup(s store.Stream) string {
+	radio := ""
+	if s.Radio && s.StreamType == "live" {
+		radio = ` radio="true"`
+	}
 	on, days := archiveFlags(s)
 	if on == 0 || s.StreamType != "live" {
-		return ""
+		return radio
 	}
-	return ` catchup="shift" catchup-days="` + strconv.Itoa(days) + `"`
+	return radio + ` catchup="shift" catchup-days="` + strconv.Itoa(days) + `"`
 }
 
 // shiftOf reads utc and lutc of a channel's address: from when to play, and

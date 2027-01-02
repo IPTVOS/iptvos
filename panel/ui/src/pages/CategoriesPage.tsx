@@ -5,11 +5,11 @@ import { useSelection, useTextFilter } from '../lib/listState';
 import { useI18n } from '../lib/i18n';
 import { CatalogTerms } from './CatalogTerms';
 import { TemplatesButton } from './CatalogTemplates';
-import { useCategories, useCategoryTitles, useDeleteCategories, useDeleteCategory, useReorderCategories, useSaveCategory, useSearchTitles, useSetCategoryTitles } from '../lib/queries';
+import { useCategories, useCategoryTitles, useDeleteCategories, useDeleteCategory, useReorderCategories, useSaveCategory, useSearchTitles, useSetCategoryTitles, useSettings } from '../lib/queries';
 import type { Category, LibraryTitle } from '../lib/types';
 import { Poster } from './vod/Poster';
 import { BulkDeleteBar } from './BulkDeleteBar';
-import { LANGUAGES } from '../lib/languages';
+import { LANGUAGES, guideLanguageName, keptGuideLanguages } from '../lib/languages';
 import {
   Alert, Badge, Button, Card, DataTable, actionsColumn, FormModal, Modal, EmptyState, Field, Input, Menu, PageHeader, RefreshButton, SearchInput, Segmented, Switch, Toolbar, useDeleteAction, useToast, type Column, Select,
 } from '../components/ui';
@@ -133,11 +133,19 @@ function CategoryDrawer({ category, defaultType, onClose }: { category?: Categor
   const [type, setType] = useState<Kind>((category?.category_type as Kind) ?? defaultType);
   const [adult, setAdult] = useState(category?.is_adult ?? false);
   const [lang, setLang] = useState(category?.content_language ?? '');
+  // a live category: how its channels' guide is shown
+  const kept = keptGuideLanguages(useSettings().data?.values.epg_languages);
+  const [guideLang, setGuideLang] = useState(category?.epg_language ?? '');
+  const [fill, setFill] = useState(category?.epg_fill ?? 0);
+  const [fillText, setFillText] = useState(category?.epg_fill_text ?? '');
 
   const submit = async () => {
     if (!name.trim()) throw new Error(t('admin.required'));
     const language = type === 'live' || category?.auto ? {} : { content_language: lang };
-    await save.mutateAsync({ id: category?.id, body: category ? { name: name.trim(), is_adult: adult, ...language } : { name: name.trim(), category_type: type, is_adult: adult, ...language } });
+    const saved = await save.mutateAsync({ id: category?.id, body: category ? { name: name.trim(), is_adult: adult, ...language } : { name: name.trim(), category_type: type, is_adult: adult, ...language } });
+    const guide = { epg_language: kept.includes(guideLang) ? guideLang : '', epg_fill: fill, epg_fill_text: fillText.trim() };
+    const was = { epg_language: category?.epg_language ?? '', epg_fill: category?.epg_fill ?? 0, epg_fill_text: category?.epg_fill_text ?? '' };
+    if (type === 'live' && JSON.stringify(guide) !== JSON.stringify(was)) await save.mutateAsync({ id: saved.id, body: guide });
   };
   return (
     <FormModal onClose={onClose} onSubmit={submit} width={420} saving={save.isPending}
@@ -158,6 +166,31 @@ function CategoryDrawer({ category, defaultType, onClose }: { category?: Categor
               {LANGUAGES.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
             </Select>
           )}
+        </Field>
+      )}
+      {type === 'live' && kept.length > 0 && (
+        <Field label={t('admin.epg_language')} hint={t('admin.cat_epg_language_hint')}>
+          {(id) => (
+            <Select id={id} value={kept.includes(guideLang) ? guideLang : ''} onChange={(e) => setGuideLang(e.target.value)}>
+              <option value="">{t('admin.epg_language_first')}</option>
+              {kept.map((code) => <option key={code} value={code}>{guideLanguageName(code)}</option>)}
+            </Select>
+          )}
+        </Field>
+      )}
+      {type === 'live' && (
+        <Field label={t('admin.cat_epg_fill')} hint={t('admin.cat_epg_fill_hint')}>
+          {(id) => (
+            <Select id={id} value={String(fill)} onChange={(e) => setFill(Number(e.target.value))}>
+              <option value="0">{t('admin.off')}</option>
+              {[1, 2, 3, 4, 5, 6].map((h) => <option key={h} value={h}>{t(h === 1 ? 'admin.cat_epg_fill_hours_one' : 'admin.cat_epg_fill_hours', { n: h })}</option>)}
+            </Select>
+          )}
+        </Field>
+      )}
+      {type === 'live' && fill > 0 && (
+        <Field label={t('admin.cat_epg_fill_text')} hint={t('admin.cat_epg_fill_text_hint')}>
+          {(id) => <Input id={id} value={fillText} onChange={(e) => setFillText(e.target.value)} maxLength={100} placeholder="{channel}" />}
         </Field>
       )}
       <Switch checked={adult} onChange={setAdult} label={t('admin.adult_flag')} description={t('admin.adult_flag_desc')} />

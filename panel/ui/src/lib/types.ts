@@ -22,6 +22,9 @@ export interface User {
   admin_notes?: string;
   /** Movies and series on the stream servers: how the line's devices get them (staff only). */
   vod_mode?: 'auto' | 'direct' | 'variant';
+  /** The language of films and series the line prefers ('' = its bouquets'), and how its players list a title that is there in several ('' = the panel's setting). */
+  vod_language?: string;
+  vod_listing?: '' | 'each' | 'work';
   has_password: boolean;
   adult_mode: AdultMode;
   adult_pin_set: boolean;
@@ -80,6 +83,8 @@ export interface Stream {
   notes: string;
   archive_days: number;
   epg_offset: number; // minutes
+  epg_language: string; // the language its guide is shown in ('' = its category's)
+  radio?: boolean; // a live channel that is a radio station
   delivery: StreamDelivery; // own output formats ({} = settings)
   name_sync: boolean; // the name follows the provider (title sync)
   restart_schedule: RestartSchedule; // automatic restarts ({mode: 'off'} = none)
@@ -116,6 +121,16 @@ export interface ChannelState {
   low_bitrate?: boolean;
   transcode_slow?: boolean; // its server converts it more slowly than it plays
   transcode?: ChannelTranscode; // how its server converts it now
+  input?: DamagedInput; // the source's packets were damaged in the last minute
+}
+
+/** What a stream server counted wrong in the packets of a channel's source in the last 60 seconds. */
+export interface DamagedInput {
+  seconds: number; // seconds of them in which a packet was missing or broken
+  lost: number;
+  dropped: number;
+  flagged: number;
+  realigned: number;
 }
 
 /** A running channel's quality problem (stream_quality; only channels with a problem have one). */
@@ -219,7 +234,14 @@ export interface ResellerGroup {
   color: string;
   permissions?: Record<string, unknown>;
   accounts?: number;
+  /** The notice its accounts read in their panel ('' = none), until a time (null: until it is taken away). */
+  notice?: string;
+  notice_until?: string | null;
+  notice_dismissable?: boolean;
 }
+
+/** The notice of the signed-in reseller's group (GET /api/auth/notice). */
+export interface GroupNotice { text: string; until: string | null; dismissable: boolean }
 
 /** What a reseller account may do: its override, else its group, never more than the account above. */
 export interface ResellerPermissions {
@@ -232,6 +254,14 @@ export interface ResellerPermissions {
   brand: boolean;
   api: boolean;
   delete_lines: boolean;
+  /** A second factor is required (it or an account above). */
+  require_2fa: boolean;
+  see_passwords: boolean;
+  edit_restrictions: boolean;
+  /** The balance a test line needs (0 = none). */
+  trial_min_credits: number;
+  /** What creating a sub-reseller costs the account (0 = nothing). */
+  sub_fee: number;
 }
 
 export interface Admin {
@@ -272,6 +302,10 @@ export interface Admin {
   group_name?: string;
   /** The signed-in reseller's own permissions (me). */
   reseller_permissions?: ResellerPermissions;
+  /** Its group requires a second factor it has not set up yet (me): the panel shows only the setup. */
+  two_factor_setup?: boolean;
+  /** The session was opened by a billing system's sign-in link: it cannot change the account's own sign-in. */
+  sso_session?: boolean;
 }
 
 export interface AuthStatus {
@@ -295,6 +329,12 @@ export interface Category {
   number_start: number | null; // first channel number in the apps (null: count on)
   /** movies / series: the TMDB language of its titles' metadata ('' = the library's) */
   content_language: string;
+  /** live: the language its channels' guide is shown in ('' = the guide's first title) */
+  epg_language: string;
+  /** live: a placeholder programme for its channels without a guide, in blocks of this many hours (0 = none) */
+  epg_fill: number;
+  /** its title ('' = the channel's name; {channel} stands for it) */
+  epg_fill_text: string;
   /** an automatic category of a library: the rule that fills it */
   auto?: { library: number; type: 'genre' | 'years' | 'smart'; genre?: number; from?: number; to?: number; smart?: string };
 }
@@ -335,7 +375,17 @@ export interface Bouquet {
   stream_ids?: number[];
   category_ids?: number[];
   library_ids?: number[];
+  /** The content language of its films and series ('' = none). */
+  vod_language?: string;
 }
+
+/** One version of a film or series: a title of its own (GET /api/admin/titles/{id}/work). */
+export interface TitleVersion {
+  id: number; title: string; year: number | null; library_id: number; library: string;
+  language: string; audio_langs: string[]; sub_langs: string[]; resolution: number; hdr: boolean;
+  sources: number; episodes: number; primary: boolean; hand: '' | 'joined';
+}
+export interface TitleWork { id: number; tmdb_id: number | null; hand: '' | 'joined' | 'separate' | 'undone'; versions: TitleVersion[] }
 
 export interface ImportGroup {
   name: string;
@@ -521,7 +571,7 @@ export interface Order {
 }
 
 export type CreditReason = 'topup' | 'adjust' | 'transfer_in' | 'transfer_out' | 'line_create' | 'line_extend' | 'line_package' | 'line_refund'
-  | 'purchase' | 'sale' | 'plan_fee' | 'account_closed' | 'opening';
+  | 'purchase' | 'sale' | 'plan_fee' | 'sub_fee' | 'account_closed' | 'opening';
 
 export interface CreditEntry {
   id: number;
@@ -575,6 +625,8 @@ export interface LineAccess {
   portal_shared?: string; // MAG line: the shared /c/ portal while it still signs boxes in
   username?: string;
   password?: string | null;
+  /** The reseller's permissions hide line passwords and the links that carry them. */
+  password_hidden?: boolean;
   m3u_plus?: string;
   m3u?: string;
   player_api?: string;
@@ -720,6 +772,7 @@ export interface SettingsValues {
   reseller_path: string;
   playlist_enabled: boolean;
   playlist_library: boolean; // the M3U also lists the library's movies and episodes
+  radio_type: boolean; // radio stations are told to apps as radio_streams
   playlist_links: 'play' | 'legacy' | 'token';
   playlist_url_style: 'xui' | 'legacy';
   token_ttl_hours: number;
@@ -743,6 +796,8 @@ export interface SettingsValues {
   epg_auto_map: boolean;
   default_adult_mode: 'allow' | 'pin' | 'hide';
   default_content_language: string; // '' = the library's language
+  epg_languages: string; // the languages guides are kept in besides their first title ("de,en"; '' = none)
+  vod_listing: 'each' | 'work'; // a film in several languages: every language its own entry, or one per title
   portal_name: string;
   portal_logo: string;
   portal_color: string;
@@ -852,7 +907,20 @@ export interface EPGMapResult {
   by_source: Record<string, number>;
   samples: { stream: string; old_id?: string; channel_id: string; epg_name: string; source: string }[];
   unmatched: string[];
+  /** channels with a guide channel the matcher is not sure of: suggestions, nothing is linked */
+  unsure: number;
 }
+
+/** A guide channel the matcher proposes for a channel without being sure; `why` names the rule. */
+export interface EPGSuggestion {
+  stream_id: number; stream: string; category: string; channel_id: string; epg_name: string; source: string;
+  why: 'feed' | 'uhd' | 'sign' | 'country' | 'number'; score: number;
+  /** what the proposed guide channel shows now ('' = nothing listed) */
+  now: string;
+}
+
+/** A remembered decision for channels of one name: the guide chosen for them, or one refused. */
+export interface EPGDecision { name_key: string; channel_id: string; refused: boolean; name: string; created_at: string }
 
 export interface LogoAssignResult {
   checked: number;

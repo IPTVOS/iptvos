@@ -40,6 +40,10 @@ type Service struct {
 	mu     sync.Mutex
 	unread []string  // the zones whose records the token may not read (refused),
 	readAt time.Time // and when that was asked
+
+	uploads map[string]uploadLimit // by host: the zone's upload limit (zone.go)
+	// cert tells what this server answers on port 443 for a name (zone.go)
+	cert func(ctx context.Context, host string) string
 }
 
 // SetUses plugs in what remembers the last use.
@@ -55,7 +59,7 @@ func (s *Service) note(method string, err error) {
 }
 
 func New(st *store.Store, doms *domains.Service, box *secure.Box, base, publicURL string) *Service {
-	s := &Service{st: st, doms: doms, box: box, cfBase: base}
+	s := &Service{st: st, doms: doms, box: box, cfBase: base, cert: originCert}
 	if u, err := url.Parse(publicURL); err == nil && u.Host != "" {
 		s.publicHost = domains.HostOnly(u.Host)
 	}

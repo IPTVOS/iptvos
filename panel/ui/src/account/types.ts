@@ -70,6 +70,8 @@ export interface Access {
   kind: 'line' | 'mag';
   username?: string;
   password?: string;
+  /** Opened from the panel by an account that may not read line passwords: no password, no link that carries it. */
+  password_hidden?: boolean;
   server: string;
   m3u?: string;
   devices?: DeviceLink[]; // "More devices": the lists of receivers, while playlists are on

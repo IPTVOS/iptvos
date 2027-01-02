@@ -29,6 +29,10 @@ import (
 //   - a call whose write was booked but whose answer could not be made
 //     (booked) counts as done too: the caller gets the error, the retry a
 //     marker body (unreadBody);
+//   - the kept response is stored sealed (it may carry a line's login) and
+//     is repeated only for the API key that made the first call: another key
+//     of the account learns that the call succeeded (otherKeyBody), nothing
+//     runs again;
 //   - with a key the call runs to its end even when the caller hangs up;
 //   - a call that never finished (the panel stopped, the handler panicked)
 //     keeps answering 409 until the key expires: it may have charged, so it
@@ -50,6 +54,11 @@ const truncatedBody = `{"idempotent_replay":"truncated","message":"The first res
 // unreadBody is kept when the write is done but its answer failed (the line
 // could not be read back, say): running it again would charge again.
 const unreadBody = `{"idempotent_replay":"unread","message":"The first request with this Idempotency-Key succeeded, but its answer could not be made. Read the resource again."}`
+
+// otherKeyBody answers a repeated key that another API key of the account
+// used first: the write is done and is not run again, its answer stays with
+// the key that made it.
+const otherKeyBody = `{"idempotent_replay":"other_key","message":"The first request with this Idempotency-Key was made with another API key and succeeded. Its answer is repeated for that key only. Read the resource again."}`
 
 // booked marks the write of a call as done: from here on its key is never
 // released, whatever becomes of the answer.
@@ -132,15 +141,16 @@ func (a *API) idempotent(next http.HandlerFunc) http.HandlerFunc {
 			body = b
 			r.Body = io.NopCloser(bytes.NewReader(body))
 		}
-		account := adminauth.PrincipalFrom(r.Context()).ID()
+		p := adminauth.PrincipalFrom(r.Context())
+		account := p.ID()
 		hash := requestHash(r, body)
-		prev, claimed, err := a.st.ClaimIdempotency(r.Context(), account, key, hash)
+		prev, claimed, err := a.st.ClaimIdempotency(r.Context(), account, p.KeyID, key, hash)
 		if err != nil {
 			a.internal(w, r, err)
 			return
 		}
 		if !claimed {
-			a.replay(w, r, prev, hash)
+			a.replay(w, r, prev, hash, p.KeyID)
 			return
 		}
 		// The outcome is saved even when the caller hung up meanwhile: that
@@ -163,7 +173,7 @@ func (a *API) idempotent(next http.HandlerFunc) http.HandlerFunc {
 		if k.status < 200 || k.status > 299 {
 			if k.booked {
 				save(func(ctx context.Context) error {
-					return a.st.FinishIdempotency(ctx, account, key, http.StatusOK, "application/json", []byte(unreadBody))
+					return a.st.FinishIdempotency(ctx, account, key, http.StatusOK, "application/json", a.sealBody([]byte(unreadBody)))
 				})
 				return
 			}
@@ -175,13 +185,17 @@ func (a *API) idempotent(next http.HandlerFunc) http.HandlerFunc {
 			ctype, body = "application/json", []byte(truncatedBody)
 		}
 		save(func(ctx context.Context) error {
-			return a.st.FinishIdempotency(ctx, account, key, k.status, ctype, body)
+			return a.st.FinishIdempotency(ctx, account, key, k.status, ctype, a.sealBody(body))
 		})
 	}
 }
 
-// replay answers a repeated key with the kept response.
-func (a *API) replay(w http.ResponseWriter, r *http.Request, prev *store.IdempotentResponse, hash string) {
+// sealBody is a kept answer as it is stored.
+func (a *API) sealBody(body []byte) []byte { return []byte(a.guard.SealPassword(string(body))) }
+
+// replay answers a repeated key with the kept response (keyID: the API key
+// that asks now).
+func (a *API) replay(w http.ResponseWriter, r *http.Request, prev *store.IdempotentResponse, hash string, keyID int64) {
 	switch {
 	case prev.RequestHash != hash:
 		a.fail(w, r, http.StatusUnprocessableEntity, "error.idempotency_key_reused")
@@ -189,11 +203,22 @@ func (a *API) replay(w http.ResponseWriter, r *http.Request, prev *store.Idempot
 		w.Header().Set("Retry-After", "5")
 		a.fail(w, r, http.StatusConflict, "error.idempotency_in_progress")
 	default:
-		if prev.ContentType != "" {
-			w.Header().Set("Content-Type", prev.ContentType)
+		ctype, status, body := prev.ContentType, prev.Status, prev.Body
+		if prev.Sealed {
+			switch plain, err := a.guard.OpenPassword(string(prev.Body)); {
+			case prev.KeyID != keyID:
+				ctype, status, body = "application/json", http.StatusOK, []byte(otherKeyBody)
+			case err != nil: // sealed with another SECRET_KEY
+				ctype, status, body = "application/json", http.StatusOK, []byte(unreadBody)
+			default:
+				body = []byte(plain)
+			}
+		}
+		if ctype != "" {
+			w.Header().Set("Content-Type", ctype)
 		}
 		w.Header().Set(replayHeader, "true")
-		w.WriteHeader(prev.Status)
-		_, _ = w.Write(prev.Body)
+		w.WriteHeader(status)
+		_, _ = w.Write(body)
 	}
 }

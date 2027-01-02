@@ -38,14 +38,20 @@ type ResellerGroup struct {
 	Rights    map[string]json.RawMessage `json:"permissions"`
 	Accounts  int                        `json:"accounts"` // accounts in the group
 	CreatedAt time.Time                  `json:"created_at"`
+	// The notice its accounts read in their panel ("" = none).
+	Notice            string     `json:"notice"`
+	NoticeUntil       *time.Time `json:"notice_until"` // nil: until it is taken away
+	NoticeDismissable bool       `json:"notice_dismissable"`
 }
 
 const groupSelect = `SELECT g.id, g.name, g.sort, g.color, g.rights,
-	(SELECT count(*) FROM admins a WHERE a.group_id = g.id), g.created_at FROM reseller_groups g`
+	(SELECT count(*) FROM admins a WHERE a.group_id = g.id), g.created_at,
+	g.notice, g.notice_until, g.notice_dismissable FROM reseller_groups g`
 
 func scanGroup(row interface{ Scan(...any) error }) (*ResellerGroup, error) {
 	var g ResellerGroup
-	if err := row.Scan(&g.ID, &g.Name, &g.Sort, &g.Color, &g.Rights, &g.Accounts, &g.CreatedAt); err != nil {
+	if err := row.Scan(&g.ID, &g.Name, &g.Sort, &g.Color, &g.Rights, &g.Accounts, &g.CreatedAt,
+		&g.Notice, &g.NoticeUntil, &g.NoticeDismissable); err != nil {
 		return nil, mapErr(err)
 	}
 	if g.Rights == nil {
@@ -98,12 +104,17 @@ type GroupInput struct {
 	Sort   int
 	Color  string
 	Rights map[string]json.RawMessage
+	// The group's notice ("" = none).
+	Notice            string
+	NoticeUntil       *time.Time
+	NoticeDismissable bool
 }
 
 func (s *Store) CreateResellerGroup(ctx context.Context, in GroupInput) (*ResellerGroup, error) {
 	var id int
-	err := s.pool.QueryRow(ctx, `INSERT INTO reseller_groups (name, sort, color, rights) VALUES ($1, $2, $3, $4) RETURNING id`,
-		strings.TrimSpace(in.Name), in.Sort, in.Color, in.Rights).Scan(&id)
+	err := s.pool.QueryRow(ctx, `INSERT INTO reseller_groups (name, sort, color, rights, notice, notice_until, notice_dismissable, notice_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, now()) RETURNING id`,
+		strings.TrimSpace(in.Name), in.Sort, in.Color, in.Rights, in.Notice, in.NoticeUntil, in.NoticeDismissable).Scan(&id)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -111,8 +122,11 @@ func (s *Store) CreateResellerGroup(ctx context.Context, in GroupInput) (*Resell
 }
 
 func (s *Store) UpdateResellerGroup(ctx context.Context, id int, in GroupInput) (*ResellerGroup, error) {
-	if err := s.exec1(ctx, `UPDATE reseller_groups SET name = $2, sort = $3, color = $4, rights = $5 WHERE id = $1`,
-		id, strings.TrimSpace(in.Name), in.Sort, in.Color, in.Rights); err != nil {
+	// a new text is a new notice: who dismissed the old one reads it
+	if err := s.exec1(ctx, `UPDATE reseller_groups SET name = $2, sort = $3, color = $4, rights = $5,
+		notice_at = CASE WHEN notice IS DISTINCT FROM $6 THEN now() ELSE notice_at END,
+		notice = $6, notice_until = $7, notice_dismissable = $8 WHERE id = $1`,
+		id, strings.TrimSpace(in.Name), in.Sort, in.Color, in.Rights, in.Notice, in.NoticeUntil, in.NoticeDismissable); err != nil {
 		return nil, err
 	}
 	return s.ResellerGroupByID(ctx, id)
@@ -148,6 +162,35 @@ func (s *Store) DeleteResellerGroup(ctx context.Context, id int) error {
 	return tx.Commit(ctx)
 }
 
+// GroupNotice is the notice of an account's group as the account reads it.
+type GroupNotice struct {
+	Text        string     `json:"text"`
+	Until       *time.Time `json:"until"`
+	Dismissable bool       `json:"dismissable"`
+}
+
+// NoticeFor is the notice account id reads now: its group's, while it has
+// not ended and the account has not dismissed it. nil: none.
+func (s *Store) NoticeFor(ctx context.Context, id int64) (*GroupNotice, error) {
+	var n GroupNotice
+	err := s.pool.QueryRow(ctx, `SELECT g.notice, g.notice_until, g.notice_dismissable
+		FROM admins a JOIN reseller_groups g ON g.id = a.group_id
+		WHERE a.id = $1 AND g.notice <> '' AND (g.notice_until IS NULL OR g.notice_until > now())
+		  AND NOT (g.notice_dismissable AND a.notice_seen_at IS NOT NULL AND a.notice_seen_at >= COALESCE(g.notice_at, '-infinity'))`, id).
+		Scan(&n.Text, &n.Until, &n.Dismissable)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return &n, err
+}
+
+// DismissNotice: account id has read its group's notice (ErrNotFound: there
+// is none it may dismiss).
+func (s *Store) DismissNotice(ctx context.Context, id int64) error {
+	return s.exec1(ctx, `UPDATE admins a SET notice_seen_at = now() FROM reseller_groups g
+		WHERE a.id = $1 AND g.id = a.group_id AND g.notice <> '' AND g.notice_dismissable`, id)
+}
+
 // MissingGroups returns the ids in ids that are no group.
 func (s *Store) MissingGroups(ctx context.Context, ids []int) ([]int, error) {
 	var out []int
@@ -171,33 +214,146 @@ var ErrHasPlan = errors.New("the account has an unlimited plan of its own")
 // ErrHasPlan: it has a plan and would no longer be at the top.
 func (s *Store) MoveAccount(ctx context.Context, id int64, parent *int64) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
-		// no plan begins meanwhile (StartPlan books on this row)
-		var plan, same bool
-		err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM account_plans p WHERE p.account_id = a.id), a.parent_id IS NOT DISTINCT FROM $2::bigint
-			FROM admins a WHERE a.id = $1 AND a.role = 'reseller' FOR UPDATE OF a`, id, parent).Scan(&plan, &same)
-		if err != nil {
-			return mapErr(err)
+		if err := lockTree(ctx, tx); err != nil {
+			return err
 		}
-		if same {
-			return nil
+		if _, err := moveAccount(ctx, tx, id, parent); !errors.Is(err, errSameParent) {
+			return err
 		}
-		if plan && parent != nil {
-			return ErrHasPlan
-		}
-		if _, err := tx.Exec(ctx, `UPDATE admins SET parent_id = $2, updated_at = now() WHERE id = $1`, id, parent); err != nil {
-			return mapErr(err)
-		}
-		_, err = tx.Exec(ctx, `DELETE FROM reseller_prices WHERE account_id = $1`, id)
-		return err
+		return nil
 	})
 }
 
-// SetRightsOverride replaces the rights an account overrides (only the keys in o).
-func (s *Store) SetRightsOverride(ctx context.Context, id int64, o map[string]json.RawMessage) error {
+// Moved is what moving one account takes along.
+type Moved struct {
+	ID       int64  `json:"id"`
+	Username string `json:"username"`
+	// Refused: why it stays where it is ("" = it moves): below_itself,
+	// has_plan, same_parent or not_found.
+	Refused string `json:"refused,omitempty"`
+	// With the account itself: the accounts and lines of its tree and
+	// their credits; the special prices it loses.
+	Accounts      int           `json:"accounts"`
+	Lines         int           `json:"lines"`
+	Credits       credit.Amount `json:"credits"`
+	PricesDeleted int           `json:"prices_deleted"`
+}
+
+// lockTree lets one change of the account tree run at a time (until the
+// transaction ends): two moves never wait for each other's rows.
+func lockTree(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('iptvos.account-tree'))`)
+	return err
+}
+
+// errSameParent: the account is there already (nothing to do).
+var errSameParent = errors.New("the account is below that account already")
+
+// moveAccount is the one move every caller uses (MoveAccount, MoveAccounts).
+func moveAccount(ctx context.Context, tx pgx.Tx, id int64, parent *int64) (Moved, error) {
+	m := Moved{ID: id}
+	// no plan begins meanwhile (StartPlan books on this row)
+	var plan, same bool
+	err := tx.QueryRow(ctx, `SELECT a.username, EXISTS (SELECT 1 FROM account_plans p WHERE p.account_id = a.id), a.parent_id IS NOT DISTINCT FROM $2::bigint
+		FROM admins a WHERE a.id = $1 AND a.role = 'reseller' FOR UPDATE OF a`, id, parent).Scan(&m.Username, &plan, &same)
+	if err != nil {
+		return m, mapErr(err)
+	}
+	if same {
+		return m, errSameParent
+	}
+	if plan && parent != nil {
+		return m, ErrHasPlan
+	}
+	if err := tx.QueryRow(ctx, `
+		WITH RECURSIVE t AS (
+			SELECT id, credits FROM admins WHERE id = $1
+			UNION ALL
+			SELECT a.id, a.credits FROM admins a JOIN t ON a.parent_id = t.id
+		) SELECT count(*), COALESCE(sum(credits), 0), (SELECT count(*) FROM users u WHERE u.owner_id IN (SELECT id FROM t)) FROM t`, id).
+		Scan(&m.Accounts, &m.Credits, &m.Lines); err != nil {
+		return m, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE admins SET parent_id = $2, updated_at = now() WHERE id = $1`, id, parent); err != nil {
+		return m, mapErr(err)
+	}
+	tag, err := tx.Exec(ctx, `DELETE FROM reseller_prices WHERE account_id = $1`, id)
+	m.PricesDeleted = int(tag.RowsAffected())
+	return m, err
+}
+
+// MoveAccounts moves several reseller accounts under parent (nil: the top)
+// in one transaction, each by the rules of MoveAccount. An account that may
+// not move stays and says why (Moved.Refused); the others move. With dryRun
+// nothing is kept: the answer is what would happen.
+func (s *Store) MoveAccounts(ctx context.Context, ids []int64, parent *int64, dryRun bool) ([]Moved, error) {
+	out := make([]Moved, 0, len(ids))
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockTree(ctx, tx); err != nil {
+			return err
+		}
+		for _, id := range ids {
+			// its own savepoint: a refusal of the database (a ring) undoes this account only
+			sp, err := tx.Begin(ctx)
+			if err != nil {
+				return err
+			}
+			m, err := moveAccount(ctx, sp, id, parent)
+			switch {
+			case err == nil:
+			case errors.Is(err, errSameParent):
+				m.Refused = "same_parent"
+			case errors.Is(err, ErrHasPlan):
+				m.Refused = "has_plan"
+			case errors.Is(err, ErrInvalid):
+				m.Refused = "below_itself"
+			case errors.Is(err, ErrNotFound):
+				m.Refused = "not_found"
+			default:
+				_ = sp.Rollback(ctx)
+				return err
+			}
+			if m.Refused != "" {
+				err = sp.Rollback(ctx)
+			} else {
+				err = sp.Commit(ctx)
+			}
+			if err != nil {
+				return err
+			}
+			out = append(out, m)
+		}
+		if dryRun {
+			return errDryRun
+		}
+		return nil
+	})
+	if errors.Is(err, errDryRun) {
+		err = nil
+	}
+	return out, err
+}
+
+// errDryRun ends a transaction that only looked.
+var errDryRun = errors.New("dry run")
+
+// SetRightsOverride replaces the rights an account overrides (only the keys
+// in o). byTeam: the panel's team saves it (see FloorKeys).
+func (s *Store) SetRightsOverride(ctx context.Context, id int64, o map[string]json.RawMessage, byTeam bool) error {
 	if o == nil {
 		o = map[string]json.RawMessage{}
 	}
-	return s.exec1(ctx, `UPDATE admins SET rights_override = $2, updated_at = now() WHERE id = $1 AND role = 'reseller'`, id, o)
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		var old map[string]json.RawMessage
+		var was []string
+		if err := tx.QueryRow(ctx, `SELECT rights_override, rights_team_keys FROM admins WHERE id = $1 AND role = 'reseller' FOR UPDATE`, id).
+			Scan(&old, &was); err != nil {
+			return mapErr(err)
+		}
+		_, err := tx.Exec(ctx, `UPDATE admins SET rights_override = $2, rights_team_keys = $3, updated_at = now() WHERE id = $1`,
+			id, o, TeamKeys(o, old, was, byTeam))
+		return err
+	})
 }
 
 // RightsChain returns the levels from the top of id's tree down to id
@@ -205,12 +361,12 @@ func (s *Store) SetRightsOverride(ctx context.Context, id int64, o map[string]js
 func (s *Store) RightsChain(ctx context.Context, id int64) ([]RightsLevel, error) {
 	rows, err := s.pool.Query(ctx, `
 		WITH RECURSIVE up AS (
-			SELECT id, parent_id, group_id, rights_override, 0 AS depth FROM admins WHERE id = $1 AND role = 'reseller'
+			SELECT id, parent_id, group_id, rights_override, rights_team_keys, 0 AS depth FROM admins WHERE id = $1 AND role = 'reseller'
 			UNION ALL
-			SELECT a.id, a.parent_id, a.group_id, a.rights_override, up.depth + 1
+			SELECT a.id, a.parent_id, a.group_id, a.rights_override, a.rights_team_keys, up.depth + 1
 			  FROM admins a JOIN up ON a.id = up.parent_id WHERE up.depth < 10000
 		)
-		SELECT COALESCE(g.rights, '{}'), up.rights_override FROM up
+		SELECT COALESCE(g.rights, '{}'), up.rights_override, up.rights_team_keys FROM up
 		  LEFT JOIN reseller_groups g ON g.id = up.group_id ORDER BY up.depth DESC`, id)
 	if err != nil {
 		return nil, err
@@ -219,7 +375,7 @@ func (s *Store) RightsChain(ctx context.Context, id int64) ([]RightsLevel, error
 	out := []RightsLevel{}
 	for rows.Next() {
 		var l RightsLevel
-		if err := rows.Scan(&l.Group, &l.Override); err != nil {
+		if err := rows.Scan(&l.Group, &l.Override, &l.Team); err != nil {
 			return nil, err
 		}
 		out = append(out, l)

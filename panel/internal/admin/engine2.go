@@ -156,6 +156,9 @@ func engineChannelState(cs *channelState, c streamlink.ChannelLive) {
 		if t := c.Transcode; t != nil {
 			cs.Transcode = &channelTranscode{Encoder: t.Encoder, Note: t.Note, Detail: t.Detail, CPUPct: t.CPUPct, Server: c.TranscodeServer}
 		}
+		if in := c.Input; in != nil {
+			cs.Input = &damagedInput{Seconds: in.Seconds, Lost: in.Lost, Dropped: in.Dropped, Flagged: in.Flagged, Realigned: in.Realigned}
+		}
 	}
 }
 

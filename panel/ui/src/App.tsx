@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Navigate, Route, RouterProvider, Routes, createBrowserRouter, useLocation, useRouteError, useSearchParams } from 'react-router';
 import { LoaderCircle } from 'lucide-react';
@@ -7,6 +7,7 @@ import { useI18n } from './lib/i18n';
 import { AppShell } from './components/layout/AppShell';
 import { LoginPage } from './pages/auth/LoginPage';
 import { ForgotPage, ResetPage, SetupPage } from './pages/auth/RecoveryPages';
+import { TwoFactorSetupPage } from './pages/auth/TwoFactorSetupPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { LineEditPage, LinesPage } from './pages/LinesPage';
 import { ChannelsPage } from './pages/ChannelsPage';
@@ -56,6 +57,7 @@ import { EngineServersPage } from './pages/EngineServersPage';
 import { EngineServerPage } from './pages/EngineServerPage';
 import { PlayoutPage } from './pages/playout/PlayoutPage';
 import { PlayoutEditPage } from './pages/playout/PlayoutEditPage';
+import { RecordingsPage } from './pages/RecordingsPage';
 import { AuditPage } from './pages/AuditPage';
 import { RequestsPage } from './pages/acq/RequestsPage';
 import { ReportsPage } from './pages/acq/ReportsPage';
@@ -74,7 +76,10 @@ const Spinner = () => <div className="flex h-full items-center justify-center te
 function RequireAuth({ children }: { children: ReactNode }) {
   const { admin, status, loading } = useAuth();
   const loc = useLocation();
+  // the recovery codes of a second factor just set up stay on screen until confirmed
+  const [codes, setCodes] = useState<string[] | null>(null);
   if (loading) return <Spinner />;
+  if (admin && (admin.two_factor_setup || codes)) return <TwoFactorSetupPage codes={codes} onCodes={setCodes} />;
   if (admin) return <>{children}</>; // a signed-in admin always wins (status may be stale)
   if (status?.setup_required) return <Navigate to="/setup" replace />;
   return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />;
@@ -192,6 +197,7 @@ function Pages() {
         <Route path="libraries" element={<StaffOnly><LibrariesPage /></StaffOnly>} />
         <Route path="playout" element={<StaffOnly><PlayoutPage /></StaffOnly>} />
         <Route path="playout/:id" element={<StaffOnly><PlayoutEditPage /></StaffOnly>} />
+        <Route path="recordings" element={<StaffOnly><RecordingsPage /></StaffOnly>} />
         <Route path="audit" element={<StaffOnly><AuditPage /></StaffOnly>} />
         <Route path="requests" element={<RequestsPage />} />
         <Route path="tickets" element={<TicketsPage />} />

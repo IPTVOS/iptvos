@@ -95,33 +95,66 @@ func listless(active []uint32, roles map[uint32]string) []uint32 {
 // withDefaults fills in what Main has not set (e.mu held): its play address
 // is the panel's (PUBLIC_URL, else http:// and the link host), where Caddy
 // forwards the agent's paths, once its agent reports the proxy listener and
-// while the panel is not behind a CDN (edge mode; set Main's play address to
-// a name the CDN does not proxy then); its relay address is the link host
-// (the servers reach the panel there already) and MainRelayPort. Without a
-// play address Main takes no viewers.
+// while that name does not run through a CDN (behindEdge; Main's play
+// address is then set to a name the CDN does not proxy); its relay address is the
+// link host (the servers reach the panel there already) and MainRelayPort.
+// Without a play address Main takes no viewers.
 func (e *Engine) withDefaults(s Server) Server {
 	if s.Role != RoleMain {
 		return s
 	}
+	// the default only once its agent says Caddy forwards to it (proxy
+	// listener, reported)
+	if l := e.live[s.ID]; s.PlayURL == "" && l != nil && l.rep.Proxied {
+		if play := e.defaultPlay(); play != "" && !behindEdge(play) {
+			s.PlayURL = play
+		}
+	}
+	if host := e.linkHost(); s.RelayAddr == "" && host != "" {
+		s.RelayAddr = net.JoinHostPort(host, MainRelayPort)
+	}
+	return s
+}
+
+// linkHost is the link host without its port.
+func (e *Engine) linkHost() string {
 	host := e.o.LinkHost
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
-	host = strings.Trim(host, "[]")
-	// the default only once its agent says Caddy forwards to it (proxy
-	// listener, reported), and not behind a CDN (edge mode): the token names
-	// the visitor, the agent would see the CDN's address
-	if l := e.live[s.ID]; s.PlayURL == "" && l != nil && l.rep.Proxied && !clientip.EdgeOn() {
-		if u, err := url.Parse(strings.TrimSpace(e.o.PublicURL)); err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" {
-			s.PlayURL = u.Scheme + "://" + u.Host
-		} else if host != "" {
-			s.PlayURL = "http://" + hostPort(host, "")
-		}
+	return strings.Trim(host, "[]")
+}
+
+// defaultPlay is the panel's own address, where Main's viewers go while it
+// has no play address of its own: PUBLIC_URL, else http:// and the link host.
+func (e *Engine) defaultPlay() string {
+	if u, err := url.Parse(strings.TrimSpace(e.o.PublicURL)); err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" {
+		return u.Scheme + "://" + u.Host
 	}
-	if s.RelayAddr == "" && host != "" {
-		s.RelayAddr = net.JoinHostPort(host, MainRelayPort)
+	if host := e.linkHost(); host != "" {
+		return "http://" + hostPort(host, "")
 	}
-	return s
+	return ""
+}
+
+// behindEdge: viewers of this address come through a CDN. The panel's
+// token names the visitor and Main's agent would see the CDN's address
+// instead, so such an address is no default for viewers. It goes by the
+// panel's own lookup of its names (origin): proxied – yes; found not proxied
+// – no, whatever the edge mode; not known – yes only when the operator says
+// Main runs behind the CDN (edge mode).
+func behindEdge(address string) bool {
+	host := address
+	if u, err := url.Parse(address); err == nil && u.Host != "" {
+		host = u.Host
+	}
+	switch {
+	case clientip.EdgeHost(host):
+		return true
+	case clientip.DirectHost(host):
+		return false
+	}
+	return clientip.EdgeOn()
 }
 
 // hostPort joins host and an optional port (an IPv6 address in brackets).

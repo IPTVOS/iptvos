@@ -20,7 +20,7 @@ In the menu you find everything under **Customers & sales › Lines**.
 | **Line** | A customer account with username and password. Works in every app that supports M3U or Xtream Codes. |
 | **Test line** | A line from a trial package, with a short runtime. Player apps show it as a trial account. |
 | **MAG line** | A line for exactly one MAG box (or a Smart STB device). Instead of username and password, the MAC address counts. Emulators and apps: [Settings › Emulators and older boxes](./settings.md). |
-| **Connection** | One stream playing at the same time. **Max connections** limits how many streams a line plays at once. Changing channels is not a second stream: with 1 connection the new channel ends the last one at once, also when a second device in the same home opens it. |
+| **Connection** | One stream playing at the same time. **Max connections** limits how many streams a line plays at once. Changing channels is not a second stream: with 1 connection the new channel ends the last one at once, also when a second device in the same home opens it. Another language of a movie counts like the next movie (chapter [Library](./library.md), section 5.5). |
 | **Package** | The template for new lines: duration, connections, bouquets, price (see the chapter [Packages](./packages.md)). |
 
 ---
@@ -117,6 +117,13 @@ In the **Subscription** card:
 - **Movies and series on the stream servers**: leave it on **Automatic**. For
   older set-top boxes there is **A copy for older devices** (chapter
   [Library](./library.md), section 4.6).
+- **Content language**: "The language this line gets first when a film or series
+  is there in several. Without one, the languages of its bouquets count, then
+  the player's." **From the bouquets** is the default.
+- **A title in several languages**: **Panel default**, **Each language** or
+  **One per title**: whether the line's players list every language of a movie
+  as its own entry or the movie once (chapter [Library](./library.md),
+  section 5.5).
 
 ### Step 4 – Bouquets and adult content
 
@@ -458,7 +465,7 @@ In the row under **Actions**:
 | **IP history** | Where the line was used from (apps, playlist, streams): IP address, client, last seen, hits. At the top a summary of the last 24 hours. Below, **Refused lately**: the last 20 refusals of the last 7 days with the reason (e.g. **too many connections**, **wrong password**, **expired**), the IP address and the time. Resellers see it for their own lines. |
 | **Watch history** | Which channels, movies and episodes the line watched, when and for how long, newest first. Empty until the team turns on **Record** under **Settings › Data & logs**. Times are exact to about two minutes, and what you play yourself through **View as customer** counts as the line's. Resellers see it for their own lines. |
 | **View as customer** | Opens the customer area the way the customer sees it. |
-| **Send message…** | Only for lines with a set-top box: a message on the screen of the box (see below). |
+| **Set-top box…** | Only for lines with a set-top box: a message on the screen, reload the portal, restart the box or open a channel (see below). |
 | **Fingerprint** (team only) | Shows a text (e.g. the username) for about 30 seconds in the picture of the channel the line is watching. If a restream turns up, the text shows who passes it on. |
 | **Delete** | Playlists and running streams stop working immediately. This cannot be undone. |
 
@@ -477,19 +484,71 @@ it, the reseller gets the credits back. How long that works is set under
 **Settings › General**, **Credit refund window** (default 30 minutes,
 0 = never). The delete dialog then tells you how many credits go back.
 
-### Message to the box
+### The set-top box of a line
 
-If a line has a set-top box, you can send a message to its screen, e.g. "We have
-changed your package.": **Send message…** in the line's **Actions** menu or at
-the top of the line's page. It lies over the picture until the viewer confirms
-it.
+If a line has a set-top box, **Set-top box…** in the line's **Actions** menu, at
+the top of the line's page and next to the box under **Devices** in the line's
+form opens one window for everything you can send to it. At the top
+it says **The box is on** when the box asked the panel within the last 3
+minutes, otherwise **No sign of the box in the last 3 minutes**. Choose under
+**What to send**:
 
-1. Enter the **Message**: plain text, up to 500 characters.
-2. Under **Wait for the box** choose how long the message is good for (default
+| What to send | What happens | Where it works |
+|---|---|---|
+| **Message on the screen** | A text lies over the picture until the viewer confirms it (see below). | The panel's portal, and boxes and apps that show the messages of the portal protocol. |
+| **Reload the portal** | The box loads its portal anew, with the channel lists and settings of now. | The panel's portal and boxes in protocol mode; most apps ignore it. |
+| **Restart the box** | The box restarts as if it were switched off and on, after a confirmation. | MAG-compatible boxes, with the panel's portal and in protocol mode. An emulator or app that cannot restart says so or ignores it. |
+| **Open a channel** | The box switches to the **Channel** you choose in full screen. Only the line's own channels; adult channels cannot be opened from the panel. | The panel's portal and boxes in protocol mode, which are told the channel's number; most apps ignore it. |
+
+A command waits 15 minutes for the box. A box that is switched on later does
+not get it, so a box turned on next week does not restart. A box that is on
+asks every one to two minutes. So that nobody can keep a box busy:
+
+- Every command is handed out once, and only one command waits per line at a
+  time. Send the next one when the box has taken the first, or withdraw it.
+- The same kind of command comes again only after a pause, whoever sends it:
+  **Restart the box** after 10 minutes, **Reload the portal** after 2 minutes,
+  **Open a channel** after 10 seconds.
+- While a message is on the screen, the box gets no command: the viewer reads
+  first, then the box restarts.
+
+**Withdraw** next to a waiting command takes it back as long as no box has
+taken it.
+
+Under **Sent so far** you see what became of each message and command:
+
+| State | Meaning |
+|---|---|
+| **Waiting** | The box has not fetched it yet. |
+| **Sent** | The box fetched it, with the time and whether the panel's portal or a protocol client did. |
+| **Confirmed** | The box said it did it. The panel's portal always says so, other clients not always. |
+| **Not online** | No box asked while the command waited. |
+| **Too old** | The box said it cannot do this, or it still shows a portal page from before this function: switch it off and on once. |
+| **Channel gone** | The channel is no longer in the list of the box (removed from the line since, or locked there). |
+| **Withdrawn** | You took it back before a box had taken it. |
+
+Boxes that do not use the panel's portal but their own interface or an app
+(protocol mode) do not confirm commands: **Sent** is the last state you will
+see, and the window says so.
+
+Each account can send commands to 20,000 lines an hour; every line of a mass
+action counts. Entries disappear after 30 days.
+
+Under **The line** the window also has **Deactivate** or **Activate** (to keep a
+box from playing) and **Live Connections** (to end what it plays right now).
+
+#### Message on the screen
+
+A message, e.g. "We have changed your package.", lies over the picture until
+the viewer confirms it.
+
+1. Under **What to send** choose **Message on the screen**.
+2. Enter the **Message**: plain text, up to 500 characters.
+3. Under **Wait for the box** choose how long the message is good for (default
    7 days). If the box is not switched on within this time, it expires.
-3. **Send**. A box that is on asks every one to two minutes.
+4. **Send**.
 
-Below, **Sent messages** lists the messages of the line:
+The messages of the line stand under **Sent so far** with these states:
 
 | State | Meaning |
 |---|---|
@@ -507,8 +566,8 @@ message to many lines counts as one. Entries disappear after 30 days.
 ### Many lines at once
 
 Select lines in the list. The bar shows **Activate**, **Deactivate**, **Extend**,
-**Restrict access**, **18+**, **Send message** and **Delete**; for the team also **Connections**, **Expiry date**,
-**Bouquets** and **Owner** (move lines to a reseller). Each action asks first and
+**Restrict access**, **18+**, **Set-top box** and **Delete**; for the team also **Connections**, **Expiry date**,
+**Bouquets**, **Content language** and **Owner** (move lines to a reseller). Each action asks first and
 ends with **Apply to {n}**. With **Delete**, credits go back within the refund
 window, as with a single delete. **Extend** starts with **Each line's own
 package**: every line is renewed with the package it has now. You can also choose
@@ -518,8 +577,15 @@ shows the total first. If some lines could not be changed, only those stay
 selected: solve the reason and run the action again, the others are not changed
 twice.
 
-**Send message** reaches only lines with a set-top box. The others are passed
-over, and the result counts them.
+**Set-top box** sends a message or a command and reaches only lines with a
+set-top box. The others are passed over, and the result counts them. The boxes
+take a command in turns, ten a second, so that many boxes do not load or
+restart in the same moment. For **Open a channel** you choose among the channels
+of the first selected line; lines that do not have it are listed as failed.
+**Restart the box** asks first and names the number of boxes. A command to
+many lines runs in the background; its window has **Withdraw waiting
+commands**, which stops it and takes back what no box has taken yet. Boxes that
+had taken the command already carry it out.
 
 **Restrict access** sets **Allowed countries**, **Allowed IPs / networks**,
 **Allowed apps (user agent)**, **ISP lock** and, for the team, **Allow VPN** for
@@ -544,9 +610,13 @@ depth. Also:
   line besides stay when a reseller changes its choice. A package without
   bouquets gives no choice.
 - Resellers can change: username, password, notes, language, status
-  (**Active** / **Disabled**), adult content with PIN, the parental PIN of a box, the limits under
-  **Restrict access** and the **ISP lock**.
-- **Send message** reaches their own lines and those of the accounts below them.
+  (**Active** / **Disabled**), adult content with PIN, the parental PIN of a box, **Content
+  language**, **A title in several languages**, the limits under
+  **Restrict access** and the **ISP lock**. The last two only with the
+  permission **Change line restrictions**, and a reseller without **See line
+  passwords** reads a password only once, when it sets it (chapter
+  [Resellers and Credits](./resellers-and-credits.md), section 2).
+- **Set-top box** (messages and commands) reaches their own lines and those of the accounts below them.
 - The form shows the cost and the balance afterwards. If the balance is too low,
   the line cannot be saved.
 - Resellers with an Unlimited plan pay nothing and may pick any expiry date.

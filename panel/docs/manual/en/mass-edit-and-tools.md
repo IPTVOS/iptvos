@@ -193,7 +193,8 @@ else changed this in the meantime."; run the mass edit for it again.
 | **Bouquets** | **Add**, **Remove** or **Replace**. |
 | **Restrict access** | Countries, addresses, apps, ISP lock and VPN of the lines. See below. |
 | **18+** | **Show**, **Lock with PIN** or **Hide completely**. |
-| **Send message** | A message on the screen of the set-top boxes. Lines without a box are passed over and counted. |
+| **Content language** | For the team: the language the lines get first when a movie or series is there in several; **From the bouquets** takes a line's own away. |
+| **Set-top box** | A message on the screen of the set-top boxes, or a command: reload the portal, restart, open a channel. Lines without a box are passed over and counted; the boxes take a command in turns, ten a second. |
 | **Owner** | Moves the lines to a reseller. |
 | **Delete** | Removes lines and connections for good. Credits charged within the refund window go back to the account. |
 
@@ -426,6 +427,41 @@ names the lines (the first 200 with ID and username, and how many more).
 
 > **Tip:** **Update EPG now** reports "Done" as soon as the run has started. It
 > finishes some time later.
+
+### One title per film
+
+The card below the tools groups the titles that are the same movie or series,
+by their TMDB number, so that the players can list them once with their
+languages (chapter [Library](./library.md), section 5.5). "No title is merged,
+moved or deleted, and a run can be undone."
+
+The card shows what a run would do:
+
+| Line | Meaning |
+|---|---|
+| **Films and series with more than one title** | How many movies and series are there in several titles. |
+| **Their titles** | The titles of those. |
+| **Titles a run would group** | What is still to do. At 0 **Run** is locked. |
+| **Films and series with the same language twice** | "Two titles of one language are usually copies in another quality or cut. Apps that list a film once show one of them: the main version, else the older one. To list both, use Separate on one of them." |
+| **Of their titles, language unknown** | Neither the title, its category nor its file names a language. Such a version is chosen by language only through its library. |
+| **Titles without a TMDB id (stay alone)** | They are not grouped. Match them with **Fix match…** or use **Same title as…** on the title's page. |
+
+**Run** shows the numbers again and starts with **Run on {n}**. The titles are
+grouped in the background, in steps; the card shows **Running**, then **Done**
+with the number of titles and of movies and series. What you decided by hand
+with **Same title as…** or **Separate** is left alone. Titles of adult
+libraries are not grouped.
+
+**Undo** next to a finished run takes it back: "The {n} titles this run grouped
+are listed on their own again. What was decided by hand since stays. The titles
+are grouped again only by a new run." Titles that were versions before the run
+stay versions.
+
+Grouping alone changes nothing a viewer sees: lists, ids, watch positions and
+connections stay as they are. The players list a movie once only when
+**Settings › General › A title in several languages** or the line says **One
+per title**; what changes then is described in chapter
+[Library](./library.md), section 5.5.
 
 ---
 

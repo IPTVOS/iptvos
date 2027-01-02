@@ -24,6 +24,8 @@ import (
 //
 //	vs:<tag>                       the session (JSON)
 //	vsk:<uid>:<ip>:<item>:<ep>     -> tag (re-requests and seeks keep the session)
+//	vsw:<uid>:<ip>:<work>          -> tag (the last session on any version of a work,
+//	                               xtream/vodsession.go)
 //	vsl                            sorted set tag -> last activity (unix ms): who is watching now
 //	vsx:<tag>                      the session was ended (kicked / replaced); the watcher tells its agent
 //
@@ -45,10 +47,14 @@ type VODSession struct {
 	UserAgent string `json:"user_agent,omitempty"`
 	ItemID    int64  `json:"item_id"`              // the movie, or the series of an episode
 	EpisodeID int64  `json:"episode_id,omitempty"` // 0 = a movie
-	NodeID    int    `json:"node_id"`              // load balancer holding the file
-	Started   int64  `json:"started"`              // unix ms
-	Last      int64  `json:"last"`                 // unix ms, last activity
-	Bytes     int64  `json:"bytes"`                // delivered (as the agent reports)
+	// Work: what the title is a version of – its work, for an episode with its
+	// season and number ("12", "12:1:3"); "": the title is alone, or the line
+	// lists every language as its own entry.
+	Work    string `json:"work,omitempty"`
+	NodeID  int    `json:"node_id"` // load balancer holding the file
+	Started int64  `json:"started"` // unix ms
+	Last    int64  `json:"last"`    // unix ms, last activity
+	Bytes   int64  `json:"bytes"`   // delivered (as the agent reports)
 }
 
 // Member is the session's entry in its line's connection set.
@@ -57,6 +63,9 @@ func (s VODSession) Member() string { return VODMemberPrefix + s.Tag + "|" + s.I
 func vodKey(tag string) string { return "vs:" + tag }
 func vodLookupKey(uid int64, ip string, item, ep int64) string {
 	return "vsk:" + strconv.FormatInt(uid, 10) + ":" + ip + ":" + strconv.FormatInt(item, 10) + ":" + strconv.FormatInt(ep, 10)
+}
+func vodWorkKey(uid int64, ip, work string) string {
+	return "vsw:" + strconv.FormatInt(uid, 10) + ":" + ip + ":" + work
 }
 func vodEndedKey(tag string) string { return "vsx:" + tag }
 
@@ -81,6 +90,20 @@ func (c *Cache) VODSessionFor(ctx context.Context, s VODSession) (VODSession, bo
 	return s, false, nil
 }
 
+// VODWorkSession is the session that last played any version of work for
+// the line from ip ("" work: none).
+func (c *Cache) VODWorkSession(ctx context.Context, userID int64, ip, work string) (VODSession, bool) {
+	if work == "" {
+		return VODSession{}, false
+	}
+	tag, err := c.rdb.Get(ctx, vodWorkKey(userID, ip, work)).Result()
+	if err != nil {
+		return VODSession{}, false
+	}
+	s, ok, err := c.VODSessionByTag(ctx, tag)
+	return s, ok && err == nil
+}
+
 // StartVODSession stores the session (new or again requested) as watching now.
 func (c *Cache) StartVODSession(ctx context.Context, s VODSession) error {
 	s.Last = time.Now().UnixMilli()
@@ -91,6 +114,9 @@ func (c *Cache) StartVODSession(ctx context.Context, s VODSession) error {
 	p := c.rdb.TxPipeline()
 	p.Set(ctx, vodKey(s.Tag), data, vodKeep)
 	p.Set(ctx, vodLookupKey(s.UserID, s.IP, s.ItemID, s.EpisodeID), s.Tag, vodKeep)
+	if s.Work != "" {
+		p.Set(ctx, vodWorkKey(s.UserID, s.IP, s.Work), s.Tag, vodKeep)
+	}
 	p.ZAdd(ctx, vodLiveKey, redis.Z{Score: float64(s.Last), Member: s.Tag})
 	_, err = p.Exec(ctx)
 	return err
@@ -127,6 +153,9 @@ func (c *Cache) TouchVODSession(ctx context.Context, s VODSession, bytes int64) 
 	p := c.rdb.Pipeline()
 	p.Set(ctx, vodKey(s.Tag), data, vodKeep)
 	p.Expire(ctx, vodLookupKey(s.UserID, s.IP, s.ItemID, s.EpisodeID), vodKeep)
+	if s.Work != "" {
+		p.Expire(ctx, vodWorkKey(s.UserID, s.IP, s.Work), vodKeep)
+	}
 	p.ZAdd(ctx, vodLiveKey, redis.Z{Score: float64(s.Last), Member: s.Tag})
 	p.ZAdd(ctx, connKey(s.UserID), redis.Z{Score: float64(s.Last), Member: s.Member()})
 	p.PExpire(ctx, connKey(s.UserID), c.connWindow)
@@ -198,12 +227,20 @@ func (c *Cache) EndVODSession(ctx context.Context, tag string) error {
 	if err != nil {
 		return err
 	}
+	byWork := false // the work's entry still names this session (not the one that took its place)
+	if ok && s.Work != "" {
+		cur, _ := c.rdb.Get(ctx, vodWorkKey(s.UserID, s.IP, s.Work)).Result()
+		byWork = cur == tag
+	}
 	p := c.rdb.TxPipeline()
 	p.Del(ctx, vodKey(tag))
 	p.ZRem(ctx, vodLiveKey, tag)
 	p.Set(ctx, vodEndedKey(tag), "1", vodEndedKeep)
 	if ok {
 		p.Del(ctx, vodLookupKey(s.UserID, s.IP, s.ItemID, s.EpisodeID))
+		if byWork {
+			p.Del(ctx, vodWorkKey(s.UserID, s.IP, s.Work))
+		}
 		p.ZRem(ctx, connKey(s.UserID), s.Member())
 	}
 	_, err = p.Exec(ctx)

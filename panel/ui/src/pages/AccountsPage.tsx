@@ -3,7 +3,9 @@ import { Ban, CheckCircle2, CirclePause, CirclePlay, Coins, FolderTree, LogIn, M
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
 import { contains, useListParams } from '../lib/listState';
-import { moveTargets, treeLabel } from '../lib/accountChoices';
+import { moveTargets, treeLabel, treeOrder } from '../lib/accountChoices';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from '../lib/api';
 import { treeGroups, treePage, type TreeRow } from '../lib/accountTree';
 import { BrandingCard } from './BrandingCard';
 import { AccountTree } from './AccountTree';
@@ -19,7 +21,7 @@ import { fmtRelative, formatLocale } from '../lib/format';
 import { STAFF_ROLES, isResellerRole, type Admin, type Role } from '../lib/types';
 import { AREAS, type Permission } from '../lib/permissions';
 import {
-  Alert, Avatar, Badge, Button, Card, DataTable, actionsColumn, Modal, EmptyState, Field, FormModal, Input, CreditInput, Menu, PageHeader, RefreshButton, SearchInput, Segmented, Select, Skeleton,
+  Alert, Avatar, Badge, BulkBar, Button, Card, DataTable, actionsColumn, Modal, EmptyState, Field, FormModal, Input, CreditInput, Menu, PageHeader, RefreshButton, SearchInput, Segmented, Select, Skeleton,
   Switch, Toolbar, cn, useConfirm, useNarrow, useToast, type Column, type MenuItem, type Tone,
 } from '../components/ui';
 
@@ -66,6 +68,10 @@ export function AccountsPage({ scope = 'resellers' }: { scope?: AccountScope }) 
   const inScope = (a: Admin) => !isStaff || (team ? STAFF_ROLES.includes(a.role) : !STAFF_ROLES.includes(a.role));
   const [credits, setCredits] = useState<Admin | null>(null);
   const [moving, setMoving] = useState<Admin | null>(null);
+  // the team: several reseller accounts ticked in the list, moved at once
+  const [picked, setPicked] = useState<Set<string | number>>(new Set());
+  const [movingMany, setMovingMany] = useState(false);
+  const canPick = isStaff && !team && canWrite;
 
   const everyone = accounts.data ?? [];
   const byId = useMemo(() => new Map(everyone.map((a) => [a.id, a])), [everyone]);
@@ -199,6 +205,7 @@ export function AccountsPage({ scope = 'resellers' }: { scope?: AccountScope }) 
             rootIds={all.filter((a) => isResellerRole(a.role) && (!a.parent_id || !byId.has(a.parent_id) || (!isStaff && a.parent_id === me?.id))).map((a) => a.id)} />
         ) : <DataTable rows={accounts.data ? tree.rows.map((r) => r.item) : undefined} columns={columns} rowKey={(a) => a.id} loading={accounts.isLoading}
           sort={l.sort ?? { key: LIST.sort, dir: LIST.dir }} onSortChange={l.setSort}
+          selection={canPick ? { selected: picked, onChange: setPicked } : undefined}
           server={{ page: tree.page, perPage: l.perPage, total: tree.total, onPage: l.setPage, onPerPage: l.setPerPage, range: { from: tree.from, to: tree.to, pages: tree.pages } }}
           onRowClick={(a) => (manageable(a) ? setDrawer(a) : isResellerRole(a.role) && a.id !== me?.id && nav(accountRightsPath(a.id, isStaff)))}
           empty={<EmptyState icon={<UsersRound />} title={q || kind !== 'all' ? t('admin.no_results') : t('admin.empty_accounts')} />} />}
@@ -212,6 +219,12 @@ export function AccountsPage({ scope = 'resellers' }: { scope?: AccountScope }) 
       )}
       {drawer && <AccountDrawer account={drawer} accounts={everyone} onClose={() => setDrawer(null)} />}
       {moving && <MoveDialog account={moving} everyone={everyone} onClose={() => setMoving(null)} />}
+      {canPick && view === 'list' && (
+        <BulkBar count={picked.size} label={t('admin.bulk_selected', { n: picked.size })} clearLabel={t('admin.bulk_clear')} onClear={() => setPicked(new Set())}>
+          <Button size="sm" icon={<FolderTree />} onClick={() => setMovingMany(true)}>{t('admin.move_many')}</Button>
+        </BulkBar>
+      )}
+      {movingMany && <MoveManyDialog ids={[...picked].map(Number)} everyone={everyone} onClose={() => setMovingMany(false)} onMoved={() => setPicked(new Set())} />}
       {credits && <CreditsDrawer account={credits} onClose={() => setCredits(null)} />}
     </>
   );
@@ -338,6 +351,68 @@ function MoveDialog({ account, everyone, onClose }: { account: Admin; everyone: 
         )}
       </Field>
       <Alert>{t('admin.move_account_note', { name: account.username })}</Alert>
+    </FormModal>
+  );
+}
+
+/** What a move does to one account (POST /api/admin/accounts/move): what goes along, or why it stays. */
+interface Moved { id: number; username: string; refused?: 'same_parent' | 'has_plan' | 'below_itself' | 'not_found'; accounts: number; lines: number; credits: number; prices_deleted: number }
+interface MoveResult { accounts: Moved[]; moved: number; refused: number }
+
+/**
+ * Several reseller accounts under another account at once: the preview says for each what moves along
+ * (accounts, lines, credits), which of its prices are deleted and which account stays where it is and
+ * why. The move is one step on the server: all that can move, or nothing.
+ */
+function MoveManyDialog({ ids, everyone, onClose, onMoved }: { ids: number[]; everyone: Admin[]; onClose: () => void; onMoved: () => void }) {
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [parent, setParent] = useState(-1); // -1: not chosen yet, 0: top level
+  const body = { ids, parent_id: parent > 0 ? parent : null };
+  const preview = useQuery({
+    queryKey: ['accounts-move-preview', ids, parent], enabled: parent >= 0, staleTime: 0, gcTime: 0,
+    queryFn: () => api<MoveResult>('POST', '/api/admin/accounts/move', { ...body, dry_run: true }),
+  });
+  const p = parent >= 0 ? preview.data : undefined;
+  const submit = async () => {
+    const r = await api<MoveResult>('POST', '/api/admin/accounts/move', body);
+    await Promise.all(['accounts', 'me', 'credit-log', 'users'].map((k) => qc.invalidateQueries({ queryKey: [k] })));
+    toast(r.refused > 0 ? t('admin.move_many_done_some', { n: r.moved, stay: r.refused }) : t('admin.move_many_done', { n: r.moved }));
+    onMoved();
+  };
+  return (
+    <FormModal onClose={onClose} width={640} submitDisabled={!p || p.moved === 0} submitLabel={p && p.moved > 0 ? t('admin.move_many_submit', { n: p.moved }) : t('admin.move_account')}
+      title={t('admin.move_many_title')} description={t('admin.move_many_sub')} success={false} onSubmit={submit}>
+      <div className="space-y-4">
+        <Field label={t('admin.parent_account')}>
+          {(id) => (
+            <Select id={id} value={parent} onChange={(e) => setParent(Number(e.target.value))}>
+              <option value={-1} disabled>{t('admin.move_many_choose')}</option>
+              <option value={0}>{t('admin.parent_none')}</option>
+              {treeOrder(everyone.filter((a) => isResellerRole(a.role))).map(([a, depth]) => <option key={a.id} value={a.id}>{treeLabel(a, depth)}</option>)}
+            </Select>
+          )}
+        </Field>
+        {parent >= 0 && preview.isLoading && <Skeleton className="h-24" />}
+        {parent >= 0 && preview.isError && <Alert tone="danger">{(preview.error as Error).message}</Alert>}
+        {p && (
+          <>
+            {p.moved === 0 && <Alert tone="warning">{t('admin.move_many_none')}</Alert>}
+            <ul className="max-h-80 divide-y divide-border overflow-y-auto rounded-md border border-border">
+              {p.accounts.map((m) => (
+                <li key={m.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-3 py-2 text-sm">
+                  <span className="min-w-0 truncate font-medium text-text">{m.username || `#${m.id}`}</span>
+                  {m.refused
+                    ? <Badge tone="warning">{t(`admin.move_refused_${m.refused}`)}</Badge>
+                    : <span className="text-text-2 tabular">{t('admin.move_many_row', { accounts: m.accounts, lines: m.lines, credits: m.credits })}{m.prices_deleted > 0 ? ` · ${t('admin.move_many_prices', { n: m.prices_deleted })}` : ''}</span>}
+                </li>
+              ))}
+            </ul>
+            {p.moved > 0 && <Alert>{t('admin.move_many_note')}</Alert>}
+          </>
+        )}
+      </div>
     </FormModal>
   );
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/credit"
@@ -75,6 +76,11 @@ type User struct {
 	StartHours *int `json:"start_hours"`
 	// StartedAt is when the time of such a line began (nil: an ordinary line).
 	StartedAt *time.Time `json:"started_at"`
+	// VODLanguage: the content language of the line ("" = its bouquets',
+	// then the player's). VODListing: how its players list films and series
+	// ("" = the panel's setting, VODListings).
+	VODLanguage string `json:"vod_language"`
+	VODListing  string `json:"vod_listing"`
 	// PackageRules: the access rules the line has no value of its own for
 	// (RuleKeys); they follow its package (linerules.go).
 	PackageRules []string `json:"package_rules"`
@@ -121,6 +127,14 @@ type Stream struct {
 	EngineOptions ChannelOptions `json:"engine_options"`
 	// Episode: a VOD stream that is a series episode by its name (set by the admin list).
 	Episode bool `json:"episode,omitempty"`
+	// EPGLanguage: the language its guide is shown in, of those the panel
+	// keeps ("" = its category's; guide.go).
+	EPGLanguage string `json:"epg_language"`
+	// GuideFill: its category fills the guide of channels without one with a
+	// placeholder programme (hours a block; 0 = no).
+	GuideFill int `json:"-"`
+	// Radio: a live channel that is a radio station (sound, no picture).
+	Radio bool `json:"radio"`
 }
 
 // StreamDelivery: a channel's own output formats ("" = the default of
@@ -138,10 +152,23 @@ type StreamDelivery struct {
 	ServerIDs []int `json:"server_ids,omitempty"`
 }
 
+// GuideKey is EPGKey for those who are not a viewer's player (a module's
+// app, the API of the panel's owner): "" for a channel without a guide, also
+// where players get a placeholder programme under an id made for it.
+func (st *Stream) GuideKey() string {
+	if st.EPGChannelID == "" {
+		return ""
+	}
+	return st.EPGKey()
+}
+
 // EPGKey is the guide id players see: the EPG id, plus the offset when the
 // channel shifts its guide ("das.erste.de@+60"), so channels that share a
 // guide can still differ in time.
 func (st *Stream) EPGKey() string {
+	if st.EPGChannelID == "" && st.GuideFill > 0 && st.StreamType == "live" {
+		return NoGuidePrefix + strconv.FormatInt(st.ID, 10) // a placeholder programme stands in (GuideView)
+	}
 	if st.EPGChannelID == "" || st.EPGOffset == 0 {
 		return st.EPGChannelID
 	}
@@ -153,13 +180,14 @@ type Store struct {
 	lists *listCache
 	cats  *categoryCache
 	order *orderCache
+	views *guideViews
 }
 
 // Pool: the connection pool (for services that keep their own tables).
 func (s *Store) Pool() *pgxpool.Pool { return s.pool }
 
 func New(pool *pgxpool.Pool) *Store {
-	return &Store{pool: pool, lists: newListCache(30 * time.Second), cats: &categoryCache{}, order: &orderCache{}}
+	return &Store{pool: pool, lists: newListCache(30 * time.Second), cats: &categoryCache{}, order: &orderCache{}, views: &guideViews{}}
 }
 
 func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
@@ -195,7 +223,7 @@ const userCols = `id, username, password, status, exp_date, max_connections,
 	active_connections, lang_preference, is_trial, created_at, owner_id, password_enc, package_id, notes,
 	adult_mode, adult_pin_hash, allowed_ips, allowed_countries, allowed_uas, kind, customer_id,
 	isp_lock, isp_asn, isp_name, allow_vpn, restream_package_id, extra_connections, COALESCE(portal_token, ''), external_ref, COALESCE(updated_at, created_at),
-	play_scheme, parent_pin, start_hours, started_at, package_rules`
+	play_scheme, parent_pin, start_hours, started_at, vod_language, vod_listing, package_rules`
 
 func scanUser(row pgx.Row) (*User, error) {
 	var u User
@@ -203,7 +231,7 @@ func scanUser(row pgx.Row) (*User, error) {
 		&u.MaxConnections, &u.ActiveConnections, &u.LangPreference, &u.IsTrial, &u.CreatedAt,
 		&u.OwnerID, &u.PasswordEnc, &u.PackageID, &u.Notes, &u.AdultMode, &u.AdultPinHash, &u.AllowedIPs, &u.AllowedCountries, &u.AllowedUAs, &u.Kind, &u.CustomerID,
 		&u.ISPLock, &u.ISPASN, &u.ISPName, &u.AllowVPN, &u.RestreamPackageID, &u.ExtraConnections, &u.PortalToken, &u.ExternalRef, &u.UpdatedAt,
-		&u.PlayScheme, &u.ParentPin, &u.StartHours, &u.StartedAt, &u.PackageRules)
+		&u.PlayScheme, &u.ParentPin, &u.StartHours, &u.StartedAt, &u.VODLanguage, &u.VODListing, &u.PackageRules)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -647,7 +675,8 @@ const streamSelect = `SELECT s.id, s.name, s.stream_slug, s.source_url, s.stream
 	s.provider_id, s.notes, s.archive_days,
 	s.epg_offset,
 	s.delivery, s.name_sync, s.restart_schedule, s.restart_last_at,
-	s.source_user_agent, s.source_referer, s.stopped_at, s.source_headers, s.source_hls_max_bandwidth, s.engine_options
+	s.source_user_agent, s.source_referer, s.stopped_at, s.source_headers, s.source_hls_max_bandwidth, s.engine_options,
+	s.epg_language, COALESCE(c.epg_fill, 0), s.radio
 	FROM streams s LEFT JOIN categories c ON c.id = s.category_id`
 
 // visibleTo restricts streams to the ones user $1 may watch (bouquet rules;
@@ -683,7 +712,8 @@ func scanStream(row pgx.Row) (*Stream, error) {
 	err := row.Scan(&st.ID, &st.Name, &st.Slug, &st.SourceURL, &st.StreamType,
 		&st.CategoryID, &st.CategoryName, &st.LogoURL, &st.EPGChannelID, &st.SortOrder, &st.Enabled, &st.CreatedAt, &cats, &st.IsAdult, &st.ProviderID, &st.Notes, &st.ArchiveDays,
 		&st.EPGOffset, &st.Delivery, &st.NameSync, &st.RestartSchedule, &st.RestartLastAt,
-		&st.SourceUserAgent, &st.SourceReferer, &st.StoppedAt, &st.SourceHeaders, &st.SourceHLSMaxBandwidth, &st.EngineOptions)
+		&st.SourceUserAgent, &st.SourceReferer, &st.StoppedAt, &st.SourceHeaders, &st.SourceHLSMaxBandwidth, &st.EngineOptions,
+		&st.EPGLanguage, &st.GuideFill, &st.Radio)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -814,6 +844,7 @@ type NewStream struct {
 	// The request headers its main source needs ("" = the provider's user
 	// agent / none).
 	SourceUserAgent, SourceReferer string
+	Radio                          bool // a radio station (live channels)
 }
 
 func (s *Store) CreateStream(ctx context.Context, in NewStream) (*Stream, error) {
@@ -845,6 +876,11 @@ func (s *Store) CreateStream(ctx context.Context, in NewStream) (*Stream, error)
 	}
 	if in.EPGByHand {
 		if _, err := tx.Exec(ctx, `UPDATE streams SET epg_by_hand = true WHERE id = $1`, id); err != nil {
+			return nil, err
+		}
+	}
+	if in.Radio && in.StreamType == "live" {
+		if _, err := tx.Exec(ctx, `UPDATE streams SET radio = true WHERE id = $1`, id); err != nil {
 			return nil, err
 		}
 	}
@@ -945,6 +981,8 @@ type UserPatch struct {
 	VODMode          *string // auto | direct | variant (staff only; LineVODMode)
 	PlayScheme       *string // auto | https | http (#192)
 	ParentPin        *string // MAG lines: the box's parental PIN ("" = 0000)
+	VODLanguage      *string // the content language ("" = its bouquets', then the player's)
+	VODListing       *string // "" | each | work (VODListings)
 	BouquetIDs       *[]int  // the line's bouquets, saved together with the rest
 }
 
@@ -999,6 +1037,8 @@ func updateUser(ctx context.Context, q interface {
 			vod_mode        = COALESCE($26, vod_mode),
 			play_scheme     = COALESCE($27, play_scheme),
 			parent_pin      = COALESCE($28, parent_pin),
+			vod_language    = COALESCE($29, vod_language),
+			vod_listing     = COALESCE($30, vod_listing),
 			-- a rule given another value is the line's own from now on (linerules.go)
 			package_rules   = ARRAY(SELECT x FROM unnest(package_rules) x WHERE NOT (
 				(x = 'countries' AND $15::text[] IS NOT NULL AND NOT ($15::text[] <@ allowed_countries AND $15::text[] @> allowed_countries))
@@ -1011,7 +1051,7 @@ func updateUser(ctx context.Context, q interface {
 		id, p.PasswordHash, p.Status, p.SetExpDate, p.ExpDate, p.MaxConnections, p.LangPreference, p.IsTrial,
 		p.PasswordEnc, p.Notes, p.OwnerID, p.AdultMode, p.AdultPinHash, p.AllowedIPs, p.AllowedCountries, p.AllowedUAs,
 		p.ISPLock, p.ResetISP, p.AllowVPN, p.SetOwner, p.SetCustomer, p.CustomerID, p.Username, p.ExternalRef, p.AdminNotes, p.VODMode,
-		p.PlayScheme, p.ParentPin))
+		p.PlayScheme, p.ParentPin, p.VODLanguage, p.VODListing))
 }
 
 // VODModes: how a line's devices get movies and series on the 2.0 stream
@@ -1096,6 +1136,9 @@ type StreamPatch struct {
 	// EngineOptionsWas: the options the caller read before it worked out
 	// EngineOptions. Another change in between: nothing is saved (ErrChangedMeanwhile).
 	EngineOptionsWas *ChannelOptions
+
+	EPGLanguage *string // the guide language ("" = the category's)
+	Radio       *bool   // a radio station (live channels)
 }
 
 func (s *Store) UpdateStream(ctx context.Context, id int64, p StreamPatch) (*Stream, error) {
@@ -1176,6 +1219,16 @@ func (s *Store) UpdateStream(ctx context.Context, id int64, p StreamPatch) (*Str
 		p.EPGOffset, p.Delivery, p.NameSync, p.RestartSchedule,
 		p.SourceUserAgent, p.SourceReferer, p.SourceHeaders, p.SourceHLSMaxBandwidth, p.EngineOptions); err != nil {
 		return nil, mapErr(err)
+	}
+	if p.EPGLanguage != nil {
+		if _, err := tx.Exec(ctx, `UPDATE streams SET epg_language = $2 WHERE id = $1`, id, *p.EPGLanguage); err != nil {
+			return nil, mapErr(err)
+		}
+	}
+	if p.Radio != nil {
+		if _, err := tx.Exec(ctx, `UPDATE streams SET radio = $2 AND stream_type = 'live' WHERE id = $1`, id, *p.Radio); err != nil {
+			return nil, mapErr(err)
+		}
 	}
 	switch {
 	case p.CategoryIDs != nil:

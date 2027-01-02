@@ -248,7 +248,9 @@ What an update does:
 **Storage of the stream agent.** Installing and updating give the stream
 agent what its configuration lacks of the default storage
 (`iptv-agent storage-setup`): a VOD library, a cache, two Watch Folders
-(`watch/movies`, `watch/series`), the derivatives HLS, subtitles and poster,
+(`watch/movies`, `watch/series`; more are added in the panel, inside the
+directories `vod.watch_roots` of `agent.json` allows, by default only this
+`watch` directory), the derivatives HLS, subtitles and poster,
 and a recording directory for catch-up and Minute Delay. They go on the disk
 with the most free space among the server's writable data disks (`/boot`,
 `/home`, Docker's folders and removable media are never used). That is

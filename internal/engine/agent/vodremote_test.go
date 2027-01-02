@@ -78,7 +78,8 @@ func TestRemoteTitle(t *testing.T) {
 	}
 	waitUntil(t, "the session and its bytes in the report", 5*time.Second, func() bool {
 		rep, ok := m.lastReport(3)
-		return ok && len(rep.Sessions) == 1 && rep.Sessions[0].Line == 7 && rep.Sessions[0].Channel == ch && rep.Sessions[0].Bytes >= 2_000_000
+		return ok && len(rep.Sessions) == 1 && rep.Sessions[0].Line == 7 && rep.Sessions[0].Channel == ch && rep.Sessions[0].Bytes >= 2_000_000 &&
+			rep.Sessions[0].Size == int64(len(data)) // the title's size, which only this server knows
 	})
 	// a kick ends a running download, and the session stays closed
 	done := make(chan int, 1)

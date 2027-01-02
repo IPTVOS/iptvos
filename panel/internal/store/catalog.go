@@ -29,6 +29,29 @@ type Category struct {
 	// ContentLanguage: the TMDB language of its titles' metadata (#516; "" =
 	// the library's language). Movie and series categories only.
 	ContentLanguage string `json:"content_language"`
+	// Live categories: the language their channels' guide is shown in, of
+	// those the panel keeps ("" = the guide's first title), and the
+	// placeholder programme of their channels without a guide: blocks of
+	// EPGFill hours (0 = none) titled EPGFillText ("" = the channel's name;
+	// {channel} stands for it).
+	EPGLanguage string `json:"epg_language"`
+	EPGFill     int    `json:"epg_fill"`
+	EPGFillText string `json:"epg_fill_text"`
+}
+
+// SetCategoryGuide sets how the guide of a live category's channels is shown
+// (nil: unchanged).
+func (s *Store) SetCategoryGuide(ctx context.Context, id int, lang *string, fill *int, text *string) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE categories SET epg_language = COALESCE($2, epg_language), epg_fill = COALESCE($3, epg_fill),
+		epg_fill_text = COALESCE($4, epg_fill_text) WHERE id = $1 AND category_type = 'live'`, id, lang, fill, text)
+	if err != nil {
+		return mapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	s.lists.invalidate()
+	return nil
 }
 
 // categoryCache keeps the (small) category table in memory for the XC API,
@@ -45,7 +68,7 @@ func (s *Store) ListCategories(ctx context.Context) ([]Category, error) {
 		SELECT c.id, c.name, c.category_type, c.sort_order, count(sc.stream_id),
 		       (SELECT count(*) FROM vod_item_categories ic WHERE ic.category_id = c.id),
 		       (SELECT count(*) FROM bouquet_categories bc WHERE bc.category_id = c.id), c.is_adult, c.number_start,
-		       COALESCE(c.auto_key, ''), c.auto_rule, c.content_language
+		       COALESCE(c.auto_key, ''), c.auto_rule, c.content_language, c.epg_language, c.epg_fill, c.epg_fill_text
 		  FROM categories c LEFT JOIN stream_categories sc ON sc.category_id = c.id
 		 GROUP BY c.id
 		 ORDER BY c.category_type, c.sort_order, c.name`)
@@ -57,7 +80,7 @@ func (s *Store) ListCategories(ctx context.Context) ([]Category, error) {
 	for rows.Next() {
 		var c Category
 		var rule []byte
-		if err := rows.Scan(&c.ID, &c.Name, &c.Type, &c.SortOrder, &c.StreamCount, &c.ItemCount, &c.BouquetCount, &c.IsAdult, &c.NumberStart, &c.AutoKey, &rule, &c.ContentLanguage); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Type, &c.SortOrder, &c.StreamCount, &c.ItemCount, &c.BouquetCount, &c.IsAdult, &c.NumberStart, &c.AutoKey, &rule, &c.ContentLanguage, &c.EPGLanguage, &c.EPGFill, &c.EPGFillText); err != nil {
 			return nil, err
 		}
 		if len(rule) > 0 {
@@ -191,12 +214,13 @@ type Bouquet struct {
 	MovieCount    int       `json:"movie_count"`   // library movies a line with it sees (its libraries and categories)
 	SeriesCount   int       `json:"series_count"`  // library series likewise
 	CreatedAt     time.Time `json:"created_at"`
+	VODLanguage   string    `json:"vod_language"` // content language of its films and series ("" = none; titleworks.go)
 	StreamIDs     []int64   `json:"stream_ids,omitempty"`
 	CategoryIDs   []int     `json:"category_ids,omitempty"`
 	LibraryIDs    []int     `json:"library_ids,omitempty"`
 }
 
-const bouquetSelect = `SELECT b.id, b.name, b.sort_order, b.created_at,
+const bouquetSelect = `SELECT b.id, b.name, b.sort_order, b.created_at, b.vod_language,
 	(SELECT count(*) FROM bouquet_streams bs WHERE bs.bouquet_id = b.id),
 	(SELECT count(*) FROM bouquet_categories bc WHERE bc.bouquet_id = b.id),
 	(SELECT count(*) FROM (
@@ -225,7 +249,7 @@ func (s *Store) ListBouquets(ctx context.Context) ([]Bouquet, error) {
 	out := []Bouquet{}
 	for rows.Next() {
 		var b Bouquet
-		if err := rows.Scan(&b.ID, &b.Name, &b.SortOrder, &b.CreatedAt, &b.StreamCount, &b.CategoryCount, &b.ChannelCount, &b.UserCount, &b.LibraryCount, &b.TitleCount, &b.MovieCount, &b.SeriesCount); err != nil {
+		if err := rows.Scan(&b.ID, &b.Name, &b.SortOrder, &b.CreatedAt, &b.VODLanguage, &b.StreamCount, &b.CategoryCount, &b.ChannelCount, &b.UserCount, &b.LibraryCount, &b.TitleCount, &b.MovieCount, &b.SeriesCount); err != nil {
 			return nil, err
 		}
 		out = append(out, b)
@@ -236,7 +260,7 @@ func (s *Store) ListBouquets(ctx context.Context) ([]Bouquet, error) {
 func (s *Store) GetBouquet(ctx context.Context, id int) (*Bouquet, error) {
 	var b Bouquet
 	if err := s.pool.QueryRow(ctx, bouquetSelect+` WHERE b.id = $1`, id).
-		Scan(&b.ID, &b.Name, &b.SortOrder, &b.CreatedAt, &b.StreamCount, &b.CategoryCount, &b.ChannelCount, &b.UserCount, &b.LibraryCount, &b.TitleCount, &b.MovieCount, &b.SeriesCount); err != nil {
+		Scan(&b.ID, &b.Name, &b.SortOrder, &b.CreatedAt, &b.VODLanguage, &b.StreamCount, &b.CategoryCount, &b.ChannelCount, &b.UserCount, &b.LibraryCount, &b.TitleCount, &b.MovieCount, &b.SeriesCount); err != nil {
 		return nil, mapErr(err)
 	}
 	b.StreamIDs = []int64{}

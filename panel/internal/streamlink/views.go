@@ -206,6 +206,10 @@ type ChannelLive struct {
 	// is not converted, or an agent that does not say), and that server.
 	Transcode       *uplink.ChannelTranscode
 	TranscodeServer string
+	// Input: the playing source's packets were damaged in the last minute
+	// (nil: not worth telling), as the server that reads the provider counts
+	// them; without its word, the worst another server reports.
+	Input *uplink.ChannelInput
 }
 
 // ServersUp tells whether a stream server is connected and reports.
@@ -234,6 +238,8 @@ func (e *Engine) LiveChannels() map[int64]ChannelLive {
 	}
 	tracksBy := map[int64]pick{}
 	inBy := map[int64]bool{} // the source rate came from the source node
+	// the damaged input came from the source node
+	inputBy := map[int64]bool{}
 	ids := make([]uint32, 0, len(e.live))
 	for id := range e.live {
 		ids = append(ids, id)
@@ -277,6 +283,10 @@ func (e *Engine) LiveChannels() map[int64]ChannelLive {
 			c.TranscodeSlow = c.TranscodeSlow || cs.TranscodeSlow
 			if cs.Transcode != nil && (c.Transcode == nil || seed) {
 				c.Transcode, c.TranscodeServer = cs.Transcode, e.servers[id].Name
+			}
+			if in := cs.Input; in != nil && cs.State == uplink.ChannelRunning && (seed || !inputBy[sid] && (c.Input == nil || in.Seconds > c.Input.Seconds)) {
+				c.Input = in
+				inputBy[sid] = inputBy[sid] || seed
 			}
 			if cs.LastFailure != "" && (c.LastFailure == "" || seed) {
 				c.LastFailure = cs.LastFailure

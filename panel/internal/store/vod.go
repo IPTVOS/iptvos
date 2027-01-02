@@ -1038,6 +1038,15 @@ type VODItem struct {
 	Seasons       int        `json:"seasons"`
 	MaxResolution int        `json:"max_resolution"`
 	Container     string     `json:"container"` // of the best file
+	// One film or series in several languages (titleworks.go): the work the
+	// title is a version of (0: none), how it got there, the language it was
+	// imported in ("": not known) and what its best file holds.
+	WorkID     int64    `json:"work_id,omitempty"`
+	WorkHand   string   `json:"work_hand,omitempty"`
+	Language   string   `json:"language"`
+	AudioLangs []string `json:"audio_langs"`
+	SubLangs   []string `json:"sub_langs"`
+	HDR        bool     `json:"hdr"`
 }
 
 // contentAt: when a title last got something to watch – a series its newest
@@ -1051,16 +1060,29 @@ const itemCols = `SELECT i.id, i.library_id, i.kind, i.folder, i.title, i.origin
 	(SELECT count(*) FROM vod_episodes e WHERE e.item_id = i.id),
 	(SELECT count(DISTINCT e.season) FROM vod_episodes e WHERE e.item_id = i.id AND e.season > 0),
 	COALESCE((SELECT max(f.resolution) FROM vod_files f WHERE f.item_id = i.id), 0),
-	COALESCE((SELECT f.container FROM vod_files f WHERE f.item_id = i.id ORDER BY ` + bestFirst + ` LIMIT 1), '')
-	FROM vod_items i`
+	COALESCE((SELECT f.container FROM vod_files f WHERE f.item_id = i.id ORDER BY ` + bestFirst + ` LIMIT 1), ''),
+	COALESCE(i.work_id, 0), i.work_hand, i.language, bf.audio, bf.subs, COALESCE(bf.hdr, false)
+	FROM vod_items i
+	LEFT JOIN LATERAL (SELECT array_to_string(f.audio_langs, ',') AS audio, array_to_string(f.sub_langs, ',') AS subs, f.hdr
+		FROM vod_files f WHERE f.item_id = i.id ORDER BY ` + bestFirst + ` LIMIT 1) bf ON true`
 
-func scanItem(row pgx.Row) (*VODItem, error) {
+func scanItem(row pgx.Row) (*VODItem, error) { return scanItemCols(row, true) }
+
+// scanItemCols: work says whether the row ends with the title's work, its
+// language and its best file's languages and HDR (a library's catalog has none).
+func scanItemCols(row pgx.Row, work bool) (*VODItem, error) {
 	var it VODItem
-	if err := row.Scan(&it.ID, &it.LibraryID, &it.Kind, &it.Folder, &it.Title, &it.OriginalTitle, &it.Year, &it.TMDB, &it.IMDB, &it.TVDB,
+	var audio, subs *string
+	dest := []any{&it.ID, &it.LibraryID, &it.Kind, &it.Folder, &it.Title, &it.OriginalTitle, &it.Year, &it.TMDB, &it.IMDB, &it.TVDB,
 		&it.Overview, &it.Poster, &it.Backdrop, &it.Genres, &it.GenreIDs, &it.Rating, &it.Runtime, &it.ReleaseDate, &it.Actors, &it.Director, &it.Trailer, &it.Country, &it.OwnFields,
-		&it.MetadataAt, &it.MetadataError, &it.AddedAt, &it.ContentAt, &it.Files, &it.Episodes, &it.Seasons, &it.MaxResolution, &it.Container); err != nil {
+		&it.MetadataAt, &it.MetadataError, &it.AddedAt, &it.ContentAt, &it.Files, &it.Episodes, &it.Seasons, &it.MaxResolution, &it.Container}
+	if work {
+		dest = append(dest, &it.WorkID, &it.WorkHand, &it.Language, &audio, &subs, &it.HDR)
+	}
+	if err := row.Scan(dest...); err != nil {
 		return nil, mapErr(err)
 	}
+	it.AudioLangs, it.SubLangs = langList(audio), langList(subs)
 	if it.Genres == nil {
 		it.Genres = []string{}
 	}
@@ -1258,14 +1280,29 @@ func (s *Store) ItemEpisodes(ctx context.Context, itemID int64) ([]VODEpisode, e
 
 // ---- catalog (player API) ------------------------------------------------------------------
 
-const catalogCols = `
+// catalogSelect: the titles with a file as the player API reads them. A
+// whole library is read without what only a single title needs (lean): its
+// work, its language and what its best file holds, which would cost every
+// list a second value per file. Lists that name every work once get those
+// from WorkIndex.
+func catalogSelect(lean bool) string {
+	best, pack := `b.best`, `f.container`
+	if !lean {
+		best = `split_part(b.best, chr(9), 1), COALESCE(i.work_id, 0), i.work_hand, i.language,
+		       split_part(b.best, chr(9), 2), split_part(b.best, chr(9), 3), split_part(b.best, chr(9), 4) = 't'`
+		pack = `f.container || chr(9) || array_to_string(f.audio_langs, ',') || chr(9) || array_to_string(f.sub_langs, ',') || chr(9) || CASE WHEN f.hdr THEN 't' ELSE '' END`
+	}
+	return `
 		SELECT i.id, i.library_id, i.kind, i.folder, i.title, i.original_title, i.year, i.tmdb_id, i.imdb_id, i.tvdb_id,
 		       i.overview, i.poster, i.backdrop, i.genres, i.genre_ids, i.rating, i.runtime, i.release_date, i.actors, i.director, i.trailer, i.country, i.own_fields,
-		       i.metadata_at, i.metadata_error, i.added_at, ` + contentAt + `, b.files, 0, 0, b.res, b.container
+		       i.metadata_at, i.metadata_error, i.added_at, ` + contentAt + `, b.files, 0, 0, b.res, ` + best + `
 		FROM vod_items i
 		JOIN LATERAL (SELECT count(*) AS files, max(f.resolution) AS res,
-		                     (array_agg(f.container ORDER BY ` + bestFirst + `))[1] AS container
+		                     (array_agg(` + pack + ` ORDER BY ` + bestFirst + `))[1] AS best
 		              FROM vod_files f WHERE f.item_id = i.id AND NOT ` + reusedLink + `) b ON b.files > 0`
+}
+
+var catalogCols, lineTitleCols = catalogSelect(true), catalogSelect(false)
 
 // CatalogItems returns every item of a library that has at least one file,
 // the ones that got something new first.
@@ -1277,7 +1314,7 @@ func (s *Store) CatalogItems(ctx context.Context, libraryID int) ([]VODItem, err
 	defer rows.Close()
 	var out []VODItem
 	for rows.Next() {
-		it, err := scanItem(rows)
+		it, err := scanItemCols(rows, false)
 		if err != nil {
 			return nil, err
 		}
@@ -1306,7 +1343,7 @@ func (s *Store) LineTitle(ctx context.Context, userID, itemID, episodeID int64) 
 		}
 		itemID = id
 	}
-	it, err := scanItem(s.pool.QueryRow(ctx, catalogCols+` WHERE i.id = $1`, itemID))
+	it, err := scanItem(s.pool.QueryRow(ctx, lineTitleCols+` WHERE i.id = $1`, itemID))
 	if err != nil {
 		return nil, err
 	}
@@ -1376,6 +1413,23 @@ type PlayFile struct {
 	SourceRequest        // how SourceURL is asked for
 	Missing       bool   // its provider's playlist no longer lists it (and there is no other source)
 	HLS           bool   // its stream server has it as HLS too, with the subtitles
+}
+
+// MeasuredMS is the file's length as it was read from the file itself (its
+// header analysis); 0 when there is none. DurationMS may be a runtime a
+// provider or a metadata source said, which is not the file's: what depends
+// on the file's true bitrate (the pace films are sent at) uses this.
+func (f *PlayFile) MeasuredMS() int64 {
+	if len(f.Media) == 0 {
+		return 0
+	}
+	var m struct {
+		DurationMS int64 `json:"duration_ms"`
+	}
+	if json.Unmarshal(f.Media, &m) != nil || m.DurationMS <= 0 {
+		return 0
+	}
+	return m.DurationMS
 }
 
 // PlayNode is a load balancer that can pass a remote title on (remote_mode servers).

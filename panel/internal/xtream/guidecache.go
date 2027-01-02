@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/sysmon"
 	"golang.org/x/sync/singleflight"
 )
@@ -23,21 +24,35 @@ import (
 const GuideCacheDir = "xmltv"
 
 const (
-	guideCacheBytes = 1 << 30         // all guides together
-	guideCacheAge   = 2 * time.Hour   // longer than one is asked for (guideStep)
-	guideRenders    = 2               // guides made at a time
-	guideRenderTime = 5 * time.Minute // for one
-	guideFreeBytes  = 1 << 30         // left free on the disk: with less, no files
-	guideMemBytes   = 128 << 20       // all guides in memory together, when there are no files
-	guideMemAge     = time.Minute     // one in memory after its last player
+	guideCacheBytes = 1 << 30       // all guides together
+	guideCacheAge   = 2 * time.Hour // longer than one is asked for (guideStep)
+	guideRenders    = 2             // guides made at a time
+	guideFreeBytes  = 1 << 30       // left free on the disk: with less, no files
+	guideMemBytes   = 128 << 20     // all guides in memory together, when there are no files
+	guideMemAge     = time.Minute   // one in memory after its last player
+	guideVariants   = 2             // of one guide: the documents in a line's own language kept besides the one for everybody
 )
 
 // guideWait: how long a guide waits for its turn before the player is asked
 // to come back.
 var guideWait = time.Minute
 
+// guideRenderTime: how long one guide may take to be made.
+var guideRenderTime = 5 * time.Minute
+
+// edgeWait: how long a player behind Cloudflare waits for its guide at all.
+var edgeWait = httpx.EdgeWait
+
+// errEdgeWait: the player behind Cloudflare waited edgeWait; its guide goes
+// on being made.
+var errEdgeWait = errors.New("the guide was not ready within the time a request behind Cloudflare has")
+
 // errGuideBusy: too many guides are made or sent now.
 var errGuideBusy = errors.New("too many guides are requested at once")
+
+// errGuideVariant: a guide's document in a line's own language is not there
+// and is not made now; the one for everybody is the answer.
+var errGuideVariant = errors.New("no guide in the line's language now")
 
 // guideCache keeps finished XMLTV documents, packed, as files. The key of a
 // document is the hash of everything it is made of (Handler.xmltvFor), so two
@@ -55,7 +70,8 @@ type guideCache struct {
 	mu      sync.Mutex
 	files   map[string]*guideFile
 	mem     map[string]*guideMem
-	asked   map[string]int // players in open, by key: what they wait for is not removed
+	asked   map[string]int    // players in open, by key: what they wait for is not removed
+	making  map[string]string // variants in the making: key -> of
 	once    sync.Once
 	group   singleflight.Group
 	slots   chan struct{}
@@ -67,10 +83,19 @@ type guideCache struct {
 
 // guideMem is a document in memory; readers use it now.
 type guideMem struct {
+	of      string // variant of (a key), "" = none
 	data    []byte
 	readers int
 	used    time.Time
 }
+
+// A guide in a line's own language (playout.Viewer) is a variant of the guide
+// every line with these channels gets: as large, and one more for every
+// language lines have. So of one guide (of, the key of the document for
+// everybody) at most guideVariants variants are kept, and one is made at a
+// time. A line whose language is not among them gets the document for
+// everybody: it waits for one document at most, never for a row of them, and
+// the languages of a panel's lines cannot fill the cache.
 
 // guideDoc is a finished document, packed.
 type guideDoc struct {
@@ -80,12 +105,13 @@ type guideDoc struct {
 }
 
 type guideFile struct {
+	of         string // variant of (a key), "" = none
 	size       int64
 	made, used time.Time
 }
 
 func newGuideCache(dataDir string) *guideCache {
-	c := &guideCache{files: map[string]*guideFile{}, mem: map[string]*guideMem{}, asked: map[string]int{}, slots: make(chan struct{}, guideRenders), memory: make(chan struct{}, 1),
+	c := &guideCache{files: map[string]*guideFile{}, mem: map[string]*guideMem{}, asked: map[string]int{}, making: map[string]string{}, slots: make(chan struct{}, guideRenders), memory: make(chan struct{}, 1),
 		free: func(dir string) uint64 {
 			used, total, ok := sysmon.DiskUsage(dir)
 			if !ok {
@@ -102,8 +128,10 @@ func newGuideCache(dataDir string) *guideCache {
 func (c *guideCache) path(key string) string { return filepath.Join(c.dir, key+".xml.gz") }
 
 // open returns the packed document of a key, made by render if there is none.
-// errGuideBusy: not now.
-func (c *guideCache) open(ctx context.Context, key string, render func(context.Context, io.Writer) error) (*guideDoc, error) {
+// of: the key of the document this one is a variant of ("" = of none).
+// errGuideBusy: not now. errGuideVariant: this variant is not there and not
+// made; nothing was waited for.
+func (c *guideCache) open(ctx context.Context, key, of string, render func(context.Context, io.Writer) error) (*guideDoc, error) {
 	c.once.Do(func() { // files of the process before: nothing here knows them
 		if c.dir != "" {
 			_ = os.RemoveAll(c.dir)
@@ -111,6 +139,10 @@ func (c *guideCache) open(ctx context.Context, key string, render func(context.C
 		}
 	})
 	c.mu.Lock()
+	if of != "" && !c.admit(key, of) {
+		c.mu.Unlock()
+		return nil, errGuideVariant
+	}
 	c.asked[key]++
 	c.mu.Unlock()
 	defer func() {
@@ -127,13 +159,18 @@ func (c *guideCache) open(ctx context.Context, key string, render func(context.C
 		c.mu.Lock()
 		made := c.mem[key] != nil || c.files[key] != nil // since this player looked
 		c.mu.Unlock()
+		defer func() {
+			c.mu.Lock()
+			delete(c.making, key)
+			c.mu.Unlock()
+		}()
 		if made {
 			return nil, nil
 		}
 		// for everyone who waits: not cancelled with the first player that hangs up
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), guideRenderTime)
 		defer cancel()
-		return nil, c.make(rctx, key, render)
+		return nil, c.make(rctx, key, of, render)
 	})
 	select {
 	case <-ctx.Done():
@@ -147,6 +184,35 @@ func (c *guideCache) open(ctx context.Context, key string, render func(context.C
 		return d, nil
 	}
 	return nil, errGuideBusy // gone at once
+}
+
+// admit: the variant key of a guide is there, is being made, or may be made
+// now; then it counts as in the making (c.mu held).
+func (c *guideCache) admit(key, of string) bool {
+	if c.mem[key] != nil || c.files[key] != nil || c.making[key] != "" {
+		return true
+	}
+	for _, o := range c.making {
+		if o == of {
+			return false // one at a time
+		}
+	}
+	n := 0
+	for _, g := range c.files {
+		if g.of == of {
+			n++
+		}
+	}
+	for _, m := range c.mem {
+		if m.of == of {
+			n++
+		}
+	}
+	if n >= guideVariants {
+		return false
+	}
+	c.making[key] = of
+	return true
 }
 
 func (c *guideCache) have(key string) *guideDoc {
@@ -214,12 +280,12 @@ func (d diskWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func (c *guideCache) make(ctx context.Context, key string, render func(context.Context, io.Writer) error) error {
+func (c *guideCache) make(ctx context.Context, key, of string, render func(context.Context, io.Writer) error) error {
 	if err := take(ctx, c.slots); err != nil {
 		return err
 	}
 	defer func() { <-c.slots }()
-	err := c.makeFile(ctx, key, render)
+	err := c.makeFile(ctx, key, of, render)
 	var disk diskError
 	isDisk := errors.As(err, &disk)
 	c.mu.Lock()
@@ -232,10 +298,10 @@ func (c *guideCache) make(ctx context.Context, key string, render func(context.C
 	if first && c.noFiles != nil {
 		c.noFiles(disk.error)
 	}
-	return c.makeMem(ctx, key, render)
+	return c.makeMem(ctx, key, of, render)
 }
 
-func (c *guideCache) makeFile(ctx context.Context, key string, render func(context.Context, io.Writer) error) error {
+func (c *guideCache) makeFile(ctx context.Context, key, of string, render func(context.Context, io.Writer) error) error {
 	if c.dir == "" {
 		return diskError{errors.New("no data folder")}
 	}
@@ -271,7 +337,7 @@ func (c *guideCache) makeFile(ctx context.Context, key string, render func(conte
 		return diskError{err}
 	}
 	now := time.Now()
-	c.files[key] = &guideFile{size: st.Size(), made: now, used: now}
+	c.files[key] = &guideFile{of: of, size: st.Size(), made: now, used: now}
 	c.trim(key, now)
 	return nil
 }
@@ -315,7 +381,7 @@ func (c *guideCache) dropIdle() int64 {
 	return n
 }
 
-func (c *guideCache) makeMem(ctx context.Context, key string, render func(context.Context, io.Writer) error) error {
+func (c *guideCache) makeMem(ctx context.Context, key, of string, render func(context.Context, io.Writer) error) error {
 	if err := take(ctx, c.memory); err != nil {
 		return err
 	}
@@ -333,7 +399,7 @@ func (c *guideCache) makeMem(ctx context.Context, key string, render func(contex
 	if err := gz.Close(); err != nil {
 		return err
 	}
-	m := &guideMem{data: buf.Bytes(), readers: 1}
+	m := &guideMem{of: of, data: buf.Bytes(), readers: 1}
 	c.mu.Lock()
 	c.mem[key] = m
 	c.mu.Unlock()

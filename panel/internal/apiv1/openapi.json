@@ -3,7 +3,7 @@
   "info": {
     "title": "IPTV OS Reseller API",
     "version": "1",
-    "description": "The versioned API for billing systems such as WHMCS. It acts as the account of its API key, with the account's role, its lines (its own and its sub-resellers') and its credits, exactly as the panel does: the same credit charges, plan limits, audit log and webhooks.\n\nThe contract is frozen for v1: request bodies may carry fields v1 does not know (they are ignored), errors carry a stable `code` (see `ErrorCode`), and anything incompatible comes as /api/v2. The `message` of an error is localized and may change.\n\nEvery write accepts an `Idempotency-Key` header. Its first successful answer is kept for 48 hours: the same key with the same request answers it again (header `Idempotent-Replayed: true`) without running or charging a second time; the same key with another request is 422 `idempotency_key_reused`; while the first request still runs it is 409 `idempotency_in_progress`. A failed request (4xx, 5xx) keeps nothing, so the retry runs. Keys belong to the account. The WHMCS module builds them as `whmcs:<serviceid>:<action>:<invoiceid or timestamp>`.\n\nLimits: 300 requests a minute per key (429 `rate_limited`); every answer tells where the key stands: `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` (seconds until the minute is over), and a 429 `Retry-After`. A key may be limited to scopes and to IP addresses.",
+    "description": "The versioned API for billing systems such as WHMCS. It acts as the account of its API key, with the account's role, its lines (its own and its sub-resellers') and its credits, exactly as the panel does: the same credit charges, plan limits, audit log and webhooks.\n\nThe contract is frozen for v1: request bodies may carry fields v1 does not know (they are ignored), errors carry a stable `code` (see `ErrorCode`), and anything incompatible comes as /api/v2. The `message` of an error is localized and may change.\n\nEvery write accepts an `Idempotency-Key` header. Its first successful answer is kept for 48 hours: the same key with the same request answers it again (header `Idempotent-Replayed: true`) without running or charging a second time; the same key with another request is 422 `idempotency_key_reused`; while the first request still runs it is 409 `idempotency_in_progress`. A failed request (4xx, 5xx) keeps nothing, so the retry runs. Keys belong to the account. The kept answer is stored encrypted and repeated for the API key that made the first call; with another API key of the account the repeat answers 200 with `\"idempotent_replay\": \"other_key\"` (and a `message`) and `Idempotent-Replayed: true`: the call is done and does not run again. The WHMCS module builds them as `whmcs:<serviceid>:<action>:<invoiceid or timestamp>`.\n\nLimits: 300 requests a minute per key (429 `rate_limited`); every answer tells where the key stands: `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` (seconds until the minute is over), and a 429 `Retry-After`. A key may be limited to scopes and to IP addresses.\n\nMaintenance: a maintenance window can leave reseller accounts read only while it runs. Every write with a reseller's key is then 503 `maintenance_read_only` and changes nothing; reads go on. Try again after the window.",
     "license": {
       "name": "MIT (this document)",
       "identifier": "MIT"
@@ -219,7 +219,7 @@
       "post": {
         "operationId": "createLine",
         "summary": "Create a line",
-        "description": "Makes a line with the package's days, connections and bouquets and charges the account's price of the package in the same transaction (a reseller: the price the account above set for it, else the package's credits; see `GET /packages`). Too few credits: 409 `insufficient_credits`, nothing is made. Without `username` (kind `line`) the panel picks a free one, without `password` a random one: read them from `access`. A MAG line takes its box's `mac`; its login is generated. `external_ref` is unique among the account's lines (409 `external_ref_taken`). Resellers need `package_id`; the team may leave it out (a line without package and expiry). A trial package counts against the account's trial limits (`trials_off`, `trial_limit`). A reseller may only use the packages its permissions let it sell: 403 `package_not_allowed`.",
+        "description": "Makes a line with the package's days, connections and bouquets and charges the account's price of the package in the same transaction (a reseller: the price the account above set for it, else the package's credits; see `GET /packages`). Too few credits: 409 `insufficient_credits`, nothing is made. Without `username` (kind `line`) the panel picks a free one, without `password` a random one: read them from `access`. A MAG line takes its box's `mac`; its login is generated. `external_ref` is unique among the account's lines (409 `external_ref_taken`). Resellers need `package_id`; the team may leave it out (a line without package and expiry). A trial package counts against the account's trial limits (`trials_off`, `trial_limit`). A reseller may only use the packages its permissions let it sell: 403 `package_not_allowed`. A reseller whose permissions ask for a least balance before trial lines and has less: 409 `trial_min_credits`. An account whose permissions hide line passwords reads the password of the new line once, as `new_password` in this answer.",
         "x-scope": "lines:write",
         "parameters": [
           {
@@ -315,7 +315,9 @@
           "plan_line_limit",
           "trials_off",
           "trial_limit",
-          "package_not_allowed"
+          "trial_min_credits",
+          "package_not_allowed",
+          "maintenance_read_only"
         ]
       }
     },
@@ -394,7 +396,8 @@
         },
         "x-errors": [
           "not_found",
-          "delete_lines_off"
+          "delete_lines_off",
+          "maintenance_read_only"
         ]
       }
     },
@@ -458,7 +461,8 @@
         },
         "x-errors": [
           "not_found",
-          "line_banned"
+          "line_banned",
+          "maintenance_read_only"
         ]
       }
     },
@@ -524,7 +528,8 @@
           "not_found",
           "line_banned",
           "plan_overdue",
-          "plan_line_limit"
+          "plan_line_limit",
+          "maintenance_read_only"
         ]
       }
     },
@@ -598,7 +603,8 @@
           "line_banned",
           "line_never_expires",
           "plan_overdue",
-          "package_not_allowed"
+          "package_not_allowed",
+          "maintenance_read_only"
         ]
       }
     },
@@ -674,7 +680,8 @@
           "line_banned",
           "line_never_expires",
           "plan_overdue",
-          "plan_line_limit"
+          "plan_line_limit",
+          "maintenance_read_only"
         ]
       }
     },
@@ -749,7 +756,8 @@
           "package_disabled",
           "line_banned",
           "plan_overdue",
-          "package_not_allowed"
+          "package_not_allowed",
+          "maintenance_read_only"
         ]
       }
     },
@@ -762,7 +770,7 @@
       "post": {
         "operationId": "setLinePassword",
         "summary": "Change the password",
-        "description": "Sets the line's password (a random one without `password`). Playlists with the old one stop working; read the new one from `access`.",
+        "description": "Sets the line's password (a random one without `password`). Playlists with the old one stop working; read the new one from `access`. An account whose permissions hide line passwords gets none from `access`: it reads the new one once, as `new_password` in this answer.",
         "x-scope": "lines:write",
         "parameters": [
           {
@@ -815,7 +823,8 @@
         },
         "x-errors": [
           "not_found",
-          "bad_request"
+          "bad_request",
+          "maintenance_read_only"
         ]
       }
     },
@@ -900,7 +909,7 @@
       "get": {
         "operationId": "getLineAccess",
         "summary": "Access data",
-        "description": "What the customer enters in a player, on the account's own domain (white-label DNS): M3U links, the Xtream login (server, username, password), Enigma2, and for MAG lines the portal. Fields the account may not see are empty or null (Settings › Apps can hide the server address from resellers).",
+        "description": "What the customer enters in a player, on the account's own domain (white-label DNS): M3U links, the Xtream login (server, username, password), Enigma2, and for MAG lines the portal. Fields the account may not see are empty or null (Settings › Apps can hide the server address from resellers). A reseller whose permissions hide line passwords gets `password` null and none of the links that carry it.",
         "x-scope": "lines:read",
         "responses": {
           "200": {
@@ -996,7 +1005,8 @@
         "x-errors": [
           "not_found",
           "bad_request",
-          "external_ref_taken"
+          "external_ref_taken",
+          "maintenance_read_only"
         ]
       }
     },
@@ -1037,7 +1047,7 @@
       "post": {
         "operationId": "ssoLink",
         "summary": "Sign-in link to the panel",
-        "description": "A one-time link that signs the browser in to the panel as the key's account (\"Open in panel\"), good for 60 seconds. With `line_id` (one of the account's lines) it opens that line. The session has the account's own rights but stays the key's: the key must still have `panel:login` (and the asking address be in its allow-list) when the link is opened, the session ends when the key is revoked or loses the scope, lasts at most two hours, and cannot change the account itself (password, second factor, passkeys, API keys, other sessions, profile: 403 `error.sso_session`) nor sign in as another account. The account's password and second factor are not asked. Only with a personal API key that has the scope `panel:login`, which is never part of a preset by default. Not replayed with an Idempotency-Key: ask for a new link each time.",
+        "description": "A one-time link that signs the browser in to the panel as the key's account (\"Open in panel\"), good for 60 seconds. With `line_id` (one of the account's lines) it opens that line. The session has the account's own rights but stays the key's: the key must still have `panel:login` (and the asking address be in its allow-list) when the link is opened, the session ends when the key is revoked or loses the scope, lasts at most two hours, and cannot change the account itself (password, second factor, passkeys, API keys, other sessions, profile: 403 `error.sso_session`) nor sign in as another account. The account's password and second factor are not asked; if the account's reseller group requires two-factor sign-in and the account has not set it up, the session is refused with 403 `error.2fa_setup_sso` until the account has set it up in its own sign-in. Only with a personal API key that has the scope `panel:login`, which is never part of a preset by default. Not replayed with an Idempotency-Key: ask for a new link each time.",
         "x-scope": "panel:login",
         "requestBody": {
           "required": false,
@@ -1214,7 +1224,8 @@
         },
         "x-errors": [
           "bad_request",
-          "not_found"
+          "not_found",
+          "maintenance_read_only"
         ]
       }
     },
@@ -1309,7 +1320,7 @@
       "post": {
         "operationId": "createReseller",
         "summary": "Create a reseller",
-        "description": "Opens a reseller account. A reseller opens it directly below itself, in a group its own group may open (`group_id` may be left out when there is only one), and needs the permission to open accounts (`create_resellers_off`). The team places it anywhere (`parent_id`; without `group_id` the default group). Without `password` the account gets an invitation e-mail; the panel's e-mail must be set up (`email_disabled`).",
+        "description": "Opens a reseller account. A reseller opens it directly below itself, in a group its own group may open (`group_id` may be left out when there is only one), and needs the permission to open accounts (`create_resellers_off`). The team places it anywhere (`parent_id`; without `group_id` the default group). Without `password` the account gets an invitation e-mail; the panel's e-mail must be set up (`email_disabled`). A reseller whose permissions set a fee for a sub-reseller pays it once, in the same transaction as the creation (`charged`; see `sub_reseller_fee` of `GET /credits`). Too few credits: 409 `insufficient_credits`, no account is made.",
         "x-scope": "account:admin",
         "parameters": [
           {
@@ -1389,12 +1400,14 @@
           }
         },
         "x-errors": [
+          "insufficient_credits",
           "account_exists",
           "create_resellers_off",
           "group_not_allowed",
           "group_not_found",
           "email_disabled",
-          "forbidden"
+          "forbidden",
+          "maintenance_read_only"
         ]
       }
     },
@@ -1509,7 +1522,8 @@
           "group_not_allowed",
           "group_not_found",
           "lines_paused_by_team",
-          "forbidden"
+          "forbidden",
+          "maintenance_read_only"
         ]
       }
     },
@@ -1583,7 +1597,8 @@
           "not_found",
           "invalid_amount",
           "insufficient_credits",
-          "forbidden"
+          "forbidden",
+          "maintenance_read_only"
         ]
       }
     },
@@ -1699,7 +1714,8 @@
           "not_found",
           "price_too_low",
           "invalid_amount",
-          "forbidden"
+          "forbidden",
+          "maintenance_read_only"
         ]
       }
     },
@@ -1791,7 +1807,8 @@
         },
         "x-errors": [
           "not_found",
-          "stream_server_unavailable"
+          "stream_server_unavailable",
+          "maintenance_read_only"
         ]
       }
     },
@@ -2219,7 +2236,10 @@
           "price_too_low",
           "lines_paused_by_team",
           "stream_server_unavailable",
-          "key_expired"
+          "key_expired",
+          "maintenance_read_only",
+          "trial_min_credits",
+          "restrictions_off"
         ],
         "description": "Stable error codes of v1: new ones may be added, none is renamed or reused. Unknown codes are handled by their HTTP status."
       },
@@ -2440,6 +2460,14 @@
           "credits_low_at": {
             "type": "number",
             "description": "credits.low threshold the account set (0 = off). One decimal place (2.5)."
+          },
+          "sub_reseller_fee": {
+            "type": "number",
+            "description": "Credits the account pays once for every sub-reseller it creates (0 = nothing). One decimal place (2.5)."
+          },
+          "trial_min_credits": {
+            "type": "number",
+            "description": "The balance the account needs before it can make trial lines (0 = none, also for an account an unlimited plan covers). One decimal place (2.5)."
           }
         }
       },
@@ -2575,6 +2603,10 @@
           "allow_vpn": {
             "type": "boolean",
             "description": "The line is exempt from the panel's VPN block."
+          },
+          "new_password": {
+            "type": "string",
+            "description": "Only in the answer of the call that set the password (create, change the password), and only for an account whose permissions hide line passwords: the one time it reads it. A repeated call with the same `Idempotency-Key` and the same API key reads it again."
           }
         }
       },
@@ -3171,6 +3203,10 @@
           "invited": {
             "type": "boolean",
             "description": "An invitation e-mail went out (no password was given)."
+          },
+          "charged": {
+            "type": "number",
+            "description": "Credits the creating reseller paid for the account (its permissions' fee for a sub-reseller; 0 = nothing). One decimal place (2.5)."
           }
         }
       },

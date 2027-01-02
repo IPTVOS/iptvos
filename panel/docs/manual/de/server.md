@@ -710,6 +710,13 @@ auf den Stream-Servern** unten auf der Seite **Bibliotheken**
 (**Bibliothek › Bibliotheken**): Kapitel
 [Bibliothek](./bibliothek.md), Abschnitt 4.6.
 
+Die Verzeichnisse, die ein Server nach neuen Dateien durchsucht, stehen in der
+Karte **Watch Folder** auf derselben Seite (Abschnitt 4.7). Welche
+Verzeichnisse das Panel dort nennen darf, wird auf dem Server selbst gesetzt:
+`watch_roots` in `/etc/iptvos/agent.json`. Ein Server, dessen Agent für die
+Karte zu alt ist, zeigt dort **Diesen Stream-Server aktualisieren**; nutze
+**Agent aktualisieren…** (Abschnitt 5).
+
 ---
 
 ## 10. Updates
@@ -815,6 +822,7 @@ Steht ein Neustart an? `ls /var/run/reboot-required` (Ubuntu / Debian) oder
 | Seite **Server** ansehen | ja | ja | mit Berechtigung **Server** (lesen) | ja, ohne die Adressen |
 | Seite eines Servers öffnen | ja | ja | mit Berechtigung **Server** (lesen) | nein |
 | **Load Balancer hinzufügen**, **Server-Aktionen**, der Reiter **Einstellungen** eines Servers | ja | ja | mit Berechtigung **Server** (schreiben) | nein |
+| **Watch Folder** eines Servers (auf der Seite **Bibliotheken**) | ja | ja | mit Berechtigung **Filme & Serien** | nein |
 
 ---
 
