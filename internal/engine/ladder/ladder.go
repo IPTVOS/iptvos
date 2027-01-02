@@ -50,6 +50,15 @@ const (
 	freshAfter = 20 * 3600 * ts.ClockHz
 	// jumpAfter: a gap in the timestamps that another FFmpeg goes on after.
 	jumpAfter = 10 * ts.ClockHz
+
+	// rateSpan: the channel's own bit rate is that of its newest segments of so
+	// long; less than rateLeast says nothing yet. The highest one of rateKeep
+	// counts: a still picture or a quiet scene changes nothing.
+	rateSpan  = 12 * ts.ClockHz
+	rateLeast = 5 * ts.ClockHz
+	rateKeep  = 5 * time.Minute
+	// DefaultTune: a quality gets another limit no more often than this.
+	DefaultTune = 30 * time.Second
 )
 
 // Notes: why a quality is not offered, beside ffsrc's own (limit, failed).
@@ -72,6 +81,7 @@ type Options struct {
 	Channel string
 	Log     *slog.Logger
 	Retry   time.Duration // 0: DefaultRetry
+	Tune    time.Duration // 0: DefaultTune
 }
 
 // Source is the channel's own picture and sound.
@@ -106,11 +116,19 @@ type Ladder struct {
 	mu     sync.Mutex
 	rungs  []*rung // the tallest first
 	src    Source
-	kbps   int       // the channel's own bit rate when the ladder started
+	kbps   int       // the channel's own bit rate (measure)
+	rates  []rateAt  // what it was measured as, the last ones
+	joint  uint64    // the segment the playing source began with
 	other  int64     // bit/s of what is not the picture
 	ownAt  time.Time // a quality last had a segment of its own
 	lost   bool      // the follower's queue ran over
 	closed bool
+}
+
+// rateAt is the channel's bit rate at a time.
+type rateAt struct {
+	at   time.Time
+	kbps int
 }
 
 // Start starts the ladder of a channel whose output has a segment.
@@ -118,13 +136,17 @@ func Start(o Options, qs []Quality) *Ladder {
 	if o.Retry <= 0 {
 		o.Retry = DefaultRetry
 	}
+	if o.Tune <= 0 {
+		o.Tune = DefaultTune
+	}
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	l := &Ladder{o: o, ctx: ctx, cancel: cancel, pieces: make(chan hls.Piece, 1024), ownAt: time.Now()}
 	l.learn()
-	l.kbps = int(o.Out.MeanRate() / 1000)
+	bps, _, joint := o.Out.Rate(rateSpan)
+	l.kbps, l.joint = int(bps/1000), joint
 	l.Set(qs)
 	l.wg.Add(1)
 	go l.run()
@@ -260,7 +282,7 @@ func (l *Ladder) tryLocked(now time.Time, first bool) []*rung {
 				g.outLocked(note, "")
 			}
 		case g.state == stateOut && (first && g.at.IsZero() || g.note == NoteNotSmaller || g.note == NoteNoPicture || now.Sub(g.at) >= l.o.Retry):
-			g.p = g.q.Profile
+			g.p, g.tunedAt = g.q.Profile, time.Time{}
 			g.p.MaxKbps = g.limit(kbps)
 			g.state, g.note, g.detail, g.at = stateStarting, "", "", now
 			out = append(out, g)
@@ -271,6 +293,42 @@ func (l *Ladder) tryLocked(now time.Time, first bool) []*rung {
 		g.mu.Unlock()
 	}
 	return out
+}
+
+// measure follows the channel's own bit rate, which limits the qualities', and
+// gives a running quality another limit when it has changed clearly.
+func (l *Ladder) measure(now time.Time) {
+	bps, dur, joint := l.o.Out.Rate(rateSpan)
+	if dur < rateLeast {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if joint != l.joint { // another source
+		l.joint, l.rates = joint, nil
+	}
+	l.rates = append(l.rates, rateAt{now, int(bps / 1000)})
+	for now.Sub(l.rates[0].at) > rateKeep {
+		l.rates = l.rates[1:]
+	}
+	l.kbps = 0
+	for _, r := range l.rates {
+		l.kbps = max(l.kbps, r.kbps)
+	}
+	kbps := l.kbps
+	for _, g := range l.rungs {
+		g.mu.Lock()
+		if g.state != stateOut {
+			if want, have := g.limit(kbps), g.p.MaxKbps; (want*10 >= have*13 || want*10 <= have*7) && now.Sub(g.tunedAt) >= l.o.Tune {
+				g.p.MaxKbps, g.tunedAt = want, now
+				if g.job != nil {
+					g.job.tune(want)
+				}
+			}
+			kbps = g.p.MaxKbps
+		}
+		g.mu.Unlock()
+	}
 }
 
 // run reads what the output writes and hands the picture to the qualities.
@@ -304,6 +362,7 @@ func (l *Ladder) run() {
 				g.watch(now)
 				g.v.Prune()
 			}
+			l.measure(now)
 			for i := len(started) - 1; i >= 0; i-- {
 				started[i].admit()
 			}

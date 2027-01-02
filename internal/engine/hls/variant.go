@@ -144,6 +144,14 @@ func (v *Variant) Remove() {
 	v.gone = true
 }
 
+// Again forgets the highest bit rate: from now on the quality is made with
+// another limit.
+func (v *Variant) Again() {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.peak = 0
+}
+
 // Own is the file of the quality's own segment seq ("": there is none).
 func (v *Variant) Own(seq uint64) string {
 	v.mu.Lock()
@@ -299,6 +307,25 @@ func (o *Output) MeanRate() int64 {
 		return 0
 	}
 	return size * 8 * ts.ClockHz / dur
+}
+
+// Rate is the mean bit rate of the channel's newest segments, at most span
+// (90 kHz) of them, and how long they are. They are of one source: none from
+// before the last discontinuity, whose segment is from, and no slate.
+func (o *Output) Rate(span int64) (bps, dur int64, from uint64) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	var size int64
+	for i := len(o.segs) - 1; i >= 0 && dur < span && !o.segs[i].Slate; i-- {
+		size, dur = size+o.segs[i].Size, dur+o.segs[i].Duration
+		if o.segs[i].Disc {
+			break
+		}
+	}
+	if dur <= 0 {
+		return 0, 0, o.joint
+	}
+	return size * 8 * ts.ClockHz / dur, dur, o.joint
 }
 
 // Age is how long ago the segment was published.

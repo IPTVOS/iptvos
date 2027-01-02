@@ -10,6 +10,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/internal/engine/ffsrc"
 	"github.com/IPTVOS/iptvos/internal/engine/hls"
+	"github.com/IPTVOS/iptvos/internal/engine/ts"
 	"github.com/IPTVOS/iptvos/internal/engine/tstest"
 )
 
@@ -171,6 +172,63 @@ func TestOtherCodecIsNotWaitedFor(t *testing.T) {
 }
 
 const coverOf = 3 // hls's
+
+// The limit of a quality follows the channel's own bit rate: a still picture
+// at the start does not hold it down, and a source with less takes it along.
+func TestLimitFollowsTheChannel(t *testing.T) {
+	r := newRig(t, short)
+	stop := r.playing(&tstest.Gen{ADTS: true, KeySize: 500, FrameSize: 100})
+	r.ready()
+	l := Start(Options{Out: r.out, Runner: script(t, "exec cat"), Channel: "test", Tune: 200 * time.Millisecond}, []Quality{q720(), q480()})
+	t.Cleanup(l.Close)
+	rates := func() [2]int {
+		var out [2]int
+		for i, g := range l.rungs {
+			g.mu.Lock()
+			out[i] = g.p.MaxKbps
+			g.mu.Unlock()
+		}
+		return out
+	}
+	// the sound alone is more than the lowest limit
+	if got := rates(); got[0] > 300 || got[1] != ffsrc.MinKbps {
+		t.Fatalf("beside a still picture: %v", got)
+	}
+	v := l.Variant("480p")
+	soon(t, "its own segments", 5*time.Second, func() bool { _, mean := v.Rates(); return mean > 0 })
+	stop()
+	busy := &tstest.Gen{ADTS: true, KeySize: 100_000, FrameSize: 20_000, Base: 1000 * ts.ClockHz} // about 5 Mbit/s
+	r.joint()
+	stop = r.playing(busy)
+	soon(t, "the profiles' own limits", 15*time.Second, func() bool { return rates() == [2]int{3500, 1500} })
+	newest, _, _ := r.out.Newest()
+	for seq := newest.Seq; seq < newest.Seq+6; seq++ { // it goes on through the change of FFmpeg
+		if own(t, v, seq, 3*time.Second) == nil {
+			t.Errorf("segment %d is missing", seq)
+		}
+	}
+	// another quiet scene of the same source changes nothing at once, another source does
+	stop()
+	r.joint()
+	r.playing(&tstest.Gen{ADTS: true, KeySize: 12_000, FrameSize: 2_000, Base: 5000 * ts.ClockHz}) // about 600 kbit/s
+	soon(t, "the limits of a weak source", 15*time.Second, func() bool { got := rates(); return got[0] < 700 && got[1] < got[0] })
+	if s := l.States()[1]; !s.On || s.Note != "" {
+		t.Errorf("state %+v", s)
+	}
+}
+
+// Nothing of a start is taken for the channel's bit rate while the slate
+// stands in.
+func TestLimitIgnoresTheSlate(t *testing.T) {
+	r := newRig(t, hls.Options{Window: 6, MinSegment: 900 * time.Millisecond, SlateAfter: 100 * time.Millisecond, SlatePicture: 200 * time.Millisecond})
+	r.write((&tstest.Gen{ADTS: true, KeySize: 5_000, FrameSize: 20_000}).Frames(30))
+	r.ready()
+	soon(t, "the slate alone", 20*time.Second, func() bool { st := r.out.Status(); return st.SlateSegments > 8 })
+	l := startLadder(t, r, script(t, "exec cat"), q480())
+	if g := l.rungs[0]; g.p.MaxKbps != q480().Profile.MaxKbps {
+		t.Errorf("held to %d kbit/s by a slate", g.p.MaxKbps)
+	}
+}
 
 func qualityOf(name string) string {
 	for i := range name {

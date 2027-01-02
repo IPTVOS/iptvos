@@ -45,13 +45,23 @@ func (g *Rung) Start() (*Filter, error) {
 	if onCard { // a card's driver maps far more address space than it uses
 		as = 0
 	}
-	p, err := g.r.startIO(g.p.rungArgs(enc, device), true, transcodeNice, as)
+	g.r.hw.mu.Lock()
+	profile := g.p
+	g.r.hw.mu.Unlock()
+	p, err := g.r.startIO(profile.rungArgs(enc, device), true, transcodeNice, as)
 	if err != nil {
 		return nil, err
 	}
 	p.hard = true // what it still holds when it is stopped is of no use
 	g.r.runs(g.j, p.cmd.Process.Pid, p.stop)
 	return &Filter{p: p}, nil
+}
+
+// Limit sets the highest bit rate (kbit/s) of the next Start.
+func (g *Rung) Limit(kbps int) {
+	g.r.hw.mu.Lock()
+	g.p.MaxKbps = kbps
+	g.r.hw.mu.Unlock()
 }
 
 // Ended says that FFmpeg is gone as it should be.
@@ -67,7 +77,10 @@ func (g *Rung) Failed(why string, ran time.Duration) {
 	if why == "" {
 		why = "it ended"
 	}
-	g.r.failed(g.j, g.p, short(redact(why)), ran)
+	g.r.hw.mu.Lock()
+	profile := g.p
+	g.r.hw.mu.Unlock()
+	g.r.failed(g.j, profile, short(redact(why)), ran)
 }
 
 // Leave gives the room back.

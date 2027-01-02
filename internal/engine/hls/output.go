@@ -118,6 +118,7 @@ type Output struct {
 	maxDur    int64
 	slate     bool
 	slateSegs uint64
+	joint     uint64          // the newest segment after a discontinuity that is no slate (Rate)
 	full      map[uint64]bool // segments that ended at a start point
 	endDisc   uint64          // Resume's discontinuity sequence once the output ended
 	ended     bool
@@ -228,6 +229,9 @@ func (o *Output) publish(tmp string, s Segment, full bool) error {
 	}
 	if s.Disc {
 		o.discs++
+		if !s.Slate {
+			o.joint = s.Seq
+		}
 	}
 	if n := len(o.segs); n > o.opt.Window && o.segs[n-o.opt.Window-1].Disc {
 		o.discSeq++ // a segment with a discontinuity left the playlist

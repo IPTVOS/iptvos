@@ -35,9 +35,11 @@ type rung struct {
 	at     time.Time     // the state's (stateOut: since when)
 	again  bool          // it was out before: offered only once it runs
 	p      ffsrc.Profile // the quality's, its rate kept below the one above
-	job    *job
-	size   probe.Video // what FFmpeg makes, once seen
-	late   int         // segments in a row that came late
+	// tunedAt: p's rate was changed for the channel's (Ladder.measure)
+	tunedAt time.Time
+	job     *job
+	size    probe.Video // what FFmpeg makes, once seen
+	late    int         // segments in a row that came late
 
 	writing sync.Mutex // one segment at a time: a job that ends and the next one
 }
@@ -48,6 +50,7 @@ type job struct {
 	room    *ffsrc.Rung
 	queue   chan feed
 	backlog atomic.Int64
+	renew   atomic.Bool // another FFmpeg from the next segment on
 	stop    chan struct{}
 	done    chan struct{}
 	once    sync.Once
@@ -198,6 +201,14 @@ func (j *job) end() {
 	<-j.done
 }
 
+// tune gives the quality another highest bit rate. FFmpeg takes none while it
+// runs: another one goes on with the next segment.
+func (j *job) tune(kbps int) {
+	j.room.Limit(kbps)
+	j.g.v.Again()
+	j.renew.Store(true)
+}
+
 func (j *job) stopped() bool {
 	select {
 	case <-j.stop:
@@ -250,11 +261,12 @@ func (j *job) run() {
 		case f = <-j.queue:
 		}
 		j.backlog.Add(-int64(len(f.data)))
-		if f.begin && (ff == nil || f.fresh) {
+		if f.begin && (ff == nil || f.fresh || j.renew.Load()) {
 			if ff != nil {
 				finish(true)
 				j.room.Ended()
 			}
+			j.renew.Store(false)
 			var err error
 			if ff, err = j.room.Start(); err != nil {
 				ff = nil

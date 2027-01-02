@@ -1202,7 +1202,9 @@ without touching it.
 
 **What a profile gives.** Its height, highest bit rate, quality and graphics card. The codec is always H.264;
 the sound, the frame rate, the keyframes and the logo are the channel's. The bit rate is held to three quarters of
-what the quality above it takes.
+what the quality above it takes. For the first one that is the channel's own rate: the highest mean of 12 s in the last
+five minutes of the playing source, without the slate. When the limit changes by three tenths or more, another FFmpeg
+goes on at the next segment, at most every 30 s.
 
 **The master playlist.** `BANDWIDTH` and `AVERAGE-BANDWIDTH` are measured from the segments; until a quality has
 one, they are what its encoder is held to plus the channel's sound. `RESOLUTION`, `FRAME-RATE`, and `CODECS` when the
