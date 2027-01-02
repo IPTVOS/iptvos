@@ -1601,7 +1601,7 @@ is personal, so one picture serves everybody.
   replaced (upgrade) takes its viewers back to the channel first.
   Measured with FFmpeg 7.1 (`TestCardFaults`, `TestCardTracks`, `TestCardsAtTheLimit`;
   the source sends every 0.11 s): the picture pauses for 0.23 to 0.31 s where a
-  card begins (H.265 with 25 pictures a second 0.36 s), for up to 0.39 s with a fault on a busy computer, and the sound never
+  card begins (H.265 with 25 pictures a second 0.38 s), for up to 0.39 s with a fault on a busy computer, and the sound never
   longer than without a card. Most of it is the decoder: with B-frames a
   keyframe comes out when the fourth picture after it begins (`TestVariantDelay`).
 - **Who goes first.** A copy is no channel: it needs a free place among
