@@ -1223,7 +1223,11 @@ func (h *Handler) lineAccess(w http.ResponseWriter, r *http.Request) {
 			h.fail(w, r, err)
 			return
 		}
-		q := func(typ string) string { return v.PlaylistURL(base, u.Username, pw, typ, "ts") }
+		output := "ts"
+		if u.Kind == "line" && !store.Plays(u.OutFormats, store.FormatTS) { // the line's output formats (store/linedelivery.go)
+			output = "m3u8"
+		}
+		q := func(typ string) string { return v.PlaylistURL(base, u.Username, pw, typ, output) }
 		out["password"] = pw
 		out["m3u_plus"] = q("m3u_plus")
 		out["m3u"] = q("m3u")

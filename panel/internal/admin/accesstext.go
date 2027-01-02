@@ -22,7 +22,8 @@ import (
 //	GET  /api/admin/access-text                  {langs, texts, inherited, apps, placeholders, max, max_apps, own}
 //	PUT  /api/admin/access-text/{lang}           {body}: the caller's text ("" = back to the inherited one);
 //	                                             lang "apps": the panel's app links (the team)
-//	POST /api/admin/access-text/{lang}/preview   {body} → {text}: filled in for an invented line
+//	POST /api/admin/access-text/{lang}/preview   {body, apps?} → {text}: filled in for an invented line (apps: the
+//	                                             app links as typed, the team)
 //
 // The text of a line is part of GET /api/admin/lines/{id}/access, which
 // decides who reads the line's password (lineAccess).
@@ -149,34 +150,41 @@ func (h *Handler) getAccessText(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, out)
 }
 
-// accessTextIn reads {body} for the path's language; ok false: answered.
-func (h *Handler) accessTextIn(w http.ResponseWriter, r *http.Request) (lang, body string, ok bool) {
+// accessTextIn reads {body} for the path's language, and for the preview
+// {apps}: the app links as typed (the team). ok false: answered.
+func (h *Handler) accessTextIn(w http.ResponseWriter, r *http.Request, preview bool) (lang, body string, apps *string, ok bool) {
 	lang = r.PathValue("lang")
-	max := maxAccessText
+	max, team := maxAccessText, accessAccount(r) == nil
 	switch {
-	case lang == store.AccessApps && accessAccount(r) == nil:
+	case lang == store.AccessApps && team && !preview:
 		max = maxAccessApps
 	case !slices.Contains(h.b.Supported(), lang):
 		h.badRequest(w, r, "unknown language")
-		return "", "", false
+		return "", "", nil, false
 	}
 	var in struct {
-		Body string `json:"body"`
+		Body string  `json:"body"`
+		Apps *string `json:"apps"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		h.badRequest(w, r, err.Error())
-		return "", "", false
+		return "", "", nil, false
 	}
 	body, fits := cleanAccessText(in.Body, max)
+	if fits && in.Apps != nil && preview && team {
+		var links string
+		links, fits = cleanAccessText(*in.Apps, maxAccessApps)
+		apps, max = &links, maxAccessApps
+	}
 	if !fits {
 		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.access_text", "max", strconv.Itoa(max))
-		return "", "", false
+		return "", "", nil, false
 	}
-	return lang, body, true
+	return lang, body, apps, true
 }
 
 func (h *Handler) putAccessText(w http.ResponseWriter, r *http.Request) {
-	lang, body, ok := h.accessTextIn(w, r)
+	lang, body, _, ok := h.accessTextIn(w, r, false)
 	if !ok {
 		return
 	}
@@ -189,20 +197,20 @@ func (h *Handler) putAccessText(w http.ResponseWriter, r *http.Request) {
 
 // previewAccessText fills the text in for a line that does not exist.
 func (h *Handler) previewAccessText(w http.ResponseWriter, r *http.Request) {
-	lang, body, ok := h.accessTextIn(w, r)
+	lang, body, typed, ok := h.accessTextIn(w, r, true)
 	if !ok {
 		return
 	}
-	text, apps, err := h.accessTextFor(r.Context(), accessAccount(r), h.accessLang(lang))
+	text, apps, err := h.accessTextFor(r.Context(), accessAccount(r), lang)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	switch {
-	case lang == store.AccessApps:
-		apps = body
-	case body != "":
+	if body != "" {
 		text = body
+	}
+	if typed != nil {
+		apps = *typed
 	}
 	base, err := h.lineBase(r, &store.User{OwnerID: accessAccount(r)})
 	if err != nil {
@@ -212,7 +220,7 @@ func (h *Handler) previewAccessText(w http.ResponseWriter, r *http.Request) {
 	v := h.set.Get()
 	vals := map[string]string{"server": base, "username": "example-line", "password": "Example-Pass-123",
 		"portal": v.MagPortalBase(base) + "/c/", "expiry": time.Now().In(v.Location()).AddDate(0, 0, 30).Format(time.DateOnly),
-		"package": h.b.T(h.accessLang(lang), "admin.at_example_package"), "apps": apps}
+		"package": h.b.T(lang, "admin.at_example_package"), "apps": apps}
 	vals["m3u"] = v.PlaylistURL(base, vals["username"], vals["password"], "m3u_plus", "ts")
 	httpx.JSON(w, http.StatusOK, map[string]string{"text": fillAccess(text, vals)})
 }

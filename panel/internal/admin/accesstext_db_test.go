@@ -132,6 +132,13 @@ func TestAccessText(t *testing.T) {
 	if code, body = e.lang(e.h.previewAccessText, e.owner, "POST", "en", `{"body":""}`); code != http.StatusOK || !strings.Contains(body, "Panel text for example-line") {
 		t.Errorf("preview of the saved text: %d %s", code, body)
 	}
+	// the app links as the team types them; a reseller's are not taken
+	if code, body = e.lang(e.h.previewAccessText, e.owner, "POST", "en", `{"body":"{apps}","apps":"typed links"}`); code != http.StatusOK || !strings.Contains(body, `"typed links"`) {
+		t.Errorf("preview of typed app links: %d %s", code, body)
+	}
+	if code, body = e.lang(e.h.previewAccessText, e.res, "POST", "en", `{"body":"{apps}","apps":"typed links"}`); code != http.StatusOK || !strings.Contains(body, "apps.example.test") {
+		t.Errorf("a reseller's preview with app links: %d %s", code, body)
+	}
 
 	// an account that may not read line passwords gets no text, and the viewer role none
 	off, _ := json.Marshal(false)
