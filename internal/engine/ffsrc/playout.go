@@ -579,7 +579,7 @@ func (r *Runner) runPlayout(ctx context.Context, pl *source.Playout, stall func(
 			}
 			// the file that played is not in it, or the list before ended it at a
 			// fixed time this one may not have: what the schedule has now
-			if last < 0 || err == nil && stops > 0 && !pace.due().Before(began.Add(stops-3*time.Second)) {
+			if last < 0 || stops > 0 && !pace.due().Before(began.Add(stops-3*time.Second)) {
 				if last < 0 {
 					last = n - 1
 				}

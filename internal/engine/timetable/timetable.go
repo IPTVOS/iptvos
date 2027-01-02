@@ -239,17 +239,6 @@ func Fixed(at time.Time, zone *time.Location, titles []Title) (time.Time, bool) 
 	return t.coming[0].at, true
 }
 
-// Turns are the titles that share fixed times, group by group, where more
-// than one does.
-func (t *Table) Turns() (groups [][]int) {
-	for _, f := range t.fixed {
-		if len(f.titles) > 1 {
-			groups = append(groups, f.titles)
-		}
-	}
-	return groups
-}
-
 // sliver is a rest before a fixed time that is not worth a title.
 const sliver = 2 * time.Second
 
