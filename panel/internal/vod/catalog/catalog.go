@@ -25,13 +25,14 @@ type Catalog struct {
 	cat   map[int]*Lib
 	load  singleflight.Group // one load per library and state, however many lines ask
 	gen   atomic.Int64
-	works *works // the works with several versions, read when a line lists one per title
+	works works // the works with several versions, read when a line lists one per title
 }
 
 type works struct {
-	gen int64
-	at  time.Time
-	idx *store.WorkIndex
+	gen     int64     // the state of the catalogs it was read in
+	at      time.Time // when its read began
+	idx     *store.WorkIndex
+	loading bool // a rebuild runs beside the lists
 }
 
 func New(st *store.Store) *Catalog {
@@ -94,32 +95,59 @@ func (s *Catalog) read(ctx context.Context, libID int, gen int64) (*Lib, error) 
 	return c, nil
 }
 
-// Works returns the cached index of the works that have several versions
-// (store.WorkIndex): read once for all lines, like a library's catalog.
+// The index of the works with several versions (store.WorkIndex) is read
+// over every title of those works: seconds on a large panel. So only the very
+// first list waits for it. Afterwards a list gets the index there is, and one
+// rebuild at a time runs beside the lists when titles changed (Invalidate) or
+// the index is old – at most one start per worksEvery, however fast an import
+// invalidates. Panels where no line lists one per title never read it.
+const (
+	worksTTL   = 5 * time.Minute
+	worksEvery = time.Minute
+)
+
+// Works returns the index of the works that have several versions.
 func (s *Catalog) Works(ctx context.Context) (*store.WorkIndex, error) {
+	gen := s.gen.Load()
 	s.catMu.Lock()
 	w := s.works
-	s.catMu.Unlock()
-	if w != nil && w.gen == s.gen.Load() && time.Since(w.at) < catalogTTL {
+	if w.idx != nil {
+		if (w.gen != gen || time.Since(w.at) >= worksTTL) && !w.loading && time.Since(w.at) >= worksEvery {
+			s.works.loading = true
+			go s.loadWorks(context.WithoutCancel(ctx), gen)
+		}
+		s.catMu.Unlock()
 		return w.idx, nil
 	}
-	gen := s.gen.Load()
-	v, err, _ := s.load.Do(fmt.Sprintf("works/%d", gen), func() (any, error) {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
-		defer cancel()
-		idx, err := s.st.WorkIndex(ctx)
-		if err != nil {
-			return nil, err
-		}
-		s.catMu.Lock()
-		s.works = &works{gen: gen, at: time.Now(), idx: idx}
-		s.catMu.Unlock()
-		return idx, nil
-	})
+	s.catMu.Unlock()
+	v, err, _ := s.load.Do("works", func() (any, error) { return s.loadWorks(context.WithoutCancel(ctx), gen) })
 	if err != nil {
 		return nil, err
 	}
 	return v.(*store.WorkIndex), nil
+}
+
+func (s *Catalog) loadWorks(ctx context.Context, gen int64) (*store.WorkIndex, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	at := time.Now()
+	idx, err := s.st.WorkIndex(ctx)
+	s.catMu.Lock()
+	defer s.catMu.Unlock()
+	s.works.loading = false
+	if err != nil {
+		return nil, err
+	}
+	s.works = works{gen: gen, at: at, idx: idx}
+	return idx, nil
+}
+
+// ForgetWorks drops the index, so that the next list waits for a new one
+// (tests, which look at a change at once).
+func (s *Catalog) ForgetWorks() {
+	s.catMu.Lock()
+	s.works = works{}
+	s.catMu.Unlock()
 }
 
 func (c *Lib) Items() []store.VODItem               { return c.items }
