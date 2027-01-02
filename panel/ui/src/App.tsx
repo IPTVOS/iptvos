@@ -56,6 +56,7 @@ import { EngineServersPage } from './pages/EngineServersPage';
 import { EngineServerPage } from './pages/EngineServerPage';
 import { PlayoutPage } from './pages/playout/PlayoutPage';
 import { PlayoutEditPage } from './pages/playout/PlayoutEditPage';
+import { RecordingsPage } from './pages/RecordingsPage';
 import { AuditPage } from './pages/AuditPage';
 import { RequestsPage } from './pages/acq/RequestsPage';
 import { ReportsPage } from './pages/acq/ReportsPage';
@@ -192,6 +193,7 @@ function Pages() {
         <Route path="libraries" element={<StaffOnly><LibrariesPage /></StaffOnly>} />
         <Route path="playout" element={<StaffOnly><PlayoutPage /></StaffOnly>} />
         <Route path="playout/:id" element={<StaffOnly><PlayoutEditPage /></StaffOnly>} />
+        <Route path="recordings" element={<StaffOnly><RecordingsPage /></StaffOnly>} />
         <Route path="audit" element={<StaffOnly><AuditPage /></StaffOnly>} />
         <Route path="requests" element={<RequestsPage />} />
         <Route path="tickets" element={<TicketsPage />} />
