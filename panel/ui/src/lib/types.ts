@@ -1123,7 +1123,41 @@ export interface SourceTracks {
 // ---- 24/7 channels (playout) ----------------------------------------------------------
 
 export interface PlayoutFolder { root_id: number; prefix: string; recursive: boolean }
-export interface PlayoutItemInput { item_id?: number; episode_id?: number | null; file_id?: number; folder?: PlayoutFolder; at?: string; days?: number }
+export interface PlayoutItemInput { item_id?: number; episode_id?: number | null; file_id?: number; folder?: PlayoutFolder; set?: PlayoutSetInput; at?: string; days?: number }
+/** A part of a 24/7 channel's list that fills itself: a Watch Folder (or a directory in it), a whole series, a whole category. */
+export interface PlayoutSetInput {
+  kind: 'folder' | 'series' | 'category';
+  watch_folder?: number;
+  dir?: string;
+  recursive?: boolean;
+  item_id?: number;
+  season?: number;
+  category_id?: number;
+  sort: 'name' | 'random' | 'newest';
+}
+export interface PlayoutSet extends PlayoutSetInput { id: number; label: string; titles: number; left_out: number; position: number; at: string; days: number }
+/** What a 24/7 channel's titles play as. format: '' titles in another format than the first are left out, 'auto' the format most have, or 'h264/aac'. */
+export interface PlayoutOptions { format: string; audio_lang: string; audio_lang2: string; shuffle: boolean }
+export interface PlayoutFormatChoice { format: string; titles: number; copies: number; copy_bytes: number; left_out: number }
+/** The formats and sound languages of a channel's titles and the prepared copies it needs. */
+export interface PlayoutMix {
+  format: string;
+  common: string;
+  choices: PlayoutFormatChoice[];
+  copies: number;
+  preparing: number;
+  failed: number;
+  copy_bytes: number;
+  second: boolean;
+  second_missing: number;
+  languages: { lang: string; titles: number }[];
+  server: number;
+  can_copy: boolean;
+}
+export interface PlayoutSources {
+  folders: { id: number; label: string; kind: 'movie' | 'series'; titles: number; dirs: string[] }[];
+  categories: { id: number; name: string; type: 'vod' | 'series'; titles: number }[];
+}
 
 export interface PlayoutEntry {
   position: number;
@@ -1131,6 +1165,7 @@ export interface PlayoutEntry {
   episode_id: number | null;
   kind: 'movie' | 'series' | 'file';
   folder?: PlayoutFolder | null; // a file of this folder (one programme in the editor)
+  set?: PlayoutSet | null; // a title of this set (one programme in the editor)
   at: string;   // fixed time of day, "20:15" ('': none)
   days: number; // its days of the week, bit 0 is Monday (0: every day)
   title: string;
@@ -1150,7 +1185,7 @@ export interface PlayoutEntry {
   size: number;
   node_name: string;
   media: MediaInfo | null;
-  check: { status: 'ok' | 'warn' | 'skip'; reasons: string[] };
+  check: { status: 'ok' | 'warn' | 'skip'; reasons: string[]; audio_index?: number; percent?: number; copy?: boolean };
 }
 
 export interface MediaInfo {
@@ -1178,11 +1213,16 @@ export interface PlayoutChannel {
   now: PlayoutSlot | null;
   next: PlayoutSlot | null;
   check: PlayoutCheck;
+  format: string;
+  audio_lang: string;
+  audio_lang2: string;
+  shuffle: boolean;
+  mix?: PlayoutMix; // with one channel, not in the list
 }
 
 /** Which titles of a programme that is not saved yet would play: one entry per item. */
-export interface PlayoutPreview { items: { duration_ms: number; check: PlayoutEntry['check'] }[]; check: PlayoutCheck }
-export interface PlayoutDetail { channel: PlayoutChannel; items: PlayoutEntry[]; schedule: PlayoutSlot[] }
+export interface PlayoutPreview { items: { duration_ms: number; check: PlayoutEntry['check']; titles?: number; playing?: number }[]; check: PlayoutCheck; mix?: PlayoutMix }
+export interface PlayoutDetail { channel: PlayoutChannel; items: PlayoutEntry[]; schedule: PlayoutSlot[]; sets?: PlayoutSet[] }
 
 // ---- import lists ------------------------------------------------------------------------
 

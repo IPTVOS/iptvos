@@ -421,10 +421,12 @@ func (p *PlayoutPlan) Mix() PlayoutMixInfo {
 	}
 	info := PlayoutMixInfo{Format: home.Format, Choices: []PlayoutFormatChoice{}, Languages: []PlayoutLang{}, Second: home.Second,
 		SecondMissing: home.SecondMissing, Server: home.Source, CanCopy: p.mix.can[home.Source]}
+	seen := map[copyID]bool{} // a title that is in the list twice has one copy
 	for _, f := range home.Files {
-		if f.Want == nil {
+		if f.Want == nil || seen[copyID{f.Want.Row, f.Want.Key}] {
 			continue
 		}
+		seen[copyID{f.Want.Row, f.Want.Key}] = true
 		info.Copies++
 		info.CopyBytes += f.CopyBytes
 		switch f.Reason {
@@ -466,9 +468,12 @@ func (p *PlayoutPlan) Mix() PlayoutMixInfo {
 		ch := PlayoutFormatChoice{Format: f, Titles: n}
 		as.opts.Format = f
 		files, _ := playoutFiles(p.copies, p.Order, home.Source, true, as)
+		seen := map[copyID]bool{}
 		for _, x := range files {
 			switch {
+			case x.Want != nil && seen[copyID{x.Want.Row, x.Want.Key}]:
 			case x.Want != nil:
+				seen[copyID{x.Want.Row, x.Want.Key}] = true
 				ch.Copies++
 				ch.CopyBytes += x.CopyBytes
 			case x.Reason == "no_copy" || x.Reason == "old_server":
