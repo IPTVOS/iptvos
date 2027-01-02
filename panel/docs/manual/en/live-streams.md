@@ -801,7 +801,7 @@ Off for every channel until you choose one.
 
 - It works for viewers who watch over **HLS**: the web player, the channel
   preview and every app that plays the `.m3u8` address and follows its list of
-  qualities, as almost all do. **MPEG-TS viewers keep the original**: MPEG-TS has no
+  qualities. Not every app does (see below). **MPEG-TS viewers keep the original**: MPEG-TS has no
   way to change the quality.
 - The source is read once, and the original is never converted for this. Each
   lower quality is a conversion of its own on **every server with HLS viewers of

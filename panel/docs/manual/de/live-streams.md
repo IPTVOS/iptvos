@@ -836,7 +836,7 @@ jeden Kanal aus, bis du eine wählst.
 
 - Das gilt für Zuschauer, die über **HLS** schauen: der Web-Player, die
   Kanalvorschau und jede App, die die Adresse mit `.m3u8` abspielt und ihrer Liste
-  der Qualitäten folgt, und das tun fast alle. **MPEG-TS-Zuschauer behalten das
+  der Qualitäten folgt. Nicht jede App tut das (siehe unten). **MPEG-TS-Zuschauer behalten das
   Original**: In MPEG-TS lässt sich die Qualität nicht wechseln.
 - Die Quelle wird einmal gelesen, und das Original wird dafür nie umgewandelt. Jede
   niedrigere Qualität ist eine eigene Umwandlung auf **jedem Server mit
