@@ -320,7 +320,8 @@ EOF
 		fi
 	fi
 	# as on Main (deploy/panel/iptvos, docs/stream-engine.md): after an upgrade
-	# by handover the main process is the new one; workers outlive the agent
+	# by handover the main process is the new one, for which systemd does not
+	# wait (ExecStop does); workers outlive the agent
 	cat >"$unit.new" <<EOF
 [Unit]
 Description=IPTV OS stream agent
@@ -334,6 +335,7 @@ User=iptvos
 Group=iptvos
 ExecStart=$BIN/iptv-agent -config $CONF
 ExecReload=/bin/kill -HUP \$MAINPID
+ExecStop=/bin/sh -c 'if kill -TERM "\$\$1" 2>/dev/null; then while kill -0 "\$\$1" 2>/dev/null; do sleep 0.1; done; fi' sh \$MAINPID
 KillMode=process
 OOMPolicy=continue
 RuntimeDirectory=iptvos-agent

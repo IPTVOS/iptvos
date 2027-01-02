@@ -1226,6 +1226,8 @@ EOF
   # source workers outlive the agent (KillMode=process) and keep their sockets
   # in the preserved runtime directory. Panel and database updates never
   # restart it; a new agent comes by `iptv-agent upgrade`.
+  # ExecStop: systemd does not wait for a main process it did not start itself
+  # (the one after an update) and would kill it at once.
   cat > /etc/systemd/system/iptvos-agent.service <<EOF
 [Unit]
 Description=IPTV OS stream agent
@@ -1239,6 +1241,7 @@ User=iptvos
 Group=iptvos
 ExecStart=$BIN/iptv-agent -config $AGENT_CONF
 ExecReload=/bin/kill -HUP \$MAINPID
+ExecStop=/bin/sh -c 'if kill -TERM "\$\$1" 2>/dev/null; then while kill -0 "\$\$1" 2>/dev/null; do sleep 0.1; done; fi' sh \$MAINPID
 KillMode=process
 OOMPolicy=continue
 RuntimeDirectory=iptvos-agent
