@@ -131,7 +131,8 @@ test('a position carried to another version stays inside it', () => {
   // 25 against 24 pictures a second: the same scene is earlier or later by about 4 %
   assert.ok(Math.abs(carryPosition(3000, 6000, 5754) - 2877) < 0.5);
   assert.ok(Math.abs(carryPosition(3000, 5754, 6000) - 3128.3) < 0.5);
-  assert.equal(carryPosition(5990, 6000, 5754), 5754 - END_MARGIN);
+  assert.ok(Math.abs(carryPosition(5990, 6000, 5754) - 5744.4) < 0.5, 'the same scene near the end stays near the end');
+  assert.equal(carryPosition(5753.9, 5754, 6000) < 6000, true);
   // another cut by more than that: no guess, only the limit
   assert.equal(carryPosition(3000, 6000, 5000), 3000);
 });

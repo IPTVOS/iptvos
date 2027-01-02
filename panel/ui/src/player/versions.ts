@@ -133,14 +133,14 @@ export const END_MARGIN = 120;
  * Where a position goes on in another version of the film: pos was kept in one that is from seconds long, the
  * one that starts is to seconds long (0 = not known, for either). Versions of the same length go on where they
  * were. Two that differ by about 4 % are the same film at another speed (25 against 24 pictures a second): the
- * position is scaled. In no case does it land in the last two minutes of a shorter version, which would end it.
+ * position is scaled. In another cut it never lands in the last two minutes of a shorter one, which would end it.
  */
 export function carryPosition(pos: number, from: number, to: number): number {
   if (!(pos > 0) || !(to > 0)) return pos > 0 ? pos : 0;
   const r = from > 0 ? to / from : 0;
   if (r > 0.99 && r < 1.01) return pos;
-  const p = (r > 0.95 && r < 0.97) || (r > 1.03 && r < 1.055) ? pos * r : pos;
-  return Math.max(0, Math.min(p, to - END_MARGIN));
+  if ((r > 0.95 && r < 0.97) || (r > 1.03 && r < 1.055)) return Math.min(pos * r, to - 1); // the same scene, also near the end
+  return Math.max(0, Math.min(pos, to - END_MARGIN));
 }
 
 /** The newest of the positions kept under keys. */
