@@ -302,3 +302,59 @@ func TestLineAddonEverywhere(t *testing.T) {
 		t.Errorf("%d add-on prices left, want the other one's", n)
 	}
 }
+
+// TestLineAddonLineStates: which lines can order, what the last hours cost,
+// and what an order does whose line or whose state changed before the payment.
+func TestLineAddonLineStates(t *testing.T) {
+	e := newSales(t)
+	pkg, other := e.pkg("Base", 30, 1, 1000, 0), e.pkg("Other", 30, 1, 1000, 0)
+	sports, kids := e.addon("Sports", 900), e.addon("Kids", 300, pkg)
+	pay := Pay{Method: "manual"}
+	for name, set := range map[string]string{
+		"expired":      `exp_date = now() - interval '1 minute'`,
+		"a test line":  `is_trial = true`,
+		"without end":  `exp_date = NULL`,
+		"switched off": `status = 'disabled'`,
+		"no package":   `package_id = NULL`,
+	} {
+		u := e.bline("st"+randomString(6, userChars), pkg, shortly(9))
+		e.exec(`UPDATE users SET `+set+` WHERE id = $1`, u.ID)
+		if o, err := e.s.OrderLineAddons(e.ctx, e.user(u.ID), []int{sports}, pay, "", ""); err == nil {
+			t.Errorf("%s: ordered %+v", name, o)
+		}
+	}
+	// ends today: one day
+	soon := time.Now().Add(time.Hour)
+	u := e.bline("today", pkg, &soon)
+	if o := e.confirm(e.buy(u, sports)); o.AmountCents != 30 || o.DeliveryNote != "" || e.ends(u, sports) != "line" {
+		t.Errorf("one hour left: %+v", o)
+	}
+	// another package before the payment: the one that still fits is delivered
+	u = e.bline("moved", pkg, shortly(9))
+	o := e.buy(u, sports, kids)
+	e.exec(`UPDATE users SET package_id = $2 WHERE id = $1`, u.ID, other)
+	if o = e.confirm(o); o.DeliveryNote != "line_addon_gone:100" || e.ends(u, sports) != "line" || e.ends(u, kids) != "none" {
+		t.Errorf("another package meanwhile: note %q, Sports %s, Kids %s", o.DeliveryNote, e.ends(u, sports), e.ends(u, kids))
+	}
+	// cancelled, and the money came all the same: the seller confirms it once
+	u = e.bline("cancelled", pkg, shortly(9))
+	o = e.buy(u, sports)
+	if err := e.s.CancelManual(e.ctx, o.ID); err != nil {
+		t.Fatal(err)
+	}
+	if e.ends(u, sports) != "none" {
+		t.Error("a cancelled order was delivered")
+	}
+	if o = e.confirm(o); o.Status != "paid" || o.DeliveryNote != "" || e.ends(u, sports) != "line" {
+		t.Errorf("confirmed after it was cancelled: %+v", o)
+	}
+	// the line is gone: nothing is delivered and the order does not say so
+	u = e.bline("deleted", pkg, shortly(9))
+	o = e.buy(u, sports)
+	if _, err := e.s.st.DeleteUser(e.ctx, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := e.s.ConfirmManual(e.ctx, o.ID); err == nil && got.LineAddons[0].Delivered {
+		t.Errorf("delivered to a deleted line: %+v", got)
+	}
+}
