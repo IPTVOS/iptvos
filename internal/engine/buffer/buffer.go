@@ -48,6 +48,7 @@ type Buffer struct {
 	joint    bool // the next start point is a joint
 	notify   chan struct{}
 	closed   bool
+	ended    bool // End: no more packets
 	window   time.Duration
 	maxBytes int
 	holdMore bool          // HoldUntilStart
@@ -189,7 +190,7 @@ func New(window time.Duration, maxBytes int) *Buffer {
 func (b *Buffer) Append(pkt []byte, isStart bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.closed {
+	if b.closed || b.ended {
 		return
 	}
 	page := b.next / PagePackets
@@ -374,6 +375,27 @@ func (b *Buffer) wake() {
 	close(b.notify)
 	b.notify = make(chan struct{})
 	b.woken, b.wokenAt, b.urgent, b.pending = b.next, time.Now(), false, false
+}
+
+// Wake wakes the readers now, whatever Flush would wait for: a viewer waits
+// for a single picture.
+func (b *Buffer) Wake() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.closed {
+		b.wake()
+	}
+}
+
+// End tells the readers that nothing more will come: each of them reads what
+// is there and gets ErrClosed then. Close still has to be called.
+func (b *Buffer) End() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.closed {
+		b.ended = true
+		b.wake()
+	}
 }
 
 // Close ends every reader and releases the pages.
@@ -642,10 +664,13 @@ func (r *Reader) read(ctx context.Context, dst []byte, idle time.Duration, marke
 		if r.b.held > 0 && r.seq == r.b.next {
 			r.b.letGo()
 		}
-		wait := r.b.notify
+		wait, ended := r.b.notify, r.b.ended
 		r.b.mu.Unlock()
 		if n > 0 {
 			return n, mark, nil
+		}
+		if ended {
+			return 0, Mark{}, ErrClosed
 		}
 		if over {
 			return 0, Mark{}, ErrIdle
