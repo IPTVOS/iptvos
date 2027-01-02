@@ -1116,7 +1116,7 @@ export const usePlayoutSources = (enabled: boolean) =>
 export function useSavePlayout() {
   const invalidate = useInvalidate('playout', 'streams', 'stats');
   return useMutation({
-    mutationFn: (a: { id?: number; create?: PlayoutCreate; update?: { items?: PlayoutItemInput[]; restart: boolean } & Partial<PlayoutOptions> }) =>
+    mutationFn: (a: { id?: number; create?: PlayoutCreate; update?: { items?: PlayoutItemInput[]; edits?: number; restart: boolean } & Partial<PlayoutOptions> }) =>
       a.id ? api<{ restarted?: boolean; stream_id?: number }>('PUT', `/api/admin/playout/${a.id}`, a.update) : api<{ restarted?: boolean; stream_id?: number }>('POST', '/api/admin/playout', a.create),
     onSettled: invalidate,
   });

@@ -324,6 +324,7 @@ export interface Category {
   stream_count: number;
   item_count: number; // library movies / series in it (by hand and, for automatic ones, by their rule)
   bouquet_count: number; // bouquets that contain it (deleting the category takes it out of them)
+  playout_count: number; // 24/7 channels that follow it
   is_adult: boolean;
   number_start: number | null; // first channel number in the apps (null: count on)
   /** movies / series: the TMDB language of its titles' metadata ('' = the library's) */
@@ -1158,7 +1159,7 @@ export interface PlayoutSetInput {
   category_id?: number;
   sort: 'name' | 'random' | 'newest';
 }
-export interface PlayoutSet extends PlayoutSetInput { id: number; label: string; titles: number; left_out: number; position: number; at: string; days: number }
+export interface PlayoutSet extends PlayoutSetInput { id: number; label: string; titles: number; left_out: number; adult_out: number; position: number; at: string; days: number }
 /** What a 24/7 channel's titles play as. format: '' titles in another format than the first are left out, 'auto' the format most have, or 'h264/aac'. */
 export interface PlayoutOptions { format: string; audio_lang: string; audio_lang2: string; shuffle: boolean }
 export interface PlayoutFormatChoice { format: string; titles: number; copies: number; copy_bytes: number; left_out: number }
@@ -1170,7 +1171,11 @@ export interface PlayoutMix {
   copies: number;
   preparing: number;
   failed: number;
+  no_room: number;
   copy_bytes: number;
+  room: number; // what the server gives all prepared copies, and what they take there (0: not reported)
+  used: number;
+  now?: string; // the format it plays in while it waits for the copies
   second: boolean;
   second_missing: number;
   languages: { lang: string; titles: number }[];
@@ -1179,7 +1184,7 @@ export interface PlayoutMix {
 }
 export interface PlayoutSources {
   folders: { id: number; label: string; kind: 'movie' | 'series'; titles: number; dirs: string[] }[];
-  categories: { id: number; name: string; type: 'vod' | 'series'; titles: number }[];
+  categories: { id: number; name: string; type: 'vod' | 'series'; titles: number; adult: boolean }[];
 }
 
 export interface PlayoutEntry {
@@ -1240,11 +1245,12 @@ export interface PlayoutChannel {
   audio_lang: string;
   audio_lang2: string;
   shuffle: boolean;
+  edits: number; // counts the saves: sent back, so that nobody saves over somebody else
   mix?: PlayoutMix; // with one channel, not in the list
 }
 
 /** Which titles of a programme that is not saved yet would play: one entry per item. */
-export interface PlayoutPreview { items: { duration_ms: number; check: PlayoutEntry['check']; titles?: number; playing?: number }[]; check: PlayoutCheck; mix?: PlayoutMix }
+export interface PlayoutPreview { items: { duration_ms: number; check: PlayoutEntry['check']; titles?: number; playing?: number; adult_out?: number }[]; check: PlayoutCheck; mix?: PlayoutMix }
 export interface PlayoutDetail { channel: PlayoutChannel; items: PlayoutEntry[]; schedule: PlayoutSlot[]; sets?: PlayoutSet[] }
 
 // ---- import lists ------------------------------------------------------------------------

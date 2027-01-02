@@ -46,7 +46,7 @@ interface Row {
 }
 
 /** A Watch Folder, a series or a category as a whole; id: it is saved. */
-type RowSet = PlayoutSetInput & { id?: number; label: string; left_out?: number };
+type RowSet = PlayoutSetInput & { id?: number; label: string; left_out?: number; adult_out?: number };
 const setInput = (s: RowSet): PlayoutSetInput => ({
   kind: s.kind, sort: s.sort,
   ...(s.kind === 'folder' ? { watch_folder: s.watch_folder, dir: s.dir ?? '', recursive: s.recursive ?? true } : {}),
@@ -73,16 +73,21 @@ const fresh = { status: 'pending' as Status, reasons: [] as string[], media: nul
   set: null as RowSet | null, percent: 0, audio: 0 };
 const setRow = (set: RowSet, titles: number, at = '', days = 0): Row => ({
   key: key(), item_id: 0, episode_id: null, kind: 'set', title: set.label, year: null, season: 0, episode: 0, episode_title: '', poster: '', ms: 0, probed: true,
-  ...fresh, set, titles, at, days, status: titles ? 'pending' : 'ok' });
+  ...fresh, set, titles, at, days });
 
 /** The saved list as rows; a set without a title now stays in the list as itself. */
 function rowsOf(d: PlayoutDetail): Row[] {
   const rows = d.items.map(fromEntry);
   for (const s of [...(d.sets ?? [])].filter((x) => x.titles === 0).sort((a, b) => b.position - a.position)) {
-    rows.splice(Math.min(s.position, rows.length), 0, { ...setRow(s, 0, s.at, s.days), key: `set${s.id}` });
+    rows.splice(Math.min(s.position, rows.length), 0, { ...setRow(s, 0, s.at, s.days), key: `set${s.id}`, status: 'skip', reasons: ['no_titles'] });
   }
   return rows;
 }
+
+/** It joins by itself: its copy is being made, or its file is still being looked at. */
+const waits = (r: Row) => r.kind !== 'set' && (r.reasons.includes('preparing') || r.reasons.includes('checking'));
+/** A set without a title says so itself: it is no title that does not play. */
+const emptySet = (r: Row) => r.kind === 'set' && r.reasons.includes('no_titles');
 
 /** The titles to check, one item per row so that the answers match the rows. */
 const toCheck = (rows: Row[]): PlayoutItemInput[] => rows.map((r) => (
@@ -227,9 +232,9 @@ function AddDrawer({ onAdd, onClose }: { onAdd: (rows: Row[]) => void; onClose: 
         <div className="space-y-4">
           <p className="text-sm text-muted">{t('admin.playout_category_sub')}</p>
           {sources.data && !cat ? <p className="text-sm text-muted">{t('admin.playout_category_none')}</p> : cat && <>
-            <Field label={t('admin.playout_tab_category')}>
+            <Field label={t('admin.playout_tab_category')} hint={cat.adult ? t('admin.playout_category_adult') : undefined}>
               {(fid) => <Select id={fid} value={cat.id} onChange={(e) => setCatId(Number(e.target.value))}>
-                {sources.data!.categories.map((c) => <option key={c.id} value={c.id}>{c.name} ({t('admin.playout_titles_n', { n: c.titles })})</option>)}
+                {sources.data!.categories.map((c) => <option key={c.id} value={c.id}>{c.name}{c.adult ? ' 18+' : ''} ({t('admin.playout_titles_n', { n: c.titles })})</option>)}
               </Select>}
             </Field>
             {order}
@@ -317,11 +322,13 @@ export function PlayoutEditPage() {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [preview, setPreview] = useState(false);
   const [error, setError] = useState('');
+  const [seen, setSeen] = useState<number | undefined>(); // the saves the programme shown here has: somebody else's refuses ours
 
   // the saved programme, until it is edited
   useEffect(() => {
     if (!detail.data || dirtyItems || dirtyOpts) return;
     setRows(rowsOf(detail.data));
+    setSeen(detail.data.channel.edits);
     const c = detail.data.channel;
     setOpts({ format: c.format ?? '', audio_lang: c.audio_lang ?? '', audio_lang2: c.audio_lang2 ?? '', shuffle: !!c.shuffle });
     setChecked(null);
@@ -332,14 +339,14 @@ export function PlayoutEditPage() {
   // An edited programme is checked before it is saved: the first title sets the codecs, the servers the files.
   const edited = isNew || dirtyItems || dirtyOpts;
   const leave = useLeaveGuard(isNew ? !!name.trim() || !!logo || (rows ?? []).length > 0 || catIds.length > 0 || bqIds.length > 0 : dirtyItems || dirtyOpts);
-  const listKey = JSON.stringify([toCheck(rows ?? []), serverIds, opts]);
+  const listKey = JSON.stringify([toCheck(rows ?? []), serverIds, opts, catIds]);
   useEffect(() => {
-    const [items, servers, settings] = JSON.parse(listKey) as [PlayoutItemInput[], number[], PlayoutOptions];
+    const [items, servers, settings, categories] = JSON.parse(listKey) as [PlayoutItemInput[], number[], PlayoutOptions, number[]];
     if (!edited || !items.length) { setChecked(null); setCheckedMix(null); setCheckError(''); return; }
     let current = true;
     const h = setTimeout(async () => {
       try {
-        const r = await api<PlayoutPreview>('POST', '/api/admin/playout/check', { items, ...settings, ...(id ? { stream_id: id } : { server_ids: servers }) });
+        const r = await api<PlayoutPreview>('POST', '/api/admin/playout/check', { items, ...settings, ...(id ? { stream_id: id } : { server_ids: servers, category_ids: categories }) });
         if (!current) return;
         setChecked(r.check);
         setCheckedMix(r.mix ?? null);
@@ -348,7 +355,7 @@ export function PlayoutEditPage() {
           const c = r.items[i];
           if (!c) return row;
           const next = { ...row, status: c.check.status, reasons: c.check.reasons, percent: c.check.percent ?? 0, audio: c.check.audio_index ?? 0 };
-          return row.kind === 'set' ? { ...next, titles: c.titles ?? 0, ms: c.duration_ms } : { ...next, ms: c.duration_ms || row.ms, probed: c.duration_ms > 0 || row.probed };
+          return row.kind === 'set' && row.set ? { ...next, titles: c.titles ?? 0, ms: c.duration_ms, set: { ...row.set, adult_out: c.adult_out ?? 0 } } : { ...next, ms: c.duration_ms || row.ms, probed: c.duration_ms > 0 || row.probed };
         }));
       } catch (e) {
         if (!current) return;
@@ -367,7 +374,8 @@ export function PlayoutEditPage() {
   const total = playing.reduce((a, r) => a + r.ms, 0);
   const unprobed = playing.filter((r) => !r.probed).length;
   const preparing = (rows ?? []).filter((r) => r.kind !== 'set' && r.reasons.includes('preparing')).length; // they play once their copy is ready
-  const skipped = (rows ?? []).length - playing.length - preparing;
+  const waiting = (rows ?? []).filter(waits).length;
+  const skipped = (rows ?? []).filter((r) => r.status === 'skip' && !waits(r) && (!emptySet(r) || rows!.every((x) => x.status === 'skip'))).length;
   const titles = (rows ?? []).reduce((a, r) => a + (r.kind === 'set' ? r.titles ?? 0 : 1), 0);
   const ch = detail.data?.channel;
   const check = edited ? checked : ch?.check;
@@ -411,7 +419,8 @@ export function PlayoutEditPage() {
         toast(t('admin.playout_created'));
         leave(() => nav(`/playout/${r.stream_id}`, { replace: true }));
       } else {
-        const r = await save.mutateAsync({ id: id!, update: { ...(dirtyItems ? { items } : {}), restart: dirtyItems && restart, ...opts } });
+        const r = await save.mutateAsync({ id: id!, update: { ...(dirtyItems ? { items } : {}), edits: seen, restart: dirtyItems && restart, ...opts } });
+        setSeen((n) => (n === undefined ? n : n + 1)); // ours: what was changed meanwhile is saved on top of it
         if (edits.current === sent) { setDirtyItems(false); setDirtyOpts(false); } // the saved programme comes back from the panel (durations, positions)
         toast(r.restarted ? t('admin.playout_saved_restarted') : t('admin.saved'));
       }
@@ -450,9 +459,9 @@ export function PlayoutEditPage() {
                 {checkError && <Alert tone="warning" title={t('admin.check_not_checked')}>{checkError}</Alert>}
                 {preparing > 0 && <Alert tone="info" title={t('admin.playout_preparing_title', { n: preparing })}>{t('admin.playout_preparing_info')}</Alert>}
                 {skipped > 0 && (
-                  <Alert tone={playing.length || preparing ? 'warning' : 'danger'}
-                    title={playing.length || preparing ? t('admin.playout_skip_title', { n: skipped, total: rows!.length }) : t('admin.playout_skip_all_title')}>
-                    {t(playing.length || preparing ? 'admin.playout_skip_info_mix' : 'admin.playout_skip_all')}
+                  <Alert tone={playing.length || waiting ? 'warning' : 'danger'}
+                    title={playing.length || waiting ? t('admin.playout_skip_title', { n: skipped, total: rows!.length }) : t('admin.playout_skip_all_title')}>
+                    {t(playing.length || waiting ? 'admin.playout_skip_info_mix' : 'admin.playout_skip_all')}
                   </Alert>
                 )}
               </CardBody>
@@ -467,7 +476,8 @@ export function PlayoutEditPage() {
                 const expandable = series || (!!folder && r0.kind !== 'folder') || (!!set && r0.kind !== 'set');
                 const ms = g.rows.reduce((a, r) => a + r.ms, 0);
                 const prep = g.rows.filter((r) => r.kind !== 'set' && r.reasons.includes('preparing'));
-                const out = g.rows.filter((r) => r.status === 'skip').length - prep.length;
+                const look = g.rows.filter((r) => r.kind !== 'set' && r.reasons.includes('checking')).length;
+                const out = g.rows.filter((r) => r.status === 'skip' && !waits(r)).length;
                 const seasonsInGroup = [...new Set(g.rows.map((r) => r.season))];
                 const title = set ? set.label : folder ? folderName(folder, t('admin.playout_root_folder')) : r0.title;
                 const meta = set
@@ -499,8 +509,10 @@ export function PlayoutEditPage() {
                         </div>
                         {r0.at && <div className="text-xs text-primary">{timeLabel(r0, lang, t)}</div>}
                         {!!set?.left_out && <div className="text-xs text-warning">{t('admin.playout_set_left_out', { n: set.left_out })}</div>}
+                        {!!set?.adult_out && <div className="text-xs text-warning">{t('admin.playout_set_adult_out', { n: set.adult_out })}</div>}
+                        {look > 0 && <div className="text-xs text-muted">{t('admin.check_checking')}{g.rows.length > 1 && ` · ${look}×`}</div>}
                         {prep.length > 0 && <div className="text-xs text-muted">{g.rows.length > 1 ? t('admin.playout_preparing_n', { n: prep.length }) : t('admin.playout_preparing', { n: prep[0].percent })}</div>}
-                        {out > 0 && <div className="text-xs text-danger">{g.rows.length > 1 ? t('admin.playout_group_skipped', { n: out, why: why(g.rows) }) : t('admin.playout_title_skipped', { why: why(g.rows) })}</div>}
+                        {out > 0 && <div className="text-xs text-danger">{g.rows.length > 1 ? t('admin.playout_group_skipped', { n: out, why: why(g.rows.filter((r) => !waits(r))) }) : t('admin.playout_title_skipped', { why: why(g.rows) })}</div>}
                       </button>
                       {canWrite && <div className="flex shrink-0 gap-0.5">
                         {!folder && <Button size="icon-sm" variant="ghost" icon={<Clock />} aria-label={t('admin.playout_time')} title={t('admin.playout_time')} onClick={() => setTiming(g)} />}
@@ -513,7 +525,7 @@ export function PlayoutEditPage() {
                       <ul className="mb-2 ml-[4.5rem] mr-4 max-h-96 divide-y divide-border overflow-y-auto rounded-md border border-border">
                         {g.rows.map((r) => (
                           <li key={r.key} className="flex items-center gap-2 px-3 py-1.5 text-[13px]">
-                            <StatusIcon status={r.reasons.includes('preparing') ? 'pending' : r.status} reasons={r.reasons} className="size-3.5" />
+                            <StatusIcon status={waits(r) ? 'pending' : r.status} reasons={r.reasons} className="size-3.5" />
                             {folder || (set && !r.episode_id)
                               ? <span className="min-w-0 flex-1 truncate text-text-2">{r.title}</span>
                               : set && set.kind !== 'series'
@@ -572,6 +584,10 @@ export function PlayoutEditPage() {
                   : <>
                     {picked && picked.copies > 0 ? t('admin.playout_format_copies', { n: picked.copies, size: fmtBytes(picked.copy_bytes) }) : t('admin.playout_format_no_copies')}
                     {!!picked?.left_out && ` ${t('admin.playout_format_left_out', { n: picked.left_out })}`}
+                    {!!ch?.now && (edited ? !!picked?.copies : !!mix.now) && ` ${t('admin.playout_format_goes_on')}`}
+                    {mix.room > 0 && !!picked?.copies && ` ${t('admin.playout_format_room', { room: fmtBytes(mix.room), used: fmtBytes(mix.used) })}`}
+                    {mix.room > 0 && !!picked && picked.copy_bytes > mix.room && <span className="text-warning">{` ${t('admin.playout_format_too_big')}`}</span>}
+                    {!edited && mix.no_room > 0 && <span className="text-warning">{` ${t('admin.playout_format_no_room', { n: mix.no_room })}`}</span>}
                     {!edited && mix.failed > 0 && <span className="text-warning">{` ${t('admin.playout_format_failed', { n: mix.failed })}`}</span>}
                   </>;
                 return (
@@ -598,7 +614,7 @@ export function PlayoutEditPage() {
                   </Field>
                   {opts.audio_lang && (
                     <Field label={t('admin.playout_lang2')}
-                      hint={!opts.audio_lang2 || !mix ? t('admin.playout_lang2_hint') : mix.second ? t('admin.playout_lang2_on')
+                      hint={!opts.audio_lang2 || !mix || !mix.second ? t('admin.playout_lang2_hint') : !mix.second_missing ? t('admin.playout_lang2_on')
                         : <span className="text-warning">{t('admin.playout_lang2_off', { n: mix.second_missing })}</span>}>
                       {(fid) => <Select id={fid} value={opts.audio_lang2} disabled={!canWrite} onChange={(e) => setOpt({ audio_lang2: e.target.value })}>
                         <option value="">{t('admin.playout_lang2_none')}</option>
