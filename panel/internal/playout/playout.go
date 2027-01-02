@@ -43,6 +43,7 @@ type Service struct {
 	cache map[string]cached // by slug
 
 	guideLangs func() []string // the languages guides are kept in (SetGuideLanguages)
+	guideZone  func() *time.Location
 }
 
 type cached struct {
@@ -319,7 +320,7 @@ func (s *Service) programmes(ctx context.Context, ids []string, from, to time.Ti
 		for _, id := range ids {
 			if v := look.views[id]; v.Fill > 0 && !listed[id] && !strings.HasPrefix(id, EPGPrefix) {
 				listed[id] = true
-				out = append(out, placeholders(id, v, from, to, perChannel)...)
+				out = append(out, placeholders(id, v, look.zone, from, to, perChannel)...)
 			}
 		}
 	}

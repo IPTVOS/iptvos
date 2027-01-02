@@ -58,7 +58,7 @@ func (s *Service) Listings(ctx context.Context, want []Listing, channel func(i i
 		if v.Fill == 0 || len(p.own) > 0 || p.window >= 0 && listed[p.window] || strings.HasPrefix(p.id, EPGPrefix) {
 			return nil
 		}
-		return placeholders(p.id, v, want[i].From.Add(-p.shift), want[i].To.Add(-p.shift), 0)
+		return placeholders(p.id, v, look.zone, want[i].From.Add(-p.shift), want[i].To.Add(-p.shift), 0)
 	}
 	put := func(i int, p *store.EPGProgramme) error {
 		p.ChannelID = want[i].Key

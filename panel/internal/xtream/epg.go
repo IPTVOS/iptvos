@@ -122,8 +122,7 @@ func (h *Handler) xmltvFor(w http.ResponseWriter, r *http.Request, u *store.User
 	}
 	base := panelBase(r)
 	now := time.Now().Truncate(guideStep)
-	type ch struct{ name, icon string }
-	var chans []ch
+	var chans []guideChannel
 	var want []playout.Listing
 	var keys []string
 	at := map[string]int{}
@@ -142,73 +141,54 @@ func (h *Handler) xmltvFor(w http.ResponseWriter, r *http.Request, u *store.User
 		}
 		at[k] = len(want)
 		want = append(want, playout.Listing{Key: k, From: from, To: now.Add(guideStep + guideFuture)})
-		chans, keys = append(chans, ch{s.Name, logo(base, s.LogoURL)}), append(keys, k)
+		chans, keys = append(chans, guideChannel{s.Name, logo(base, s.LogoURL)}), append(keys, k)
 	}
-	viewer := func(ctx context.Context) context.Context { return h.viewer(ctx, u) }
-	rev, err := h.play.Revision(viewer(r.Context()), keys) // with the languages and placeholders the line gets
+	// The document's key is everything it is made of. Of the line only its
+	// language is in it: lines with the same channels get the same document,
+	// others never.
+	name := h.serverName()
+	keyOf := func(lang string) (string, error) {
+		rev, err := h.play.Revision(playout.Viewer(r.Context(), lang), keys) // with the languages and placeholders a line gets
+		if err != nil {
+			return "", err
+		}
+		sum := sha256.New()
+		_ = json.NewEncoder(sum).Encode([]any{1, rev, name, now.Unix()})
+		for i, c := range chans {
+			_ = json.NewEncoder(sum).Encode([]any{want[i].Key, want[i].From.Unix(), c.name, c.icon})
+		}
+		return hex.EncodeToString(sum.Sum(nil)), nil
+	}
+	common, err := keyOf("") // the document for everybody
 	if err != nil {
 		h.authError(w, r, err)
 		return
 	}
-	// The document's key is everything it is made of. Nothing of the line is in
-	// it: lines with the same channels get the same document, others never.
-	name := h.serverName()
-	sum := sha256.New()
-	_ = json.NewEncoder(sum).Encode([]any{1, rev, name, now.Unix()})
-	for i, c := range chans {
-		_ = json.NewEncoder(sum).Encode([]any{want[i].Key, want[i].From.Unix(), c.name, c.icon})
-	}
-	key := hex.EncodeToString(sum.Sum(nil))
-
-	render := func(ctx context.Context, out io.Writer) error {
-		bw := bufio.NewWriterSize(out, 64<<10)
-		esc := func(s string) { _ = xml.EscapeText(bw, []byte(s)) }
-		bw.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n" + `<!DOCTYPE tv SYSTEM "xmltv.dtd">` + "\n")
-		bw.WriteString(`<tv generator-info-name="`)
-		esc(name)
-		bw.WriteString(`">` + "\n")
-		const layout = "20060102150405 -0700"
-		opt := func(tag, v string) {
-			if v != "" {
-				bw.WriteString("<" + tag + ">")
-				esc(v)
-				bw.WriteString("</" + tag + ">")
-			}
+	key, lang := common, ""
+	if own := vodparse.ShortLanguage(u.VODLanguage); own != "" {
+		// in the line's own language, where guides are kept in it: a variant
+		// of the document (guideCache); else the same key
+		if key, err = keyOf(own); err != nil {
+			h.authError(w, r, err)
+			return
 		}
-		// Only channels with listings: players otherwise show empty rows.
-		err := h.play.Listings(viewer(ctx), want, func(i int) error {
-			bw.WriteString(`  <channel id="`)
-			esc(want[i].Key)
-			bw.WriteString(`"><display-name>`)
-			esc(chans[i].name)
-			bw.WriteString(`</display-name>`)
-			if chans[i].icon != "" {
-				bw.WriteString(`<icon src="`)
-				esc(chans[i].icon)
-				bw.WriteString(`"/>`)
-			}
-			_, err := bw.WriteString("</channel>\n")
-			return err
-		}, func(_ int, p *store.EPGProgramme) error {
-			bw.WriteString(`  <programme start="` + p.Start.Format(layout) + `" stop="` + p.Stop.Format(layout) + `" channel="`)
-			esc(p.ChannelID)
-			bw.WriteString(`"><title>`)
-			esc(p.Title)
-			bw.WriteString(`</title>`)
-			opt("sub-title", p.SubTitle)
-			opt("desc", p.Description)
-			opt("category", p.Category)
-			_, err := bw.WriteString("</programme>\n") // an error of the writer stays with it: this one tells
-			return err
-		})
-		if err != nil {
-			return err
-		}
-		bw.WriteString("</tv>\n")
-		return bw.Flush()
+		lang = own
 	}
 
-	d, err := h.guides.open(r.Context(), key, render)
+	render := func(lang string) func(ctx context.Context, out io.Writer) error {
+		return func(ctx context.Context, out io.Writer) error {
+			return h.renderGuide(playout.Viewer(ctx, lang), out, name, want, chans)
+		}
+	}
+	var d *guideDoc
+	if key != common {
+		if d, err = h.guides.open(r.Context(), key, common, render(lang)); errors.Is(err, errGuideVariant) {
+			key = common
+		}
+	}
+	if key == common {
+		d, err = h.guides.open(r.Context(), key, "", render(""))
+	}
 	if err == nil {
 		defer d.Close()
 		h.guides.serve(w, r, key, d)
@@ -225,6 +205,58 @@ func (h *Handler) xmltvFor(w http.ResponseWriter, r *http.Request, u *store.User
 	}
 	w.Header().Set("Retry-After", "60")
 	httpx.Text(w, r, h.b, http.StatusServiceUnavailable, "error.guide_busy")
+}
+
+// guideChannel is a channel of a line's guide document.
+type guideChannel struct{ name, icon string }
+
+// renderGuide writes the XMLTV document of want (chans: their channels).
+func (h *Handler) renderGuide(ctx context.Context, out io.Writer, name string, want []playout.Listing, chans []guideChannel) error {
+	bw := bufio.NewWriterSize(out, 64<<10)
+	esc := func(s string) { _ = xml.EscapeText(bw, []byte(s)) }
+	bw.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n" + `<!DOCTYPE tv SYSTEM "xmltv.dtd">` + "\n")
+	bw.WriteString(`<tv generator-info-name="`)
+	esc(name)
+	bw.WriteString(`">` + "\n")
+	const layout = "20060102150405 -0700"
+	opt := func(tag, v string) {
+		if v != "" {
+			bw.WriteString("<" + tag + ">")
+			esc(v)
+			bw.WriteString("</" + tag + ">")
+		}
+	}
+	// Only channels with listings: players otherwise show empty rows.
+	err := h.play.Listings(ctx, want, func(i int) error {
+		bw.WriteString(`  <channel id="`)
+		esc(want[i].Key)
+		bw.WriteString(`"><display-name>`)
+		esc(chans[i].name)
+		bw.WriteString(`</display-name>`)
+		if chans[i].icon != "" {
+			bw.WriteString(`<icon src="`)
+			esc(chans[i].icon)
+			bw.WriteString(`"/>`)
+		}
+		_, err := bw.WriteString("</channel>\n")
+		return err
+	}, func(_ int, p *store.EPGProgramme) error {
+		bw.WriteString(`  <programme start="` + p.Start.Format(layout) + `" stop="` + p.Stop.Format(layout) + `" channel="`)
+		esc(p.ChannelID)
+		bw.WriteString(`"><title>`)
+		esc(p.Title)
+		bw.WriteString(`</title>`)
+		opt("sub-title", p.SubTitle)
+		opt("desc", p.Description)
+		opt("category", p.Category)
+		_, err := bw.WriteString("</programme>\n") // an error of the writer stays with it: this one tells
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	bw.WriteString("</tv>\n")
+	return bw.Flush()
 }
 
 // viewer marks a request for the guide as a line's player's: the guide comes

@@ -103,14 +103,14 @@ func TestGuideLanguages(t *testing.T) {
 		}
 	}
 	check("no language chosen", anyone, "multi=Le film/histoire plain=Le journal/nouvelles")
-	// the line's own language comes first; German has no description: the first one stays
-	check("a German line", german, "multi=Der Film/histoire plain=Le journal/nouvelles")
+	// the line's own language comes first; German has no description, and no other language's is put under a German title
+	check("a German line", german, "multi=Der Film/ plain=Le journal/nouvelles")
 	en := "en"
 	if _, err := r.st.UpdateStream(r.ctx, multi.ID, store.StreamPatch{EPGLanguage: &en}); err != nil {
 		t.Fatal(err)
 	}
 	check("the channel's language", anyone, "multi=The film/story plain=Le journal/nouvelles")
-	check("the line's before the channel's", german, "multi=Der Film/histoire plain=Le journal/nouvelles")
+	check("the line's before the channel's", german, "multi=Der Film/ plain=Le journal/nouvelles")
 	// the short guide of players follows
 	progs, err := r.h.play.Programmes(r.h.viewer(r.ctx, german), []string{multi.EPGKey()}, now, now.Add(time.Minute), 1)
 	if err != nil || len(progs) != 1 || progs[0].Title != "Der Film" {
@@ -168,6 +168,22 @@ func TestGuidePlaceholder(t *testing.T) {
 	}
 	if got, want := r.titles(u, now), "stale=On air: stale/ "+key+"=On air: none/ listed=Listed-now/a < b"; got != want {
 		t.Errorf("with a placeholder: %q, want %q", got, want)
+	}
+	// for a module's app and the API of the panel's owner the channel has no guide
+	if none.GuideKey() != "" {
+		t.Errorf("the guide id outside players: %q, want none", none.GuideKey())
+	}
+	catalog, err := r.h.LineCatalog(httptest.NewRequest("GET", "http://panel.example.com/", nil), u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range catalog["live"].(map[string]any)["streams"].([]map[string]any) {
+		if e["stream_id"] == none.ID && (e["has_epg"] != false || e["epg_channel_id"] != "") {
+			t.Errorf("the catalogue of a module's app: has_epg %v, id %v, want no guide", e["has_epg"], e["epg_channel_id"])
+		}
+		if e["stream_id"] == listed.ID && e["has_epg"] != true {
+			t.Errorf("the catalogue of a module's app: a channel with a guide has none")
+		}
 	}
 	// blocks of two hours on even hours, whatever is asked for
 	progs, err := r.h.play.Programmes(r.h.viewer(r.ctx, u), []string{key, stale.EPGKey(), listed.EPGKey()}, now, now.Add(5*time.Hour), 0)

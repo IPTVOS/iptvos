@@ -152,6 +152,16 @@ type StreamDelivery struct {
 	ServerIDs []int `json:"server_ids,omitempty"`
 }
 
+// GuideKey is EPGKey for those who are not a viewer's player (a module's
+// app, the API of the panel's owner): "" for a channel without a guide, also
+// where players get a placeholder programme under an id made for it.
+func (st *Stream) GuideKey() string {
+	if st.EPGChannelID == "" {
+		return ""
+	}
+	return st.EPGKey()
+}
+
 // EPGKey is the guide id players see: the EPG id, plus the offset when the
 // channel shifts its guide ("das.erste.de@+60"), so channels that share a
 // guide can still differ in time.

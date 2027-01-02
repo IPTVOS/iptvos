@@ -93,7 +93,8 @@ func (g *GuideSnapshot) Each(ctx context.Context, ws []EPGWindow, f func(i int, 
 		// the texts of a programme in the window's languages, where it has them: only asked for when a window names one
 		texts, join := `p.title, p.sub_title, p.description`, ``
 		if slices.ContainsFunc(part, func(w EPGWindow) bool { return w.Langs != "" }) {
-			texts = `COALESCE(NULLIF(t.title, ''), p.title), COALESCE(NULLIF(t.sub_title, ''), p.sub_title), COALESCE(NULLIF(t.description, ''), p.description)`
+			// all three from one language: a title in one and a description in another would not be one programme
+			texts = `COALESCE(t.title, p.title), CASE WHEN t.title IS NULL THEN p.sub_title ELSE t.sub_title END, CASE WHEN t.title IS NULL THEN p.description ELSE t.description END`
 			join = ` LEFT JOIN LATERAL (` + textInLangs + `) t ON b.langs <> ''`
 		}
 		rows, err := g.tx.Query(ctx, guideBest+` SELECT b.n, greatest(p.start + b.shift, b.from_), p.stop + b.shift, `+texts+`, p.category
@@ -115,9 +116,10 @@ func (g *GuideSnapshot) Each(ctx context.Context, ws []EPGWindow, f func(i int, 
 }
 
 // textInLangs: the texts of programme p in the first of the languages
-// b.langs ("de,en") it has them in.
+// b.langs ("de,en") it has a title in. They are taken together: where that
+// language has no description the programme has none, not another language's.
 const textInLangs = `SELECT t.title, t.sub_title, t.description FROM epg_programme_texts t
-	WHERE t.source_id = p.source_id AND t.channel_id = p.channel_id AND t.start = p.start AND t.lang = ANY(string_to_array(b.langs, ','))
+	WHERE t.source_id = p.source_id AND t.channel_id = p.channel_id AND t.start = p.start AND t.lang = ANY(string_to_array(b.langs, ',')) AND t.title <> ''
 	ORDER BY array_position(string_to_array(b.langs, ','), t.lang) LIMIT 1`
 
 // TranslateProgrammes puts the texts of list (what Programmes returned for
@@ -154,15 +156,7 @@ func (s *Store) TranslateProgrammes(ctx context.Context, list []EPGProgramme, id
 		if !ok {
 			continue
 		}
-		if t.Title != "" {
-			p.Title = t.Title
-		}
-		if t.SubTitle != "" {
-			p.SubTitle = t.SubTitle
-		}
-		if t.Description != "" {
-			p.Description = t.Description
-		}
+		p.Title, p.SubTitle, p.Description = t.Title, t.SubTitle, t.Description // together (textInLangs)
 	}
 	return nil
 }
