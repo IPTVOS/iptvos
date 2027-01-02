@@ -130,6 +130,9 @@ func (s *Service) sellOrders(w http.ResponseWriter, r *http.Request, me int64) {
 		s.Fail(w, r, err)
 		return
 	}
+	if !s.ordersFor(w, r, list) {
+		return
+	}
 	httpx.JSON(w, http.StatusOK, list)
 }
 
@@ -147,7 +150,7 @@ func (s *Service) sellOrderAction(w http.ResponseWriter, r *http.Request, me int
 			s.Fail(w, r, err)
 			return
 		}
-		httpx.JSON(w, http.StatusOK, o)
+		s.orderFor(w, r, o)
 	case "cancel":
 		if err := s.CancelManualBy(ctx, &me, id); err != nil {
 			s.Fail(w, r, err)
@@ -166,7 +169,7 @@ func (s *Service) sellOrderAction(w http.ResponseWriter, r *http.Request, me int
 			return
 		}
 		s.checked.Delete(o.ID)
-		httpx.JSON(w, http.StatusOK, s.CheckOrder(ctx, o))
+		s.orderFor(w, r, s.CheckOrder(ctx, o))
 	default:
 		httpx.Error(w, r, s.b, http.StatusNotFound, "error.not_found")
 	}
@@ -198,7 +201,7 @@ func (s *Service) deliverAgain(w http.ResponseWriter, r *http.Request, seller *i
 	fresh, readErr := s.st.OrderByID(ctx, id)
 	switch {
 	case err == nil && readErr == nil && fresh.Status == "paid":
-		httpx.JSON(w, http.StatusOK, fresh)
+		s.orderFor(w, r, fresh)
 	case errors.Is(err, store.ErrInsufficientCredits):
 		s.Fail(w, r, ErrSellerCredits)
 	case err == nil:

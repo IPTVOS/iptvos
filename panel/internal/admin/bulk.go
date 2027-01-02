@@ -88,6 +88,13 @@ func (h *Handler) each(r *http.Request, ids []int64, method string, fn http.Hand
 	res := bulkResult{Failed: []bulkFail{}}
 	for _, id := range ids {
 		bulkStep(r.Context(), 1)
+		// a mass edit that began before a read-only maintenance window changes
+		// nothing more once it runs: the rest is refused, id by id
+		if h.heldForMaintenance(r) {
+			res.Failed = append(res.Failed, bulkFail{ID: id, Status: http.StatusServiceUnavailable,
+				Message: h.b.T(i18n.LangFrom(r.Context()), "error.maintenance_read_only"), code: "maintenance_read_only"})
+			continue
+		}
 		var payload []byte
 		if body != nil {
 			b, err := body(id)
@@ -127,6 +134,14 @@ func (h *Handler) each(r *http.Request, ids []int64, method string, fn http.Hand
 	return res
 }
 
+// heldForMaintenance: the caller is a reseller account and a maintenance
+// window leaves the reseller panel open for reading only right now. The
+// guard asks this once per request; work that lasts longer asks again.
+func (h *Handler) heldForMaintenance(r *http.Request) bool {
+	p := principal(r)
+	return p != nil && p.Admin != nil && store.IsResellerRole(p.Role) && h.st != nil && h.ResellerReadOnly()
+}
+
 // answered runs a handler; false when it broke off (panic) instead of answering.
 func (h *Handler) answered(fn http.HandlerFunc, w http.ResponseWriter, r *http.Request) (ok bool) {
 	defer func() {
@@ -148,6 +163,7 @@ type bulkIn struct {
 	Days           int     `json:"days"`
 	MaxConnections *int    `json:"max_connections"`
 	AdultMode      string  `json:"adult_mode"`
+	VODLanguage    *string `json:"vod_language"` // lines: the content language ("" = none of its own)
 	ExpDate        *string `json:"exp_date"`
 	IDsParam       []int   `json:"values"` // bouquet / category ids
 	OwnerID        *int64  `json:"owner_id"`
@@ -290,6 +306,12 @@ func (h *Handler) bulkLines(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res = patch(map[string]any{"adult_mode": in.AdultMode})
+	case "vod_language":
+		if in.VODLanguage == nil {
+			h.badRequest(w, r, "vod_language is required")
+			return
+		}
+		res = patch(map[string]any{"vod_language": *in.VODLanguage})
 	case "bouquets_add", "bouquets_remove", "bouquets_set":
 		mode := in.Action[len("bouquets_"):]
 		res = h.each(r, in.IDs, http.MethodPatch, h.updateLine, func(id int64) (any, error) {

@@ -191,12 +191,13 @@ type Bouquet struct {
 	MovieCount    int       `json:"movie_count"`   // library movies a line with it sees (its libraries and categories)
 	SeriesCount   int       `json:"series_count"`  // library series likewise
 	CreatedAt     time.Time `json:"created_at"`
+	VODLanguage   string    `json:"vod_language"` // content language of its films and series ("" = none; titleworks.go)
 	StreamIDs     []int64   `json:"stream_ids,omitempty"`
 	CategoryIDs   []int     `json:"category_ids,omitempty"`
 	LibraryIDs    []int     `json:"library_ids,omitempty"`
 }
 
-const bouquetSelect = `SELECT b.id, b.name, b.sort_order, b.created_at,
+const bouquetSelect = `SELECT b.id, b.name, b.sort_order, b.created_at, b.vod_language,
 	(SELECT count(*) FROM bouquet_streams bs WHERE bs.bouquet_id = b.id),
 	(SELECT count(*) FROM bouquet_categories bc WHERE bc.bouquet_id = b.id),
 	(SELECT count(*) FROM (
@@ -225,7 +226,7 @@ func (s *Store) ListBouquets(ctx context.Context) ([]Bouquet, error) {
 	out := []Bouquet{}
 	for rows.Next() {
 		var b Bouquet
-		if err := rows.Scan(&b.ID, &b.Name, &b.SortOrder, &b.CreatedAt, &b.StreamCount, &b.CategoryCount, &b.ChannelCount, &b.UserCount, &b.LibraryCount, &b.TitleCount, &b.MovieCount, &b.SeriesCount); err != nil {
+		if err := rows.Scan(&b.ID, &b.Name, &b.SortOrder, &b.CreatedAt, &b.VODLanguage, &b.StreamCount, &b.CategoryCount, &b.ChannelCount, &b.UserCount, &b.LibraryCount, &b.TitleCount, &b.MovieCount, &b.SeriesCount); err != nil {
 			return nil, err
 		}
 		out = append(out, b)
@@ -236,7 +237,7 @@ func (s *Store) ListBouquets(ctx context.Context) ([]Bouquet, error) {
 func (s *Store) GetBouquet(ctx context.Context, id int) (*Bouquet, error) {
 	var b Bouquet
 	if err := s.pool.QueryRow(ctx, bouquetSelect+` WHERE b.id = $1`, id).
-		Scan(&b.ID, &b.Name, &b.SortOrder, &b.CreatedAt, &b.StreamCount, &b.CategoryCount, &b.ChannelCount, &b.UserCount, &b.LibraryCount, &b.TitleCount, &b.MovieCount, &b.SeriesCount); err != nil {
+		Scan(&b.ID, &b.Name, &b.SortOrder, &b.CreatedAt, &b.VODLanguage, &b.StreamCount, &b.CategoryCount, &b.ChannelCount, &b.UserCount, &b.LibraryCount, &b.TitleCount, &b.MovieCount, &b.SeriesCount); err != nil {
 		return nil, mapErr(err)
 	}
 	b.StreamIDs = []int64{}

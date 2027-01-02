@@ -76,6 +76,7 @@ import (
 )
 
 type Handler struct {
+	worksSeen      worksPreview        // what One title per film would do, counted now and then (titleworks.go)
 	toolCounts     toolCounts          // the counts of the tools that delete lines (tools.go)
 	brands         *branding.Service   // the panel's logo upload
 	clips          *statusclip.Service // videos instead of playback errors
@@ -157,9 +158,13 @@ func New(cfg *config.Config, b *i18n.Bundle, log *i18n.Logger, a *auth.Service, 
 	links, _ := secure.NewPlayBox(cfg.SecretKey) // decodes encrypted stream links
 	pk, _ := secure.PreviewKey(cfg.SecretKey)
 	previews, _ := secure.NewPreviews(pk)
-	return &Handler{cfg: cfg, b: b, log: log, auth: a, st: st, c: c, sys: sys, guard: g, prov: prov, set: set, logos: lib, epg: guide, vod: library, secretBox: box, req: req, play: play, retention: ret, links: links, previews: previews,
+	h := &Handler{cfg: cfg, b: b, log: log, auth: a, st: st, c: c, sys: sys, guard: g, prov: prov, set: set, logos: lib, epg: guide, vod: library, secretBox: box, req: req, play: play, retention: ret, links: links, previews: previews,
 		relay:    vodremote.New(secure.VODLinkKey(cfg.SecretKey)),
 		newsWake: make(chan struct{}, 1), vodWake: make(chan struct{}, 1), status: statusRun{kick: make(chan struct{}, 1)}}
+	if g != nil {
+		g.SetResellerReadOnly(h.ResellerReadOnly) // a maintenance window may leave the reseller panel read only
+	}
+	return h
 }
 
 func (h *Handler) Register(mux *http.ServeMux) {

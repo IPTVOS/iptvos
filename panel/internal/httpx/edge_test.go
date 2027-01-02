@@ -13,6 +13,8 @@ func TestEdgeClientIP(t *testing.T) {
 	defer SetTrustedProxies("")
 	SetEdgeNetworks([]netip.Prefix{netip.MustParsePrefix("173.245.48.0/20")})
 	defer SetEdgeNetworks(nil)
+	SetEdgeMode(true) // the operator says Main runs behind Cloudflare
+	defer SetEdgeMode(false)
 
 	// Cloudflare -> Caddy (127.0.0.1) -> core: the visitor from CF-Connecting-IP.
 	r := httptest.NewRequest("GET", "/", nil)
@@ -41,9 +43,9 @@ func TestEdgeClientIP(t *testing.T) {
 	if got := ClientIP(r); got != "203.0.113.10" {
 		t.Fatalf("forged XFF: %s", got)
 	}
-	// Edge mode off: the Cloudflare hop is the client.
+	// No networks known: the Cloudflare hop is the client.
 	SetEdgeNetworks(nil)
 	if got := ClientIP(r); got != "173.245.48.10" {
-		t.Fatalf("edge off: %s", got)
+		t.Fatalf("no networks: %s", got)
 	}
 }

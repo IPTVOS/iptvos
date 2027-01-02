@@ -26,7 +26,15 @@ var auditSkip = map[string]bool{
 	"titles.bulk_preview": true,
 	"lines.bulk_preview":  true,
 	"auth.touch":          true, // activity ping of the panel
+	// the Cloudflare check changes nothing; a change it offers is recorded by
+	// its handler, with the zone and the old and new value
+	"origin.cloudflare": true, "origin.cloudflare_fix": true,
 }
+
+// auditByMethod are resources below another one's path that are made,
+// changed and removed on the same path: their action says which it was
+// (vod.watch_folders_create, _update, _delete).
+var auditByMethod = map[string]bool{"vod.watch_folders": true}
 
 var secretKey = regexp.MustCompile(`(?i)pass|secret|token|(^|_|api)key$|private|totp|otp|code|recovery|(^|_)pin$|cookie|authorization|^(find|replace)$`)
 
@@ -83,6 +91,16 @@ func actionOf(r *http.Request) (resource, verb, id string) {
 	switch {
 	case len(tail) > 0:
 		verb = strings.ReplaceAll(strings.Join(tail, "_"), "-", "_")
+		if auditByMethod[strings.ReplaceAll(resource, "-", "_")+"."+verb] {
+			switch r.Method {
+			case http.MethodDelete:
+				verb += "_delete"
+			case http.MethodPatch, http.MethodPut:
+				verb += "_update"
+			default:
+				verb += "_create"
+			}
+		}
 	case r.Method == http.MethodDelete:
 		verb = "delete"
 	case r.Method == http.MethodPatch || r.Method == http.MethodPut:

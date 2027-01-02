@@ -148,6 +148,7 @@ can set its own.
 |---|---|---|
 | **Link new channels to the guide automatically** | on | After every EPG import and channel import, channels without a guide get one. Chapter [EPG & logos](./epg-and-logos.md). |
 | **Default content language** | **The library's language** | The TMDB language of a new movie or series category whose name has no language tag (`DE …`). Each category can have its own (**Streams › Categories**). |
+| **A title in several languages** | **Each language** | **Each language**: "Players list every language of a film or series as an entry of its own, as before." **One per title**: "Players list a film or series once, in the language of the line. The other languages stay playable and are offered as versions by players that show them." A line can have its own setting. Chapter [Library](./library.md), section 5.5. |
 
 ---
 
@@ -221,8 +222,12 @@ minutes.
 | **Another service answers** | Something answers, but not this panel, for example another web server or the old server after a move. |
 | **Not checked yet** | The first check is still to come. |
 
-Per row under **Actions**: **Check now**, **Update DNS record** (only with
-Cloudflare DNS), **Edit** and **Delete**.
+Per row under **Actions**: **Check now**, **Check Cloudflare** (what Cloudflare's
+proxy in front of this domain does to customers; [Security](./security.md),
+section 4.1), **Update DNS record** (only with Cloudflare DNS), **Edit** and
+**Delete**. For a stream server's domain and for a domain that is switched off
+the entry reads **Check: proxied by Cloudflare?**: the panel does not answer on
+such a name, so it tells only whether Cloudflare proxies it.
 
 **Add domain** (owner only):
 
@@ -258,6 +263,11 @@ the owner sets this up:
 1. At Cloudflare, under My Profile › API Tokens, create a token with the
    permission Zone › DNS › Edit for your zones. If you fill in **Client IP
    Address Filtering** there, allow the address of the main server.
+   Optional, for the Cloudflare check ([Security](./security.md), section 4.1):
+   Zone Settings and Bot Management with Edit, so that the panel can read the
+   zone's settings and fix a fault with one click, and Cache Rules and Zone WAF
+   with Read. Without them the token stays enough for the DNS records; the
+   check then names what it could not read.
 2. Enter it under **API token** and click **Connect**. The panel checks that the
    token sees your zones and the DNS records of at least one. The card shows
    **Connected** and the zones it found, and names the zones (of the first 50)

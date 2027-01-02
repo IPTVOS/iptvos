@@ -1,6 +1,6 @@
 import { isResellerRole } from '../lib/types';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Antenna, Network, RefreshCcw, CalendarClock, Clock, CirclePause, ShieldAlert, CirclePlay, Eye, EyeOff, FolderTree, MoreHorizontal, Package as PackageIcon, RotateCcw, TimerReset, Trash2, UserCog, Users, Power, Square, History, Link2, MessageSquare, MonitorSmartphone, SlidersHorizontal } from 'lucide-react';
+import { Antenna, Network, RefreshCcw, CalendarClock, Clock, CirclePause, ShieldAlert, CirclePlay, Eye, EyeOff, FolderTree, Languages, MoreHorizontal, Package as PackageIcon, RotateCcw, TimerReset, Trash2, UserCog, Users, Power, Square, History, Link2, MessageSquare, MonitorSmartphone, SlidersHorizontal } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { BULK_SYNC_MAX, OWN_PACKAGE, startBulkJob, useAccounts, useBouquets, useBulk, useBulkJobs, useCategories, useInvalidateBulk, useLineQuote, usePackages, useProviders, type BulkJob, type BulkResult, type StartPassState } from '../lib/queries';
@@ -20,6 +20,7 @@ import { BulkRulesDialog } from './BulkRules';
 import { LinePrice, packageLabel, quoteReady } from './LinePrice';
 import { bouquetHint } from '../lib/bouquets';
 import { endOfPickedDay } from '../lib/linePatch';
+import { LANGUAGES } from '../lib/languages';
 import { Alert, BulkBar, Button, Menu, Modal, Field, Input, NumberInput, CheckList, Segmented, Select, errorMessage, toDateInput, useConfirm, useToast, type CheckOption } from '../components/ui';
 
 type Kind = 'lines' | 'streams';
@@ -361,6 +362,7 @@ export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selecti
             {isStaff && <Act icon={<PackageIcon />} onClick={() => listDialog(t('admin.nav_bouquets'), 'bouquets', bqs, true)}>{t('admin.nav_bouquets')}</Act>}
             <Act icon={<Lock />} onClick={() => setRules(true)} title={t('admin.bulk_rules_hint')}>{t('admin.restrict_section')}</Act>
             <Act icon={<ShieldAlert />} onClick={() => valueDialog(t('admin.adult_mode'), (set) => <AdultBody set={set} />, 'adult_mode')}>{t('admin.adult_short')}</Act>
+            {isStaff && <Act icon={<Languages />} onClick={() => valueDialog(t('admin.vod_language'), (set) => <VodLanguageBody set={set} />, 'vod_language')}>{t('admin.vod_language')}</Act>}
             <Act icon={<MessageSquare />} onClick={() => valueDialog(t('admin.box_message'), (set) => <MessageBody set={set} onBlocked={setBlocked} />, 'message')}>{t('admin.box_message')}</Act>
             {isStaff && <Act icon={<UserCog />} onClick={() => valueDialog(t('admin.col_owner'), (set) => <OwnerBody set={set} accounts={(accounts.data ?? []).filter((a) => isResellerRole(a.role))} />, 'owner')}>{t('admin.col_owner')}</Act>}
           </>
@@ -523,6 +525,20 @@ function AdultBody({ set }: { set: (v: Record<string, unknown>) => void }) {
     <Field label={t('admin.adult_mode')} hint={t(`admin.adult_mode_${v}_hint`)}>
       {(id) => <Select id={id} value={v} onChange={(e) => { setV(e.target.value); set({ adult_mode: e.target.value }); }}>
         {['allow', 'pin', 'hide'].map((m) => <option key={m} value={m}>{t(`admin.adult_mode_${m}`)}</option>)}
+      </Select>}
+    </Field>
+  );
+}
+
+function VodLanguageBody({ set }: { set: (v: Record<string, unknown>) => void }) {
+  const { t } = useI18n();
+  const [v, setV] = useState('');
+  set({ vod_language: v });
+  return (
+    <Field label={t('admin.vod_language')} hint={t('admin.line_vod_language_hint')}>
+      {(id) => <Select id={id} value={v} onChange={(e) => { setV(e.target.value); set({ vod_language: e.target.value }); }}>
+        <option value="">{t('admin.line_vod_language_inherit')}</option>
+        {LANGUAGES.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
       </Select>}
     </Field>
   );

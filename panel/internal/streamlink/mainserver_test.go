@@ -1,7 +1,6 @@
 package streamlink
 
 import (
-	"net/netip"
 	"reflect"
 	"testing"
 
@@ -22,12 +21,36 @@ func TestMainDefaults(t *testing.T) {
 	if s := e.withDefaults(main); s.PlayURL != "https://panel.example.test" {
 		t.Fatalf("proxied: %+v", s)
 	}
-	clientip.SetEdgeNetworks([]netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")})
-	t.Cleanup(func() { clientip.SetEdgeNetworks(nil) })
+	clientip.SetEdgeMode(true)
+	t.Cleanup(func() { clientip.SetEdgeMode(false) })
 	if s := e.withDefaults(main); s.PlayURL != "" {
 		t.Fatalf("behind a CDN: %+v", s)
 	}
-	clientip.SetEdgeNetworks(nil)
+	// the panel's own lookup found the name not proxied: it stays Main's
+	// address for viewers, mode on or off (switching the mode on takes no
+	// working address away)
+	clientip.SetEdgeHosts([]string{"other.example.test"}, []string{"panel.example.test"})
+	t.Cleanup(func() { clientip.SetEdgeHosts(nil, nil) })
+	for _, mode := range []bool{true, false} {
+		clientip.SetEdgeMode(mode)
+		if s := e.withDefaults(main); s.PlayURL != "https://panel.example.test" {
+			t.Fatalf("the name found not proxied, mode %v: %+v", mode, s)
+		}
+	}
+	// found proxied: no default, mode on or off, whatever the port
+	clientip.SetEdgeHosts([]string{"panel.example.test"}, nil)
+	for _, mode := range []bool{true, false} {
+		clientip.SetEdgeMode(mode)
+		if s := e.withDefaults(main); s.PlayURL != "" {
+			t.Fatalf("the panel's name proxied, mode %v: %+v", mode, s)
+		}
+	}
+	e.o.PublicURL = ""
+	if s := e.withDefaults(main); s.PlayURL != "" {
+		t.Fatalf("the link host proxied, mode off: %+v", s)
+	}
+	e.o.PublicURL = "https://panel.example.test/admin"
+	clientip.SetEdgeHosts(nil, nil)
 	set := main
 	set.PlayURL, set.RelayAddr = "https://play.example.test", "203.0.113.5:9000"
 	if s := e.withDefaults(set); !reflect.DeepEqual(s, set) {

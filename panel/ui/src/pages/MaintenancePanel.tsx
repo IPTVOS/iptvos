@@ -73,7 +73,8 @@ export function MaintenancePanel() {
       {(m.state === 'scheduled' || m.state === 'running') && <Left m={m} />}</div> },
     { key: 'announce', header: t('admin.mt_announce'), width: 'w-48', hideBelow: 'lg', cell: (m) => <div className="text-sm text-text-2">
       <p className="tabular-nums">{m.announce_from ? new Date(m.announce_from).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' }) : t('admin.mt_announce_now')}</p>
-      {m.broadcast && <p className="text-xs text-muted">{t('admin.mt_broadcast_short')}</p>}</div> },
+      {m.broadcast && <p className="text-xs text-muted">{t('admin.mt_broadcast_short')}</p>}
+      {m.reseller_read_only && <p className="text-xs text-muted">{t('admin.mt_read_only_short')}</p>}</div> },
     actionsColumn(t('admin.actions'), (m) => menu(m).length > 0 ? <Menu items={menu(m)} label={t('admin.actions')} /> : null),
   ];
   return (
@@ -133,6 +134,7 @@ function MaintenanceForm({ m, names, onClose, onSaved }: { m: Partial<Maintenanc
   const [announce, setAnnounce] = useState(toLocalInput(m.announce_from));
   const [components, setComponents] = useState<string[]>(m.components ?? []);
   const [broadcast, setBroadcast] = useState(!!m.broadcast);
+  const [readOnly, setReadOnly] = useState(!!m.reseller_read_only);
   const announceAt = () => {
     if (ahead === 0) return null;
     if (ahead === -1) return fromLocalInput(announce);
@@ -140,7 +142,7 @@ function MaintenanceForm({ m, names, onClose, onSaved }: { m: Partial<Maintenanc
     return s ? new Date(new Date(s).getTime() - ahead * 86400_000).toISOString() : null;
   };
   const submit = async () => {
-    const body_ = { title, body, components, starts_at: fromLocalInput(start), ends_at: fromLocalInput(end), announce_from: announceAt(), broadcast };
+    const body_ = { title, body, components, starts_at: fromLocalInput(start), ends_at: fromLocalInput(end), announce_from: announceAt(), broadcast, reseller_read_only: readOnly };
     if (m.id) await api('PUT', `/api/admin/maintenance/${m.id}`, body_);
     else await api('POST', '/api/admin/maintenance', body_);
     onSaved();
@@ -169,6 +171,7 @@ function MaintenanceForm({ m, names, onClose, onSaved }: { m: Partial<Maintenanc
         </div>}
         <ComponentsField value={components} onChange={setComponents} names={names} />
         <Switch checked={broadcast} onChange={setBroadcast} label={t('admin.mt_broadcast')} description={t('admin.mt_broadcast_desc')} />
+        <Switch checked={readOnly} onChange={setReadOnly} label={t('admin.mt_read_only')} description={t('admin.mt_read_only_desc')} />
       </div>
     </FormModal>
   );
@@ -182,16 +185,18 @@ function EmergencyForm({ names, onClose, onSaved }: { names: Record<string, stri
   const [minutes, setMinutes] = useState(60);
   const [components, setComponents] = useState<string[]>([]);
   const [broadcast, setBroadcast] = useState(false);
+  const [readOnly, setReadOnly] = useState(false);
   return (
     <FormModal title={t('admin.mt_emergency_title')} description={t('admin.mt_emergency_sub')} onClose={onClose} width={640}
       submitLabel={t('admin.mt_start_now')} submitIcon={<Wrench />} submitDisabled={!title.trim() || minutes < 1} success={t('admin.mt_done_start')}
-      onSubmit={async () => { await api('POST', '/api/admin/maintenance', { title, body, components, now: true, minutes, broadcast }); onSaved(); onClose(); }}>
+      onSubmit={async () => { await api('POST', '/api/admin/maintenance', { title, body, components, now: true, minutes, broadcast, reseller_read_only: readOnly }); onSaved(); onClose(); }}>
       <div className="space-y-4">
         <Field label={t('admin.mt_title')} required>{(id) => <Input id={id} value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} placeholder={t('admin.mt_title_ph')} />}</Field>
         <Field label={t('admin.mt_text')} hint={t('admin.mt_text_hint')}>{(id) => <Textarea id={id} rows={3} value={body} maxLength={2000} onChange={(e) => setBody(e.target.value)} />}</Field>
         <Field label={t('admin.mt_length')} hint={t('admin.mt_length_hint')}>{(id) => <NumberInput id={id} value={minutes} min={1} max={20160} onChange={setMinutes} integer trailing={t('admin.minutes')} />}</Field>
         <ComponentsField value={components} onChange={setComponents} names={names} />
         <Switch checked={broadcast} onChange={setBroadcast} label={t('admin.mt_broadcast')} description={t('admin.mt_broadcast_desc')} />
+        <Switch checked={readOnly} onChange={setReadOnly} label={t('admin.mt_read_only')} description={t('admin.mt_read_only_desc')} />
       </div>
     </FormModal>
   );

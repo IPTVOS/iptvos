@@ -26,6 +26,20 @@ type LineAccess struct {
 	// LinksPlain: the files themselves carry the login
 	Devices    []listformat.DeviceLink `json:"devices,omitempty"`
 	LinksPlain bool                    `json:"links_plain,omitempty"`
+
+	// PasswordHidden: shown to a panel account that may not read line
+	// passwords (WithoutLogin).
+	PasswordHidden bool `json:"password_hidden,omitempty"`
+}
+
+// WithoutLogin takes out what signs in to a line with its password: the
+// password and every address that carries it. A MAG line has none; its
+// portal address stays, as in the panel.
+func (a *LineAccess) WithoutLogin() {
+	if a.Kind == "mag" {
+		return
+	}
+	a.Password, a.M3U, a.Devices, a.LinksPlain, a.PasswordHidden = "", "", nil, false, true
 }
 
 // Access returns the access data of the line an order created.

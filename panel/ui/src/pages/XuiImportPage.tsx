@@ -4,6 +4,7 @@ import { DatabaseBackup, Download, FlaskConical, Import, Trash2, Upload } from '
 import { useI18n } from '../lib/i18n';
 import { api } from '../lib/api';
 import { csvText, saveCsv } from '../lib/csv';
+import { fitsProxy } from '../lib/upload';
 import { dateTime, fmtBytes, formatLocale } from '../lib/format';
 import { deleteXuiBackup, fetchXuiRun, useXuiAnalyze, useXuiImport, useXuiRuns, type ImportPhase, type XuiReportItem, type XuiAnalysis, type XuiImportInput, type XuiImportResult, type XuiPart, type XuiStartMode, type XuiNote, type XuiSection } from '../lib/queries';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Meter, PageHeader, Select, cn, errorMessage, useConfirm } from '../components/ui';
@@ -251,6 +252,7 @@ export function XuiImportPage() {
     setUploaded(null); setUploadError(''); setImported(false); analyze.reset();
     setSending({ sent: 0, total: f.size });
     try {
+      await fitsProxy(f.size);
       const up = await uploadBackup(f, (sent) => setSending({ sent, total: f.size }));
       setUploaded(up);
       analyze.mutate(up.id);

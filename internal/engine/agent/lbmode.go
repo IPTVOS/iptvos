@@ -360,6 +360,8 @@ func (l *LB) onMessage(m uplink.Message) {
 		l.vodMessage(m)
 	case uplink.MsgVODImport:
 		l.vodImportMessage(m)
+	case uplink.MsgVODWatch:
+		l.vodWatchMessage(m)
 	case uplink.MsgChannels:
 		n := l.a.ApplyChannels(fromUplink(m.Channels))
 		l.log.Info("channel list from Main applied", "channels", n)

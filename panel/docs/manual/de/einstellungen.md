@@ -151,6 +151,7 @@ Reseller-Gruppe (**Einstellungen › Reseller-Gruppen**) oder ein einzelnes Kont
 |---|---|---|
 | **Neue Kanäle automatisch mit dem Guide verknüpfen** | an | Nach jedem EPG- und Kanal-Import bekommen Kanäle ohne Guide einen. Kapitel [EPG & Logos](./epg-und-logos.md). |
 | **Standard-Inhaltssprache** | **Sprache der Bibliothek** | Die TMDB-Sprache einer neuen Film- oder Serienkategorie ohne Sprachkürzel im Namen (`DE …`). Jede Kategorie kann ihre eigene haben (**Streams › Kategorien**). |
+| **Titel in mehreren Sprachen** | **Jede Sprache** | **Jede Sprache**: „Player listen jede Sprache eines Films oder einer Serie als eigenen Eintrag, wie bisher.“ **Einmal pro Titel**: „Player listen einen Film oder eine Serie einmal, in der Sprache der Line. Die anderen Sprachen bleiben abspielbar und werden von Playern, die sie anzeigen, als Versionen angeboten.“ Eine Line kann ihre eigene Einstellung haben. Kapitel [Bibliothek](./bibliothek.md), Abschnitt 5.5. |
 
 ---
 
@@ -229,8 +230,13 @@ Minuten.
 | **Ein anderer Dienst antwortet** | Es antwortet etwas, aber nicht dieses Panel, zum Beispiel ein anderer Webserver oder nach einem Umzug der alte Server. |
 | **Noch nicht geprüft** | Die erste Prüfung steht noch aus. |
 
-Über **Aktionen** pro Zeile: **Jetzt prüfen**, **DNS-Eintrag aktualisieren** (nur
-mit Cloudflare DNS), **Bearbeiten** und **Löschen**.
+Über **Aktionen** pro Zeile: **Jetzt prüfen**, **Cloudflare prüfen** (was der
+Proxy von Cloudflare vor dieser Domain für Kunden bedeutet;
+[Sicherheit](./sicherheit.md), Abschnitt 4.1), **DNS-Eintrag aktualisieren** (nur
+mit Cloudflare DNS), **Bearbeiten** und **Löschen**. Bei der Domain eines Streamservers
+und bei einer ausgeschalteten Domain heißt der Eintrag **Prüfen: über
+Cloudflare-Proxy?**: Unter so einem Namen antwortet das Panel nicht, deshalb
+sagt er nur, ob Cloudflare ihn als Proxy bedient.
 
 **Domain hinzufügen** (nur Inhaber):
 
@@ -266,6 +272,11 @@ dabei.“ Nur der Inhaber richtet das ein:
 1. Bei Cloudflare unter My Profile › API Tokens einen Token mit der Berechtigung
    Zone › DNS › Edit für deine Zonen anlegen. Wenn du dort **Client IP Address
    Filtering** ausfüllst, erlaube die Adresse des Hauptservers.
+   Optional, für die Cloudflare-Prüfung ([Sicherheit](./sicherheit.md),
+   Abschnitt 4.1): Zone Settings und Bot Management mit Edit, damit das Panel die
+   Einstellungen der Zone lesen und einen Fehler mit einem Klick beheben kann,
+   und Cache Rules und Zone WAF mit Read. Ohne sie reicht der Token weiterhin
+   für die DNS-Einträge; die Prüfung nennt dann, was sie nicht lesen konnte.
 2. Ihn unter **API-Token** eintragen und **Verbinden** klicken. Das Panel prüft, ob
    der Token deine Zonen und die DNS-Einträge mindestens einer davon sieht. Die
    Karte zeigt **Verbunden** und die gefundenen Zonen. Sie nennt die Zonen (von den
