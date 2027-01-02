@@ -39,6 +39,8 @@ const playoutPrefix = "playout:"
 // sourceProtocol is the first agent protocol that reads s (0: every one).
 func sourceProtocol(s uplink.Source) int {
 	switch {
+	case isIngest(s.URL):
+		return ingestProtocol
 	case s.Playout != nil && s.Playout.Zone != "":
 		return timetable.Protocol
 	case source.IsHLS(s.URL) || s.HLSMaxBandwidth > 0:
@@ -87,6 +89,12 @@ func channelSources(c liveChannel, pl *uplink.Playout, provs map[int64]sourcePro
 	}
 	for i, u := range append([]string{c.Source}, c.Backups...) {
 		if u == "" || isPlayout(u) || len(out) == maxSources {
+			continue
+		}
+		if isIngest(u) { // an own encoder: the main source only, and nothing is fetched
+			if i == 0 {
+				out, rows = append(out, uplink.Source{URL: u}), append(rows, i)
+			}
 			continue
 		}
 		id := c.provider(i)
@@ -154,7 +162,7 @@ func firstChannelSources(c liveChannel, pooled func(int64) bool) chanSources {
 		if isPlayout(u) {
 			break
 		}
-		if u == "" || len(out.list) == firstSources {
+		if u == "" || isIngest(u) || len(out.list) == firstSources {
 			continue
 		}
 		id := c.provider(i)

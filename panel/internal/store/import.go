@@ -110,6 +110,9 @@ func ValidSourceURL(raw string) bool { return SourceURLError(raw) == nil }
 // playlists, or MP4, MOV and FLV files), rtsp(s), rtmp(s), srt (host and port), udp and rtp (an IP
 // address and a port; ?iface= for a multicast group).
 func SourceURLError(raw string) error {
+	if source.IsIngest(raw) {
+		return fmt.Errorf("an own encoder (ingest:srt or ingest:rtmp) can only be a live channel's main source")
+	}
 	u, err := url.Parse(raw)
 	if err != nil || !SourceSchemes[strings.ToLower(u.Scheme)] {
 		return fmt.Errorf("source url must be an absolute http(s), rtsp(s), rtmp(s), srt, udp or rtp URL")
@@ -118,6 +121,16 @@ func SourceURLError(raw string) error {
 		return fmt.Errorf("source url: %w", err)
 	}
 	return nil
+}
+
+// ChannelSourceError is SourceURLError for a live channel's main source in
+// the editor, which may also be the operator's own encoder ("ingest:srt",
+// "ingest:rtmp").
+func ChannelSourceError(raw string) error {
+	if raw == source.IngestSRT || raw == source.IngestRTMP {
+		return nil
+	}
+	return SourceURLError(raw)
 }
 
 type ImportOptions struct {
@@ -484,7 +497,7 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 				name_sync      = s.name_sync AND ($6::bigint IS NOT NULL OR x.sh),
 				updated_at     = now()
 			  FROM unnest($1::bigint[], $2::text[], $3::text[], $4::text[], $5::text[], $7::text[], $8::text[], $9::bool[], $10::bool[], $11::bool[]) AS x(id, n, u, l, e, ua, rf, se, sh, h)
-			 WHERE s.id = x.id AND s.source_url NOT LIKE 'playout:%'`,
+			 WHERE s.id = x.id AND s.source_url NOT LIKE 'playout:%' AND s.source_url NOT LIKE 'ingest:%'`,
 			upIDs, upNames, upURLs, upLogos, upEPGs, opt.ProviderID, upUAs, upRefs, upSetEPG, upSameHost, upTyped)
 		if err != nil {
 			return nil, mapErr(err)
@@ -619,7 +632,7 @@ func applyImportDelivery(ctx context.Context, tx pgx.Tx, u ImportUpdate, enrolle
 	if err := tx.QueryRow(ctx, `SELECT stream_type, source_url, engine_options FROM streams WHERE id = $1`, id).Scan(&typ, &src, &opts); err != nil {
 		return mapErr(err)
 	}
-	if strings.HasPrefix(src, "playout:") {
+	if strings.HasPrefix(src, "playout:") || source.IsIngest(src) { // its server is where the encoder sends to
 		return nil
 	}
 	if typ != "live" {

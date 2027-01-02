@@ -738,4 +738,7 @@ if [ "${PREVIEW:-}" = 1 ]; then
   printf '\n--- preview: install-panel.sh with a package nobody signed (refused) ---\n%s\n' "$preview_unsigned"
   printf '\n--- preview: install-panel.sh, the panel does not start ---\n%s\n\n' "$preview_step5"
 fi
+# the ports of own encoders are opened on request only (iptvos firewall
+# encoders on): not by the installer
+! grep -qE '8890|1935' $T/ufw.log || bad "the installer opened the ports of own encoders by itself: $(grep -E '8890|1935' $T/ufw.log)"
 if [ "$fails" = 0 ]; then echo "done"; else echo "$fails failed"; exit 1; fi
