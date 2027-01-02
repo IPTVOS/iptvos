@@ -27,7 +27,7 @@ Du findest alles im Kanal-Editor: **Streams › Live-Streams**, einen Kanal
 
 Die Kurzform:
 
-> **Der Encoder sendet an den ersten Server in der Liste des Kanals, mit dem Schlüssel des Kanals.**
+> **Der Encoder sendet an den Quellserver des Kanals, mit dem Schlüssel des Kanals.**
 
 ---
 
@@ -40,7 +40,8 @@ Das Beispiel: Ein Studio sendet „Muster Live“ mit OBS.
    **Eigener Encoder (RTMP)**. Die Zeile hat dann keine Adresse und keinen
    Provider.
 3. Unter **Server** braucht der Kanal mindestens einen Stream-Server. Der
-   Encoder sendet an den **ersten Server der Liste**.
+   Encoder sendet an den **Quellserver** des Kanals: den ersten Server der
+   Liste.
 4. **Speichern**. Unter den Quellen erscheint die Karte **Eigener Encoder** mit
    der **Adresse** (bei RTMP heißt sie **Server**).
 5. Klicke auf **Schlüssel anzeigen**. Die Karte zeigt die **Stream-ID** (SRT)
@@ -78,7 +79,7 @@ wenn es eingeschaltet ist.
 | **Empfängt** | Der Encoder sendet. Daneben: seit wann, von welcher Adresse, Bild- und Ton-Codec, Auflösung und Bitrate; bei SRT auch die Laufzeit hin und zurück und die unterwegs verlorenen Pakete. |
 | **Wartet auf den Encoder** | Der Port ist offen, kein Encoder sendet mit dem Schlüssel dieses Kanals. |
 | **Kein Server** | Der Kanal hat keinen Stream-Server. Wähle unter **Server** einen aus. |
-| **Server nicht verbunden** | Der erste Server des Kanals ist nicht mit dem Panel verbunden. |
+| **Server nicht verbunden** | Der Quellserver des Kanals ist nicht mit dem Panel verbunden. |
 | **Agent aktualisieren** | Der Agent des Servers ist zu alt für einen eigenen Encoder: **Server → Agent aktualisieren**. |
 | **Port nicht offen** | Der Server kann den Port nicht öffnen; der Grund steht darunter. |
 | **Schlüssel nicht lesbar** | Das Panel kann den gespeicherten Schlüssel nicht lesen, zum Beispiel nach einer Wiederherstellung mit einem anderen geheimen Schlüssel. **Neuer Schlüssel** erzeugt einen neuen. |
@@ -176,21 +177,29 @@ Ein Encoder, der nur RTMP senden kann, bekommt
 
 ## 5. Server und Ports
 
-- Der Encoder sendet an **einen** Server: den ersten in der Liste des Kanals.
-  Die anderen Server des Kanals holen ihn von dort. **Mehrere Quellserver**
-  wirkt bei einem solchen Kanal nicht.
-- **Wird ein anderer Server der erste der Liste, ändert sich die Adresse.** Der
+- Der Encoder sendet an **einen** Server: den Quellserver des Kanals, den
+  ersten seiner Liste unter **Server** (**Zum Quellserver machen** setzt einen
+  anderen dorthin). Die anderen Server des Kanals holen ihn von dort.
+  **Mehrere Quellserver** wirkt bei einem solchen Kanal nicht.
+- **Wird ein anderer Server zum Quellserver, ändert sich die Adresse.** Der
   Editor fragt vor dem Speichern nach, und **Seine Kanäle verschieben nach …**
   auf der Seite eines Servers zählt die Kanäle, deren Encoder umgestellt werden
   muss. Bis der Encoder an die neue Adresse sendet, spielt der Kanal seine
   Backup-Quellen.
-- Die Ports sind **8890/udp** (SRT) und **1935/tcp** (RTMP). Wo `ufw` an ist,
-  werden sie geöffnet, wenn ein Server hinzugefügt wird, wenn du **Agent
-  aktualisieren** für ihn ausführst und, auf dem Server des Panels, mit dem
-  Update des Panels. Auf einem Server, dessen Agent sich selbst aktualisiert
-  hat, öffnest du sie einmal: `sudo ufw allow 8890/udp` und
-  `sudo ufw allow 1935/tcp`. Eine Firewall deines Hosters öffnest du selbst.
-  `sudo iptvos firewall status` auf dem Server zeigt, was `ufw` durchlässt.
+- Die Ports sind **8890/udp** (SRT) und **1935/tcp** (RTMP). **IPTV OS öffnet
+  sie nicht von selbst**, auf keinem Server: Du lässt Encoder dort herein, wo
+  du sie haben willst. Auf dem Server, an den der Encoder sendet, mit `ufw`
+  an:
+
+  ```bash
+  sudo iptvos firewall encoders on
+  ```
+
+  `sudo iptvos firewall encoders off` schließt sie wieder, und kein Update
+  bringt eine Regel zurück, die du entfernt hast. Eine Firewall deines Hosters
+  öffnest du dort. `sudo iptvos firewall status` zeigt, was `ufw` durchlässt.
+  Solange die Karte **Wartet auf den Encoder** zeigt, nennt sie den Server,
+  den Port und diesen Befehl.
 - Ein Server lauscht nur auf einem Port, solange einer seiner Kanäle ihn
   braucht. Seine Seite zeigt die Ports unter **Eigene Encoder** und sagt, wenn
   sich einer nicht öffnen lässt.

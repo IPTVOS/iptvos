@@ -26,7 +26,7 @@ channel, card **Sources**.
 
 The short form:
 
-> **The encoder sends to the first server of the channel's list, with the channel's key.**
+> **The encoder sends to the channel's source server, with the channel's key.**
 
 ---
 
@@ -38,7 +38,7 @@ The example: a studio sends "Muster Live" with OBS.
 2. In row 1 pick **Own encoder (SRT)** or **Own encoder (RTMP)** under
    **Source type**. The row has no address and no provider then.
 3. Under **Servers** the channel needs at least one stream server. The encoder
-   sends to the **first server of the list**.
+   sends to the channel's **source server**: the first server of the list.
 4. **Save**. The card **Own encoder** appears under the sources with the
    **Address** (for RTMP it is called **Server**).
 5. Click **Show key**. The card shows the **Stream ID** (SRT) or the
@@ -74,7 +74,7 @@ is down: the status video **Channel offline**, if it is switched on.
 | **Receiving** | The encoder sends. Beside it: since when, from which address, video and audio codec, resolution and bit rate; with SRT also the round trip and the packets lost on the way. |
 | **Waiting for the encoder** | The port is open, no encoder sends with this channel's key. |
 | **No server** | The channel has no stream server. Pick one under **Servers**. |
-| **Server not connected** | The channel's first server is not connected to the panel. |
+| **Server not connected** | The channel's source server is not connected to the panel. |
 | **Update the agent** | The server's agent is too old for an own encoder: **Servers → Update agent**. |
 | **Port not open** | The server cannot open the port; the reason stands below. |
 | **Key not readable** | The panel cannot read the stored key, for example after a restore with another secret key. **New key** makes a new one. |
@@ -169,20 +169,27 @@ the address and `KEY` as the stream key.
 
 ## 5. Servers and ports
 
-- The encoder sends to **one** server: the first of the channel's list. The
-  channel's other servers pull the channel from there. **Several source
-  servers** has no effect on such a channel.
-- **When another server becomes the first of the list, the address changes.**
+- The encoder sends to **one** server: the channel's source server, the first
+  of its list under **Servers** (**Make source server** puts another one
+  there). The channel's other servers pull the channel from there. **Several
+  source servers** has no effect on such a channel.
+- **When another server becomes the source server, the address changes.**
   The editor asks before it saves, and **Move its channels to…** on a server's
   page counts the channels whose encoder must be changed. Until the encoder
   sends to the new address, the channel plays its backups.
-- The ports are **8890/udp** (SRT) and **1935/tcp** (RTMP). Where `ufw` is on,
-  they are opened when a server is added, when you run **Update agent** on it
-  and, on the panel's own server, with the panel's update. On a server whose
-  agent updated itself, open them once: `sudo ufw allow 8890/udp` and
-  `sudo ufw allow 1935/tcp`. A firewall of your hosting provider you open
-  yourself. `sudo iptvos firewall status` on the server shows what `ufw`
-  lets in.
+- The ports are **8890/udp** (SRT) and **1935/tcp** (RTMP). **IPTV OS does
+  not open them by itself**, on no server: you let encoders in where you want
+  them. On the server the encoder sends to, with `ufw` on:
+
+  ```bash
+  sudo iptvos firewall encoders on
+  ```
+
+  `sudo iptvos firewall encoders off` closes them again, and no update brings
+  a rule back that you removed. A firewall of your hosting provider you open
+  there. `sudo iptvos firewall status` shows what `ufw` lets in. While the
+  card says **Waiting for the encoder**, it names the server, the port and
+  this command.
 - A server listens on a port only while one of its channels uses it. Its page
   shows the ports under **Own encoders** and says when one cannot be opened.
 - The address in the card is the server's name from its play address. If that

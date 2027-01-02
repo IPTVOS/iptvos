@@ -235,6 +235,9 @@ function normalise(c: Config, ok: Set<number>, tree = true): Config {
   };
 }
 
+/** The channel's source server, as the panel takes it: the one marked as source, else the first of the list. */
+const homeOf = (c: Config) => (c.servers.find((r) => r.is_source) ?? c.servers[0])?.id;
+
 const advancedSet = (c: Config) => c.distribution !== '' || c.timeshift_server !== 0 || c.thumbnail_server !== 0;
 
 /** What the channel editor's one Save needs from the Servers card (#149): it saves the servers with the channel. */
@@ -243,7 +246,7 @@ export interface ServersHandle {
   save: () => Promise<void>;
   /** back to the stored servers (Discard) */
   reset: () => void;
-  /** the channel's first server, which holds its source, is another one than stored (and there was one) */
+  /** the channel's source server (the one marked so, else the first of the list) is another one than stored (and there was one) */
   homeChanged: () => boolean;
 }
 
@@ -290,7 +293,7 @@ export function ChannelEngineServers({ streamId, canWrite, handle, onDirty, enco
       await qc.invalidateQueries({ queryKey: ['engine-plans'] });
     },
     reset: () => { if (fresh) setCfg(fresh); },
-    homeChanged: () => !!cfg && !!fresh && fresh.servers.length > 0 && cfg.servers[0]?.id !== fresh.servers[0].id,
+    homeChanged: () => !!cfg && !!fresh && fresh.servers.length > 0 && homeOf(cfg) !== homeOf(fresh),
   };
 
   if (!servers || servers.length === 0 || !cfg || !base) return null;

@@ -100,6 +100,9 @@ export function ChannelIngest({ streamId, disabled }: { streamId: number; disabl
           </div>
         )}
         <p className="text-xs text-muted">{t(srt ? 'admin.ingest_note_srt' : 'admin.ingest_note_rtmp')}</p>
+        {g.state === 'waiting' && (
+          <p className="text-xs text-muted">{t('admin.ingest_firewall', { server: g.server_name, port: g.port, transport: srt ? 'UDP' : 'TCP', command: 'sudo iptvos firewall encoders on' })}</p>
+        )}
         {refusal(g.refused, 'admin.ingest_refused')}
         {refusal(g.server_refused, 'admin.ingest_refused_server')}
       </CardBody>
