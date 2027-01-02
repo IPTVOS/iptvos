@@ -200,11 +200,9 @@ func (e *Engine) ruleRoom(rule string, all map[screen]*screenUse, ln uint64, add
 	}
 	if home {
 		mine := household(addr)
-		var rest []*screenUse
 		for _, u := range others {
 			switch {
-			case u.inHome(mine):
-				rest = append(rest, u)
+			case u.inHome(mine): // within the home: as without a rule
 			case u.left(): // the home before: nobody is there any more
 				take(u)
 			case rule == store.ConnHome:
@@ -215,7 +213,7 @@ func (e *Engine) ruleRoom(rule string, all map[screen]*screenUse, ln uint64, add
 				take(u)
 			}
 		}
-		return freed, old, "" // within the home: as without a rule
+		return freed, old, ""
 	}
 	since := func(u *screenUse) time.Time {
 		if rule == store.ConnLongest {
