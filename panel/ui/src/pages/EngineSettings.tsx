@@ -39,6 +39,7 @@ export interface EngineSettingsValues {
   early_backup: boolean; // a main source that sends nothing at a start: the backup is opened beside it
   leave_poor: boolean; // a source with a still picture or without its sound is left for a better one
   live_pictures: boolean; // small still pictures of the running channels (components/LivePicture)
+  vod_pace: number; // movies and episodes go out at this multiple of their bitrate (0: as fast as the player reads)
 }
 export interface EngineOverview { settings: EngineSettingsValues; servers: EngineServer[]; certificate?: EngineCertificate; protocol: number }
 
@@ -50,6 +51,9 @@ export function useEngineOverview(refetchInterval: number | false = 5_000) {
   const off = q.error instanceof ApiError && q.error.status === 404;
   return { ...q, off };
 }
+
+/** The pace's choices: off, then multiples of a film's bitrate (the panel takes 3–10). */
+const VOD_PACES = [0, 3, 5, 8];
 
 /** The bridge's choices in minutes (K-251: 0–10, default 5). */
 const BRIDGE_MINUTES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -63,26 +67,28 @@ export function DistributionCard({ s }: { s: EngineSettingsValues }) {
   const [early, setEarly] = useState(s.early_backup);
   const [poor, setPoor] = useState(s.leave_poor);
   const [pics, setPics] = useState(s.live_pictures);
+  const [pace, setPace] = useState(s.vod_pace);
   const [busy, setBusy] = useState(false);
+  useEffect(() => { setPace(s.vod_pace); }, [s.vod_pace]);
   useEffect(() => { setPics(s.live_pictures); }, [s.live_pictures]);
   useEffect(() => { setPoor(s.leave_poor); }, [s.leave_poor]);
   useEffect(() => { setEarly(s.early_backup); }, [s.early_backup]);
   useEffect(() => { setDist(s.distribution); }, [s.distribution]);
   useEffect(() => { setBridge(s.bridge_minutes); }, [s.bridge_minutes]);
   const viewers = dist !== s.distribution || bridge !== s.bridge_minutes || early !== s.early_backup || poor !== s.leave_poor; // what viewers notice
-  const changed = viewers || pics !== s.live_pictures;
+  const changed = viewers || pics !== s.live_pictures || pace !== s.vod_pace;
   const confirmAction = useConfirmAction();
   const toast = useToast();
   const put = async () => {
     setBusy(true);
     try {
-      await api('PUT', '/api/admin/engine/settings', { distribution: dist, bridge_minutes: bridge, early_backup: early, leave_poor: poor, live_pictures: pics });
+      await api('PUT', '/api/admin/engine/settings', { distribution: dist, bridge_minutes: bridge, early_backup: early, leave_poor: poor, live_pictures: pics, vod_pace: pace });
       void qc.invalidateQueries({ queryKey: ['live-pictures'] });
       await qc.invalidateQueries({ queryKey: ENGINE_KEY });
     }
     finally { setBusy(false); }
   };
-  // the question is about the viewers; the pictures alone need none
+  // the question is about the viewers; the pictures and the films' pace need none
   const save = () => (viewers
     ? confirmAction({ title: t('admin.es_settings_save'), description: t('admin.es_settings_save_desc'), action: put })
     : put().then(() => toast(t('admin.saved')), (e) => toast((e as Error).message, 'error')));
@@ -99,6 +105,11 @@ export function DistributionCard({ s }: { s: EngineSettingsValues }) {
         <Field label={t('admin.es_bridge')} hint={t('admin.es_bridge_hint')}>
           {(id) => <Select id={id} value={String(bridge)} disabled={!canWrite} onChange={(e) => setBridge(Number(e.target.value))}>
             {BRIDGE_MINUTES.map((n) => <option key={n} value={n}>{n === 0 ? t('admin.es_bridge_now') : t('admin.es_bridge_min', { n })}</option>)}
+          </Select>}
+        </Field>
+        <Field label={t('admin.es_pace')} hint={t('admin.es_pace_hint')}>
+          {(id) => <Select id={id} value={String(pace)} disabled={!canWrite} onChange={(e) => setPace(Number(e.target.value))}>
+            {[...new Set([...VOD_PACES, pace])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n === 0 ? t('admin.es_pace_off') : t('admin.es_pace_x', { n })}</option>)}
           </Select>}
         </Field>
         <Switch checked={early} onChange={setEarly} disabled={!canWrite} label={t('admin.es_early')} description={t('admin.es_early_hint')} />

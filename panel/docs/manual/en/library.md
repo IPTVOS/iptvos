@@ -147,6 +147,56 @@ a free connection to go on.
 **Files of your own** play from the server that has them, or from one with a VOD
 cache (section 4.6).
 
+**How fast a title is sent** is set for the whole panel under **Settings ›
+Streaming › Delivery speed of movies and episodes** (chapter
+[Settings](./settings.md), section 6.1). It stands at **As fast as the player
+reads** until you change it: a player that asks for a whole file gets it as fast
+as the network allows. With a multiple of the bitrate, a program that downloads
+whole files no longer fills the network line of your servers, and copying the
+library takes a share of every film's length. A viewer notices nothing:
+
+- The first three minutes of a film go out at once, so it starts and the player
+  fills its buffer as before. After a pause the player again gets up to three
+  minutes at once.
+- After that the film comes at the chosen multiple of its own bitrate. A player
+  that plays reads less than that, also at double speed. A two-hour film at
+  **5 × the bitrate** takes about 24 minutes to fetch whole.
+- Every new request of the player starts at once, and a skip gets 6 seconds of
+  film at once, sixty times in a row and once a second after that. Skipping
+  through a film is as fast as before.
+- Short answers are never held back: the index at the end of a file, playlists,
+  subtitles and pictures.
+- The speed belongs to the viewer of a title, which is the line at its address
+  (with IPv6 its /64 network). A player that opens several connections, or asks
+  for the title again, does not get more. Two viewers of one line at the same
+  address who watch the same film get twice the speed together.
+
+**Which titles are slowed.** Only a file whose bitrate the panel knows for
+certain: a file imported into your library (Watch Folder, address or upload,
+section 4.6), whose length the stream server measured. Not slowed, whatever you
+set:
+
+- titles passed on from a provider. Their length comes from the provider or from
+  metadata and can be far from the file's, and a film sent by a wrong length
+  would stall;
+- a file whose size and length give less than 1 Mbit/s or more than 150 Mbit/s;
+- the version of a file made for older players, and the HLS form of a file that
+  has such a version;
+- the preview in the panel, lines of the restream kind, and copies of files
+  between your stream servers.
+
+A stream server with an older agent sends as fast as the player reads until you
+update it (chapter [Servers](./servers.md)).
+
+> **Note:** A film with minutes far above three times its average bitrate could
+> wait at **3 × the bitrate** once the three minutes in reserve are used up. If a
+> film of your own stalls with the setting on and plays with it off, choose a
+> higher multiple.
+
+A line that fetches far more of the library than it can watch shows up under
+**Restream suspects** (chapter [Incidents & restream](./incidents-and-restream.md),
+section 3.1).
+
 ### 4.3 Which lines see a library
 
 The same rule applies as for channels (chapter
@@ -427,6 +477,9 @@ encoding is converted by the language in its name. Files over 2 MB, ones without
 readable times and more than 32 per movie are left out; the movie is imported
 all the same.
 
+Subtitles can also be added to a title **after** its import, by upload or from
+OpenSubtitles: section 5.2, "Subtitles".
+
 ### 4.7 Watch Folders
 
 A **Watch Folder** is a directory on a stream server that the server looks
@@ -700,6 +753,50 @@ file** (section 4.6, "Faulty files").
 **Plays from** names the servers. **Servers…** changes them for all links of the
 title: tick the servers, or none for Main (section 4.2).
 
+**Subtitles** lists the subtitles of a movie; for a series, the button with the
+subtitle symbol next to an episode opens the same list for that episode. A
+subtitle that came with the file (in it, or as a file beside it at the import)
+shows **From the file** and cannot be changed here. The ones you add show
+**Uploaded** or **OpenSubtitles**. Per language a title has at most one added
+subtitle with the whole text and one **Forced** (only the foreign-language
+parts); a new one of the same kind replaces it. A movie or an episode takes at
+most 32 added subtitles; beyond that the panel says "This title already has 32
+added subtitles, the most a title can have. Delete one first."
+
+- **Upload**: a `.srt` or `.vtt` file of at most 1 MB, with its **Language**;
+  tick **Only the foreign-language parts (forced)** or **For the hearing
+  impaired** where that is what it is. The panel reads UTF-8, UTF-16 and the
+  older character set of the language, keeps bold, italic and underlined and
+  removes every other markup. Archives, HTML pages and files without readable
+  times are refused with the reason.
+- **Search subtitles**: needs the OpenSubtitles account (chapter
+  [Settings](./settings.md), section 4) and a title with a TMDB or IMDb number.
+  Choose the **Language**; the list shows each file's release name, its
+  downloads and the marks **Trusted uploader**, **Hearing
+  impaired**, **Forced** and **Machine-translated** (those only with **Machine
+  translations too**). Searching costs nothing; **Take** uses one download of
+  your account. The window says how many are left. If the panel says
+  "OpenSubtitles counted the download, but the file did not arrive", try again
+  a few minutes later: the panel first reads the same link again, which costs
+  no download.
+- In a subtitle's menu: **Replace with a file**, **Search another** and
+  **Delete**.
+- For a series the card has **Get missing subtitles**: choose the **Season**,
+  and every episode of it that has no subtitle in one of the wanted languages
+  gets one, one after the other, as far as the account's downloads go. What
+  could not be found yet is asked about again later.
+
+How an added subtitle reaches the viewers:
+
+| The title plays from | What happens |
+|---|---|
+| a file on your stream servers | The file gets the subtitle within about a minute, on its server and then on every server that holds a copy; the film is not converted again. It stays when you **Replace file** and goes when you delete it. The card says which players see it: "Apps show added subtitles when they play the HLS address (.m3u8); the plain file address (.mp4) carries none." If the file has a subtitle of its own in the same language, the added one is listed after it with a number ("eng 2"); a player that picks by language takes the file's own, the viewer can choose the other. |
+| a link of a provider | "This title plays from a link, not from a file on your stream servers. Added subtitles show in the web player only; apps and other players get the link as it is, without them." The web player shows them also when it runs on another address than the panel. The panel fetches nothing for such titles by itself. |
+
+If the card says **Update this stream server**, that server runs an older
+version; update it (chapter [Servers](./servers.md)) and the subtitles follow.
+Titles of adult libraries get no subtitles here.
+
 **In the apps** shows the categories and bouquets. Under **Category in the apps**
 you place the title in a category by hand; **Automatic (genre)** follows the
 library's setting. A later import leaves a category you set as it is.
@@ -958,6 +1055,9 @@ category setting) or **manual**. The page changes nothing.
 | Role | Library |
 |---|---|
 | **Owner**, **Admin** | everything |
+| **Staff** | by the **Movies & series** right: read, or change too; that includes checking and deleting a title's file and adding or deleting its subtitles. Importing and replacing files takes the **Servers** right. **Requests** depend on the **Requests & reports** right. |
+| **Viewer** | sees everything, changes nothing. |
+
 | **Staff** | by the **Movies & series** right: read, or change too; that includes checking and deleting a title's file. Importing and replacing files takes the **Servers** right. The **Watch Folders** card (section 4.7) goes by **Movies & series** alone. **Requests** depend on the **Requests & reports** right. |
 | **Viewer** | sees everything, changes nothing. The **Watch Folders** card is not shown: it names directories on your servers. |
 | **Reseller** | only **Requests**: make and see their own requests (chapter [The reseller panel](./reseller-panel.md)) |

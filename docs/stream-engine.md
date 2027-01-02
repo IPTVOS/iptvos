@@ -801,6 +801,53 @@ server takes it up again for 4 hours (`access.ParkFor`) when the player goes on;
 A provider's proxy (`Source.Proxy`) is used for channels too: HTTP(S) sources are read through it, natively and by
 FFmpeg. RTSP, RTMP, SRT and UDP sources are not.
 
+### Films at about watching speed (protocol 28, `internal/engine/pace`, `agent/vodpace.go`, `streamlink/vodpace.go`)
+
+A player that reads as fast as it can gets a whole film in minutes: that fills a server's network line and makes a
+library easy to copy. With the setting `engine_vod_pace` (**Settings › Streaming**, 0 or 3–10, off on every panel until
+the operator turns it on) a film goes out at that multiple of its own bitrate after a fast start. Main sends the multiple
+and the lines that are never paced (restream lines) in the `policy` message (`Message.VODPace`), a file's length in
+`VODFile.DurationMS` and a playlist title's in `VODSource.DurationMS`; an agent that does not know the fields sends as
+before. The panel paces the titles it passes on itself (`/vodrelay/`) with the same package and setting.
+
+**The rule above all others: a viewer never notices; in doubt a title is not paced.**
+
+- **Only a bitrate known for certain** (`pace.Title.Rate`): the file's size by a length measured on the file itself,
+  and between 1 and 150 Mbit/s. That is a file of the library, which its home node measured. A playlist's title has a
+  length Main was told by a provider or by metadata, which can be far from the file's, and a film sent by half its
+  bitrate stalls: Main sends a length for it only when it has the file's own header analysis
+  (`store.PlayFile.MeasuredMS`), which nothing writes today, so playlist titles are not paced. Also not paced: the
+  variant for older players (another file than the one measured), the HLS pieces of a file that needs such a variant,
+  the pieces of a provider's HLS title.
+- **One budget per viewer and title** (`pace.Set`, keyed by line, title and address, an IPv6 address by its /64, as
+  Main counts a viewer): a token bucket that holds 180 s of film (at least 32 MiB) and fills at the film's bitrate
+  times the multiple. Every connection and Range request of the player draws on it, and so does a title asked for again
+  on a new session. Two sessions on one budget (two viewers behind one address on the same film) fill it twice as fast.
+  A budget that is full again and that nobody reads on is dropped; a new one is the same.
+- **Skips:** every request's first bytes go out at once, and a new request on a budget below 6 s of film (at least
+  2 MiB) is topped up to that, sixty times in a row and once a second after. A skip is as fast as without a pace
+  (`TestVODPaceSkips`); a file asked for in pieces comes six times its bitrate faster at most.
+- **Short answers** (up to 1 MiB: an index at the end of a file) are never held back, but draw on the budget and may
+  overdraw it by two seconds of its rate only. Playlists, subtitles, posters and trickplay pictures are not paced at all.
+- **Never paced:** a staff preview (line 0), a line Main names free, `/vod-origin/` (another server fills its cache or
+  copies a file), uploads to a home node, an agent without Main.
+- **The setting reaches answers on their way:** the multiple is asked with every write, and a waiting answer looks
+  again within a second. Bytes drawn for a write that failed, or that was given up, go back to the budget.
+- **Cost:** the answer's writes ask the budget; while it has bytes that is a mutex and a clock reading per write. An
+  answer that is over its rate sleeps on a timer until a quarter second of its rate has come together, so a paced
+  viewer wakes four times a second, not once per packet. Nothing runs for viewers that read more slowly than their
+  rate. Files were not sent with `sendfile` before either: the answer goes through the write-timeout writer that
+  counts the session's bytes, and viewers on TLS cannot use it.
+- A wait ends with the request, so a kick, a revoke and the write timeout of a viewer that takes nothing work as
+  before. `pace/player_test.go` plays films with loud stretches, at double speed and for two viewers against the budget
+  at every multiple the setting offers: no player may stall. `agent/vodpace_measure_test.go`
+  (`IPTV_VODPACE_MEASURE=1`) prints throughput, CPU time and start and skip times on the machine it runs on.
+
+`ReportSession.Size` (protocol 28) is the size of a playlist's title as its source said it, `ReportSession.Parts` the
+64 equal parts of a title's file that went out to the session (`uplink.FileParts`; none for HLS). With `Bytes`, Main
+sees how much of a title a line fetched and that a part read twice is one part: the restream check lists a line that
+copies the library, as a hint (`panel/internal/restream/fetch.go`).
+
 ### Automatic downloads (removed, K-262)
 
 The automatic downloads of #109, #113 and #122 (indexers, a download client on a stream server, `download_folders`,
