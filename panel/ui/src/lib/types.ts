@@ -15,6 +15,8 @@ export interface User {
   is_trial: boolean;
   created_at: string;
   bouquet_ids: number[];
+  /** the add-ons the line has now (Packages → Add-ons) */
+  addon_ids?: number[];
   owner_id: number | null;
   package_id: number | null;
   notes: string;
@@ -442,6 +444,10 @@ export interface Package {
   enabled: boolean;
   sort_order: number;
   bouquet_ids: number[];
+  /** an add-on (extra bouquets on a line that has a package): credits are its price a month */
+  is_addon?: boolean;
+  /** add-ons: the packages it can be added to (empty = every package) */
+  fits_package_ids?: number[];
   /** names of the package's bouquets (a reseller chooses among them on a line) */
   bouquets?: { id: number; name: string }[];
   line_count: number;
@@ -561,7 +567,7 @@ export interface Order {
   delivery_note: string;
 }
 
-export type CreditReason = 'topup' | 'adjust' | 'transfer_in' | 'transfer_out' | 'line_create' | 'line_extend' | 'line_package' | 'line_refund'
+export type CreditReason = 'topup' | 'adjust' | 'transfer_in' | 'transfer_out' | 'line_create' | 'line_extend' | 'line_package' | 'line_addon' | 'line_refund'
   | 'purchase' | 'sale' | 'plan_fee' | 'sub_fee' | 'account_closed' | 'opening';
 
 export interface CreditEntry {

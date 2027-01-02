@@ -48,7 +48,7 @@ export function groupPermissions(raw: Record<string, unknown> | undefined): Perm
   };
 }
 
-export interface Named { id: number; name: string }
+export interface Named { id: number; name: string; /** an add-on, handed on like a package */ addon?: boolean }
 
 /** GET /api/admin/accounts/{id}/permissions */
 export interface AccountPermissions {
@@ -70,6 +70,8 @@ export interface AccountPermissions {
 
 /** A package the account may sell (GET …/prices). */
 export interface PriceRow {
+  /** an add-on: its price is for a month */
+  addon?: boolean;
   id: number;
   name: string;
   duration_days: number;

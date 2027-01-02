@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { Boxes, Pencil, Plus, Radio, Trash2 } from 'lucide-react';
+import { Boxes, Pencil, Plus, Puzzle, Radio, Trash2 } from 'lucide-react';
 import { RestreamPackagesTab } from './RestreamPackages';
+import { AddonsTab } from './Addons';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { useBillingSetup, useBouquets, useDeletePackage, usePackages } from '../lib/queries';
@@ -15,15 +16,16 @@ import {
 export function PackagesPage() {
   const { t } = useI18n();
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') === 'restream' ? 'restream' : 'lines';
+  const tab = params.get('tab') === 'restream' ? 'restream' : params.get('tab') === 'addons' ? 'addons' : 'lines';
   return (
     <>
-      <PageHeader title={t('admin.nav_packages')} description={t(tab === 'lines' ? 'admin.packages_sub' : 'admin.restream_sub')} />
-      <Tabs<'lines' | 'restream'> value={tab} onChange={(v) => setParams(v === 'restream' ? { tab: v } : {})} className="mb-4" items={[
+      <PageHeader title={t('admin.nav_packages')} description={t(tab === 'lines' ? 'admin.packages_sub' : tab === 'addons' ? 'admin.addons_sub' : 'admin.restream_sub')} />
+      <Tabs<'lines' | 'addons' | 'restream'> value={tab} onChange={(v) => setParams(v === 'lines' ? {} : { tab: v })} className="mb-4" items={[
         { value: 'lines', label: t('admin.line_packages'), icon: <Boxes /> },
+        { value: 'addons', label: t('admin.addons'), icon: <Puzzle /> },
         { value: 'restream', label: t('admin.restream_title'), icon: <Radio /> },
       ]} />
-      {tab === 'lines' ? <LinePackages /> : <RestreamPackagesTab />}
+      {tab === 'lines' ? <LinePackages /> : tab === 'addons' ? <AddonsTab /> : <RestreamPackagesTab />}
     </>
   );
 }

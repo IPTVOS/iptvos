@@ -497,7 +497,7 @@ export const useLineAccess = (id: number | null) =>
 export function useExtendLine() {
   const invalidate = useInvalidate('users', 'dashboard', 'me', 'credit-log', 'accounts');
   return useMutation({
-    mutationFn: ({ id, body }: { id: number; body: { package_id?: number; days?: number } }) => api<User & { charged?: number }>('POST', `/api/admin/lines/${id}/extend`, body),
+    mutationFn: ({ id, body }: { id: number; body: { package_id?: number; days?: number; addon_ids?: number[] } }) => api<User & { charged?: number; addons_charged?: number }>('POST', `/api/admin/lines/${id}/extend`, body),
     onSuccess: invalidate,
   });
 }
@@ -506,7 +506,7 @@ export function useExtendLine() {
 export function useChangePackage() {
   const invalidate = useInvalidate('users', 'dashboard', 'me', 'credit-log');
   return useMutation({
-    mutationFn: ({ id, package_id }: { id: number; package_id: number }) => api<{ line: User; charged: number }>('POST', `/api/admin/lines/${id}/package`, { package_id }),
+    mutationFn: ({ id, package_id }: { id: number; package_id: number }) => api<{ line: User; charged: number; addons_ended?: { id: number; name: string }[] }>('POST', `/api/admin/lines/${id}/package`, { package_id }),
     onSuccess: invalidate,
   });
 }
@@ -514,11 +514,14 @@ export function useChangePackage() {
 /** What extending lines with a package, or changing their package, costs now: the numbers the action itself charges. */
 /** packageId for extending each line with the package it has. */
 export const OWN_PACKAGE = -1;
-export type LineQuote = { lines: number; no_package: number; never_expires: number; skipped: number; credits: number; upgrade: number; upgraded: number; free: boolean };
-export const useLineQuote = (ids: number[], action: 'extend' | 'package', packageId: number, enabled = true) =>
+export type LineQuote = { lines: number; no_package: number; never_expires: number; skipped: number; credits: number; upgrade: number; upgraded: number; free: boolean;
+  /** the part of credits that renews the lines' add-ons, and the lines that pay one */
+  addons?: number; addon_lines?: number };
+/** addonIds: the add-ons a renewal takes along (left out: all the lines have). */
+export const useLineQuote = (ids: number[], action: 'extend' | 'package', packageId: number, enabled = true, addonIds?: number[]) =>
   useQuery({
-    queryKey: ['line-quote', action, packageId, ids], enabled: enabled && packageId !== 0 && ids.length > 0, gcTime: 0, retry: false,
-    queryFn: () => api<LineQuote>('POST', '/api/admin/lines/quote', { ids, action, ...(packageId === OWN_PACKAGE ? { own_package: true } : { package_id: packageId }) }),
+    queryKey: ['line-quote', action, packageId, ids, addonIds ?? null], enabled: enabled && packageId !== 0 && ids.length > 0, gcTime: 0, retry: false,
+    queryFn: () => api<LineQuote>('POST', '/api/admin/lines/quote', { ids, action, ...(packageId === OWN_PACKAGE ? { own_package: true } : { package_id: packageId }), ...(addonIds ? { addon_ids: addonIds } : {}) }),
   });
 
 export function useAccount() {

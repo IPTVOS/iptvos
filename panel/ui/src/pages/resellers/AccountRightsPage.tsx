@@ -193,7 +193,7 @@ function PricesCard({ rows, name, parentName, canEdit, text, onChange }: {
   const columns: Column<PriceRow>[] = useMemo(() => [
     {
       key: 'name', header: t('admin.col_package'),
-      cell: (p) => <div className="min-w-0"><div className="font-medium text-text">{p.name}</div><div className="text-xs text-muted">{t('admin.n_days', { n: p.duration_days })}</div></div>,
+      cell: (p) => <div className="min-w-0"><div className="font-medium text-text">{p.name}</div><div className="text-xs text-muted">{p.addon ? t('admin.addon_per_month') : t('admin.n_days', { n: p.duration_days })}</div></div>,
     },
     { key: 'list', header: t('admin.ap_col_list'), align: 'right', hideBelow: 'sm', className: 'w-36', cell: (p) => <span className="tabular">{p.list_credits}</span> },
     ...(parentName ? [{ key: 'parent', header: t('admin.ap_col_parent', { name: parentName }), align: 'right' as const, className: 'w-40', cell: (p: PriceRow) => <span className="tabular">{p.parent_credits}</span> }] : []),
