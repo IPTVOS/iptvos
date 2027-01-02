@@ -129,6 +129,11 @@ type ProviderInput struct {
 	Notes          *string
 	AutoAdd        *bool // update only
 	AutoAddLimit   *int  // update only
+	// SetProxy: ProxyID or ProxyGroupID (or neither) replace what the
+	// sources go out through; the single proxy of before ends with it.
+	SetProxy     bool
+	ProxyID      *int64
+	ProxyGroupID *int64
 }
 
 func deref[T any](p *T) T {
@@ -152,10 +157,10 @@ func (s *Store) CreateProvider(ctx context.Context, in ProviderInput) (*Provider
 	}
 	var id int64
 	err := s.pool.QueryRow(ctx, `
-		INSERT INTO providers (name, url_enc, host, max_connections, enforce_limit, user_agent, proxy_enc, enabled, notes)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+		INSERT INTO providers (name, url_enc, host, max_connections, enforce_limit, user_agent, proxy_enc, enabled, notes, proxy_id, proxy_group_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
 		deref(in.Name), deref(in.URLEnc), deref(in.Host), maxConn, enforce, deref(in.UserAgent),
-		deref(in.ProxyEnc), enabled, deref(in.Notes)).Scan(&id)
+		deref(in.ProxyEnc), enabled, deref(in.Notes), in.ProxyID, in.ProxyGroupID).Scan(&id)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -171,14 +176,17 @@ func (s *Store) UpdateProvider(ctx context.Context, id int64, in ProviderInput) 
 			max_connections = COALESCE($5, max_connections),
 			enforce_limit   = COALESCE($6, enforce_limit),
 			user_agent      = COALESCE($7, user_agent),
-			proxy_enc       = COALESCE($8, proxy_enc),
+			proxy_enc       = CASE WHEN $13 THEN '' ELSE COALESCE($8, proxy_enc) END,
+			proxy_id        = CASE WHEN $13 THEN $14 ELSE proxy_id END,
+			proxy_group_id  = CASE WHEN $13 THEN $15 ELSE proxy_group_id END,
 			enabled         = COALESCE($9, enabled),
 			notes           = COALESCE($10, notes),
 			auto_add        = COALESCE($11, auto_add),
 			auto_add_limit  = COALESCE($12, auto_add_limit),
 			updated_at      = now()
 		WHERE id = $1`,
-		id, in.Name, in.URLEnc, in.Host, in.MaxConnections, in.EnforceLimit, in.UserAgent, in.ProxyEnc, in.Enabled, in.Notes, in.AutoAdd, in.AutoAddLimit)
+		id, in.Name, in.URLEnc, in.Host, in.MaxConnections, in.EnforceLimit, in.UserAgent, in.ProxyEnc, in.Enabled, in.Notes, in.AutoAdd, in.AutoAddLimit,
+		in.SetProxy, in.ProxyID, in.ProxyGroupID)
 	if err != nil {
 		return nil, mapErr(err)
 	}

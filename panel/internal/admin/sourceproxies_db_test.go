@@ -9,10 +9,12 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
 	"github.com/IPTVOS/iptvos/internal/engine/srcproxy/proxytest"
 	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
+	"github.com/IPTVOS/iptvos/panel/internal/epg"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
@@ -166,7 +168,10 @@ func TestSourceProxies(t *testing.T) {
 	if rr := r.do(t, "DELETE", r.deleteProxyGroup, group.ID, "", ""); rr.Code != http.StatusConflict {
 		t.Fatalf("delete a group in use: %d %s", rr.Code, rr.Body)
 	}
-	if rr := r.do(t, "DELETE", r.deleteSourceProxy, second.ID, "?force=1", ""); rr.Code != http.StatusNoContent {
+	if rr := r.do(t, "DELETE", r.deleteProxyGroup, group.ID, "?force=1&seen=1000001", ""); rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), r.provider.Name) {
+		t.Fatalf("delete a group a provider got since the page was read: %d %s", rr.Code, rr.Body)
+	}
+	if rr := r.do(t, "DELETE", r.deleteSourceProxy, second.ID, fmt.Sprintf("?force=1&seen=%d", r.provider.ID), ""); rr.Code != http.StatusNoContent {
 		t.Fatalf("delete it anyway: %d %s", rr.Code, rr.Body)
 	}
 	// what is left of the group refuses the login: the playlist is not read past it
@@ -238,5 +243,138 @@ func TestSourceProxies(t *testing.T) {
 	}
 	if c, _ := r.st.SourceProxyByID(r.ctx, entry.ID); c.CheckOK == nil || !*c.CheckOK || c.ExitCountry != "ZZ" || c.CheckedAt == nil {
 		t.Fatalf("the stored check: %+v", c)
+	}
+}
+
+// A provider and what its sources go out through are saved together or not
+// at all: with a proxy that was deleted meanwhile no provider is left that
+// reads directly, and a change saves nothing of itself.
+func TestProviderAndProxyInOneStep(t *testing.T) {
+	r := newVODRig(t)
+	name := "Together " + r.tag
+	t.Cleanup(func() { _, _ = r.pool.Exec(r.ctx, `DELETE FROM providers WHERE name = $1`, name) })
+	count := func(q string, args ...any) (n int) {
+		t.Helper()
+		if err := r.pool.QueryRow(r.ctx, q, args...).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for _, choice := range []string{`"proxy_id":987654`, `"proxy_group_id":987654`, `"proxy":"http://192.0.2.1:99999"`} {
+		rr := r.do(t, "POST", r.createProvider, 0, "", fmt.Sprintf(`{"name":%q,"url":"http://192.0.2.1:9/get.php?username=u&password=p","max_connections":1,%s}`, name, choice))
+		if rr.Code < 400 || rr.Code >= 500 {
+			t.Fatalf("%s: %d %s", choice, rr.Code, rr.Body)
+		}
+		if n := count(`SELECT count(*) FROM providers WHERE name = $1`, name); n != 0 {
+			t.Fatalf("%s: a provider was saved without its proxy", choice)
+		}
+		rr = r.do(t, "PATCH", r.updateProvider, r.provider.ID, "", `{"notes":"half saved",`+choice+`}`)
+		if rr.Code < 400 || rr.Code >= 500 || count(`SELECT count(*) FROM providers WHERE id = $1 AND notes = 'half saved'`, r.provider.ID) != 0 {
+			t.Fatalf("%s: a change was saved by half: %d %s", choice, rr.Code, rr.Body)
+		}
+	}
+}
+
+// Another address, and the stored password is not sent there: it must be
+// entered again. Everything else changes without it.
+func TestProxyPasswordForAnotherAddress(t *testing.T) {
+	r := newVODRig(t)
+	t.Cleanup(func() { _, _ = r.pool.Exec(r.ctx, `DELETE FROM source_proxies WHERE host LIKE '%again.example'`) })
+	rr := r.do(t, "POST", r.createSourceProxy, 0, "", `{"kind":"https","host":"one.again.example","port":443,"username":"anna","password":"kept-word"}`)
+	var p store.SourceProxy
+	if _ = json.Unmarshal(rr.Body.Bytes(), &p); rr.Code != http.StatusCreated {
+		t.Fatalf("add: %d %s", rr.Code, rr.Body)
+	}
+	for body, want := range map[string]int{
+		`{"host":"two.again.example"}`: 400,
+		`{"port":8443}`:                400,
+		`{"kind":"http","host":"two.again.example","port":443}`:            400,
+		`{"kind":"http","host":"ONE.again.example","port":443,"name":"n"}`: 200, // the same place
+		`{"host":"two.again.example","password":"new-word"}`:               200,
+	} {
+		rr := r.do(t, "PATCH", r.updateSourceProxy, p.ID, "", body)
+		if rr.Code != want {
+			t.Fatalf("%s: %d %s", body, rr.Code, rr.Body)
+		}
+		if want == 200 { // back to where it was
+			if rr := r.do(t, "PATCH", r.updateSourceProxy, p.ID, "", `{"kind":"https","host":"one.again.example","port":443,"password":"kept-word"}`); rr.Code != 200 {
+				t.Fatalf("back: %d %s", rr.Code, rr.Body)
+			}
+		}
+	}
+	if rr := r.do(t, "PATCH", r.updateSourceProxy, p.ID, "", `{"host":"two.again.example","password":""}`); rr.Code != 200 || strings.Contains(rr.Body.String(), `"has_password":true`) {
+		t.Fatalf("another address without a password: %d %s", rr.Code, rr.Body)
+	}
+	if rr := r.do(t, "PATCH", r.updateSourceProxy, p.ID, "", `{"host":"three.again.example"}`); rr.Code != 200 { // none stored
+		t.Fatalf("another address, and no password stored: %d %s", rr.Code, rr.Body)
+	}
+}
+
+// The guide of a provider goes the provider's way: one on its host, and one
+// its playlist names. Another guide is none of its business.
+func TestGuideThroughTheProvidersProxy(t *testing.T) {
+	r := newVODRig(t)
+	clean := func() { _, _ = r.pool.Exec(r.ctx, `DELETE FROM source_proxies`) }
+	clean()
+	t.Cleanup(clean)
+	const guide = `<?xml version="1.0"?><tv><channel id="demo.one"><display-name>Demo One</display-name></channel></tv>`
+	hits := map[string]int{}
+	h := http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) { hits[q.URL.Path]++; _, _ = w.Write([]byte(guide)) })
+	elsewhere := httptest.NewServer(h)
+	t.Cleanup(elsewhere.Close)
+	p := proxytest.Start(t, srcproxy.KindHTTP)
+	host, port, _ := net.SplitHostPort(p.Addr)
+	n, _ := strconv.Atoi(port)
+	kind := p.Kind
+	row, err := r.st.CreateSourceProxy(r.ctx, store.SourceProxyInput{Name: &p.Addr, Kind: &kind, Host: &host, Port: &n})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rr := r.do(t, "PATCH", r.updateProvider, r.provider.ID, "", fmt.Sprintf(`{"proxy_id":%d}`, row.ID)); rr.Code != 200 {
+		t.Fatalf("the provider's proxy: %d %s", rr.Code, rr.Body)
+	}
+	r.provider, _ = r.st.ProviderByID(r.ctx, r.provider.ID)
+	// "localhost" is another host than the provider's 127.0.0.1
+	named := strings.Replace(elsewhere.URL, "127.0.0.1", "localhost", 1) + "/named.xml"
+	r.playlist.Store("#EXTM3U x-tvg-url=\"" + named + "\"\n#EXTINF:-1 group-title=\"Demo News\",Demo\nhttp://one.example/live/u/p/1.ts\n")
+	r.reload()
+	own := strings.Replace(r.url, "/get.php", "/xmltv.php?username=u&password=p", 1)
+	before := p.Through.Load()
+	for i, c := range []struct {
+		url     string
+		through bool
+	}{{named, true}, {own, true}, {strings.Replace(elsewhere.URL, "127.0.0.1", "localhost", 1) + "/other.xml", false}} {
+		client, done, err := r.prov.GuideClient(r.ctx, c.url, 5*time.Second)
+		if err != nil || (client != nil) != c.through {
+			t.Fatalf("guide %d: client %v, %v", i+1, client != nil, err)
+		}
+		if client == nil {
+			continue
+		}
+		resp, err := client.Get(c.url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		done()
+		if before++; p.Through.Load() != before {
+			t.Fatalf("guide %d did not go through the proxy", i+1)
+		}
+	}
+	// the import itself uses it, and with the proxy gone it fails instead of going past
+	svc := epg.New(r.st, r.log)
+	svc.SetGuideClient(r.prov.GuideClient)
+	src := &store.EPGSource{Name: "Guide " + r.tag, URL: named, Enabled: true, RefreshHours: 12, Priority: 100}
+	if err := r.pool.QueryRow(r.ctx, `INSERT INTO epg_sources (name, url) VALUES ($1, $2) RETURNING id`, src.Name, src.URL).Scan(&src.ID); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = r.pool.Exec(r.ctx, `DELETE FROM epg_sources WHERE id = $1`, src.ID) })
+	_, _, _ = svc.Import(r.ctx, src)
+	if before++; p.Through.Load() != before || hits["/named.xml"] != 2 {
+		t.Fatalf("the import: %d through the proxy (want %d), %d requests", p.Through.Load(), before, hits["/named.xml"])
+	}
+	p.Stop()
+	if _, _, err := svc.Import(r.ctx, src); err == nil || hits["/named.xml"] != 2 {
+		t.Fatalf("without the proxy: %v, %d requests", err, hits["/named.xml"])
 	}
 }

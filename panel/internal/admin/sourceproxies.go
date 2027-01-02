@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -21,7 +22,7 @@ import (
 //
 //	GET    /api/admin/providers/proxies             proxies (state per server, who uses them) and groups
 //	POST   /api/admin/providers/proxies             add {name, kind, host, port, username, password, country, enabled, max_connections}
-//	PATCH  /api/admin/providers/proxies/{id}        change (only what is sent; password "" removes it)
+//	PATCH  /api/admin/providers/proxies/{id}        change (only what is sent; password "" removes it; another host or port needs the password again)
 //	DELETE /api/admin/providers/proxies/{id}        delete; in use: 409 with the users, ?force=1 deletes anyway
 //	POST   /api/admin/providers/proxies/import      {kind, secret_list} add a pasted list, one proxy per line
 //	POST   /api/admin/providers/proxies/{id}/check  check it now: reachable, time, exit address and country
@@ -67,7 +68,7 @@ func (h *Handler) sourceProxyStates() map[int64][]streamlink.SourceProxyOn {
 	}
 	out := map[int64][]streamlink.SourceProxyOn{}
 	for _, st := range h.prov.Pool().States() {
-		out[st.ID] = append(out[st.ID], streamlink.SourceProxyOn{Open: st.Open, Aside: st.Aside, Since: st.Since, Why: st.Why, LastOK: st.LastOK})
+		out[st.ID] = append(out[st.ID], streamlink.SourceProxyOn{Open: st.Open, Aside: st.Aside, Since: st.Since, Why: st.Why, LastOK: st.LastOK, Refused: st.Refused})
 	}
 	return out
 }
@@ -227,6 +228,10 @@ func (h *Handler) sourceProxyToStore(in sourceProxyInput, create bool) (store.So
 }
 
 func (h *Handler) proxyFail(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, store.ErrProxyPassword) {
+		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.source_proxy_password_again")
+		return
+	}
 	if errors.Is(err, store.ErrConflict) {
 		httpx.Error(w, r, h.b, http.StatusConflict, "error.source_proxy_exists")
 		return
@@ -282,9 +287,13 @@ func (h *Handler) updateSourceProxy(w http.ResponseWriter, r *http.Request) {
 }
 
 // inUse answers 409 with the providers that use a proxy or a group, unless
-// the request says to go on (?force=1).
+// the request says to go on (?force=1). With seen=<provider ids> it goes on
+// for these only: somebody else may have chosen it for another one since.
 func (h *Handler) inUse(w http.ResponseWriter, r *http.Request, users []store.ProxyUser) bool {
-	if len(users) == 0 || r.URL.Query().Get("force") == "1" {
+	q := r.URL.Query()
+	seen := strings.Split(q.Get("seen"), ",")
+	if len(users) == 0 || (q.Get("force") == "1" && (!q.Has("seen") ||
+		!slices.ContainsFunc(users, func(u store.ProxyUser) bool { return !slices.Contains(seen, strconv.FormatInt(u.ID, 10)) }))) {
 		return false
 	}
 	names := make([]string, len(users))
@@ -549,30 +558,34 @@ func (h *Handler) deleteProxyGroup(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// setProviderProxy stores what a provider's sources go out through, as the
+// proxyChoice puts what a provider's sources go out through into si, as the
 // provider's form sends it: proxy_id or proxy_group_id (0: none), or the
 // single HTTP proxy of before as an address (proxy; "" removes it), which
-// becomes an entry. Nothing of the three sent: it stays as it is.
-func (h *Handler) setProviderProxy(r *http.Request, p *store.Provider, in providerInput) (*store.Provider, error) {
-	var proxy, group *int64
+// becomes an entry. Nothing of the three sent: it stays as it is. It is saved
+// with the provider in one step: no provider is ever stored without its proxy.
+func (h *Handler) proxyChoice(r *http.Request, id int64, in providerInput, si *store.ProviderInput) error {
 	switch {
 	case in.ProxyID != nil && *in.ProxyID > 0:
-		proxy = in.ProxyID
+		si.ProxyID = in.ProxyID
 	case in.ProxyGroupID != nil && *in.ProxyGroupID > 0:
-		group = in.ProxyGroupID
+		si.ProxyGroupID = in.ProxyGroupID
 	case in.Proxy != nil && strings.TrimSpace(*in.Proxy) != "":
-		id, err := h.prov.AdoptProxyURL(r.Context(), p.Name, strings.TrimSpace(*in.Proxy))
-		if err != nil {
-			return nil, err
+		name := ""
+		if si.Name != nil {
+			name = *si.Name
+		} else if p, err := h.st.ProviderByID(r.Context(), id); err != nil {
+			return err
+		} else {
+			name = p.Name
 		}
-		proxy = &id
+		proxy, err := h.prov.AdoptProxyURL(r.Context(), name, strings.TrimSpace(*in.Proxy))
+		if err != nil {
+			return err
+		}
+		si.ProxyID = &proxy
 	case in.ProxyID == nil && in.ProxyGroupID == nil && in.Proxy == nil:
-		return p, nil
+		return nil
 	}
-	err := h.st.SetProviderProxy(r.Context(), p.ID, proxy, group)
-	h.prov.ForgetProxies()
-	if err != nil {
-		return nil, err
-	}
-	return h.st.ProviderByID(r.Context(), p.ID)
+	si.SetProxy = true
+	return nil
 }

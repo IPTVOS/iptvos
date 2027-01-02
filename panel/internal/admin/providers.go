@@ -253,7 +253,7 @@ func (h *Handler) providerToStore(in providerInput, create bool) (store.Provider
 	}
 	if in.Proxy != nil {
 		p := strings.TrimSpace(*in.Proxy)
-		if !provider.ValidProxy(p) {
+		if _, _, _, _, _, ok := provider.ParseProxyURL(p); p != "" && (!ok || !provider.ValidProxy(p)) {
 			return out, "proxy must look like http://user:pass@host:port"
 		}
 	}
@@ -278,12 +278,12 @@ func (h *Handler) createProvider(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, msg)
 		return
 	}
-	p, err := h.st.CreateProvider(r.Context(), si)
-	if err != nil {
+	if err := h.proxyChoice(r, 0, in, &si); err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	if p, err = h.setProviderProxy(r, p, in); err != nil {
+	p, err := h.st.CreateProvider(r.Context(), si)
+	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
@@ -330,12 +330,12 @@ func (h *Handler) updateProvider(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	p, err := h.st.UpdateProvider(r.Context(), id, si)
-	if err != nil {
+	if err := h.proxyChoice(r, id, in, &si); err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	if p, err = h.setProviderProxy(r, p, in); err != nil {
+	p, err := h.st.UpdateProvider(r.Context(), id, si)
+	if err != nil {
 		h.fail(w, r, err)
 		return
 	}

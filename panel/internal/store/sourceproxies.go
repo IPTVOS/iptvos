@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -94,10 +96,34 @@ func (s *Store) CreateSourceProxy(ctx context.Context, in SourceProxyInput) (*So
 		deref(in.Country), enabled, deref(in.MaxConnections)))
 }
 
+// ErrProxyPassword: a proxy's address was changed without its password. The
+// stored one belongs to the proxy at the old address.
+var ErrProxyPassword = errors.New("the password must be entered again for another address")
+
 // UpdateSourceProxy changes a proxy. A change of what it is (kind, address,
-// login) forgets its last check: that was another proxy's.
-func (s *Store) UpdateSourceProxy(ctx context.Context, id int64, in SourceProxyInput) (*SourceProxy, error) {
-	return scanSourceProxy(s.pool.QueryRow(ctx, `
+// login) forgets its last check: that was another proxy's. Another address
+// needs the password again (ErrProxyPassword).
+func (s *Store) UpdateSourceProxy(ctx context.Context, id int64, in SourceProxyInput) (p *SourceProxy, err error) {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		old, err := scanSourceProxy(tx.QueryRow(ctx, `SELECT `+sourceProxyCols+` FROM source_proxies WHERE id = $1 FOR UPDATE`, id))
+		if err != nil {
+			return err
+		}
+		moved := (in.Host != nil && !strings.EqualFold(*in.Host, old.Host)) || (in.Port != nil && *in.Port != old.Port)
+		if moved && old.HasPassword && in.PasswordEnc == nil {
+			return ErrProxyPassword
+		}
+		p, err = s.updateSourceProxy(ctx, tx, id, in)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+func (s *Store) updateSourceProxy(ctx context.Context, tx pgx.Tx, id int64, in SourceProxyInput) (*SourceProxy, error) {
+	return scanSourceProxy(tx.QueryRow(ctx, `
 		UPDATE source_proxies SET
 			name            = COALESCE($2, name),
 			kind            = COALESCE($3, kind),
@@ -257,6 +283,35 @@ func (s *Store) SetProviderProxy(ctx context.Context, provider int64, proxy, gro
 		return ErrNotFound
 	}
 	return nil
+}
+
+// SetProviderGuides notes which guides a provider's playlist names, by the
+// hash of their addresses.
+func (s *Store) SetProviderGuides(ctx context.Context, id int64, hashes []string) error {
+	if hashes == nil {
+		hashes = []string{}
+	}
+	_, err := s.pool.Exec(ctx, `UPDATE providers SET guide_hashes = $2 WHERE id = $1 AND guide_hashes <> $2`, id, hashes)
+	return err
+}
+
+// ProvidersOfGuide lists the providers whose playlist names the guide with
+// this hash.
+func (s *Store) ProvidersOfGuide(ctx context.Context, hash string) (map[int64]bool, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id FROM providers WHERE $1 = ANY(guide_hashes)`, hash)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
 }
 
 // LegacyProxy is a provider that still has the single proxy of before.
