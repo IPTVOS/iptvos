@@ -1080,7 +1080,8 @@
   }
   function movieVersions(r) {
     var out = [], seen = {}, i, v = (r && r.versions) || [];
-    for (i = 0; i < v.length; i++) if (v[i].stream_id) out.push({ id: v[i].stream_id, name: versionName(v[i]), title: v[i].name ? (versionLangs(v[i]) ? versionLangs(v[i]) + ' · ' : '') + v[i].name : '', def: !!v[i]['default'], url: A.movieURL(v[i].stream_id, v[i].container_extension), key: 'movie:' + v[i].stream_id });
+    // a version the line's age lock holds is not offered while the lock is closed, except the one that was opened
+    for (i = 0; i < v.length; i++) if (v[i].stream_id && !(ageLocked() && v[i].age_lock === '1' && !v[i].current)) out.push({ id: v[i].stream_id, name: versionName(v[i]), title: v[i].name ? (versionLangs(v[i]) ? versionLangs(v[i]) + ' · ' : '') + v[i].name : '', def: !!v[i]['default'], url: A.movieURL(v[i].stream_id, v[i].container_extension), key: 'movie:' + v[i].stream_id });
     for (i = 0; i < out.length; i++) seen[out[i].name] = (seen[out[i].name] || 0) + 1;
     for (i = 0; i < out.length; i++) if (seen[out[i].name] > 1 && out[i].title) out[i].name = out[i].title;
     return out;

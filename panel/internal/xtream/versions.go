@@ -280,7 +280,7 @@ func (h *Handler) lineVersions(ctx context.Context, u *store.User, it *store.VOD
 		x := self
 		if m.ID != it.ID {
 			o, ov, ok := h.lineTitle(ctx, u, m.ID, 0)
-			if !ok || o.Kind != it.Kind {
+			if !ok || o.Kind != it.Kind || ov.leftOut(o) { // left out of this player's lists: not offered beside another version either
 				continue
 			}
 			x = lineVersion{it: o, v: ov, langs: ov.versionLangs(o.ID, o.Language, o.AudioLangs)}
@@ -343,6 +343,7 @@ func workKey(it *store.VODItem) string {
 //	    "subtitles": ["de", "en"],           // languages of the subtitles in the file
 //	    "quality": {"resolution": 1080, "hdr": false},   // resolution 0 = not known
 //	    "container_extension": "mkv",
+//	    "age": "16", "age_lock": "1",        // its age rating ("" = none); age_lock "1": the line's age lock holds this version
 //	    "default": true,                     // the line's default version (one entry has it): what the viewer watched last, else by language
 //	    "current": false                     // the title that was asked for (one entry has it)
 //	}]
@@ -379,6 +380,7 @@ func versionEntry(x lineVersion, def, current int64) map[string]any {
 		"name": displayName(it), "languages": langs, "subtitles": versionSubtitles(it),
 		"quality": map[string]any{"resolution": it.MaxResolution, "hdr": it.HDR},
 		"default": it.ID == def, "current": it.ID == current,
+		"age": ageStr(it), "age_lock": x.v.ageLockFlag(it), // the line's age lock holds this version (agelock.go)
 	}
 	if it.Kind == "series" {
 		e["series_id"] = it.ID
