@@ -1,6 +1,6 @@
 -- Add-on packages: extra bouquets ("Sports", "Kids") on a line that has a
 -- package. An add-on is a row of packages (is_addon) so that it has what a
--- package has: bouquets, a price in credits and in money, a price per
+-- package has: bouquets, a price in credits, a price per
 -- reseller account, the reseller right "packages". Its prices are for a month
 -- (duration_days is 30 and not used); it is never a line's package.
 -- fits_package_ids: the packages it can be added to (empty = every package).
