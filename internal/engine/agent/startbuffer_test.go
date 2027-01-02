@@ -95,7 +95,7 @@ func TestStartBuffer(t *testing.T) {
 		return channel.Config{ID: id, Sources: []source.Spec{{URL: srcs[id]}}, Options: channel.Options{StartBuffer: sb}}
 	}
 	a := New(Config{BufferBudgetMB: 512, HLS: HLSConfig{Dir: t.TempDir()},
-		Channels: []channel.Config{conf("fixed", 2), conf("auto", channel.StartAuto), conf("off", 0), conf("hls", 5)}}, channel.Timing{}, nil)
+		Channels: []channel.Config{conf("fixed", 2), conf("auto", channel.StartAuto), conf("off", 0), conf("hls", 8)}}, channel.Timing{}, nil)
 	defer a.Close()
 	srv := httptest.NewServer(a.Handler())
 	defer srv.Close()
@@ -103,14 +103,14 @@ func TestStartBuffer(t *testing.T) {
 	g := &startRig{t: t, base: srv.URL, live: map[string]*atomic.Int64{}}
 	defer g.close()
 	// a cold channel gives its first keyframe as fast as ever: long before
-	// the 5 s of its start buffer could be there
+	// the 8 s of its start buffer could be there
 	start := time.Now()
 	for _, id := range []string{"hls", "fixed", "auto", "off"} {
 		g.hold(id)
 	}
 	for g.live["hls"].Load() == 0 {
 		if time.Since(start) > 3*time.Second {
-			t.Fatal("a cold channel with a start buffer of 5 s had no picture after 3 s")
+			t.Fatal("a cold channel with a start buffer of 8 s had no picture after 3 s")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -142,7 +142,9 @@ func TestStartBuffer(t *testing.T) {
 		t.Errorf("a second start begins %v behind live, the first %v", second, first)
 	}
 
-	// a new HLS output of the running channel has whole segments at once
+	// a new HLS output of the running channel has whole segments at once (the
+	// buffer holds all since the start: enough for two also where a busy
+	// computer makes the test source slower than real time)
 	resp, err := http.Get(srv.URL + "/live/hls/index.m3u8")
 	if err != nil {
 		t.Fatal(err)
@@ -157,7 +159,7 @@ func TestStartBuffer(t *testing.T) {
 	a.mu.Lock()
 	was := a.running["fixed"]
 	a.mu.Unlock()
-	a.ApplyChannels([]channel.Config{conf("fixed", 0), conf("auto", channel.StartAuto), conf("off", 0), conf("hls", 5)})
+	a.ApplyChannels([]channel.Config{conf("fixed", 0), conf("auto", channel.StartAuto), conf("off", 0), conf("hls", 8)})
 	a.mu.Lock()
 	is := a.running["fixed"]
 	a.mu.Unlock()
