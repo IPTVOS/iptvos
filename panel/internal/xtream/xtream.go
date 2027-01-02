@@ -721,6 +721,9 @@ func (h *Handler) playerAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.legacyUsed(r)
+	if re, ok := h.engine2.(RuleEngine); ok { // where the line's app is (one home with two kinds of address)
+		re.SeenAt(u.ID, httpx.ClientIP(r))
+	}
 
 	ctx := r.Context()
 	base := panelBase(r)

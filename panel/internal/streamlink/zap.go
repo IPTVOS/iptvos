@@ -111,11 +111,21 @@ func (e *Engine) roomFor(ln uint64, addr netip.Addr, ch int64, maxConn int, agen
 		return room{}
 	}
 	all := e.screens(ln, now)
-	n, before, coming := e.lineUseOf(all, ln, addr, ch)
+	rule := e.ruleOf(int64(ln))
+	var mine func(ip string) bool
+	if rule != "" {
+		e.pairByAPI(ln, addr, now)
+		mine = e.alsoMine(ln, addr, now)
+	}
+	n, before, coming := e.lineUseOf(all, ln, addr, ch, mine)
 	n -= e.zapsElsewhere(ln, addr, now, false)
 	var r room
-	if rule := e.ruleOf(int64(ln)); rule != "" { // what other addresses play (linerule.go)
-		freed, old, why := e.ruleRoom(rule, all, ln, addr, n-maxConn+1, now)
+	if rule != "" { // what other viewers play (linerule.go)
+		others := e.otherScreens(all, ln, addr, now)
+		for _, u := range others {
+			n += u.panel // what the panel holds itself
+		}
+		freed, old, why := e.ruleRoom(rule, others, ln, addr, n-maxConn+1, e.playsHere(all, ln, addr, now), now)
 		if why != "" {
 			e.refuse(lineAt{ln, addr}, why, now)
 			return room{limited: true}
@@ -130,7 +140,7 @@ func (e *Engine) roomFor(ln uint64, addr netip.Addr, ch int64, maxConn int, agen
 	for _, p := range list {
 		total += p.connections()
 	}
-	z := e.zaps[lineAt{ln, addr}]
+	z := e.zaps[e.zapAt(lineAt{ln, addr}, now)]
 	one, live := maxConn == 1 && e.snapshot[int64(ln)].maxConn <= 1, !isTitle(uint64(ch))
 	take := func(p *played) {
 		total -= p.connections()
@@ -253,6 +263,7 @@ func (e *Engine) takePlace(line int64, maxConn int, addr netip.Addr, ch int64, a
 	}
 	r := e.roomFor(w.line, addr, ch, maxConn, agent, now)
 	e.replaceSessions(r.old, now)
+	w = e.zapAt(w, now)
 	if !r.over { // everything counted, the line is within its limit
 		if z := e.zaps[w]; z != nil {
 			z.until, z.extra = time.Time{}, 0
@@ -283,8 +294,9 @@ func (e *Engine) takePlace(line int64, maxConn int, addr netip.Addr, ch int64, a
 // way. playing: only of what the reports show as played (e.mu held).
 func (e *Engine) zapsElsewhere(ln uint64, addr netip.Addr, now time.Time, playing bool) int {
 	n := 0
+	self := e.zapAt(lineAt{ln, addr}, now)
 	for w, z := range e.zaps {
-		if w.line != ln || w.ip == addr || !z.over(now) {
+		if w.line != ln || w == self || !z.over(now) {
 			continue
 		}
 		seen := map[uint64]bool{} // the channels it plays or asked for
@@ -323,7 +335,7 @@ func (e *Engine) sessionsOf(ln uint64, addr netip.Addr, now time.Time) []uplink.
 // zapRefused: a player that opens its ended channel again and again by
 // itself waits as long as it does so (e.mu held).
 func (e *Engine) zapRefused(w lineAt, ch uint64, now time.Time) {
-	z := e.zaps[w]
+	z := e.zaps[e.zapAt(w, now)]
 	if z == nil {
 		return
 	}

@@ -62,7 +62,8 @@ func (h *Handler) directLiveLink(r *http.Request, u *store.User, id int64) strin
 
 // ---- a line's output formats (store/linedelivery.go) ------------------------
 
-// webPlayer: the request comes from the panel's web player, which says so.
+// webPlayer: the request says it comes from the panel's web player. Anybody
+// can say so: it is not a protection, and opens nothing but HLS.
 func webPlayer(r *http.Request) bool { return r.URL.Query().Get("player") == "web" }
 
 // formatRule: line u is limited to some output formats. A MAG line plays on
@@ -75,13 +76,13 @@ func formatRule(u *store.User) bool { return u.Kind == "line" && len(u.OutFormat
 // that names no format gets the one the line may have, so a viewer has a
 // picture wherever that is possible; one that names a format the line may
 // not have is refused (auth.ErrFormat), and so is the web player on a line
-// that may not use it. With the web player allowed it plays the way it
-// needs.
+// that may not use it. With the web player allowed it gets HLS, which is
+// what it plays; for anything else its word counts for nothing.
 func lineFormat(r *http.Request, u *store.User, hls, named bool) (bool, error) {
 	if !formatRule(u) {
 		return hls, nil
 	}
-	if webPlayer(r) {
+	if webPlayer(r) && hls {
 		if store.Plays(u.OutFormats, store.FormatPlayer) {
 			return hls, nil
 		}
@@ -118,6 +119,26 @@ func listExt(r *http.Request, u *store.User) string {
 	of := map[string]string{"ts": store.FormatTS, "m3u8": store.FormatHLS}
 	for _, e := range []string{ext, "ts", "m3u8"} {
 		if store.Plays(u.OutFormats, of[e]) {
+			return e
+		}
+	}
+	return ""
+}
+
+// appExt is the format of a live link an app asked for as ext ("": none
+// named) on line u: the one asked for when the line may have it, else the
+// other one, so that the app has a picture (the link says which it is by
+// its ending); "" when the line may have neither.
+func appExt(u *store.User, ext string) string {
+	if !formatRule(u) {
+		if ext != "m3u8" {
+			ext = "ts"
+		}
+		return ext
+	}
+	of := map[string]string{"ts": store.FormatTS, "m3u8": store.FormatHLS}
+	for _, e := range []string{ext, "ts", "m3u8"} {
+		if of[e] != "" && store.Plays(u.OutFormats, of[e]) {
 			return e
 		}
 	}

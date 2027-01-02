@@ -609,9 +609,13 @@ func run() error {
 			n, _ := c.ConnectionsElsewhere(ctx, line, ip)
 			return n
 		})
-		engine2.SetPanelSessions(func(ctx context.Context, line int64) []string { // for the lines' rules (streamlink/linerule.go)
-			ips, _ := c.ConnectionAddrs(ctx, line)
-			return ips
+		engine2.SetPanelSessions(func(ctx context.Context, line int64) []streamlink.PanelHeld { // for the lines' rules (streamlink/linerule.go)
+			held, _ := c.HeldConnections(ctx, line)
+			out := make([]streamlink.PanelHeld, len(held))
+			for i, h := range held {
+				out[i] = streamlink.PanelHeld{IP: h.IP, Since: h.Since}
+			}
+			return out
 		}, func(ctx context.Context, line int64, ip string) {
 			_ = c.EndConnectionsAt(context.WithoutCancel(ctx), line, ip)
 		})

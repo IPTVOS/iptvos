@@ -9,6 +9,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/panel/internal/cache"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
+	"github.com/IPTVOS/iptvos/panel/internal/playscheme"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
@@ -24,7 +25,9 @@ type LineEngine interface {
 // for those), LimitReason tells why the last request was refused.
 type RuleEngine interface {
 	PanelPlace(ctx context.Context, line int64, maxConn int, ip string) (free int)
+	PanelPlaced(line int64, ip string) // the connection is there: what the rule ends for it ends now
 	LimitReason(line int64, ip string) string
+	SeenAt(line int64, ip string) // the line's app asked the player API from ip
 }
 
 // vodSession registers (or finds again) the viewer session of a line playing
@@ -35,6 +38,9 @@ type RuleEngine interface {
 // use.
 func (h *Handler) vodSession(r *http.Request, u *store.User, itemID, episodeID int64) (string, error) {
 	ctx := r.Context()
+	if r.Method == http.MethodHead { // a request that only looks ends nobody (a line's rule)
+		ctx = playscheme.Probe(ctx)
+	}
 	series := itemID
 	if episodeID > 0 {
 		id, err := h.st.EpisodeItemID(ctx, episodeID)
@@ -97,6 +103,9 @@ func (h *Handler) lineSession(ctx context.Context, u *store.User, want cache.VOD
 	}
 	if err := h.c.StartVODSession(ctx, s); err != nil {
 		return "", nil
+	}
+	if re, ok := h.engine2.(RuleEngine); ok && !again {
+		re.PanelPlaced(u.ID, ip)
 	}
 	if leave {
 		h.leftVersion(left, s)

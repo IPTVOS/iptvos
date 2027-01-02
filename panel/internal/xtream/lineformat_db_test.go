@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -18,6 +19,8 @@ type ruleEngine struct {
 
 func (e ruleEngine) LimitReason(int64, string) string                   { return e.why }
 func (e ruleEngine) PanelPlace(context.Context, int64, int, string) int { return 0 }
+func (e ruleEngine) PanelPlaced(int64, string)                          {}
+func (e ruleEngine) SeenAt(int64, string)                               {}
 
 // A line limited to some output formats: the playlist and the player API
 // offer only those, a request that names no format gets one the line may
@@ -70,9 +73,23 @@ func TestLineOutputFormats(t *testing.T) {
 			"the web player":  {get(live + ".m3u8?player=web"), c.web},
 			"catch-up .ts":    {get(shift + ".ts"), c.shiftTS},
 			"catch-up .m3u8":  {get(shift + ".m3u8"), c.shiftHLS},
+			// "I am the web player" opens nothing but HLS
+			"MPEG-TS as the web player":          {get(live + ".ts?player=web"), c.ts},
+			"catch-up MPEG-TS as the web player": {get(shift + ".ts?player=web"), c.shiftTS},
 		} {
 			if got[0] != got[1] {
 				t.Errorf("%s, %s: %+v, want %+v", c.formats, what, got[0], got[1])
+			}
+		}
+		// an app's own API: the link is in a format the line may have, whatever it asked for
+		for ext, want := range map[string]string{"": c.list, "ts": c.list, "m3u8": map[bool]string{true: "m3u8", false: c.list}[c.hls != refused]} {
+			now, err := p.h.st.UserByID(ctx, u.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			link, ok := p.h.LinePlayURL(httptest.NewRequest("GET", "/", nil), now, "live", id, ext)
+			if ok != (c.list != "") || ok && !strings.HasSuffix(link, "/"+want) {
+				t.Errorf("%s: an app that asks for %q gets %v %q, want …/%s", c.formats, ext, ok, link[max(0, len(link)-6):], want)
 			}
 		}
 		var info struct {
@@ -125,7 +142,7 @@ func TestRuleRefusalsAreKept(t *testing.T) {
 	id := p.channel("rule", 0, false)
 	p.h.clips = nil // the words, not the clip
 	for why, want := range map[string][2]string{
-		"home":  {"other_home", "another address"},
+		"home":  {"other_home", "another home"},
 		"taken": {"taken_over", "another device"},
 		"":      {"max_connections", "Maximum"},
 	} {
