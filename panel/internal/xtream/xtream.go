@@ -73,6 +73,8 @@ type Handler struct {
 	// their providers want to be asked (nil: the address alone)
 	relay  *vodremote.Relay
 	titles TitleSources
+	// readers: the sessions whose title a request reads right now (vodsession.go)
+	readers relayReaders
 }
 
 // SetStatusClips plays a video instead of an error when a line may not watch.
@@ -195,7 +197,7 @@ func (h *Handler) authenticateFor(r *http.Request, username, password string, ch
 		r = withSTB(r, app)
 	}
 	if u != nil {
-		r = r.WithContext(i18n.WithLang(r.Context(), h.b.ForRequest(r, u.LangPreference)))
+		r = withDevice(r.WithContext(i18n.WithLang(r.Context(), h.b.ForRequest(r, u.LangPreference))))
 	}
 	if err == nil && !(stb && app) { // a portal app's calls come from its vendor's servers: the stream server checks and records the TV
 		if cerr := check(r.Context(), u, httpx.ClientIP(r), r.UserAgent()); cerr != nil {

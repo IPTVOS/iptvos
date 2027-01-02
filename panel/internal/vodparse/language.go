@@ -2,6 +2,7 @@ package vodparse
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -50,4 +51,48 @@ func GroupLanguage(name string) string {
 		return ""
 	}
 	return langCodes[strings.ToUpper(m[1])]
+}
+
+// iso3 maps the three-letter codes of a file's tracks (ISO 639-2, both
+// forms) to two letters.
+var iso3 = map[string]string{
+	"ger": "de", "deu": "de", "eng": "en", "tur": "tr", "fre": "fr", "fra": "fr", "spa": "es", "ita": "it",
+	"dut": "nl", "nld": "nl", "pol": "pl", "por": "pt", "ara": "ar", "rus": "ru", "ukr": "uk", "jpn": "ja",
+	"kor": "ko", "chi": "zh", "zho": "zh", "hin": "hi", "swe": "sv", "nor": "no", "nob": "nb", "dan": "da",
+	"fin": "fi", "gre": "el", "ell": "el", "heb": "he", "hun": "hu", "cze": "cs", "ces": "cs", "slo": "sk",
+	"slk": "sk", "rum": "ro", "ron": "ro", "bul": "bg", "hrv": "hr", "srp": "sr", "slv": "sl", "alb": "sq",
+	"sqi": "sq", "per": "fa", "fas": "fa", "kur": "ku", "tha": "th", "vie": "vi", "ind": "id", "may": "ms",
+	"msa": "ms", "cat": "ca", "baq": "eu", "eus": "eu", "ice": "is", "isl": "is", "lit": "lt", "lav": "lv",
+	"est": "et", "bos": "bs", "mac": "mk", "mkd": "mk", "arm": "hy", "hye": "hy", "geo": "ka", "kat": "ka",
+	"aze": "az", "ben": "bn", "tam": "ta", "tel": "te", "urd": "ur", "pan": "pa", "fil": "tl", "tgl": "tl",
+}
+
+// ShortLanguage is the two-letter language of a content language ("de-DE"),
+// a track's code ("ger", "deu", "de") or a player's ("de_AT"); "" when it
+// names none ("und", "mul", "").
+func ShortLanguage(l string) string {
+	l = strings.ToLower(strings.TrimSpace(l))
+	if i := strings.IndexAny(l, "-_"); i > 0 {
+		l = l[:i]
+	}
+	switch len(l) {
+	case 2:
+		if l[0] >= 'a' && l[0] <= 'z' && l[1] >= 'a' && l[1] <= 'z' {
+			return l
+		}
+	case 3:
+		return iso3[l]
+	}
+	return ""
+}
+
+// ShortLanguages: the two-letter languages of codes, once each, in order.
+func ShortLanguages(codes []string) []string {
+	out := []string{}
+	for _, c := range codes {
+		if s := ShortLanguage(c); s != "" && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
 }

@@ -85,7 +85,11 @@ der Quelle bereits vor.
 4. Optional unter **Einzelne Kanäle** zusätzliche Kanäle aus anderen Kategorien
    hinzufügen (z. B. einen einzelnen österreichischen Sender).
 5. Optional unter **Bibliotheken** Film- oder Serien-Bibliotheken hinzufügen.
-6. Speichern.
+6. Optional eine **Inhaltssprache** wählen: „Lines mit diesem Bouquet bekommen
+   Filme und Serien zuerst in dieser Sprache, wenn es einen Titel in mehreren
+   gibt. Die eigene Inhaltssprache einer Line geht vor.“ **Keine** ist der
+   Standard (Kapitel [Bibliothek](./bibliothek.md), Abschnitt 5.5).
+7. Speichern.
 
 Weil du **ganze Kategorien** ins Bouquet gelegt hast, gehören automatisch alle
 Kanäle dieser Kategorien dazu – **auch Kanäle, die du später hinzufügst**. Du

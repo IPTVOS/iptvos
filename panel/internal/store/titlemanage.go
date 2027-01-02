@@ -422,13 +422,15 @@ func (s *Store) SplitTitle(ctx context.Context, itemID int64, key func(string) s
 		}
 		var to int64
 		// the title of that language, when a later import made it already
+		// It is a version of the same film: it goes where the title is, in its work or
+		// alone, as was decided for that one (titleworks.go).
 		// What the operator typed and does not depend on the language (splitOwn) stays
 		// the operator's in the new title, with what was found for it; a typed title or plot is in
 		// the kept language and is the new title's only until its own is fetched.
 		if err := tx.QueryRow(ctx, `INSERT INTO vod_items (library_id, kind, folder, title, original_title, year, tmdb_id, imdb_id, tvdb_id, overview, poster, backdrop,
-				genres, genre_ids, rating, runtime, release_date, language, added_at, content_at, actors, director, country, trailer, own_fields, found)
+				genres, genre_ids, rating, runtime, release_date, language, added_at, content_at, work_id, work_hand, actors, director, country, trailer, own_fields, found)
 			SELECT library_id, kind, $2, title, original_title, year, tmdb_id, imdb_id, tvdb_id, '', poster, backdrop, genres, genre_ids, rating, runtime, release_date,
-				$3, added_at, content_at,
+				$3, added_at, content_at, work_id, work_hand,
 				CASE WHEN 'actors' = ANY(own_fields) THEN actors ELSE '' END, CASE WHEN 'director' = ANY(own_fields) THEN director ELSE '' END,
 				CASE WHEN 'country' = ANY(own_fields) THEN country ELSE '' END, CASE WHEN 'trailer' = ANY(own_fields) THEN trailer ELSE '' END,
 				ARRAY(SELECT f FROM unnest(own_fields) f WHERE f = ANY($4)),

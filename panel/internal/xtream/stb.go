@@ -370,7 +370,7 @@ func (h *Handler) stbLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if u != nil {
-		r = r.WithContext(i18n.WithLang(ctx, h.b.ForRequest(r, u.LangPreference)))
+		r = withDevice(r.WithContext(i18n.WithLang(ctx, h.b.ForRequest(r, u.LangPreference))))
 	}
 	if errors.Is(err, errSTBInUse) {
 		httpx.Error(w, r, h.b, http.StatusConflict, "error.stb_in_use")
