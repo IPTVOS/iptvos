@@ -1080,3 +1080,19 @@ func TestKeepLogos(t *testing.T) {
 		t.Errorf("left: %v", left)
 	}
 }
+
+// TestWhatEndsFirst: when the conversions take too much, a card's variant
+// goes first, then a lower quality, then what the processor encodes, then
+// what started last.
+func TestWhatEndsFirst(t *testing.T) {
+	variant, extra := &conv{enc: EncCPU, variant: true, seq: 1}, &conv{enc: EncCPU, extra: true, seq: 2}
+	newer, older, card := &conv{enc: EncCPU, seq: 4}, &conv{enc: EncCPU, seq: 3}, &conv{enc: EncNVENC, seq: 5}
+	order := []*conv{variant, extra, newer, older, card}
+	for i, a := range order {
+		for j, b := range order {
+			if i != j && goesBefore(a, b) != (i < j) {
+				t.Errorf("%d before %d: %v", i, j, goesBefore(a, b))
+			}
+		}
+	}
+}
