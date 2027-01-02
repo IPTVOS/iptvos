@@ -457,6 +457,57 @@ func TestAddonRenewal(t *testing.T) {
 	}
 }
 
+// TestAddonUpgrade: a renewal with a bigger package in the middle of the
+// term costs the package, the difference for the time left and the add-on
+// for the new term – the add-on pays no difference, it was paid to the old
+// end – and a package change in the middle leaves the add-on as it is.
+func TestAddonUpgrade(t *testing.T) {
+	e := newLineEnv(t)
+	owner, res := e.account("fowner", "owner", 0), e.account("fres", store.RoleReseller, 100)
+	base, sport := e.bouquet("f-base"), e.bouquet("f-sport")
+	small, big := e.pkg("f-small", 1, 2), e.pkg("f-big", 3, 6)
+	// the packages have a bouquet: a line moved to one without would watch every channel
+	if _, err := e.pool.Exec(e.ctx, `INSERT INTO package_bouquets (package_id, bouquet_id) VALUES ($1, $3), ($2, $3)`, small, big, base); err != nil {
+		t.Fatal(err)
+	}
+	sports := e.addon(owner, "f-sports", 3, sport)
+	line := e.bline("f-line", res, small, base, 15*aDay-time.Hour)
+	var add addedReply
+	if c := e.call(e.h.addLineAddons, res, "POST", line, fmt.Sprintf(`{"addon_ids":[%d]}`, sports), &add); c != 200 || add.Charged != tenths(15) {
+		t.Fatalf("add for 15 days: %d %+v", c, add) // 3 × 15/30
+	}
+	var q lineQuote
+	if c := e.call(e.h.quoteLines, res, "POST", 0, fmt.Sprintf(`{"action":"extend","package_id":%d,"ids":[%d]}`, big, line), &q); c != 200 {
+		t.Fatalf("quote: %d", c)
+	}
+	// 6 for the period, (6−2) × 15/30 = 2 for the time left, 3 for a month of the add-on
+	if q.Credits != credit.Whole(11) || q.Upgrade != credit.Whole(2) || q.Addons != credit.Whole(3) {
+		t.Fatalf("quote: %+v", q)
+	}
+	var ext extendedLine
+	if c := e.call(e.h.extendLine, res, "POST", line, fmt.Sprintf(`{"package_id":%d}`, big), &ext); c != 200 || ext.Charged != credit.Whole(8) || ext.AddonsCharged != credit.Whole(3) {
+		t.Fatalf("renew with a bigger package: %d charged %s, add-ons %s", c, ext.Charged, ext.AddonsCharged)
+	}
+	if got := e.credits(res); got != credit.Whole(100)-tenths(15)-credit.Whole(11) {
+		t.Fatalf("%s left: the quote said 11", got)
+	}
+	// back to the small package in the middle: the add-on stays, nothing is charged for it
+	var ch struct {
+		Charged     credit.Amount
+		AddonsEnded []store.EndedAddon `json:"addons_ended"`
+	}
+	before := e.credits(res)
+	if c := e.call(e.h.changeLinePackage, res, "POST", line, fmt.Sprintf(`{"package_id":%d}`, small), &ch); c != 200 || len(ch.AddonsEnded) != 0 || e.credits(res) != before {
+		t.Fatalf("package change: %d %+v", c, ch)
+	}
+	if ids, _ := e.st.AddonIDs(e.ctx, []int64{line}); len(ids[line]) != 1 {
+		t.Fatalf("the add-on after the change: %v", ids)
+	}
+	if got := e.watches(line); len(got) != 2 {
+		t.Fatalf("after the change it watches %v", got)
+	}
+}
+
 // TestAddonDeleteRefund: a line deleted within the refund window gives back
 // what its add-ons cost too.
 func TestAddonDeleteRefund(t *testing.T) {

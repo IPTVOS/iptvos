@@ -60,7 +60,7 @@ type Package struct {
 	// only) or mag (MAG lines only).
 	LineKinds string `json:"line_kinds"`
 	// IsAddon: an add-on (addons.go), not a package a line is made with:
-	// Credits and PriceCents are its prices for a month, DurationDays is not
+	// Credits is its price for a month, DurationDays is not
 	// used, LineCount is the lines that have it. FitsPackageIDs: the packages
 	// it can be added to (empty = every package).
 	IsAddon        bool  `json:"is_addon"`
