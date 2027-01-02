@@ -98,6 +98,9 @@ type ruleLine struct {
 	PackageRules     []string `json:"package_rules"`
 	MACs             []string `json:"macs"`
 	PackageID        *int     `json:"package_id"`
+	PreferServer     int      `json:"prefer_server"`
+	OutFormats       []string `json:"out_formats"`
+	ConnRule         string   `json:"conn_rule"`
 }
 
 // line makes a line as p with the JSON fields on top.
@@ -128,7 +131,11 @@ func sorted(l []string) string {
 }
 
 func (l ruleLine) rules() string {
-	return fmt.Sprintf("countries=%s apps=%s lock=%v vpn=%v from=%s", sorted(l.AllowedCountries), sorted(l.AllowedUAs), l.ISPLock, l.AllowVPN, sorted(l.PackageRules))
+	// how the line is served has its own test (linedelivery_db_test.go)
+	from := slices.DeleteFunc(slices.Clone(l.PackageRules), func(k string) bool {
+		return k == store.RuleServer || k == store.RuleFormats || k == store.RuleConn
+	})
+	return fmt.Sprintf("countries=%s apps=%s lock=%v vpn=%v from=%s", sorted(l.AllowedCountries), sorted(l.AllowedUAs), l.ISPLock, l.AllowVPN, sorted(from))
 }
 
 // TestPackageRulesReachNewLines: the team's and a reseller's new line, an

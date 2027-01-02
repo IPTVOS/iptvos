@@ -215,6 +215,7 @@ func (h *Handler) getCustomer(w http.ResponseWriter, r *http.Request) {
 	for i := range lines {
 		ids, _ := h.st.LineBouquetIDs(r.Context(), lines[i].ID)
 		views[i] = h.view(&lines[i], ids, h.auth.ActiveConnections(r.Context(), lines[i].ID))
+		views[i].teamOnly(r)
 		if seesPins(r) {
 			views[i].ParentPin = &lines[i].ParentPin
 		}

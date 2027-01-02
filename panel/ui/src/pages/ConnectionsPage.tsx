@@ -12,6 +12,7 @@ import { fmtBytes, fmtRelative, shortUA, dateTime } from '../lib/format';
 import { countryName, flag } from '../lib/countries';
 import type { Connection } from '../lib/types';
 import { Badge, Button, Card, CardBody, CardHeader, DataTable, EmptyState, PageHeader, SearchInput, Segmented, ShareBar, StatCard, Toolbar, useConfirm, useToast, type Column } from '../components/ui';
+import { NotPreferred } from './LineDelivery';
 
 // The map (country outlines) loads with the page, not with the panel.
 const ViewerMap = lazy(() => import('./ViewerMap'));
@@ -169,7 +170,7 @@ export function ConnectionsPage() {
       </span>
     ) },
     { key: 'channel', header: t('admin.conn_col_watching'), width: 'w-[17%]', sortValue: (c) => `${kindOf(c)} ${watchName(c)}`, cell: (c) => { const s = kindOf(c) === 'live' ? bySlug.get(c.stream) : undefined; return <Watching c={c} link={isStaff} onChannel={s ? () => setViewersOf(s) : undefined} />; } },
-    { key: 'server', header: t('admin.col_server'), width: 'w-[10%]', hideBelow: 'md', sortValue: (c) => c.server ?? '', cell: (c) => <span className="block truncate text-text-2" title={serverName(c)}>{serverName(c)}</span> },
+    { key: 'server', header: t('admin.col_server'), width: 'w-[10%]', hideBelow: 'md', sortValue: (c) => c.server ?? '', cell: (c) => <><span className="block truncate text-text-2" title={serverName(c)}>{serverName(c)}</span><NotPreferred why={c.not_preferred} /></> },
     { key: 'ip', header: t('admin.col_ip'), width: 'w-[16%]', sortValue: (c) => c.ip, cell: (c) => (
       <div className="min-w-0">
         <div className="tabular truncate text-text-2">{c.country && <span title={countryName(c.country, lang)} className="mr-1.5">{flag(c.country)}</span>}{c.ip}</div>
