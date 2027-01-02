@@ -116,3 +116,49 @@ func TestPlayerResync(t *testing.T) {
 		t.Fatal("no keyframe after garbage and odd chunks")
 	}
 }
+
+// A player that wants 2.5 s in hand plays when it holds them: after 2.5 s
+// when the stream comes at its own speed, at once when the seconds come in
+// one piece. It is then as far behind live as the media it started with.
+func TestPlayerNeedsMedia(t *testing.T) {
+	t0 := time.UnixMilli(1_000_000)
+	need := 2500 * time.Millisecond
+
+	g := &tstest.Gen{}
+	slow := newPlayer(0, time.Second)
+	slow.need = need
+	end := feedFrames(slow, g, 250, t0, 40*time.Millisecond)
+	slow.finish(end)
+	if d := slow.t0.Sub(t0); !slow.playing || d < need || d > need+40*time.Millisecond { // a frame more or less
+		t.Fatalf("playing %v after %v, want after %v", slow.playing, d, need)
+	}
+	if slow.stallN != 0 {
+		t.Fatalf("%d stalls: the wait for the first media is no stall", slow.stallN)
+	}
+	if b, ok := slow.behind(slow.maxT, end); !ok || b < need-80*time.Millisecond || b > need+80*time.Millisecond {
+		t.Fatalf("behind %v %v, want about %v", b, ok, need)
+	}
+
+	g = &tstest.Gen{}
+	fast := newPlayer(0, time.Second)
+	fast.need = need
+	at := feedFrames(fast, g, 75, t0, 0) // 3 s at once
+	end = feedFrames(fast, g, 175, at.Add(40*time.Millisecond), 40*time.Millisecond)
+	fast.finish(end)
+	if !fast.playing || !fast.t0.Equal(t0) {
+		t.Fatalf("playing %v after %v, want at once", fast.playing, fast.t0.Sub(t0))
+	}
+	if fast.stallN != 0 {
+		t.Fatalf("%d stalls after a start with 3 s in hand", fast.stallN)
+	}
+	if b, ok := fast.behind(fast.maxT, end); !ok || b < 2900*time.Millisecond || b > 3100*time.Millisecond {
+		t.Fatalf("behind %v %v, want about 3 s", b, ok)
+	}
+
+	never := newPlayer(0, time.Second)
+	never.need = need
+	feedFrames(never, &tstest.Gen{}, 25, t0, 40*time.Millisecond)
+	if _, ok := never.behind(0, t0); ok || never.playing {
+		t.Fatal("a player with one second of media plays")
+	}
+}

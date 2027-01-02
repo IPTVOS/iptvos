@@ -69,6 +69,10 @@ type Play struct {
 	Err        string     `json:"err,omitempty"`
 	Fatal      bool       `json:"fatal,omitempty"`   // the viewer gave up (no data, playlist gone, sequence back)
 	Aborted    bool       `json:"aborted,omitempty"` // the run ended before the first keyframe (not a failure)
+
+	// bench zap: a player that holds some media before it plays
+	Plays  float64 `json:"plays_ms,omitempty"`  // it held enough and plays; -1 never
+	Behind float64 `json:"behind_ms,omitempty"` // its picture behind the live edge at the end
 }
 
 // Tick is a generator's state every few seconds.

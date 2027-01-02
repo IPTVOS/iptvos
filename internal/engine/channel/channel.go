@@ -291,6 +291,7 @@ func start(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logge
 		buf: buffer.New(t.Window, t.MaxBufferBytes), src: make([]sourceState, len(cfg.Sources)),
 		done: make(chan struct{}), started: time.Now(), restart: make(chan struct{}, 1), primary: make(chan struct{}, 1), changed: make(chan struct{}, 1)}
 	c.buf.Lag(t.Behind, t.Spare)
+	c.buf.Prebuffer(cfg.StartKeep())
 	c.q = newQualityMeter(cfg.DirectSource)
 	c.q.span = t.qualityWindow
 	tap := c.q.packet
@@ -387,6 +388,10 @@ func (c *Channel) setSources(cfg Config, relayed bool) bool {
 	c.cfg.Providers, c.cfg.Pools = cfg.Providers, cfg.Pools
 	c.cfg.Race, c.orig.Race = cfg.Race, cfg.Race // from the next session on
 	c.cfg.LeavePoor, c.orig.LeavePoor = cfg.LeavePoor, cfg.LeavePoor
+	if c.cfg.StartBuffer != cfg.StartBuffer { // for the next viewer
+		c.cfg.StartBuffer, c.orig.StartBuffer = cfg.StartBuffer, cfg.StartBuffer
+		c.buf.Prebuffer(cfg.StartKeep())
+	}
 	if reflect.DeepEqual(list, old) {
 		return true
 	}
@@ -461,6 +466,29 @@ func (c *Channel) Attach(ctx context.Context, wait time.Duration) (*buffer.Reade
 // one ended (a relay): it would repeat that GOP.
 func (c *Channel) AttachPlayer(ctx context.Context, wait time.Duration) (*buffer.Reader, func(), error) {
 	return c.attach(ctx, wait, c.buf.NewEarlyReader)
+}
+
+// AttachPlayerBehind is AttachPlayer for a player that gets behind of output
+// at once (Options.StartBuffer; buffer.NewReaderBehind). 0: AttachPlayer. A
+// channel that starts gives its first keyframe as always: nothing waits for
+// the buffer to fill.
+func (c *Channel) AttachPlayerBehind(ctx context.Context, wait, behind time.Duration) (*buffer.Reader, func(), error) {
+	return c.attach(ctx, wait, c.early(behind))
+}
+
+// early is how a reader that may begin behind live is made.
+func (c *Channel) early(behind time.Duration) func() (*buffer.Reader, bool) {
+	if behind <= 0 {
+		return c.buf.NewEarlyReader
+	}
+	return func() (*buffer.Reader, bool) { return c.buf.NewReaderBehind(behind) }
+}
+
+// StartBehind is the channel's start buffer now (Options.StartBuffer).
+func (c *Channel) StartBehind() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.cfg.StartBehind()
 }
 
 func (c *Channel) attach(ctx context.Context, wait time.Duration, newReader func() (*buffer.Reader, bool)) (*buffer.Reader, func(), error) {
