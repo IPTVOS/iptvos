@@ -442,8 +442,8 @@ and how much they may take."), not on a proxy server:
   "No graphics card found. The processor converts." is the normal case on a
   server without one. A channel that starts while the server still looks waits
   for the answer, eight seconds at most, and only on a server that has a card.
-  The server keeps what it found for as long as its FFmpeg, its cards and
-  their drivers stay the same: an agent update does not look again.
+  The server keeps the cards it can use for as long as its FFmpeg, its cards
+  and their drivers stay the same: after an agent update it knows them at once.
 - **Now**: the **Processor share of transcoding** ("{pct} % of all cores ·
   limit {limit} %"), the **Channels being converted** and, when there are any,
   those **Passed on unconverted**. Below, each converted channel with who

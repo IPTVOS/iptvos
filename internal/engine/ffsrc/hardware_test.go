@@ -731,12 +731,18 @@ func TestCardsAreKept(t *testing.T) {
 	if _, n := look(); n != 2 {
 		t.Errorf("another driver: looked %d times", n)
 	}
+	if err := os.MkdirAll(filepath.Join(root, "usr/lib/x86_64-linux-gnu/dri"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, n := look(); n != 3 {
+		t.Errorf("a VA-API driver was installed: looked %d times", n)
+	}
 	// a card that cannot be used is looked at again the next time
 	ffmpeg, _ = standIn(t, "libx264 h264_nvenc hevc_nvenc", "*_nvenc", "")
-	if c, n := look(); n != 3 || c.Why == "" {
+	if c, n := look(); n != 4 || c.Why == "" {
 		t.Errorf("%+v, looked %d times", c, n)
 	}
-	if _, n := look(); n != 4 {
+	if _, n := look(); n != 5 {
 		t.Errorf("an unusable card was kept: looked %d times", n)
 	}
 }

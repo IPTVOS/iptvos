@@ -466,9 +466,9 @@ brauchen und wie viel sie brauchen dürfen.“), nicht bei einem Proxy-Server:
   Encoder. „Keine Grafikkarte gefunden. Der Prozessor wandelt um.“ ist der
   Normalfall auf einem Server ohne Karte. Ein Kanal, der startet, während der
   Server noch sucht, wartet auf die Antwort, höchstens acht Sekunden und nur
-  auf einem Server mit Karte. Der Server behält, was er gefunden hat, solange
-  sein FFmpeg, seine Karten und ihre Treiber dieselben bleiben: Ein
-  Agent-Update sucht nicht neu.
+  auf einem Server mit Karte. Der Server merkt sich die nutzbaren Karten,
+  solange sein FFmpeg, seine Karten und ihre Treiber dieselben bleiben: Nach
+  einem Agent-Update kennt er sie sofort.
 - **Jetzt**: der **Prozessoranteil des Transcodings** („{pct} % aller Kerne ·
   Limit {limit} %“), die **Kanäle in Umwandlung** und, wenn es welche gibt, die
   Zahl bei **Unverändert weitergegeben**. Darunter jeder umgewandelte Kanal mit dem,

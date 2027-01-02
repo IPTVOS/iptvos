@@ -992,9 +992,10 @@ process hands none over, and Main's next list converts the channels that run. An
 installers), not a build of ours; which encoders it has is read from `ffmpeg -encoders`, and that alone says
 nothing about the server. So the agent finds out by doing it, once in the background with its first report to
 Main (`Runner.Detect`; a conversion that starts before it is done waits for it, 8 s at most and only where a card's device
-file is, `awaitCards`; the answer is kept in the runtime directory, `cards.json`, under a key of FFmpeg's file, the
-kernel, the device files and the drivers, so an agent that starts again does not look again; an unusable card or
-one that rested is looked at anew): where a device is there at all (`/dev/nvidia[0-9]*` for NVENC,
+file is, `awaitCards`; its source is opened after that, so it is not taken for one that stalls; the cards that can
+be used are kept in the runtime directory, `cards.json`, under a key of FFmpeg's file, the kernel, the device files
+and the drivers, so an agent that starts again knows them at once; what could not be used is looked at again beside
+that, and a card that rested too; on a server without a device file the look starts when one appears): where a device is there at all (`/dev/nvidia[0-9]*` for NVENC,
 `/dev/dri/renderD*` for Quick Sync and VA-API) it encodes a second of a test picture per card kind and codec with
 the arguments a channel gets (`Profile.testArgs`, 15 s timeout). What encoded is what the card can do (`Card.Codecs`);
 what failed is kept with its reason (`Card.Why`: the build has no such encoder, or FFmpeg's last line, for example a
@@ -1010,10 +1011,11 @@ quarters of the highest as the target): what "constant quality" means differs fr
 has a session free (unless the profile says processor); else the processor, if the server's limits leave room;
 else the channel is passed on as its source sends it. When the encoder ends by itself (out of memory, the card gone,
 an encoder that is missing) the session goes one step down and goes on with the same source connection: a card's
-failure to the processor (that channel leaves the card alone for 5 min; the card itself rests for 5 min only when a
-second channel fails on it within 2 min or the test encode that follows a failure fails too: one profile or source
-that a card cannot take is not the card), the processor's to passing on (an encode that ran a
-minute is started once more first). **FFmpeg's failure is never the source's**: `Transcode` returns only what the
+failure to the processor (that channel leaves the card alone for 5 min; the card itself rests for 5 min only when
+channels of two different profiles fail on it within 2 min or the test encode that follows a failure fails too: one
+profile or source that a card cannot take is not the card), the processor's to passing on (an encode that ran a
+minute is started once more first). An encoder that takes packets and sends nothing counts as failed after 10 s at its
+start, before the channel gives a source without a picture up (15 s), and after 20 s later. **FFmpeg's failure is never the source's**: `Transcode` returns only what the
 source's reader returns, so the channel's breaker and its backups see the source alone
 (`TestEncoderFailureIsNotTheSource`). Each step is reported in the channel's state (`ChannelState.Transcode`:
 encoder, note `no_card`/`card_full`/`card_failed`/`limit`/`failed`, FFmpeg's last line, processor share), so a
@@ -1024,7 +1026,7 @@ a card's encoder: the driver maps the card's memory). The agent reads each conve
 `/proc/<pid>/stat` (Linux) and reports its share of all cores, per channel and in sum, with the cards' sessions
 (`Report.Transcode`); the cores are those the process may use (`GOMAXPROCS`, which follows a container's quota).
 A channel counts once, whatever sessions it has (the one that ends beside the one that takes its place), for
-`max_channels` and for a card's sessions. Until a conversion's FFmpeg ran 5 s it counts as an estimate
+`max_channels` and for a card's sessions. Until a conversion was measured after its FFmpeg ran 5 s it counts as an estimate
 (`Profile.estimate`: height² × frame rate × codec, or what conversions of the same kind were measured to take), so
 twenty channels that start together are admitted as if they were already running. A conversion on the processor
 starts only while the others' sum plus its own estimate is within the server's limit (`max_cpu`, default 80 %; one

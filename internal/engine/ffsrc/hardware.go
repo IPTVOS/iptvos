@@ -278,6 +278,11 @@ func (r *Runner) cardsKey() string {
 		vendor, driver := r.driInfo(node)
 		fmt.Fprintln(&b, node, vendor, driver)
 	}
+	for _, dir := range r.glob("usr/lib/*/dri") { // VA-API's drivers: installing one changes the directory's time
+		if st, err := os.Stat(dir); err == nil {
+			fmt.Fprintln(&b, dir, st.ModTime().UnixNano())
+		}
+	}
 	sum := sha256.Sum256([]byte(b.String()))
 	return hex.EncodeToString(sum[:])
 }
