@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/IPTVOS/iptvos/panel/internal/auth"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
@@ -111,8 +112,11 @@ func (h *Handler) LineAdultUnlock(w http.ResponseWriter, r *http.Request, u *sto
 
 // LinePlayURL is a sealed /play/ link of kind live | vod | series for an id
 // as the player API names it (XUI ids and moved VOD streams too, as
-// sendStream resolves them); ext ts or m3u8 (live without one: ts). false:
-// the id is not the line's. Every /play/ link is checked again when opened.
+// sendStream resolves them); ext ts or m3u8 (live without one: ts). A line
+// that is limited to some output formats gets a live link in one it may
+// have, whatever was asked for (appExt). false: the id is not the line's,
+// or the line may have neither format (the refusal is kept for Monitor ›
+// Refusals). Every /play/ link is checked again when opened.
 func (h *Handler) LinePlayURL(r *http.Request, u *store.User, kind string, id int64, ext string) (string, bool) {
 	if h.links == nil {
 		return "", false
@@ -131,8 +135,13 @@ func (h *Handler) LinePlayURL(r *http.Request, u *store.User, kind string, id in
 	if !h.lineHas(r.Context(), u, kind, id) {
 		return "", false
 	}
-	if ext != "m3u8" {
-		ext = "ts"
+	if kind != "live" {
+		if ext != "m3u8" {
+			ext = "ts"
+		}
+	} else if ext = appExt(u, ext); ext == "" {
+		h.auth.Refused(r.Context(), u, auth.ErrFormat, httpx.ClientIP(r))
+		return "", false
 	}
 	return panelBase(r) + "/play/" + h.links.Seal(secure.PlayToken{Kind: pk, LineID: u.ID, ID: id,
 		PassFP: secure.PasswordFingerprint(u.PasswordHash)}) + "/" + ext, true

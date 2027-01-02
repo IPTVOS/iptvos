@@ -980,7 +980,7 @@ faster than real time, so they are paced by their PCR (up to 1 s ahead); live in
 native readers: HTTP 404/410 dead; another status, a refused connection, a crash (a signal: "ffmpeg crashed:
 segmentation fault") or an ended input transient (the same source once more, then the next, breaker after the
 streak); no output for the stall time a stall (before the first output FFmpeg has its timeout plus 5 s to connect
-and probe). Not done: an RTMP server in the agent (push), `rtmpt`.
+and probe). Not done: `rtmpt`. A stream that is sent to the agent is an own encoder (below).
 
 **Playout lists** (24/7 channels, 2.0 plan §13): a source `{"url": "playout:", "playout": {"epoch": …, "files":
 […]}}`, at most 5,000 files, each a file id of this server's VOD library (`"vod"`, its `vod.mp4`) or a path under
@@ -1036,6 +1036,112 @@ the internal test archive) records MPEG-TS and HLS of a loop of three 7 s 720p f
 sampled at the end and no pid file left after the agent stopped. The agent's `Close` waits for its FFmpeg processes
 and starts no new one. Not measured: whether wall time and media time drift apart over many joints of a long loop
 (the pacer steps 40 ms past the last PCR, the normalizer 40 ms past the last timestamp of either stream). Not verified: real multicast networks and interfaces, real RTMP/SRT providers, long runs.
+
+## Transcoding (`internal/engine/ffsrc/transcode.go`, `profile.go`, `hardware.go`, `agent/sources.go`)
+
+A channel with a transcoding profile (`Channel.Transcode`) is read as always; what the source sends goes through one
+FFmpeg process (MPEG-TS in on stdin, MPEG-TS out on stdout) and its output goes into the channel like a source's
+bytes. Only the server that reads the source converts (never a relay), so recording, catch-up, HLS and every server
+below get the converted channel.
+
+**Profiles** (`ffsrc.Profile`). Three are built in (`1080p`, `720p`, `480p`: H.264, AAC stereo, deinterlaced,
+encoder automatic). The operator's own (panel table `transcode_profiles`, migration 0320, key `p<id>`) are typed
+values only: codec `h264`/`hevc`, height 144–2160 or the source's, frame rate 10–60 or the source's, quality 16–35,
+highest bit rate 200–50000 kbit/s, keyframe distance 1–10 s, deinterlace, sound `aac`/`mp2`/`ac3` with 1, 2 or 6
+channels and 32–640 kbit/s (AC-3 5.1 from 192: its encoder refuses less; `TestAudioPairs` runs every pair), loudness
+evened out (`dynaudnorm` over half a second: what it holds the sound back is less than the muxer's
+`max_interleave_delta`, so the first picture is not late, `TestLoudnessStart`), encoder `auto`/`card`/`cpu`, and a logo (PNG, corner,
+size, margin, opacity). There is no field that carries text to FFmpeg: every argument is built in Go from these
+values (`Profile.transcodeArgs`), and both sides check the ranges (`store.TranscodeSpec.Clean` in the panel,
+`Profile.Check` in the agent; `TestOwnProfilesToServers` holds them together). An operator who could type FFmpeg
+arguments could read files of the stream server with them (`-i /etc/…`, `movie=` in a filter, `-f tee`), and the
+panel's account would reach every server's disk.
+
+**To the servers** (protocol 28, additive). The `channels` message carries `transcoding`: the own profiles the
+server's channels name (with the logo's bytes) and the server's limits (`max_channels`, `max_cpu`); both are part of
+the list's hash, so a changed profile is sent again. The agent (`ApplyTranscoding`) checks each profile, keeps them
+by key and restarts the running channels whose profile changed or is new to this agent (they ran passed on), one
+after another with 2 s between (`Channel.Restart`: the source is read again, the viewers stay). What Main sent last
+goes to the process that takes over in an upgrade with the channel list (`handoverState.Transcoding`); an older
+process hands none over, and Main's next list converts the channels that run. An agent that does not know a channel's profile
+(an older one, or a profile that failed its check) passes the channel on as it is and logs it.
+
+**Graphics cards** (`hardware.go`). FFmpeg is the distribution's package (Ubuntu's `ffmpeg`, installed by both
+installers), not a build of ours; which encoders it has is read from `ffmpeg -encoders`, and that alone says
+nothing about the server. So the agent finds out by doing it, once in the background with its first report to
+Main (`Runner.Detect`; a conversion that starts before it is done waits for it, 8 s at most and only where a card's device
+file is, `awaitCards`; its source is opened after that, so it is not taken for one that stalls; the cards that can
+be used are kept in the runtime directory, `cards.json`, under a key of FFmpeg's file, the kernel, the device files
+and the drivers, so an agent that starts again knows them at once; what could not be used is looked at again beside
+that, and a card that rested too; on a server without a device file the look starts when one appears): where a device is there at all (`/dev/nvidia[0-9]*` for NVENC,
+`/dev/dri/renderD*` for Quick Sync and VA-API) it encodes a second of a test picture per card kind and codec with
+the arguments a channel gets (`Profile.testArgs`, 15 s timeout). What encoded is what the card can do (`Card.Codecs`);
+what failed is kept with its reason (`Card.Why`: the build has no such encoder, or FFmpeg's last line, for example a
+driver library that is missing). For NVENC ten encodes are started at once: the number that run is the driver's
+session limit (`Card.Max`; consumer cards allow few). Card name, driver version, all programs' sessions and the
+card's load come from `nvidia-smi` (at most every 10 s); for the others the vendor and driver of the render node
+from `/sys/class/drm`. NVENC also decodes on the card where it can (`-hwaccel cuda`, FFmpeg decodes itself what the
+card does not take); Quick Sync and VA-API decode on the processor: their hardware decoders fail on streams the
+software decoder plays, and a decoder that fails is a black channel. Those two also keep to a bit rate (three
+quarters of the highest as the target): what "constant quality" means differs from driver to driver.
+
+**The ladder** (`Runner.Transcode`). Each session of the source decides anew: a card that can make the codec and
+has a session free (unless the profile says processor); else the processor, if the server's limits leave room;
+else the channel is passed on as its source sends it. When the encoder ends by itself (out of memory, the card gone,
+an encoder that is missing) the session goes one step down and goes on with the same source connection: a card's
+failure to the processor (that channel leaves the card alone for 5 min; the card itself rests for 5 min only when
+channels of two different profiles fail on it within 2 min or the test encode that follows a failure fails too: one
+profile or source that a card cannot take is not the card), the processor's to passing on (an encode that ran a
+minute is started once more first). An encoder that takes packets and sends nothing counts as failed after 10 s at its
+start, before the channel gives a source without a picture up (15 s), and after 20 s later. **FFmpeg's failure is never the source's**: `Transcode` returns only what the
+source's reader returns, so the channel's breaker and its backups see the source alone
+(`TestEncoderFailureIsNotTheSource`). Each step is reported in the channel's state (`ChannelState.Transcode`:
+encoder, note `no_card`/`card_full`/`card_failed`/`limit`/`failed`, FFmpeg's last line, processor share), so a
+channel is never black or unconverted without a reason the panel shows.
+
+**Load and limits.** FFmpeg runs at nice 5 and with the address-space limit of the other FFmpeg processes (none for
+a card's encoder: the driver maps the card's memory). The agent reads each conversion's processor time from
+`/proc/<pid>/stat` (Linux) and reports its share of all cores, per channel and in sum, with the cards' sessions
+(`Report.Transcode`); the cores are those the process may use (`GOMAXPROCS`, which follows a container's quota).
+A channel counts once, whatever sessions it has (the one that ends beside the one that takes its place), for
+`max_channels` and for a card's sessions. Until a conversion was measured after its FFmpeg ran 5 s it counts as an estimate
+(`Profile.estimate`: height² × frame rate × codec, or what conversions of the same kind were measured to take), so
+twenty channels that start together are admitted as if they were already running. A conversion on the processor
+starts only while the others' sum plus its own estimate is within the server's limit (`max_cpu`, default 80 %; one
+that would be alone always starts) and fewer than `max_channels` run (0: no limit); over it the channel is passed
+on (note `limit`). When the measured sum stays over the limit for 30 s, the conversion admitted last (one on the
+processor first) is passed on with the same note, one each 30 s, and stays so until its source's next session. The panel stores the limits per server (`engine_servers.transcode_max`, `transcode_cpu`; `PUT
+/api/admin/engine/servers/{id}/transcoding`) and shows report and limits on the server's page.
+
+**Logo.** The panel takes a PNG or JPEG by the rules of the channel logos (16–4000 px a side, at most 4 MB),
+decodes it and writes it anew as a PNG of at most 512 px; only that reaches a server. The agent writes it into
+FFmpeg's runtime directory under a name made of its hash and gives FFmpeg the path as a second input; size and
+margin are computed in Go from the source's picture (16:9 when it is not known yet). A radio channel gets none.
+FFmpeg is told the file's format (`-f image2 -c:v png`); the files of logos no profile has any more are removed when
+Main's profiles arrive (`Runner.KeepLogos`), and a conversion that starts writes its own again.
+
+**Loops.** A source that plays a file in a loop shows in its timestamps, which FFmpeg's output no longer has. The
+packets are therefore measured before the conversion (`channel.LoopMeter` on the normalized input), and the
+channel's quality report takes the count from there (`TestTranscodeLoop`).
+
+**Start of a viewer.** The converted stream enters the channel's hub like any other, so a viewer who joins a
+running channel gets the bytes from the last keyframe at once; the profile's keyframe distance (2 s unless changed)
+is what the source's is for a channel passed on. `TestTranscodeJoinTime` measures both against the same source
+(median and worst of the joins) and fails when the converted channel is slower by more than 50 ms in the median.
+The channel's own start takes longer than a passed-on one's, as before: FFmpeg looks at the input for 0.5 s.
+
+**Verified** on macOS without FFmpeg, with a stand-in `ffmpeg` script (`hardware_test.go`): detection (no card,
+NVIDIA, a driver limit of three sessions, a build without the encoder, a missing driver, one codec only, no
+FFmpeg), the ladder (card, HEVC on the card, processor as the profile says, no card, a card that cannot make the
+codec, a card that goes away, a full card, everything failing, the limit of channels, the processor's share), the
+arguments, FFmpeg's failure not ending the source's session, loops, own profiles through the agent
+(`TestOwnProfiles`) and from the panel to a server (`TestOwnProfilesToServers`). **Not verified here, they need
+FFmpeg**: `TestTranscode*` with real codecs (`TestTranscodeProfileReal`: HEVC, 30 frames, AC-3 5.1 and MP2 with a
+logo; `TestTranscodeJoinTime`); they run in the CI image. **Not verified anywhere: a real graphics card.** The
+arguments for NVENC, Quick Sync and VA-API, `-hwaccel cuda`, the session probe and the `nvidia-smi` fields are
+written from FFmpeg's and the drivers' documentation; only a server with a card shows whether they hold. Until
+then the test encode decides: what does not encode there is "not available, because …", and the processor
+converts.
 
 ## HLS sources (`internal/engine/source/hls.go`, #89)
 
@@ -1382,6 +1488,93 @@ Limits: while Main is away no new channel can start on a pooled provider (runnin
 connections elsewhere are known only for its line, every 5 min; an account removed or disabled keeps its running
 channels until they stop; an account change reaches the pool with the next channel build (5 s); while a backup of the
 same provider plays, the channel's look at its primary (up to 15 s) opens a second connection on the same slot.
+
+## Own encoders: SRT and RTMP ingest (`internal/engine/ingest`, `agent/ingest.go`, `panel/internal/streamlink/ingest.go`)
+
+Until here the engine fetches every source. A channel whose first source is `ingest:srt` or `ingest:rtmp` is sent
+to the agent instead, by the operator's encoder (OBS, a hardware encoder, FFmpeg). The source names no address and
+carries no secret; what the encoder must show is the channel's `ingest` setting (`source.Ingest`: key, SRT
+passphrase, SRT latency, allowed addresses), so a new key is not another stream and restarts nothing.
+
+**Why its own listeners.** Both protocols are implemented in `internal/engine/ingest` on the standard library and
+the MPEG-TS writer the engine already has (`mediacommon`): no new dependency. An FFmpeg listener per channel was
+the alternative and was not taken: it needs a port and a process per channel, cannot tell channels apart by their
+stream id, cannot say who was refused and why, and would take the passphrase on its command line.
+
+**Ports.** One per protocol and server, `ingest.srt_listen` (UDP, default `:8890`) and `ingest.rtmp_listen` (TCP,
+default `:1935`) in the agent's config. A port is open only while a channel of this server takes an encoder of
+that protocol; a port that cannot be opened is tried again every 2 s and reported. The channels share the port and
+are told apart by the key: SRT's stream id (plain, or `r=` of the `#!::` form, never with `m=request`), RTMP's
+stream name (or the application, for an address without a name).
+
+**SRT** is the listener's side of the live mode, version 5 handshake: induction with a cookie that is an HMAC of
+the sender's address and the minute (no state is kept and nothing is answered to a wrong cookie), conclusion with
+the stream id and, for an encrypted stream, the key material (PBKDF2 of the passphrase, AES key wrap, AES-CTR;
+128, 192 or 256 bit as the encoder chooses; the key's refresh during the stream is followed). Data is reordered in
+a ring of 8192 packets, lost packets are asked for at once and again periodically, and a packet that has not come
+after the latency (the channel's setting or 120 ms, at least what the encoder asks for, at most 8 s) is given up.
+Acknowledgements carry the round trip, which the report shows with the packets lost and given up. The payload is
+MPEG-TS and takes the normal path: aligner, counters, probe, normaliser. Not done: the rendezvous and caller
+modes, file mode, FEC, bonding.
+
+**RTMP** is a publish server: the simple handshake, chunk streams with all header forms and extended timestamps,
+AMF0 commands (`connect`, `createStream`, `publish`), then FLV tags with H.264 and AAC, or HEVC in the enhanced
+form (`hvc1`). They are written as MPEG-TS without encoding again, starting at a keyframe. The messages since the
+last keyframe are kept (at most 4 MB and 4096 messages; a longer run is not kept), so a reader that attaches
+starts with that keyframe at once instead of waiting for the next one, however long the encoder's keyframe
+interval is; media that comes in counts as data whether it can be written yet or not, so a long interval is no
+stall. A reader that gets nothing out of it for 15 s is told so (a codec that is not taken, no keyframe at all), and
+the backups have their turn. The tracks have fixed PIDs (256 picture, 257 sound). When a track joins later (a picture after sound alone,
+sound after a picture) or the AAC settings change, the writer is opened again with the new streams and the
+reader's session is ended (`publisher.retune`): the channel reads the source again and gets a stream whose tables
+say what is in it. Not done: RTMPS, RTMPE, the digest handshake's verification, audio other than AAC, HEVC under a
+vendor's own codec id, AMF3.
+
+**Limits before the key is accepted.** Ten seconds from the connection, the first RTMP byte within 2 s; at most
+256 senders without an accepted key per protocol and 8 of one address (IPv6 by its /64). When an RTMP pool or an
+address is full, the oldest waiting connection gives way to the new one, and addresses that showed a good key in
+the last hour have 32 places of their own, so silent connections do not keep encoders out. RTMP before the key: 8
+chunk streams, 64 KB in all, buffers that grow with the bytes that came, and no media at all. SRT handshakes are
+answered beside the data path, from a queue of 256 and with token buckets (5000 inductions a second in all, 20 per
+address): packets of running sessions are always read first, and an answer is never larger than the request (no
+amplification). The address table holds 8192 entries; a full one drops the entry that matters least (none with a
+waiting connection), never the newcomer. Every refusal looks the same to the sender (SRT
+rejection 1002, RTMP `NetStream.Publish.Denied`) whatever was wrong; the agent keeps the last one per channel and
+the last one with a key that is no channel's (time, address, reason: `key`, `passphrase`, `address`, `busy`,
+`stream`) for the editor. After 20 refusals in a minute an address is not answered for the rest of it; `busy`
+(the right key while another encoder sends) does not count. The log takes at most 30 refusals a minute and then one
+line with how many it left out. The key and the passphrase are never logged. After the key: an RTMP message of at
+most 4 MB, 6 MB in assembly over 16 chunk streams, and a buffer above 256 KB is given back after its message. A
+fault in one connection (a panic) ends that connection and is logged with its stack; the agent goes on.
+
+**One encoder per channel.** While one sends, a second with the same key is refused (`busy`). One that has sent
+nothing for 2 s gives way to a new one, so an encoder whose connection broke is let in again at once. A new key,
+passphrase or address list cuts the sending encoder off with the next channel list.
+
+**The channel.** Without an encoder the source fails at once and the next source plays (`waiting for the
+encoder`); when the encoder begins, the agent forgets the channel's failures and tells a running channel
+(`channel.PrimaryNow`), which returns to its main source at the next keyframe instead of at its next look. While
+nobody reads the channel, the encoder's stream is counted, acknowledged and probed once (up to 3 MB, to know its
+streams), and nothing of it is kept: the report says `receiving` with codec, resolution, bit rate and since when
+for a channel that does not run.
+
+**Main** (`streamlink/ingest.go`, table `engine_channel_ingest`, the key and the passphrase sealed like the other
+secrets) gives the `ingest` setting to one server only: the channel's home, the source server of its list or else
+the first one, which is also pinned as the channel's source node (single source mode; the others relay). It is
+sent only to an agent whose report has `ingest` (protocol 28, additive): an older agent gets the channel without
+the encoder's source, plays its backups, and the editor says "Update the agent" instead of a channel that never
+starts. On another server than the home the source fails as dead and the backups play. The editor reads the state
+from the home server's report (`GET /api/admin/engine/channels/{id}/ingest`); the key is given out only by a POST
+(`…/ingest/secrets`, `…/ingest/new-key`), which the Viewer role cannot send. These paths go with the Channels
+right (`adminauth.channelEncoder`), not the Servers right of the rest of `/api/admin/engine`: read shows the state,
+write the key. A playlist import leaves such a channel's source and servers (`store/import.go`), and `ingest:` is
+refused for a movie whether the change names the type or not.
+
+**Firewall.** Nothing opens 8890/udp and 1935/tcp by itself: the agent runs without the rights to, and a port for
+senders from anywhere is the operator's decision. `iptvos firewall encoders on|off` (Main: `deploy/panel/iptvos`,
+stream servers: `lbinstall.sh`) adds or deletes the two ufw rules; the installers, updates and the agent's
+enrollment do not touch them (`deploy/test/cli-host.sh`, `engine-host.sh`). The card names the command while it
+waits for the encoder.
 
 ## Running it locally
 

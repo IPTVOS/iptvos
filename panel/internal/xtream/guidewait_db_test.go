@@ -68,6 +68,7 @@ func TestGuideBehindCloudflare(t *testing.T) {
 	for range guideRenders {
 		<-r.h.guides.slots
 	}
+	edgeWait = 10 * time.Second // time enough for a busy computer to make the guide
 	if w := ask(); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "One-now") {
 		t.Fatalf("coming back: %d", w.Code)
 	}

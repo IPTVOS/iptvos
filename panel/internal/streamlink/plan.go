@@ -275,6 +275,12 @@ func (e *Engine) route(ctx context.Context) {
 				noServer = append(noServer, info.ID)
 			}
 		}
+		if isIngest(info.Source) { // the encoder sends to one server: that one is the source node
+			in.Mode = seed.Single
+			if home := ingestHome(conf); home != 0 {
+				in.Source = lbID(home)
+			}
+		}
 		waitsFor := uint32(0)
 		if isPlayout(info.Source) { // a custom channel plays its files where they are
 			chosen := uint32(0)
@@ -435,6 +441,7 @@ func (e *Engine) route(ctx context.Context) {
 		first  []uplink.Route // the routes with those of the channels that leave
 		final  []uplink.Route
 		chans  []uplink.Channel
+		tc     *uplink.Transcoding // the own profiles of chans and the server's limits
 		ch     [32]byte
 		carry  map[string]bool
 		legacy bool
@@ -478,6 +485,10 @@ func (e *Engine) route(ctx context.Context) {
 				if lc, ok = forProtocol(lc, l.rep.Protocol); !ok {
 					continue // no source this agent reads (sources.go)
 				}
+				info := chans[lc.ID]
+				if lc, ok = forIngest(lc, info.Ingest, l.rep.Ingest != nil, ingestHome(confs[info.ID]) == id); !ok {
+					continue
+				}
 				if pl := chans[lc.ID].Playout.list(id); pl != nil { // a custom channel: the titles this server has
 					lc.Sources = []uplink.Source{{URL: playoutPrefix, Playout: pl}}
 				}
@@ -494,7 +505,8 @@ func (e *Engine) route(ctx context.Context) {
 				cl = append(cl, lc)
 			}
 		}
-		sends = append(sends, send{id: id, l: l, first: sortRoutes(first), final: final, chans: cl, ch: hash(cl), carry: c, legacy: legacy[id]})
+		tc := transcodingFor(cl, e.tcProfiles, e.tcLimits[id])
+		sends = append(sends, send{id: id, l: l, first: sortRoutes(first), final: final, chans: cl, tc: tc, ch: chansHash(cl, tc), carry: c, legacy: legacy[id]})
 	}
 	for id, rs := range heldRoutes {
 		if l := e.live[id]; l != nil {
@@ -537,7 +549,7 @@ func (e *Engine) route(ctx context.Context) {
 		e.mu.Lock()
 		chansSent := s.l.chanHash == s.ch
 		e.mu.Unlock()
-		if !chansSent && !e.hub.Send(s.id, uplink.Message{Type: uplink.MsgChannels, Channels: s.chans}) {
+		if !chansSent && !e.hub.Send(s.id, uplink.Message{Type: uplink.MsgChannels, Channels: s.chans, Transcoding: s.tc}) {
 			continue
 		}
 		e.mu.Lock()

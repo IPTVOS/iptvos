@@ -7,6 +7,7 @@ import { useAuth } from '../lib/auth';
 import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { BrandingCard } from './BrandingCard';
+import { AccessTextCard } from './AccessText';
 import { MyDomainCard, MY_DOMAIN_KEY } from './MyDomainCard';
 import { InheritedBrand } from './InheritedBrand';
 import { MyPlanCard } from './Plans';
@@ -359,6 +360,7 @@ function ResellerCard() {
       <MyPlanCard />
       {admin && (admin.brand_allowed ? <BrandingCard account={admin} accountId={null} /> : <InheritedBrand accountId={null} />)}
       {!isSub && <MyDomainCard />}
+      <AccessTextCard className="xl:col-span-2" />
     </div>
   );
 }

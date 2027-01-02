@@ -30,6 +30,18 @@ func (c *Channel) Halt() {
 	<-c.done
 }
 
+// KeepBuffer has the channel leave its buffer open however it ends from now
+// on. Before its source is taken away (the workers let go): the channel may
+// end by that, before Halt. What it reads now is what HandOver names then.
+func (c *Channel) KeepBuffer() {
+	c.halted.Store(true)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.cfg.Sources) > 0 {
+		c.playing = &Carried{Source: c.cur, Spec: source.SpecHash(c.cfg.Sources[c.cur])}
+	}
+}
+
 // CloseBuffer closes the buffer of a halted channel.
 func (c *Channel) CloseBuffer() { c.buf.Close() }
 
@@ -64,6 +76,10 @@ func (c *Channel) HandOver() *Carried {
 	c.leaves.Do(func() { close(c.leave) })
 	<-c.done
 	c.cancel()
+	if was := c.playing; was != nil && (c.carried == nil || c.carried.Spec != was.Spec) { // its source was taken away meanwhile
+		c.carried.Close()
+		return was
+	}
 	return c.carried
 }
 

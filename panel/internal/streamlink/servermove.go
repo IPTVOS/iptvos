@@ -26,8 +26,8 @@ import (
 // recorded is not moved.
 //
 // A channel stays when the other server cannot run it: a 24/7 channel whose
-// files are on this server only, a channel whose sources or fixed times the
-// other server's agent is too old for, and a channel whose server list would
+// files are on this server only, a channel whose sources, fixed times or own
+// encoder the other server's agent is too old for, and a channel whose server list would
 // not be a valid one with the other server in it (it names a cancelled
 // server, say). Each is named with why.
 //
@@ -38,7 +38,8 @@ import (
 // The window also warns when the other server is not connected (nothing
 // would run there yet), and counts the channels whose catch-up recordings or
 // Minute Delay are on this server: the recordings stay here, the other
-// server starts with none.
+// server starts with none. It counts the channels whose own encoder sends to
+// this server too: their encoders must be given the other server's address.
 
 const moveListMax = 500 // channels named per list; the totals count all
 
@@ -64,9 +65,12 @@ type serverMove struct {
 	// ToOffline: the other server is not connected now. Archives, Delays: of
 	// the channels that move, those whose catch-up recordings and whose
 	// Minute Delay are on this server; they are not moved.
+	// Encoders: those whose own encoder sends to this server; it must be
+	// given the other server's address.
 	ToOffline bool `json:"to_offline"`
 	Archives  int  `json:"archives"`
 	Delays    int  `json:"delays"`
+	Encoders  int  `json:"encoders"`
 
 	confs map[int64]chanConf // the new settings of those that move
 	was   map[int64]chanConf // what they were worked out from
@@ -190,6 +194,7 @@ func (e *Engine) planServerMove(ctx context.Context, from, to uint32) (serverMov
 	e.mu.Lock()
 	why := map[int64]string{}
 	recorded, delayed := map[int64]bool{}, map[int64]bool{} // what this server holds of them
+	encoder := map[int64]bool{}                             // their own encoder sends to this server
 	proto := 0
 	if l := e.live[to]; l != nil && l.connected && !l.repAt.IsZero() {
 		proto = l.rep.Protocol
@@ -206,6 +211,10 @@ func (e *Engine) planServerMove(ctx context.Context, from, to uint32) (serverMov
 			why[id] = stayFiles
 		case proto != 0 && needProtocol(lc) > proto:
 			why[id] = stayUpdate
+		case isIngest(info.Source) && ingestHome(confs[id]) == from:
+			if encoder[id] = true; proto != 0 && e.live[to].rep.Ingest == nil { // the other server's agent takes no encoders
+				why[id] = stayUpdate
+			}
 		}
 		if info.Rec.Days > 0 && timeshiftOf(nil, e.planView, lc.ID) == from {
 			recorded[id] = true
@@ -251,6 +260,9 @@ func (e *Engine) planServerMove(ctx context.Context, from, to uint32) (serverMov
 			}
 			if delayed[c.ID] {
 				out.Delays++
+			}
+			if encoder[c.ID] {
+				out.Encoders++
 			}
 			if len(out.Move) < moveListMax {
 				out.Move = append(out.Move, c)

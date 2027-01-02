@@ -363,6 +363,7 @@ func (l *LB) onMessage(m uplink.Message) {
 	case uplink.MsgVODWatch:
 		l.vodWatchMessage(m)
 	case uplink.MsgChannels:
+		l.a.ApplyTranscoding(m.Transcoding) // first: a channel that starts finds its profile
 		n := l.a.ApplyChannels(fromUplink(m.Channels))
 		l.log.Info("channel list from Main applied", "channels", n)
 	case uplink.MsgProxy:
@@ -593,6 +594,16 @@ func (l *LB) reusable(sid string, kind byte) bool {
 	return (k == 0 || k == kind) && l.conns[sid] == nil
 }
 
+// markAway says which live HLS players have left. target is a channel's
+// longest piece in seconds (0: its output does not run).
+func markAway(list []uplink.ReportSession, target func(ch uint64) int) {
+	for i := range list {
+		if s := &list[i]; s.QuietMS > uplink.AwayAfter(0).Milliseconds() {
+			s.Away = s.QuietMS > uplink.AwayAfter(target(s.Channel)).Milliseconds()
+		}
+	}
+}
+
 // report is what goes to Main every few seconds.
 func (l *LB) report() uplink.Report {
 	rep := uplink.Report{AgentVersion: l.version, Proxied: l.proxied}
@@ -658,6 +669,10 @@ func (l *LB) report() uplink.Report {
 		})
 	}
 	l.gone = gone
+	markAway(rep.Sessions, func(ch uint64) int {
+		out, _, _ := l.a.hls.status(l.a.tab().byNum[ch])
+		return out.TargetDuration
+	})
 	l.a.vodConns.forget(live)
 	l.sess.Parked() // forgets those that waited too long
 	rep.ChannelsRunning, rep.Viewers = l.a.load()
@@ -675,6 +690,8 @@ func (l *LB) report() uplink.Report {
 		l.a.pics.cpu.Store(int64(rep.Host.CPUPct))
 	}
 	rep.Pictures = l.a.pics.available(l.a.ff.FFmpeg)
+	l.a.transcodeReport(&rep, time.Now())
+	rep.Ingest = l.a.ingestReport()
 	l.updateReport(&rep)
 	for _, leaf := range l.certs.Named() {
 		if ci := certInfo(leaf); ci != nil {

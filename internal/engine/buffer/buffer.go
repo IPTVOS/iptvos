@@ -596,7 +596,7 @@ func (r *Reader) ReadMarked(ctx context.Context, dst []byte, idle time.Duration)
 }
 
 func (r *Reader) read(ctx context.Context, dst []byte, idle time.Duration, marked bool) (int, Mark, error) {
-	waits := false
+	waits, over := false, false
 	for {
 		r.b.mu.Lock()
 		if r.b.closed {
@@ -646,6 +646,9 @@ func (r *Reader) read(ctx context.Context, dst []byte, idle time.Duration, marke
 		if n > 0 {
 			return n, mark, nil
 		}
+		if over {
+			return 0, Mark{}, ErrIdle
+		}
 		if !waits { // one timer per reader, set only when it has to wait
 			waits = true
 			if r.idle == nil {
@@ -658,7 +661,7 @@ func (r *Reader) read(ctx context.Context, dst []byte, idle time.Duration, marke
 		case <-ctx.Done():
 			return 0, Mark{}, ctx.Err()
 		case <-r.idle.C:
-			return 0, Mark{}, ErrIdle
+			over = true // one more look: what came last may not have woken anybody yet (Flush)
 		case <-wait:
 		}
 	}

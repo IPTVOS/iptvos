@@ -405,6 +405,9 @@ type handoverState struct {
 	Routes  map[string]routeHandover `json:"routes,omitempty"`
 	// Kept are the answers that stay in the old process (kept.go)
 	Kept *keptStay `json:"kept,omitempty"`
+	// Transcoding is Main's own profiles and limits: the channels of the
+	// list start with them (null: none, or an older agent hands over)
+	Transcoding *uplink.Transcoding `json:"transcoding,omitempty"`
 }
 
 type hlsHandover struct {
@@ -481,7 +484,7 @@ func (a *Agent) Freeze(f Freezing) (FreezeResult, error) {
 	st := handoverState{Proto: HandoverProto, Timelines: map[string]norm.Timeline{},
 		HLS:      hlsHandover{Windows: map[string]hls.Window{}, Resume: map[string][2]uint64{}},
 		Draining: a.drain.on.Load() && !f.StopWorkers, // a drain before a restart ends with it
-		Channels: a.mainChannels(), Providers: a.providerLimits(), Kept: stay}
+		Channels: a.mainChannels(), Providers: a.providerLimits(), Transcoding: a.transcoding.Load(), Kept: stay}
 	if a.lb != nil {
 		st.LB = a.lb.export()
 	}
@@ -491,12 +494,15 @@ func (a *Agent) Freeze(f Freezing) (FreezeResult, error) {
 	a.pushP.Load().close()
 	a.recr().close()
 	a.closeVOD()
+	chs := a.runningChannels()
+	for _, c := range chs { // a channel whose worker is let go ends by itself: its viewers still read to its end
+		c.KeepBuffer()
+	}
 	if f.StopWorkers {
 		a.pool.Shutdown()
 	} else {
 		a.pool.Detach()
 	}
-	chs := a.runningChannels()
 	// the sources stop; the buffers stay for the viewers to finish
 	var srcs []upgrade.HandedConn
 	st.Sources, srcs = a.halt(chs, f.Sources)
@@ -619,6 +625,9 @@ func (a *Agent) ResumeFrom(state json.RawMessage, conns []upgrade.HandedConn) er
 	soon := a.ho.carryOn(st.Sources, files)
 	if st.Draining {
 		a.SetDraining(true)
+	}
+	if a.lb != nil && st.Transcoding != nil {
+		a.ApplyTranscoding(st.Transcoding)
 	}
 	if a.lb != nil && st.Channels != nil {
 		a.ApplyChannels(st.Channels) // before the handed viewers look their channels up

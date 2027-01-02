@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -90,6 +91,7 @@ func TestParentPinHidden(t *testing.T) {
 	}
 	t.Cleanup(func() { _, _ = h.st.DeleteUser(ctx, u.ID) })
 	pin := "9753"
+	shown := regexp.MustCompile(`\b` + pin + `\b`) // not inside the digits of another line's name or a time
 	if u, err = h.st.UpdateUser(ctx, u.ID, store.UserPatch{ParentPin: &pin}); err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +114,7 @@ func TestParentPinHidden(t *testing.T) {
 			r.SetPathValue("id", strconv.FormatInt(u.ID, 10))
 			w := httptest.NewRecorder()
 			call(w, r.WithContext(adminauth.WithPrincipal(ctx, c.p)))
-			if w.Code != 200 || strings.Contains(w.Body.String(), pin) != c.sees || !strings.Contains(w.Body.String(), `"parent_pin_set":true`) {
+			if w.Code != 200 || shown.Match(w.Body.Bytes()) != c.sees || !strings.Contains(w.Body.String(), `"parent_pin_set":true`) {
 				t.Errorf("%s, %s: %d, PIN shown %v, want %v", name, at, w.Code, !c.sees, c.sees)
 			}
 		}

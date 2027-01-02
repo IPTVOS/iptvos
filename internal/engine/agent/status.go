@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/channel"
+	"github.com/IPTVOS/iptvos/internal/engine/source"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 )
 
@@ -97,6 +98,9 @@ func sourceAddress(raw string) string {
 	u, err := url.Parse(raw)
 	if err == nil && u.Scheme == "playout" {
 		return "playout: (files)"
+	}
+	if p := source.IngestProto(raw); p != "" {
+		return "own encoder (" + p + ")"
 	}
 	if err != nil || u.Host == "" {
 		return "(invalid)"

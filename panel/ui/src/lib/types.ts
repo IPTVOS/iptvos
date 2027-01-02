@@ -46,8 +46,13 @@ export interface User {
   macs: string[]; // set-top boxes of a MAG line
   customer_id: number | null; // customer account (customer area)
   customer_email: string;
-  /** the access rules the line has from its package, not set on the line itself: countries | apps | isp_lock | vpn */
+  /** the rules the line has from its package, not set on the line itself: countries | apps | isp_lock | vpn | server | formats | conn_rule */
   package_rules?: string[];
+  /** How the line is served (pages/LineDelivery.tsx): the stream server its viewers go to first (0 = none), the output
+   *  formats its players may ask for (ts | hls | player; empty = all) and the rule when all connections are in use. */
+  prefer_server?: number;
+  out_formats?: string[];
+  conn_rule?: string;
 }
 
 export interface LineIP { ip: string; country: string; user_agent: string; first_seen: string; last_seen: string; hits: number }
@@ -120,6 +125,7 @@ export interface ChannelState {
   loops?: number; // timestamp resets in the last 10 min
   low_bitrate?: boolean;
   transcode_slow?: boolean; // its server converts it more slowly than it plays
+  transcode?: ChannelTranscode; // how its server converts it now
   input?: DamagedInput; // the source's packets were damaged in the last minute
 }
 
@@ -170,6 +176,7 @@ export interface Connection {
   fingerprint?: boolean; // watching the marked copy
   isp?: string; // network of the IP
   server?: string; // load balancer the viewer is on (empty = main)
+  not_preferred?: 'away' | 'channel' | 'room' | 'other'; // the line prefers another stream server: why the viewer is not on it
   preview?: boolean; // admin preview, not a line connection
   /** live: a channel (stream = its slug); movie | episode: a library title (stream = its name, server = the load balancer). */
   kind?: 'live' | 'movie' | 'episode';
@@ -469,6 +476,8 @@ export interface Package {
   allowed_countries?: string[]; allowed_uas?: string[]; isp_lock?: boolean; allow_vpn?: boolean;
   /** the kinds of line the package is for */
   line_kinds?: 'all' | 'line' | 'mag';
+  /** … and how they are served (pages/LineDelivery.tsx) */
+  prefer_server?: number; out_formats?: string[]; conn_rule?: string;
 }
 
 /** Texts in the additional languages: lang -> field -> text (English is the main text). */
@@ -634,6 +643,7 @@ export interface LineAccess {
   playlist_enabled?: boolean; // false: M3U download is off, no list is answered
   links_plain?: boolean; // the addresses inside a list carry the login (playlist links "legacy")
   devices?: DeviceLink[]; // "More devices": the lists of receivers
+  text?: string; // the access text to pass on (Settings › Playlist); absent for who may not read the password
 }
 
 /** A receiver's list format with a line's address of it (hint: how it gets onto the device). */
@@ -1353,11 +1363,51 @@ export interface ChannelOptions {
   auto_restart_time: string; // HH:MM, the stream server's local time
   llod: '' | 'v2' | 'v3';
   restart_on_edit: boolean;
-  transcode: '' | '1080p' | '720p' | '480p'; // H.264 and AAC, at most this high
+  transcode: string; // '': off; '1080p', '720p', '480p' (H.264 and AAC, at most this high) or an own profile's key (TranscodeProfile.key)
   keep_running: boolean; // runs without viewers
   keep_from: string; // HH:MM, the panel's time zone; both empty: all day
   keep_to: string;
   start_buffer: '' | StartBuffer; // what a new viewer gets at once; '': as in Settings › Streaming
+}
+
+/** What a transcoding profile converts to (store.TranscodeSpec): numbers and words of short lists only. */
+export interface TranscodeSpec {
+  codec: 'h264' | 'hevc';
+  height: number; // at most; 0: the source's
+  fps: number; // 0: the source's
+  quality: number; // 16 (best) to 35
+  max_kbps: number;
+  keyframe: number; // seconds
+  deinterlace: boolean;
+  audio_codec: 'aac' | 'mp2' | 'ac3';
+  audio_kbps: number;
+  audio_channels: 1 | 2 | 6;
+  normalize: boolean;
+  hardware: 'auto' | 'card' | 'cpu';
+  logo_corner: 'tl' | 'tr' | 'bl' | 'br';
+  logo_size: number; // percent of the picture's width
+  logo_margin: number;
+  logo_opacity: number;
+}
+
+/** An own transcoding profile. */
+export interface TranscodeProfile {
+  id: number;
+  key: string; // what ChannelOptions.transcode names
+  name: string;
+  spec: TranscodeSpec;
+  has_logo: boolean;
+  channels: number; // that use it
+  updated_at: string;
+}
+
+/** How a stream server converts a running channel (ChannelLive.transcode). */
+export interface ChannelTranscode {
+  encoder: '' | 'cpu' | 'nvenc' | 'qsv' | 'vaapi'; // '': passed on as it is
+  note?: 'no_card' | 'card_full' | 'card_failed' | 'limit' | 'failed';
+  detail?: string;
+  cpu_pct: number; // of all the server's cores
+  server: string;
 }
 
 /** The start buffers to choose from (store.StartBuffers): automatic, off or seconds. */
