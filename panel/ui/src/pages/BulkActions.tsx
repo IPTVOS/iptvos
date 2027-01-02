@@ -1,12 +1,12 @@
 import { isResellerRole } from '../lib/types';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Antenna, Network, RefreshCcw, CalendarClock, Clock, CirclePause, ShieldAlert, CirclePlay, Eye, EyeOff, FolderTree, Languages, MoreHorizontal, Package as PackageIcon, RotateCcw, TimerReset, Trash2, UserCog, Users, Power, Square, History, Link2, MessageSquare, MonitorSmartphone, SlidersHorizontal } from 'lucide-react';
+import { Antenna, Network, RefreshCcw, CalendarClock, Clock, CirclePause, ShieldAlert, CirclePlay, Eye, EyeOff, FolderTree, Languages, MoreHorizontal, Package as PackageIcon, RotateCcw, TimerReset, Trash2, UserCog, Users, Power, Square, History, Link2, MonitorCog, MonitorSmartphone, SlidersHorizontal } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
-import { BULK_SYNC_MAX, OWN_PACKAGE, startBulkJob, useAccounts, useBouquets, useBulk, useBulkJobs, useCategories, useInvalidateBulk, useLineQuote, usePackages, useProviders, type BulkJob, type BulkResult, type StartPassState } from '../lib/queries';
+import { BULK_SYNC_MAX, OWN_PACKAGE, startBulkJob, useAccounts, useBouquets, useBulk, useBulkJobs, useCategories, useInvalidateBulk, useLineQuote, usePackages, useProviders, boxCount, type BoxChannel, type BulkJob, type BulkResult, type StartPassState } from '../lib/queries';
 import { BulkJobModal, UnclearNote } from './BulkJob';
 import { api, noAnswer } from '../lib/api';
-import { BoxMessageFields, WAIT_DEFAULT } from './BoxMessages';
+import { BoxActionFields, BoxMessageFields, WAIT_DEFAULT, type BoxAction } from './BoxMessages';
 import { startText } from './StartReasons';
 import { ServerTree, useEngineServers, type EngineServer } from './ChannelEngineServers';
 import { normaliseTree, type SourceMode, type TreeRow } from '../lib/serverTree';
@@ -181,8 +181,9 @@ export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selecti
       return j;
     }
   };
-  const run = async (action: string, extra: Record<string, unknown> = {}) => {
-    if (ids.length > BULK_SYNC_MAX && action !== 'start') {
+  // asJob: in the background whatever the size, so that its window can take it back (commands to boxes)
+  const run = async (action: string, extra: Record<string, unknown> = {}, asJob = false) => {
+    if ((ids.length > BULK_SYNC_MAX || asJob) && action !== 'start') {
       setStarting(true);
       try {
         const j = await answerOf(() => startJob(action, extra));
@@ -261,7 +262,22 @@ export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selecti
   };
   const valueDialog = (title: string, render: (set: (v: Record<string, unknown>) => void) => ReactNode, action: string) => {
     let extra: Record<string, unknown> = {};
-    setDialog({ title, body: render((v) => { extra = v; }), submit: () => { const { __action, ...rest } = extra; return run((__action as string) ?? action, rest); } });
+    setDialog({
+      title, body: render((v) => { extra = v; }),
+      submit: async () => {
+        const { __action, ...rest } = extra;
+        if (__action !== 'box_command') return run((__action as string) ?? action, rest);
+        // a restart takes every box away for a minute: ask first, with the number of boxes among the selection
+        if (rest.command === 'restart') {
+          setStarting(true);
+          let boxes = 0;
+          try { boxes = (await boxCount(ids)).boxes; } finally { setStarting(false); }
+          if (!(await confirm({ title: t('admin.box_restart_bulk_title', { n: boxes }), description: t('admin.box_restart_bulk_desc'),
+            confirmLabel: t('admin.box_action_restart'), cancelLabel: t('admin.cancel'), danger: true }))) return;
+        }
+        return run('box_command', rest, true);
+      },
+    });
   };
 
   // Mass Edit › Servers (#143; tree #146): the stream servers of many live channels at once (replace, add, remove)
@@ -370,7 +386,7 @@ export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selecti
             <Act icon={<Lock />} onClick={() => setRules(true)} title={t('admin.bulk_rules_hint')}>{t('admin.restrict_section')}</Act>
             <Act icon={<ShieldAlert />} onClick={() => valueDialog(t('admin.adult_mode'), (set) => <AdultBody set={set} />, 'adult_mode')}>{t('admin.adult_short')}</Act>
             {isStaff && <Act icon={<Languages />} onClick={() => valueDialog(t('admin.vod_language'), (set) => <VodLanguageBody set={set} />, 'vod_language')}>{t('admin.vod_language')}</Act>}
-            <Act icon={<MessageSquare />} onClick={() => valueDialog(t('admin.box_message'), (set) => <MessageBody set={set} onBlocked={setBlocked} />, 'message')}>{t('admin.box_message')}</Act>
+            <Act icon={<MonitorCog />} onClick={() => valueDialog(t('admin.box_actions'), (set) => <BoxBody set={set} onBlocked={setBlocked} first={ids[0]} />, 'message')}>{t('admin.box_actions')}</Act>
             {isStaff && <Act icon={<UserCog />} onClick={() => valueDialog(t('admin.col_owner'), (set) => <OwnerBody set={set} accounts={(accounts.data ?? []).filter((a) => isResellerRole(a.role))} />, 'owner')}>{t('admin.col_owner')}</Act>}
           </>
         )}
@@ -551,17 +567,21 @@ function VodLanguageBody({ set }: { set: (v: Record<string, unknown>) => void })
   );
 }
 
-function MessageBody({ set, onBlocked }: { set: (v: Record<string, unknown>) => void; onBlocked: (v: boolean) => void }) {
+/** A message or a command for the boxes of the selected lines; a channel is chosen among those of the first line. */
+function BoxBody({ set, onBlocked, first }: { set: (v: Record<string, unknown>) => void; onBlocked: (v: boolean) => void; first: number }) {
   const { t } = useI18n();
+  const [action, setAction] = useState<BoxAction>('message');
   const [text, setText] = useState('');
   const [days, setDays] = useState(WAIT_DEFAULT);
-  set({ text, days });
-  const empty = !text.trim();
+  const [channel, setChannel] = useState<BoxChannel | null>(null);
+  set(action === 'message' ? { text, days } : { __action: 'box_command', command: action, stream_id: channel?.id });
+  const empty = action === 'message' ? !text.trim() : action === 'channel' && !channel;
   useEffect(() => { onBlocked(empty); }, [empty]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
-      <p className="text-[13px] text-muted">{t('admin.box_message_sub')} {t('admin.box_message_bulk_hint')}</p>
-      <BoxMessageFields text={text} days={days} onText={setText} onDays={setDays} />
+      <p className="text-[13px] text-muted">{t('admin.box_message_bulk_hint')} {action !== 'message' && t('admin.box_command_bulk_hint')}</p>
+      <BoxActionFields action={action} onAction={setAction} channelsOf={first} channel={channel} onChannel={setChannel} />
+      {action === 'message' && <BoxMessageFields text={text} days={days} onText={setText} onDays={setDays} />}
     </>
   );
 }

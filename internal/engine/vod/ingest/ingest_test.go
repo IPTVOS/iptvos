@@ -338,8 +338,14 @@ func TestWatchFolder(t *testing.T) {
 	added := map[string]string{}
 	known := map[string]bool{}
 	w := &Watcher{Folders: []Folder{{Path: movies, Kind: KindMovie}, {Path: series, Kind: KindSeries}},
-		Known: func(p string, _ int64, _ time.Time) bool { mu.Lock(); defer mu.Unlock(); return known[p] },
-		Add: func(p, kind string) error {
+		Index: func() func(string, int64, time.Time) (Stage, bool) {
+			return func(p string, _ int64, _ time.Time) (Stage, bool) {
+				mu.Lock()
+				defer mu.Unlock()
+				return StageReady, known[p]
+			}
+		},
+		Add: func(p, kind string, _ int64) error {
 			mu.Lock()
 			defer mu.Unlock()
 			added[p], known[p] = kind, true
@@ -376,8 +382,8 @@ func TestWatchIntoPipeline(t *testing.T) {
 	state, lib, movies := filepath.Join(dir, "state"), filepath.Join(dir, "lib"), filepath.Join(dir, "movies")
 	write(t, filepath.Join(movies, "a.mkv"), []byte("a"))
 	p := open(t, state, lib, &fakeMedia{})
-	w := &Watcher{Folders: []Folder{{Path: movies, Kind: KindMovie}}, Known: p.Has,
-		Add: func(path, kind string) error { _, _, err := p.Add(path, kind); return err }}
+	w := &Watcher{Folders: []Folder{{Path: movies, Kind: KindMovie}}, Index: p.Index,
+		Add: func(path, kind string, _ int64) error { _, _, err := p.Add(path, kind); return err }}
 	w.Scan(context.Background())
 	if w.Scan(context.Background()) != 1 {
 		t.Fatal("not queued")
@@ -385,7 +391,7 @@ func TestWatchIntoPipeline(t *testing.T) {
 	p.Close()
 	p2 := open(t, state, lib, &fakeMedia{})
 	defer p2.Close()
-	w2 := &Watcher{Folders: w.Folders, Known: p2.Has, Add: w.Add}
+	w2 := &Watcher{Folders: w.Folders, Index: p2.Index, Add: w.Add}
 	w2.Scan(context.Background())
 	if w2.Scan(context.Background()) != 0 {
 		t.Fatal("queued again after a restart")
@@ -731,7 +737,7 @@ func TestRemove(t *testing.T) {
 		t.Fatalf("library directory kept: %v", err)
 	}
 	st, _ := os.Stat(a)
-	if !p.Has(a, st.Size(), st.ModTime()) || len(p.Ready()) != 0 {
+	if stage, ok := p.Index()(a, st.Size(), st.ModTime()); !ok || stage != StageRemoved || len(p.Ready()) != 0 {
 		t.Fatal("the Watch Folder would take a removed source again")
 	}
 	ja2, again, err := p.Add(a, KindMovie)

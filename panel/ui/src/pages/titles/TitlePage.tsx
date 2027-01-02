@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftRight, Check, ChevronDown, CircleAlert, Clock, ExternalLink, FileVideo, HardDrive, Languages as LanguagesIcon, Layers, Link2, ListVideo, Pencil, Play, RefreshCw, Replace, Server, Star, Trash2, Undo2 } from 'lucide-react';
+import { ArrowLeftRight, Captions, Check, ChevronDown, CircleAlert, Clock, ExternalLink, FileVideo, HardDrive, Languages as LanguagesIcon, Layers, Link2, ListVideo, Pencil, Play, RefreshCw, Replace, Server, Star, Trash2, Undo2 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { useAuth } from '../../lib/auth';
@@ -18,6 +18,7 @@ import { useTitleServerNames } from '../ServerPicker';
 import { Poster, resLabel } from '../vod/Poster';
 import { EditLinkModal, LibraryModal, ServersModal, SplitModal } from './TitleDialogs';
 import { EditDetailsModal, EditEpisodeModal, EditSeasonModal } from './TitleEdit';
+import { EpisodeSubtitlesModal, SubtitlesCard } from './Subtitles';
 import { Languages, PlayModal, streamLine } from './TitlePlaces';
 import { TitleVersions } from './TitleVersions';
 
@@ -181,8 +182,8 @@ function SourceRow({ f, last, onPlay, onEdit, onSame, onPlaylistLink, onRemove, 
 }
 
 /** The episodes of a season, each with its links and files. */
-function Episodes({ episodes, sources, details, onEdit, onEditSeason }: { episodes: VODEpisode[]; sources: (episode: number) => React.ReactNode;
-  /** the seasons' own names */ details: VODSeason[]; /** none: the role may not edit */ onEdit?: (e: VODEpisode) => void; onEditSeason?: (season: number) => void }) {
+function Episodes({ episodes, sources, details, onEdit, onEditSeason, onSubtitles }: { episodes: VODEpisode[]; sources: (episode: number) => React.ReactNode;
+  /** the seasons' own names */ details: VODSeason[]; /** none: the role may not edit */ onEdit?: (e: VODEpisode) => void; onEditSeason?: (season: number) => void; onSubtitles: (e: VODEpisode) => void }) {
   const { t, lang } = useI18n();
   const seasons = [...new Set(episodes.map((e) => e.season))];
   const nameOf = (s: number) => details.find((d) => d.season === s)?.name || (s === 0 ? t('admin.specials') : t('admin.season_n', { n: s }));
@@ -217,6 +218,7 @@ function Episodes({ episodes, sources, details, onEdit, onEditSeason }: { episod
                 <p className="line-clamp-2 text-xs text-text-2">{e.overview}</p>
                 <div className="text-xs text-muted">{e.air_date && fmtDate(e.air_date, lang)}{e.runtime > 0 && `${e.air_date ? ' · ' : ''}${t('admin.runtime_min', { n: e.runtime })}`}</div>
               </div>
+              {e.files > 0 && <Button size="icon-sm" variant="ghost" icon={<Captions />} aria-label={t('admin.subs_title')} title={t('admin.subs_title')} onClick={() => onSubtitles(e)} />}
               {onEdit && <Button size="icon-sm" variant="ghost" icon={<Pencil />} aria-label={t('admin.te_edit')} title={t('admin.te_edit')} onClick={() => onEdit(e)} />}
             </div>
             <div className="space-y-2">{sources(e.id)}</div>
@@ -272,6 +274,7 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
   const [edit, setEdit] = useState<VODFile | null>(null);
   const [editEpisode, setEditEpisode] = useState<VODEpisode | null>(null);
   const [editSeason, setEditSeason] = useState<number | null>(null);
+  const [subsEpisode, setSubsEpisode] = useState<VODEpisode | null>(null);
   // files being checked: looked at until the server's answer differs, or for two minutes
   const [watch, setWatch] = useState<FaultWatch[]>([]);
   const changed = useCallback(() => ['vod-item', 'title-detail', 'titles', 'titles-stats', 'vod-libraries', 'vod-overview'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })), [qc]);
@@ -396,7 +399,7 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
               <Card>
                 <CardHeader icon={<ListVideo />} title={t('admin.episodes')} />
                 <CardBody><Episodes episodes={episodes} sources={(e) => files.filter((f) => f.episode_id === e).map(sourceRow)} details={q.data.seasons ?? []}
-                  onEdit={canWrite ? setEditEpisode : undefined} onEditSeason={canWrite ? setEditSeason : undefined} /></CardBody>
+                  onEdit={canWrite ? setEditEpisode : undefined} onEditSeason={canWrite ? setEditSeason : undefined} onSubtitles={setSubsEpisode} /></CardBody>
               </Card>
             )}
             {(!series || loose.length > 0) && (
@@ -411,6 +414,7 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
           </div>
           <div className="min-w-0 space-y-5">
             {files.length > 0 && <PlaysFrom files={files} onChange={canWrite ? () => setDialog('servers') : undefined} />}
+            {files.length > 0 && <SubtitlesCard itemId={id} series={series} episodes={episodes} />}
             {!lib?.adult && <TitleVersions item={item} canWrite={canWrite} onChanged={changed} />}
             {detail.data && <InApps item={item} categoryId={categoryId ?? null} place={detail.data.place ?? {}} />}
           </div>
@@ -434,6 +438,7 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
       {dialog === 'details' && <EditDetailsModal item={item} found={q.data.found ?? {}} language={language} onDone={changed} onClose={() => setDialog(null)} />}
       {editEpisode && <EditEpisodeModal itemId={id} episode={editEpisode} language={language} onDone={changed} onClose={() => setEditEpisode(null)} />}
       {editSeason !== null && <EditSeasonModal itemId={id} season={editSeason} details={(q.data.seasons ?? []).find((s) => s.season === editSeason)} onDone={changed} onClose={() => setEditSeason(null)} />}
+      {subsEpisode && <EpisodeSubtitlesModal itemId={id} episode={subsEpisode} onClose={() => setSubsEpisode(null)} />}
       {replace && <ReplaceFileModal file={replace} onDone={changed} onClose={() => setReplace(null)} />}
       {edit && <EditLinkModal file={edit} onDone={changed} onClose={() => setEdit(null)} />}
       {play && <PlayModal itemId={id} episodeId={play.episodeId} fileId={play.fileId} title={play.label} onClose={() => setPlay(null)} />}

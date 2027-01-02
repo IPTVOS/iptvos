@@ -165,12 +165,13 @@ configured**) and a **Configure** button that takes you to where you set it up:
 | **E-mail sending** | **E-mail** (section 8) |
 | **Ticket mailbox** | **E-mail**, chapter [Tickets & problem reports](./tickets-and-reports.md) |
 | **TMDB** | right on the card (below) |
+| **OpenSubtitles** | right on the card (below) |
 | **Cloudflare** | **Domains** (section 5.2) |
 | **proxycheck.io** | **Security › Protection**, chapter [Security](./security.md) |
 | **11Pay payments (Beta)** | **Shop**, chapter [Shop, payments & newsletter](./shop-and-payments.md) |
 | **Notification channels** | **Notifications** (section 9) |
 
-For e-mail, TMDB, Cloudflare and proxycheck.io the card also says when the
+For e-mail, TMDB, OpenSubtitles, Cloudflare and proxycheck.io the card also says when the
 service worked last or, when the last use failed, the error and since when. For
 Cloudflare it names what the token lacks, for example the permission Zone › DNS ›
 Edit; for e-mail whether the server cannot be reached, does not encrypt, refuses
@@ -200,6 +201,85 @@ number of the right title. Choose **Movie** or **Series** and click **Add
 rule**. A name with no title in it is refused. A rule is used when a new title
 is matched; titles that are matched already stay as they are.
 
+**OpenSubtitles** supplies subtitles for movies and episodes (chapter
+[Library](./library.md), section 5.2). The panel uses your own account at
+opensubtitles.com; without one the card stays **Not configured** and nothing is
+asked of the service.
+
+How you get the key and the account:
+
+1. Create an account at opensubtitles.com and confirm its e-mail address.
+2. Signed in there, open **API consumers** in your profile menu and create a
+   consumer. It shows an API key.
+3. In the panel click **Configure** on the card and enter the **API key**, the
+   **User name** and the **Password** of that account. **Save** signs in once to
+   check them.
+
+Key and password are stored encrypted and never shown again; to replace one,
+fill only that field. **Test** reads what the account may download, with the
+sign-in the panel has; it signs in anew only when the service no longer takes
+that one. **Remove** in the window forgets key and account; subtitles that are
+already there stay.
+
+The card shows the **Account**, under **Downloads** how many of the account's
+downloads in 24 hours are left and when it is full again, the **Languages
+wanted** and what the panel fetches **By itself**. How many downloads an account
+has is decided by OpenSubtitles (a free account has few, a VIP account many);
+the panel reads the number from the account and never goes past it. Searching
+costs no download. Every subtitle is downloaded once and stored on your server;
+viewers never cause a download.
+
+The account's downloads are never used up by a fault:
+
+- **Each file is asked for once.** OpenSubtitles counts a download when it
+  hands out the download link, not when the file arrives. If the file then does
+  not come, the panel keeps the link (it is good for three hours) and reads that
+  same link again, after 10 minutes and then with growing gaps, which costs
+  nothing. By itself it never asks for the same file a second time; only
+  **Take** on the title's page does.
+- **Three failures in a row stop it.** Whatever the fault is (files that do not
+  arrive, files that are no subtitles, errors of the service), after three in a
+  row the panel fetches nothing by itself for six hours and the card says so:
+  "Fetching by itself is stopped until … after several failures in a row: …".
+  **Test** lets it try again at once; if the fault is still there, the next
+  failure stops it again.
+- **Sign-ins are counted.** If OpenSubtitles accepts the sign-in but refuses its
+  token, the panel asks nothing of it for an hour. By hand and by itself
+  together it signs in at most ten times an hour (the service allows 30).
+- **The service's numbers count.** What is left and when the account is full
+  again are taken from OpenSubtitles' own answers, also when your server's clock
+  is wrong. While the panel does not know what is left, it asks (that is free)
+  before it takes anything. Only downloads the service counted go against
+  **Downloads per day by itself**.
+- **Two panel processes** on one database do the work once.
+
+Subtitles are stored compressed in the panel's database and are part of its
+backup. A subtitle of a whole film (about 100 KB of text) takes about 40 KB
+there, so 1,000 subtitles add about 40 MB to the database and to a backup,
+50,000 about 2 GB.
+
+In the window:
+
+| Field | Default | What it does |
+|---|---|---|
+| **Languages wanted** | none | At most 8, in order: the first is fetched first. **Add a language …** adds one, the arrows change the order. |
+| **Fetch missing subtitles by itself** | off | "New movies and episodes on your stream servers get the subtitles they lack in the wanted languages. Titles that are already there are left alone; viewers never cause a download." |
+| **Libraries** | none | "Only new titles of these libraries." |
+| **Downloads per day by itself** | 0 | "0 = half of what the account may download in 24 hours." |
+| **Kept for use by hand** | 0 | "The panel stops fetching by itself when only this many downloads are left. 0 = a tenth of the account's downloads, at least 5." |
+| **Machine translations too** | off | "Off: subtitles marked as machine-translated are never fetched by itself." |
+
+By itself the panel searches by the title's TMDB or IMDb number and takes the
+best file it finds for a language: uploads of trusted uploaders first, then the
+most downloaded. It takes a language's whole text only: a **Forced** subtitle
+(only the foreign-language parts), in the file or added, does not count as the
+language being there, and a forced file is not fetched for it. A title without
+such a number is not searched.
+When the account has no downloads left, it waits until the limit is back. A
+title nothing was found for is asked about again after one day, then after 3,
+7, 14 and every 30 days. Titles of adult libraries are never sent to the
+service.
+
 ---
 
 ## 5. Domains
@@ -222,8 +302,12 @@ minutes.
 | **Another service answers** | Something answers, but not this panel, for example another web server or the old server after a move. |
 | **Not checked yet** | The first check is still to come. |
 
-Per row under **Actions**: **Check now**, **Update DNS record** (only with
-Cloudflare DNS), **Edit** and **Delete**.
+Per row under **Actions**: **Check now**, **Check Cloudflare** (what Cloudflare's
+proxy in front of this domain does to customers; [Security](./security.md),
+section 4.1), **Update DNS record** (only with Cloudflare DNS), **Edit** and
+**Delete**. For a stream server's domain and for a domain that is switched off
+the entry reads **Check: proxied by Cloudflare?**: the panel does not answer on
+such a name, so it tells only whether Cloudflare proxies it.
 
 **Add domain** (owner only):
 
@@ -259,6 +343,11 @@ the owner sets this up:
 1. At Cloudflare, under My Profile › API Tokens, create a token with the
    permission Zone › DNS › Edit for your zones. If you fill in **Client IP
    Address Filtering** there, allow the address of the main server.
+   Optional, for the Cloudflare check ([Security](./security.md), section 4.1):
+   Zone Settings and Bot Management with Edit, so that the panel can read the
+   zone's settings and fix a fault with one click, and Cache Rules and Zone WAF
+   with Read. Without them the token stays enough for the DNS records; the
+   check then names what it could not read.
 2. Enter it under **API token** and click **Connect**. The panel checks that the
    token sees your zones and the DNS records of at least one. The card shows
    **Connected** and the zones it found, and names the zones (of the first 50)
@@ -320,11 +409,14 @@ The cards **Stream servers** and **Play certificate** only appear while the
 | **Open the backup early** | Switch, on. "When a channel starts and its main source sends nothing for 1.2 seconds, the first backup is opened beside it; whichever has a picture first plays. Only when the provider has a free connection for it." |
 | **Change source when the picture freezes** | Switch, on. "When the picture of a running channel stands still or its sound is gone for about half a minute, the next source is opened beside it. It takes over only when its picture moves and it has sound. Only when the provider has a free connection for it. The same goes for a source that delivers damaged data all the time (in 10 of 60 seconds): the next one takes over only when its data is clearly cleaner." |
 | **Live pictures** | Switch, on. "Shows a small still picture of every running channel in the live streams list and the channel editor, renewed about every 45 seconds, less often on a server with many channels. It is made from what the server is already playing: no provider connection is opened and no channel is started for it. Adult channels and channels delivered as Direct stream have none." More in chapter [Live Streams](./live-streams.md), section 3. |
+| **Delivery speed of movies and episodes** | **As fast as the player reads** (the default on every panel), **3 × the bitrate**, **5 × the bitrate** or **8 × the bitrate**. "Keeps a program that downloads whole files from filling your servers' network line and makes copying the library slow. With a multiple, a movie still starts at once and a skip is as fast as before: its first three minutes go out as fast as the player reads, then it is sent at this multiple of its own bitrate, per viewer. Only files imported into your library are slowed, because the panel has measured their bitrate; titles passed on from a provider are not. Never slowed: previews in the panel, restream lines and copies between your own servers." More in chapter [Library](./library.md), section 4.2. |
 
 **Save** asks "Change the viewer distribution?": "New viewers follow the new
 setting at once; viewers already watching are not moved." There is no
-question when you only changed **Live pictures**. A new value of
-**Viewers without the panel** reaches the load balancers within a second.
+question when you only changed **Live pictures** or **Delivery speed of movies
+and episodes**. A new value of **Viewers without the panel** or of the delivery
+speed reaches the load balancers within a second; the speed also applies to
+movies that are being sent at that moment.
 There are no default servers: every live channel names its own (chapter
 [Live Streams](./live-streams.md), section 5.7).
 
@@ -624,6 +716,33 @@ is then on its line (chapter [Lines](./lines.md)).
 | **Own design (CSS)** | your own CSS for the portal |
 
 The e-mail templates and the newsletter use this logo and colour too.
+
+#### Search, settings and tracks in the portal
+
+The start page of the portal has **Search** and **Settings** next to live TV,
+movies, series and favourites.
+
+- **Search** finds channels, movies and series by name. The viewer types on a
+  keyboard on the screen (the digits of the remote type too, the red key
+  deletes); results come from two characters on while typing, up to 8 of each
+  kind. Adult content only shows for lines that see it without a PIN.
+- **Settings** belong to the box and are kept on your panel, so they are still
+  there after a restart: **Language**, **Preferred audio language**,
+  **Preferred subtitles**, **Channel list** (**Normal** or **Large**), **Clock**
+  (**24 hours** or **12 hours**), **Time zone** (**Of the box** or **Of the
+  provider**, which is your panel's), **Picture** (**Fit**, **Zoom**,
+  **Optimal**, **Stretch**) and, on lines whose adult content is locked with a
+  PIN, **PIN for adult content** to change it. A first PIN is set in the panel,
+  not at the box.
+- While something plays, the blue key opens **Audio, subtitles, picture**: the
+  audio track and the subtitles among those the stream has, and the picture.
+- A movie that is there in several languages has a row **Language** on its
+  page and as the first row behind the blue key. Changing it while the movie
+  plays goes on in the other language from the same position. Series do not
+  have this row yet.
+
+The audio and subtitle choice and **Picture** use the player of a
+MAG-compatible box; in an emulator or a browser they depend on what it offers.
 
 #### Emulators and older boxes
 

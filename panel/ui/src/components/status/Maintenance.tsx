@@ -48,7 +48,7 @@ export function MaintenanceLine({ m, compact }: { m: MaintenanceView; compact?: 
  * announced and running maintenance, with a link to the status page when it
  * is on.
  */
-export function MaintenanceStrip({ className }: { className?: string }) {
+export function MaintenanceStrip({ className, reseller }: { className?: string; /** the reseller panel: says when it is read only */ reseller?: boolean }) {
   const { t, lang } = useI18n();
   const q = useQuery({
     queryKey: ['public-maintenance', lang], refetchInterval: 60_000, retry: false, staleTime: 30_000,
@@ -63,6 +63,7 @@ export function MaintenanceStrip({ className }: { className?: string }) {
       {running ? <Wrench className="mt-0.5 size-4 shrink-0 text-warning" /> : <CalendarClock className="mt-0.5 size-4 shrink-0 text-primary" />}
       <div className="min-w-0 flex-1 space-y-1">
         {list.slice(0, 3).map((m) => <MaintenanceLine key={m.id} m={m} compact />)}
+        {reseller && list.some((m) => m.state === 'running' && m.reseller_read_only) && <p className="font-semibold text-text">{t('admin.mt_panel_read_only')}</p>}
       </div>
       {q.data?.status_page && <a href="/status" target="_blank" rel="noreferrer" className="shrink-0 self-center font-medium text-primary hover:underline">{t('account.mt_details')}</a>}
     </div>

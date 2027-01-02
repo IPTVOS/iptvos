@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, Clapperboard, Cloud, Inbox, Mail, Plus, Save, Settings2, ShieldCheck, Trash2, Wallet } from 'lucide-react';
+import { Bell, Captions, Clapperboard, Cloud, Inbox, Mail, Plus, Save, Settings2, ShieldCheck, Trash2, Wallet } from 'lucide-react';
 import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
@@ -9,9 +9,10 @@ import { fmtRelative } from '../lib/format';
 import { useSetTMDB, useTMDBStatus } from '../lib/queries';
 import type { MatchRule, SettingsValues } from '../lib/types';
 import { NumberField } from './NumberField';
+import { OpenSubtitlesCard } from './SubtitleSettings';
 import { Badge, Button, Card, CardBody, CardGrid, CardHeader, Field, Input, PasswordInput, Segmented, Select, Skeleton, buttonClass, useConfirm, useToast, type Accent } from '../components/ui';
 
-type Key = 'mail' | 'ticket_mailbox' | 'tmdb' | 'cloudflare' | 'proxycheck' | '11pay' | 'notify';
+type Key = 'mail' | 'ticket_mailbox' | 'tmdb' | 'opensubtitles' | 'cloudflare' | 'proxycheck' | '11pay' | 'notify';
 interface Integration { key: Key; state: 'ok' | 'off' | 'error'; count?: number; detail?: string; error?: string; problem?: string; error_at?: string; ok_at?: string }
 
 // Where each service is set up: a tab of this page (go) or another page (to).
@@ -19,6 +20,7 @@ const META: Record<Key, { icon: ReactNode; accent: Accent; tab?: string; to?: st
   mail: { icon: <Mail />, accent: 'blue', tab: 'mail' },
   ticket_mailbox: { icon: <Inbox />, accent: 'blue', tab: 'mail' },
   tmdb: { icon: <Clapperboard />, accent: 'violet' },
+  opensubtitles: { icon: <Captions />, accent: 'green' },
   cloudflare: { icon: <Cloud />, accent: 'orange', tab: 'domains' },
   proxycheck: { icon: <ShieldCheck />, accent: 'green', tab: 'protection' },
   '11pay': { icon: <Wallet />, accent: 'blue', to: '/storefronts?tab=setup' },
@@ -39,7 +41,7 @@ function StateBadge({ s }: { s: Integration['state'] }) {
 const PROBLEM: Record<string, string> = {
   'cloudflare.ip': 'admin.int_cloudflare_ip', 'cloudflare.token': 'error.cloudflare_token', 'cloudflare.zones': 'error.cloudflare_zones',
   'cloudflare.dns': 'error.cloudflare_dns', 'mail.connect': 'admin.int_mail_connect', 'mail.tls': 'admin.int_mail_tls',
-  'mail.login': 'admin.int_mail_login', 'mail.address': 'admin.int_mail_address', 'tmdb.key': 'error.tmdb_key_invalid', 'proxycheck.refused': 'admin.int_proxycheck_refused',
+  'mail.login': 'admin.int_mail_login', 'mail.address': 'admin.int_mail_address', 'tmdb.key': 'error.tmdb_key_invalid', 'opensubtitles.login': 'error.subtitles_login', 'opensubtitles.key': 'error.subtitles_key', 'proxycheck.refused': 'admin.int_proxycheck_refused',
 };
 
 /** How the service was used last: when it worked, or when and why not. */
@@ -70,6 +72,7 @@ export function IntegrationsSettings({ go, ...page }: { go: (tab: string) => voi
       <CardGrid cols={3}>
         {q.data.items.map((it) => {
           if (it.key === 'tmdb') return <TMDBCard key={it.key} it={it} page={page} />;
+          if (it.key === 'opensubtitles') return <OpenSubtitlesCard key={it.key} lastUse={<LastUse it={it} />} badge={(on) => <StateBadge s={!on ? 'off' : it.state === 'error' ? 'error' : 'ok'} />} />;
           const m = META[it.key];
           if (!m) return null;
           const label = <><Settings2 />{t('admin.int_configure')}</>;

@@ -28,7 +28,8 @@ export interface SeriesInfo {
 }
 /** Audio / subtitle track of the file a library title plays (index = among its kind). */
 export interface PlayTrack { index: number; lang: string; codec: string; channels?: number; default?: boolean; forced?: boolean; text?: boolean }
-export interface PlayTracks { duration: number; audio: PlayTrack[]; subs: PlayTrack[]; container?: string; video?: string; /** its stream server has it as HLS too, with the subtitles */ hls?: boolean }
+export interface PlayTracks { duration: number; audio: PlayTrack[]; subs: PlayTrack[]; container?: string; video?: string; /** its stream server has it as HLS too, with the subtitles */ hls?: boolean; /** subtitles added to the title, loaded beside a film that plays without that HLS */ ext?: ExtSub[] }
+export interface ExtSub { id: number; lang: string; forced?: boolean; url?: string }
 export interface GuideProg { start: number; stop: number; title: string; desc?: string; archive?: boolean }
 export interface EPGEntry { title: string; description: string; start_timestamp: string; stop_timestamp: string; has_archive?: number }
 
@@ -63,6 +64,8 @@ export class XC {
   vodInfo = (id: number) => this.call<VodInfo>('get_vod_info', `&vod_id=${id}`);
   /** Languages of a library movie or episode (empty lists for channels and old VOD). */
   tracks = (id: number | string) => this.call<PlayTracks>('get_play_tracks', `&stream_id=${id}`);
+  /** Where a subtitle added to the title is read from (tracks.ext). */
+  subtitleURL = (id: number | string, sub: number) => `${this.acc.server}/player_api.php?${this.q()}&action=get_subtitle&stream_id=${id}&sub=${sub}`;
   seriesCategories = () => this.call<Category[]>('get_series_categories');
   series = () => this.call<Series[]>('get_series');
   seriesInfo = (id: number) => this.call<SeriesInfo>('get_series_info', `&series_id=${id}`);

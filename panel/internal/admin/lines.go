@@ -86,6 +86,12 @@ func (h *Handler) registerLines(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/admin/lines/{id}/devices/{device}/reset", h.guard.ProtectAny(h.resetLineDevice))
 	mux.HandleFunc("GET /api/admin/lines/{id}/messages", h.guard.ProtectAny(h.lineMessages))
 	mux.HandleFunc("POST /api/admin/lines/{id}/messages", h.guard.ProtectAny(h.sendLineMessage))
+	mux.HandleFunc("GET /api/admin/lines/{id}/box-commands", h.guard.ProtectAny(h.lineCommands))
+	mux.HandleFunc("POST /api/admin/lines/{id}/box-commands", h.guard.ProtectAny(h.sendLineCommand))
+	mux.HandleFunc("DELETE /api/admin/lines/{id}/box-commands/{cid}", h.guard.ProtectAny(h.cancelLineCommand))
+	mux.HandleFunc("POST /api/admin/lines/bulk/jobs/{id}/withdraw", h.guard.ProtectAny(h.withdrawBulkCommands))
+	mux.HandleFunc("POST /api/admin/lines/box-count", h.guard.ProtectAny(h.lineBoxCount))
+	mux.HandleFunc("GET /api/admin/lines/{id}/box-channels", h.guard.ProtectAny(h.lineBoxChannels))
 	mux.HandleFunc("GET /api/admin/packages", h.guard.ProtectAny(h.listPackages))
 	mux.HandleFunc("POST /api/admin/packages", h.guard.Protect("admin", h.createPackage))
 	mux.HandleFunc("PATCH /api/admin/packages/{id}", h.guard.Protect("admin", h.updatePackage))
@@ -657,6 +663,9 @@ func (h *Handler) createLine(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, msg)
 		return
 	}
+	if !h.mayRestrict(w, r, &in.Restrictions, nil) {
+		return
+	}
 	if in.AllowedIPs != nil {
 		nu.AllowedIPs = *in.AllowedIPs
 	}
@@ -989,6 +998,9 @@ func (h *Handler) updateLine(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, msg)
 		return
 	}
+	if !h.mayRestrict(w, r, &in.Restrictions, u0) {
+		return
+	}
 	patch.AllowedIPs, patch.AllowedCountries, patch.AllowedUAs = in.AllowedIPs, in.AllowedCountries, in.AllowedUAs
 	patch.ISPLock, patch.ResetISP, patch.AllowVPN, patch.PlayScheme = in.ISPLock, in.ResetISP, in.AllowVPN, in.PlayScheme
 	patch.VODLanguage, patch.VODListing = in.VODLanguage, in.VODListing
@@ -1190,7 +1202,15 @@ func (h *Handler) lineAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := map[string]any{"server": base, "username": u.Username, "password": nil, "kind": "line"}
-	if u.PasswordEnc != nil && canSeeSources(r) { // the viewer role gets no line passwords
+	sees, err := h.seesLinePasswords(r)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if !sees && canSeeSources(r) {
+		out["password_hidden"] = true // the reseller's permissions: neither the password nor a link that carries it
+	}
+	if u.PasswordEnc != nil && sees { // the viewer role gets no line passwords
 		pw, err := h.guard.OpenPassword(*u.PasswordEnc)
 		if err != nil {
 			h.fail(w, r, err)
@@ -1626,6 +1646,48 @@ type Restrictions struct {
 
 const maxRules = 50
 
+// changesLine reports whether the rules would change line u (nil: a new line,
+// which starts without any). The playback address is no restriction.
+func (rs *Restrictions) changesLine(u *store.User) bool {
+	var cur store.User
+	if u != nil {
+		cur = *u
+	}
+	differs := func(l *[]string, have []string) bool { return l != nil && !slices.Equal(*l, nonNil(have)) }
+	return differs(rs.AllowedIPs, cur.AllowedIPs) || differs(rs.AllowedCountries, cur.AllowedCountries) || differs(rs.AllowedUAs, cur.AllowedUAs) ||
+		(rs.ISPLock != nil && *rs.ISPLock != cur.ISPLock) || (rs.AllowVPN != nil && *rs.AllowVPN != cur.AllowVPN) || rs.ResetISP
+}
+
+// mayRestrict: the caller may change line u's restrictions to rs (call it
+// after normalize). The team always; a reseller with the permission
+// "edit_restrictions" (it and every account above). It writes the refusal.
+func (h *Handler) mayRestrict(w http.ResponseWriter, r *http.Request, rs *Restrictions, u *store.User) bool {
+	p := principal(r)
+	if p.IsStaff() || !rs.changesLine(u) {
+		return true
+	}
+	rights, err := h.guard.Rights(r.Context(), p)
+	if err != nil {
+		h.fail(w, r, err)
+		return false
+	}
+	if !rights.EditRestrictions {
+		httpx.Error(w, r, h.b, http.StatusForbidden, "error.restrictions_off")
+		return false
+	}
+	return true
+}
+
+// seesLinePasswords: the caller may read line passwords: not the viewer
+// role, and a reseller only with the permission "see_passwords".
+func (h *Handler) seesLinePasswords(r *http.Request) (bool, error) {
+	if !canSeeSources(r) {
+		return false, nil
+	}
+	rights, err := h.guard.Rights(r.Context(), principal(r))
+	return rights.SeePasswords, err
+}
+
 // normalize cleans the lists in place and returns an error message.
 func (rs *Restrictions) normalize() string {
 	clean := func(l *[]string, f func(string) (string, bool), what string) string {
@@ -1883,6 +1945,9 @@ func (h *Handler) setLineWhitelist(w http.ResponseWriter, r *http.Request) {
 	out, key, bad := auth.CleanServerIPs(in.IPs, max)
 	if key != "" {
 		httpx.Error(w, r, h.b, http.StatusBadRequest, key, "ip", bad, "n", strconv.Itoa(max))
+		return
+	}
+	if !h.mayRestrict(w, r, &Restrictions{AllowedIPs: &out}, u) { // the addresses are a restriction of the line
 		return
 	}
 	nu, err := h.st.UpdateUser(r.Context(), u.ID, store.UserPatch{AllowedIPs: &out})

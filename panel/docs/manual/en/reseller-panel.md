@@ -48,8 +48,27 @@ with a passkey**. **Forgot password?** sends you a link by e-mail.
   yourself with **Register as reseller**. You then become a top-level reseller
   with the operator, in the group it chose for new sign-ups.
 
+- If your group requires two-factor sign-in, you see **Set up two-factor
+  sign-in** after signing in: "Your account needs a second step at sign-in
+  before you can use the panel: an authenticator app or a passkey." Choose
+  **Enable 2FA** or **Passkeys**, keep the recovery codes, and the panel opens.
+  Until then nothing else works. API keys you already have keep working. If
+  you came from your billing system (**Open in panel**), the page says "This
+  sign-in came from your billing system and cannot set it up.": sign out, sign
+  in here with your user name and password, set it up, and the billing system
+  opens the panel as before. While your group requires it you cannot remove
+  your last second step.
+
 At the top right you always see your balance (**Credits**); a click opens
 **My Account**.
+
+Above the pages you may see a **Notice** from your provider. **Dismiss** hides
+it for you, if your provider allows that; a changed text is shown again.
+During a maintenance your provider can leave the panel open for reading only:
+"During this maintenance you can look at everything, but changes are not
+possible." Every change, also with an API key, is then refused with
+"Maintenance is in progress: nothing can be changed right now. Please try
+again later."
 
 ---
 
@@ -151,6 +170,16 @@ in the same way. A renewal with the same package keeps your choice; a bouquet yo
 provider adds to the package later is given to the line, one it removes is
 taken away.
 
+Two permissions can narrow this form. Without **See line passwords** the
+password field says "Shown once after saving; your account cannot read it
+later.", and after saving you see it one time ("Copy the password now. It is
+not shown again."); **Access** then shows **Password hidden** with the server
+and the username only, and **View as customer** opens the customer area
+without the password and the links that contain it. To hand a line out again,
+set a new password under **Edit**. Without **Change line restrictions** the
+card **Restrict access** says "Your account cannot change a line's
+restrictions. The ones that are set stay as they are."
+
 You hand out the access with **Access** in the row (playlist link, Xtream Codes
 login, QR code). The links start with your DNS or the one of your provider
 (section 9). Everything else about lines is in the chapter
@@ -168,6 +197,8 @@ login, QR code). The links start with your DNS or the one of your provider
   comes from your permissions (**Test lines per day**, **Running test lines at
   most**), set by the account above you or the operator. A test line you delete
   or extend with a normal package still counts for the day it was created.
+  Your group can also ask for a least balance: "Test lines need a balance of at
+  least {n} credits. Top up your credits first."
 - **New MAG line**: for MAG set-top boxes, also from a package.
 - **Delete**: if you delete a line shortly after creating or extending it, you
   get the credits back. The dialog says how many, e.g. "1 credits go back to the
@@ -195,6 +226,12 @@ Only with the permission **Create sub-resellers**:
 5. **E-mail**, optionally **Company** and **Notes** (the account does not see them).
 6. **Send invitation** or **Create**.
 
+If your group sets a **Fee for a sub-reseller**, the form says so before you
+create the account: "Creating this account costs {n} credits, charged once.
+Balance afterwards: {after}." The fee is booked together with the account
+(**Sub-reseller created** in your credit history); with too few credits no
+account is created.
+
 The new account is always directly below you. Then open **Actions ›
 Permissions & Prices** in its row:
 
@@ -203,6 +240,9 @@ Permissions & Prices** in its row:
   up with (**Effective**). **Own value** sets a value for this account only,
   e.g. **Test lines per day** `2`. The account never gets more than you have:
   give it more than you have and the row shows **Limited by kanalwerk**.
+  "Two-factor sign-in, the credits for test lines and the fee for a
+  sub-reseller can be set higher here than in the group. Only the panel's team
+  can set them lower."
 - **Prices**: for each package you may sell: **Package credits**, **kanalwerk
   pays** (your own price) and **Price for kanalwerk-ost**. Empty = the
   package's credits. What you set here is what `kanalwerk-ost` pays per line; the

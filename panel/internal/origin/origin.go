@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
@@ -46,15 +47,34 @@ type Service struct {
 
 	mainStreams func() int // live channels Main serves viewers for (nil: no stream engine)
 	resolve     func(ctx context.Context, host string) []string
+	nameServers func(ctx context.Context, name string) []string
+	playHosts   func() []PlayHost              // the stream servers' play names (nil: no stream engine)
+	token       func(ctx context.Context) bool // a Cloudflare API token is stored
+	looked      map[string]lookedUp            // lookup
+	zone        bool                           // a name's zone is at Cloudflare,
+	zoneAt      time.Time                      // asked then
+	kick        chan struct{}                  // the mode was switched on: fetch the networks now
+	names       atomic.Pointer[names]          // what the last look at the panel's names found (watch.go)
+	lookNow     chan struct{}                  // look at the names now
 }
 
 // SetMainStreams plugs in the stream engine's count for the leak check.
 func (s *Service) SetMainStreams(f func() int) { s.mainStreams = f }
 
 func New(set *settings.Service, st *store.Store, log *i18n.Logger, publicURL string) *Service {
-	s := &Service{set: set, st: st, log: log, publicURL: publicURL, client: &http.Client{Timeout: 15 * time.Second}, resolve: resolve}
+	s := &Service{set: set, st: st, log: log, publicURL: publicURL, client: &http.Client{Timeout: 15 * time.Second}, resolve: resolve, nameServers: nameServers}
 	s.ranges = parse(builtin)
-	set.OnChange(func(v *settings.Values) { s.apply(v) })
+	s.kick = make(chan struct{}, 1)
+	s.lookNow = make(chan struct{}, 1)
+	set.OnChange(func(v *settings.Values) {
+		if v.CFMode && !httpx.EdgeOn() {
+			select {
+			case s.kick <- struct{}{}:
+			default:
+			}
+		}
+		s.apply(v)
+	})
 	s.apply(set.Get())
 	return s
 }
@@ -76,14 +96,13 @@ func (s *Service) Ranges() ([]netip.Prefix, time.Time) {
 	return append([]netip.Prefix(nil), s.ranges...), s.updated
 }
 
-// apply turns the Cloudflare mode on or off.
+// apply tells the request handling Cloudflare's networks and whether the
+// Cloudflare mode is on. The networks are known either way; whose word
+// counts for a visitor's address is decided in clientip.From.
 func (s *Service) apply(v *settings.Values) {
-	if v.CFMode {
-		r, _ := s.Ranges()
-		httpx.SetEdgeNetworks(r)
-	} else {
-		httpx.SetEdgeNetworks(nil)
-	}
+	r, _ := s.Ranges()
+	httpx.SetEdgeNetworks(r)
+	httpx.SetEdgeMode(v.CFMode)
 }
 
 // refresh downloads Cloudflare's current networks.
@@ -114,10 +133,15 @@ func (s *Service) refresh(ctx context.Context) {
 	s.apply(s.set.Get())
 }
 
-// Run keeps Cloudflare's networks current (daily, only in Cloudflare mode).
+// Run keeps Cloudflare's networks current (daily, only in Cloudflare mode:
+// a panel that does not use Cloudflare asks it for nothing) and looks at the
+// panel's own names every few minutes (watch.go).
 func (s *Service) Run(ctx context.Context) {
 	t := time.NewTicker(24 * time.Hour)
 	defer t.Stop()
+	look := time.NewTicker(lookEvery)
+	defer look.Stop()
+	s.Look(ctx)
 	if s.set.Get().CFMode {
 		s.refresh(ctx)
 	}
@@ -125,6 +149,13 @@ func (s *Service) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-s.kick:
+			s.refresh(ctx)
+			s.Look(ctx)
+		case <-look.C:
+			s.Look(ctx)
+		case <-s.lookNow:
+			s.Look(ctx)
 		case <-t.C:
 			if s.set.Get().CFMode {
 				s.refresh(ctx)
@@ -270,9 +301,6 @@ func (s *Service) Leaks(ctx context.Context) []Finding {
 	}
 	if anyCF && !v.CFMode {
 		out = append(out, Finding{Key: "cf_mode_off", Level: "warn"})
-		if v.LinksBound() { // links handed out through Cloudflare are not bound (xtream/linkguard.go)
-			out = append(out, Finding{Key: "bind_without_cf_mode", Level: "warn"})
-		}
 	}
 	if v.CFMode && !anyCF {
 		out = append(out, Finding{Key: "cf_mode_unused", Level: "info"})
@@ -280,5 +308,6 @@ func (s *Service) Leaks(ctx context.Context) []Finding {
 	if !v.LinksBound() {
 		out = append(out, Finding{Key: "token_not_bound", Level: "info"})
 	}
+	s.noteLeaks(ctx, out)
 	return out
 }
