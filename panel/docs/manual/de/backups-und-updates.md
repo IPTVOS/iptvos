@@ -372,5 +372,13 @@ selbst zur vorigen zurück. Für andere Probleme bleibt die Kopie der Datenbank 
 dem Update auf dem Server (Abschnitt 2.7).
 
 **Merken Zuschauer ein Update?**
-Der Stream-Agent übergibt seine Verbindungen an das neue Programm, die Zuschauer
-schauen weiter. Das Panel selbst ist beim Neustart einen Moment nicht erreichbar.
+Der Stream-Agent übergibt seine Verbindungen an das neue Programm: Die Zuschauer
+schauen weiter, und eine Quelle, deren Provider nur eine Verbindung erlaubt,
+behält sie. Zuschauer über HTTPS, Filme und Catch-up laufen aus dem alten
+Programm weiter, bis sie enden, höchstens eine Stunde; `iptv-agent status` zeigt
+es als „Old process“ mit den Zuschauern, die es noch versorgt. Sie zählen wie
+bisher bei den Limits mit und lassen sich im Panel beenden. Ein Zuschauer über
+HTTPS bei einem Kanal mit **Direkter Stream** oder sichtbarem Fingerprint
+verbindet sich einmal neu. Beim Update von einer 2.0-Version gilt das für alle
+Zuschauer über HTTPS, denn das alte Programm entscheidet. Das Panel selbst ist
+beim Neustart einen Moment nicht erreichbar.

@@ -8958,7 +8958,7 @@
   "admin.srv_cores_one": "{n} núcleo",
   "admin.srv_restart_dots": "Reiniciar agente…",
   "admin.srv_restart_title": "¿Reiniciar el agente en {name}?",
-  "admin.srv_restart_desc": "Un nuevo proceso del agente toma el relevo, como en una actualización. Los espectadores siguen viendo; los que usan HTTPS se reconectan una vez.",
+  "admin.srv_restart_desc": "Un nuevo proceso del agente toma el relevo, como en una actualización. Los espectadores siguen viendo; algunos por HTTPS pueden reconectarse una vez.",
   "admin.srv_restart": "Reiniciar agente",
   "admin.srv_restart_sent": "El agente en {name} se reinicia.",
   "admin.es_settings_sub": "Cómo se reparten los nuevos espectadores entre los servidores de un canal.",

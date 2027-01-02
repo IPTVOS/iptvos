@@ -559,69 +559,95 @@ SCM_RIGHTS, Linux and macOS) the exchange is:
 
 | Step | Who | What |
 |---|---|---|
-| Prepare | new | Loads and checks its config, the worker program, the LB identity; says `hello` (protocol, version, pid). Nothing has changed in the old process yet: a new process that does not say hello in 30 s (bad binary, bad config, crash) is killed and the old one goes on |
-| Commit | old | Closes its listeners after duplicating them (connections waiting in the kernel queue go to the new process), refuses new viewers and channel starts, stops its link to Main, recording and VOD, lets go of the workers without closing their sessions, halts each channel (the source stops, the buffer stays) and lets every MPEG-TS viewer send what its channel still holds, then takes the viewer's TCP connection out of its HTTP server. It keeps the HLS segment files and records each channel's output timeline |
-| Handoff | old → new | The listening sockets, the viewer connections (64 descriptors per frame) and a JSON state: timelines, HLS windows, sessions and sequence numbers, in LB mode the LB sessions, the revocations, used token nonces, the bridge and the last contact with Main, and whether the node drains |
-| Resume | new | Starts each channel on its old timeline (continuity counters, timestamps and the PMT version go on: one joint), re-attaches the workers (`Resume`: the same source sessions, no reconnect), adopts the HLS windows (the files move into its own directory, the playlist keeps its segments and numbering, the next segment carries a discontinuity) and the HLS sessions, and writes on to each handed connection from the channel's next start point (an HTTP/1.1 response goes on in chunks). Then it listens on the handed sockets, says `ready` and tells systemd it is the main process |
-| Exit | old | On `ready` it lets what it still serves finish (VOD downloads, catch-up and delayed viewers; at most 60 s) and exits. When the new process fails after the commit (no `ready` in 60 s, or it gives up), it is killed and the old one serves again: a new worker pool re-attaches the workers, recording and VOD start, it listens on the copies it kept. Viewer connections handed in that moment are lost (they reconnect) |
+| Prepare | new | Loads and checks its config, the worker program, the LB identity; says `hello` (protocol, version, pid, and in `caps` what it can take over). Nothing has changed in the old process yet: a new process that does not say hello in 30 s (bad binary, bad config, crash) is killed and the old one goes on |
+| Commit | old | Closes its listeners after duplicating them (connections waiting in the kernel queue go to the new process), refuses new viewers and channel starts, stops its link to Main, recording and VOD, lets go of the workers without closing their sessions, halts each channel (the source stops and its connection is taken out, the buffer stays) and lets every MPEG-TS viewer over plain TCP send what its channel still holds, then takes the viewer's connection out of its HTTP server. It keeps the HLS segment files, also the one being written, and records each channel's output timeline. Answers that cannot go (TLS, films, catch-up, Minute Delay) stay, listed for the new process |
+| Handoff | old → new | The listening sockets, the viewer connections, the sources' connections and the local sockets to the process that stays (64 descriptors per frame) and a JSON state: where each source stands, held provider slots, routes, timelines, HLS windows, sessions and sequence numbers, in LB mode the LB sessions, the revocations, used token nonces, the bridge and the last contact with Main, and whether the node drains |
+| Resume | new | Starts each channel on its old timeline (continuity counters, timestamps and the PMT version go on), reads each handed source on, re-attaches the workers (`Resume`: the same source sessions, no reconnect), adopts the HLS windows (the files move into its own directory, the playlist keeps its segments and numbering, the segment that was being written goes on when the source did, else the next one carries a discontinuity) and the HLS sessions, holds a stand-in for each answer that stays, and writes on to each handed connection from its channel's first packet (an HTTP/1.1 response goes on in chunks). Then it listens on the handed sockets, says `ready` and tells systemd it is the main process |
+| Exit | old | On `ready` it serves the answers that stay until they end, at most `upgrade_keep_seconds`, gives any other request 60 s, and exits. When the new process fails after the commit (no `ready` in 60 s, or it gives up), it is killed and the old one serves again: a new worker pool re-attaches the workers, recording and VOD start, it listens on the copies it kept, its channels open their sources again (the handed connection is closed first) and feed the viewers that stayed. Viewer connections over plain TCP handed in that moment are lost (they reconnect) |
 
-What a viewer sees: an MPEG-TS viewer over plain HTTP keeps its TCP connection; its stream jumps from the last packet
-the old process made to the new process's first keyframe (a joint, the timestamps continue). An HLS viewer keeps its
-session id; its playlist keeps the old segments (they stay fetchable) and goes on. Not handed over, by design or as a
-limit:
+What a viewer sees: nothing, whether it comes over HTTP or HTTPS, as MPEG-TS or HLS, when the channel's source is read
+over plain HTTP; with a source read by a worker one joint (from the last packet the old process made to the next
+keyframe, the timestamps continue). What the provider sees: nothing. Three ways, each used only when the new program
+says in `caps` that it knows it; without that the old process does what it did before, and an update from an older
+agent is decided by that older agent.
 
-- Connections over TLS (the play domain in LB mode, relay pulls between LBs): the TLS state cannot leave the
-  process. They end; the viewer reconnects with its LB session (handed over), a relay child reconnects (a joint).
-- Sources read in the agent itself (plain HTTP): they reconnect once in the new process. HTTPS, RTSP and RTSPS
-  are read by workers and keep their connection.
-- Delayed (Minute Delay) and catch-up viewers and VOD responses: they finish from the old process while it lingers
-  (60 s); a response still running then ends and the player reconnects or resumes with a Range request (its LB
-  session is handed over). VOD's import, variants and cache pulls stop in the old process at the commit (`vod.Node.Close`) and start
-  in the new one; work in progress is treated as on an agent restart (not tested across an upgrade).
+- **Plain HTTP sources: the connection goes** (`sources`). The session stops between two reads; the socket travels
+  with the bytes that were read and not used (the HTTP buffer, a packet cut in two), where the body's framing stands (a
+  chunk, a length, until the end) and the packet grid. The channel's normalizer travels whole, so the output goes on
+  with the very next packet: no joint, no wait for a keyframe. The held provider slots and the routes go too, so nobody
+  asks Main first.
+- **HLS sources read in the agent: the position goes.** The old process plays what it began to download and passes it
+  to the new one over a local socket; the new one reads the playlist from the segment after that, and only once the old
+  one has downloaded everything, so there are never two requests at once and no segment is read twice.
+- **Answers that cannot move stay, and their data comes** (`viewers`, `kept.go`). The TLS state of a connection cannot
+  leave its process. The old process keeps the connections and its channels' buffers; the new one writes each such
+  channel's output into them over one local socket per channel, however many viewers and relay children read it
+  (`channel/feed.go`). Films, catch-up and the Minute Delay are read on from the disk. A second socket carries the
+  accounts: for every kept answer the new process holds a stand-in with its session, channel viewer and provider slot,
+  so limits, kicks, expired lines, revocations, the bridge and the reports work as if it sent the answer itself. When a
+  stand-in ends it tells the old process whom to end; the old one tells who left and what was sent, each second. Main
+  hears of one process only.
+
+**How long the old process stays.** Until its last viewer has left, at most one hour (`upgrade_keep_seconds` in the
+agent's config, 3600 at most; `-1`: these viewers reconnect, as before). It then ends them spread over 30 s. Every 10 s
+it looks at the machine's memory: when new channels would be refused for it, it ends its viewers within 5 s. There are
+never more than two processes that last: when the next update's process serves, the one before the last ends its
+viewers, who come back to the newest; so a viewer that stays through many updates reconnects at every second one. When
+either process dies the other sees the socket close: the old one ends its viewers and exits within seconds, the new one
+forgets them. After a failed update the old process feeds the viewers that stayed from its own new channel; after three
+failed ones in a row they reconnect, because each leaves one more buffer in memory. `iptv-agent status` shows
+`Old process` (fields `previous.pid`, `previous.viewers`), `/status.json` `previous_process`, `/metrics`
+`iptv_agent_previous_process_viewers`.
+
+Not handed over, by design or as a limit. Nothing here opens a source before the old connection to it is closed:
+
+- Sources over TLS after a redirect, radio streams with title data and sources of converted channels reconnect once. An
+  HLS source with a separate audio rendition or in fMP4 goes on after a joint. HTTPS, RTSP and RTSPS are read by workers
+  and keep their connection.
+- Over TLS, viewers of a Direct Stream channel and of a channel or line with a visible fingerprint reconnect with their
+  session. Turning the invisible mark on or off, or a new key, ends the viewers in the old process, which does not
+  learn of it.
+- A Minute Delay viewer in the old process goes on for the length of its delay (what was recorded before the update),
+  then it reconnects.
+- A film goes on; what the old process was copying into the cache in the background stops (`vod.Node.Close`) and starts
+  in the new one. Import and variants are treated as on an agent restart (not tested across an upgrade).
 - Soft closes Main scheduled (`close` with a time) are not handed over; Main's next list repeats them.
-- Direct Stream viewers (#114) are handed over like a channel's MPEG-TS viewers (plain TCP), but there is no buffer
+- Direct Stream viewers (#114) over plain TCP are handed over like a channel's MPEG-TS viewers, but there is no buffer
   to go on from: the old process writes whole TS packets only and stops between two; the new process opens the
   source again for each one, or takes over the worker session the old one left (HTTPS: the same provider
   connection), and writes on from the next whole packet (three packets in a row). The player keeps its connection
-  and sees one discontinuity (the source's own counters and timestamps, nothing rewritten). Over TLS they reconnect
-  with their session.
+  and sees one discontinuity (the source's own counters and timestamps, nothing rewritten).
 - The new process's link to Main starts again (the last contact is carried, so the rule for Main being away holds).
+- A viewer who changes to a channel right after the update may wait for its next keyframe, as at a channel's start: the
+  new process has no earlier one.
 
-**What goes, what stays, and for how long (2.1, design).** An update should cost the provider no second connection
-and a viewer no reconnect, whatever carries them. Three ways, each only when the new program says in its `hello` that
-it knows it (`caps`); without that the old process does what it did before, and an update from an older agent is
-decided by that older agent.
+Measured (chaos tests, real processes, one channel over plain HTTP from a source that allows one connection, one HLS
+channel, each with a viewer over HTTP and one over HTTPS; the same test against the version before and this one, two
+runs each on the development Mac, one in the Linux CI image):
 
-- *Plain HTTP sources: the connection goes.* The session stops between two reads; the socket travels with the bytes
-  that were read and not used (the HTTP buffer, a packet cut in two), where the body's framing stands (a chunk, a
-  length, until the end) and the packet grid. The channel's normalizer travels whole, so the output goes on with the
-  very next packet: no joint, no wait for a keyframe. The held provider slots go too, so nobody asks Main first.
-- *HLS sources read in the agent: the position goes.* The old process plays what it began to download and passes it to
-  the new one over a local socket; the new one reads the playlist from the segment after that, and only once the old
-  one has downloaded everything, so there are never two requests at once and no segment is read twice.
-- *TLS viewers and relay children: they stay, their data comes.* The old process keeps the connections and its
-  channels' buffers; the new one writes each such channel's output into them over one local socket per channel. A
-  second socket carries the accounts: the new process holds every kept viewer's session (limits, kicks, expiry, the
-  bridge, the reports) and tells the old one whom to end; the old one tells who left and what was sent. Catch-up,
-  Minute Delay and films finish from the old process, held in the same way.
+| | Before (Mac) | Now (Mac) | Now (Linux) |
+|---|---|---|---|
+| Upgrade call | 237 to 375 ms | 443 to 471 ms | 52 to 93 ms |
+| Longest wait, source over plain HTTP | 0.8 to 1.8 s | 94 to 108 ms | 58 to 205 ms |
+| Longest wait, HLS source | 47 to 63 ms | 83 to 99 ms | 52 to 209 ms |
+| Connections of a viewer over HTTPS | 2 | 1 | 1 |
+| Connections to the source, refused ones | 2, up to 2 | 1, 0 | 1, 0 |
+| HLS segments fetched twice | 2 | 0 | 0 |
+| Memory of the process before, then old and new | 25 to 29 MB, then 27 to 29 MB | 25 to 26 MB, then 23 to 24 and 25 to 27 MB | 22 to 23 MB, then 20 to 22 and 21 to 22 MB |
 
-The old process leaves when its last viewer has left, after one hour at most (`upgrade_keep_seconds`), and earlier
-when the server runs short of memory; it then ends its viewers spread over some seconds. There are never more than two
-processes that last: the next update ends the viewers of the oldest one, once the newest serves. When either process
-dies the other sees the socket close and ends or forgets those viewers at once. What cannot go reconnects as before
-(sources over TLS after a redirect, radio, converted channels' sources), and never before the old connection is closed.
-
-Measured (chaos test `TestChaosAgentUpgrade`, development Mac, real processes, HTTPS test source through a worker):
-the upgrade call returns after 243 ms; the MPEG-TS viewer's longest wait for data across the upgrade 238 ms, one
-source connection, the same worker process. The evidence run (below) with FFmpeg's H.264/AAC pattern: 0 decode
-errors in the TS and the HLS recording, both clients on one connection, source served one connection.
+A source read by a worker (`TestChaosAgentUpgrade`, six runs each in turn on the Mac): longest wait 159 to 522 ms
+before, 181 to 259 ms now. The evidence run (below) with FFmpeg's H.264/AAC pattern was made before this change: 0
+decode errors in the TS and the HLS recording, both clients on one connection, source served one connection.
 
 A second upgrade call while the first one finishes is refused. A viewer still writing when the handoff was sent is not handed late: its response
 ends and it reconnects. Directories `<id>.p<pid>.<n>.hls` of a pid that a new process got after a reboot are kept
 until the next start without that pid (tmpfs is empty after a reboot anyway).
 
 **systemd.** `Type=notify`, `NotifyAccess=all` (after an upgrade the main process is the new one: it sends
-`MAINPID` and `READY`), `KillMode=process` (workers outlive the agent, phase 2a), `ExecReload=/bin/kill -HUP
+`MAINPID` and `READY`), `KillMode=process` (workers outlive the agent, phase 2a), so `systemctl stop` signals the
+main process only: it closes its socket to the old one, which exits, and waits for that up to 5 s (`TimeoutStopSec` is
+30 s). A reboot signals both. When systemd starts a main process that died again, the old one has already seen it go.
+The unit file did not change for this. `ExecReload=/bin/kill -HUP
 $MAINPID` stays the certificate reload; upgrades go through `iptv-agent upgrade` or `kill -USR2 $MAINPID`.
 
 **Drain** (worker updates, and when a handover is not possible). The node takes no new viewers: in LB mode the
@@ -663,6 +689,13 @@ an unknown message type and unknown fields on the control stream, reports of an 
 | Test | Asserts | Measured |
 |---|---|---|
 | `TestChaosAgentUpgrade` | one source connection, same worker, TS viewer connected with continuity counters and timestamps intact, longest wait ≤ 3 s, HLS session's playlist goes on, an old segment still served | 243 ms upgrade, 238 ms longest wait |
+| `TestChaosSwitch` | sources over plain HTTP (chunked, and until the connection ends; one connection allowed) and HLS, viewers over HTTP and HTTPS: one source connection, no segment twice, one connection per viewer, every picture once, wait under 1 s; Main sees each viewer once with its session and growing bytes; the old process ends with its last viewer | table above |
+| `TestChaosSwitchKick` | a kick, a revoked line and the same session opened again end the viewer in the old process | |
+| `TestChaosSwitchChain` | three updates with viewers over HTTPS: never more than two processes stay, one source connection, the plain viewer without a joint | |
+| `TestChaosSwitchBroken` | a broken program and two failures after the handoff: the viewer over HTTPS keeps its connection, the next update works | |
+| `TestChaosSwitchStop` | SIGTERM or SIGKILL to the main process: the old one ends too | |
+| `TestChaosSwitchTime` | the time is over, or keeping is off: the viewer comes back with its session | |
+| `TestChaosSwitchOldVersion` | with `IPTVOS_OLD_AGENT` only (run by hand with 2.0.7): an update from a released agent and back to it works as before | |
 | `TestChaosUpgradeToBrokenBinary` | a program that does not start: the old agent goes on, viewer unaffected | 22 ms longest wait |
 | `TestChaosUpgradeFailsAfterHandoff` | the new process takes the handoff and fails (its status address is taken): the old agent takes everything back, one source connection, a new viewer has data ≤ 5 s | 1.0 s |
 | `TestChaosAgentKill` | SIGKILL and start again: the worker keeps the source (one connection), the viewer has data ≤ 5 s after the start | 0.7 s |
@@ -676,8 +709,9 @@ source, TS continuity through Go's chunked decoder, HLS window and session), `Te
 `TestDrain`, `upgrade` (descriptor passing with a re-executed test binary: listener and connection, no hello,
 refused hello, rollback after commit, 150 descriptors and a 1 MB state), timeline, HLS window and access state round
 trips, and the worker fixes found by the evidence run (a keyframe burst larger than the queue, stale batches after
-a re-attach). Not tested: a real disk filling up (ENOSPC on write), TLS viewers on a real play domain, upgrades
-under systemd, many viewers at once, Main's side of draining (not built).
+a re-attach). For the viewers that stay, `kept_test.go` (accounts, rollbacks, memory, films, a handover without the
+new fields), `channel/feed_test.go` and `channel/carry_test.go`. Not tested: a real disk filling up (ENOSPC on write),
+TLS viewers on a real play domain, upgrades under systemd, many viewers at once, Main's side of draining (not built).
 
 ## Phase 5: recording, catch-up and Minute Delay (`internal/engine/record`, `internal/engine/agent/timeshift.go`)
 

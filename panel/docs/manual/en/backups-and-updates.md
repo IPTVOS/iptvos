@@ -353,4 +353,11 @@ before the update stays on the server (section 2.7).
 
 **Do viewers notice an update?**
 The stream agent hands its connections to the new program, so viewers keep
-watching. The panel itself is away for a moment while it restarts.
+watching, and a source whose provider allows one connection keeps it. Viewers
+over HTTPS, movies and catch-up go on from the old program until they end,
+for up to an hour; `iptv-agent status` shows it as "Old process" with the
+viewers it still serves. They count towards the limits as before and can be
+ended in the panel. A viewer over HTTPS of a channel with **Direct stream** or a
+visible fingerprint reconnects once. So does every viewer over HTTPS in the
+update from a 2.0 version, because the old program decides. The panel itself is
+away for a moment while it restarts.

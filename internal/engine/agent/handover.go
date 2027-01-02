@@ -5,21 +5,18 @@ package agent
 // connections out of its HTTP server (they are plain TCP: their descriptors
 // go to the new process), keeps its HLS segment files, lets go of the
 // worker processes without closing their sessions and stops its channels,
-// keeping each channel's output timeline. The new process (ResumeFrom)
-// re-attaches the workers (so no source connection drops), starts the
-// channels on the old timelines (continuity counters and timestamps go on),
-// adopts the HLS windows and sessions, and writes on to the handed
-// connections from the channel's next start point: a TS viewer sees one
-// joint and no reconnect. The transport and the process handshake are in
+// keeping each channel's output timeline and the connection of a source read
+// in the agent (handover_state.go). The new process (ResumeFrom) re-attaches
+// the workers and reads the handed sources on (so no source connection
+// drops), starts the channels on the old timelines (continuity counters and
+// timestamps go on), adopts the HLS windows and sessions, and writes on to
+// the handed connections from the channel's first packet. The transport and the process handshake are in
 // internal/engine/upgrade; cmd/iptv-agent wires the listeners.
 //
-// Not handed over: connections over TLS (the play domain in LB mode, relay
-// pulls: the TLS state cannot leave the process; they reconnect with their
-// session, which is handed over), delayed and catch-up viewers and VOD
-// responses (they finish from the old process while it lingers, else the
-// player reconnects or resumes with a Range request), sources read in the
-// agent itself (plain HTTP: they reconnect once), soft closes Main had
-// scheduled.
+// What cannot move stays in the old process, which goes on serving it for a
+// while: connections over TLS (the play domain in LB mode, relay pulls),
+// delayed and catch-up viewers and films (kept.go). The limits are in
+// docs/stream-engine.md, Phase 4.
 
 import (
 	"context"
