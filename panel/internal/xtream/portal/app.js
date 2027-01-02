@@ -837,18 +837,32 @@
     var self = this, osdTimer = null, osd = true, tick = null, numBuf = '', numTimer = null;
     var list = opts.list || null, index = opts.index || 0, menu = null;
     this.commanded = !!opts.commanded;
-    // What the viewer can choose while it plays: the audio track, the
-    // subtitles, the picture. A row "Language" for the versions of a film
-    // (the "versions" of get_vod_info and get_series_info) belongs here as the
-    // first row: its values are the versions, and choosing one plays that
-    // version's address from the position of now.
+    var versionTimer = null;
+    // What the viewer can choose while it plays: the language of a film that
+    // is there in several (opts.versions, from "versions" of get_vod_info),
+    // the audio track, the subtitles, the picture.
     function optionRows() {
-      var a = STB.tracks('audio'), t = STB.tracks('subs');
-      return [
+      var a = STB.tracks('audio'), t = STB.tracks('subs'), rows = [
         { k: 'audio', label: T('audio'), list: a.list, cur: a.cur },
         { k: 'subs', label: T('subs'), list: [{ id: -1, name: T('off') }].concat(t.list), cur: t.cur },
         { k: 'aspect', label: T('s_aspect'), list: aspects(), cur: SET.aspect || '' }
       ];
+      if (opts.versions && opts.versions.length > 1) rows.unshift({ k: 'version', label: T('s_lang'), list: opts.versions, cur: opts.version });
+      return rows;
+    }
+    // The chosen language plays from the position of now. It waits a moment,
+    // so that stepping through the languages does not start each of them.
+    function version(id) {
+      clearTimeout(versionTimer);
+      versionTimer = setTimeout(function () {
+        var v = null, p = STB.pos();
+        for (var i = 0; i < opts.versions.length; i++) if (opts.versions[i].id === id) v = opts.versions[i];
+        if (!v || id === opts.version || current() !== self) return;
+        if (opts.key) saveProgress(opts.key, p, STB.len());
+        opts.version = id; opts.url = v.url; opts.key = v.key; opts.startAt = p;
+        if (opts.onVersion) opts.onVersion(id);
+        start();
+      }, 1000);
     }
     function drawMenu() {
       var h = '<div class="col" style="left:760px;width:480px;bottom:auto;height:' + (42 + menu.rows.length * 46 + 8) + 'px"><div class="title">' + esc(T('options')) + '</div>';
@@ -867,7 +881,7 @@
         var at = 0;
         for (var j = 0; j < r.list.length; j++) if (r.list[j].id === r.cur) at = j;
         r.cur = r.list[(at + (k === KEY.LEFT ? r.list.length - 1 : 1)) % r.list.length].id;
-        if (r.k === 'aspect') { SET.aspect = r.cur; saveSettings('aspect'); } else STB.track(r.k, r.cur);
+        if (r.k === 'aspect') { SET.aspect = r.cur; saveSettings('aspect'); } else if (r.k === 'version') version(r.cur); else STB.track(r.k, r.cur);
       } else if (k === KEY.BACK || k === KEY.EXIT || k === KEY.BLUE || k === KEY.MENU) { menu = null; show(); return; }
       drawMenu();
     }
@@ -905,14 +919,14 @@
     };
     // another screen over it (a channel the provider opens): a film goes on later where it was
     this.leave = function () {
-      clearInterval(tick);
+      clearInterval(tick); clearTimeout(versionTimer);
       if (opts.live) return;
       var p = STB.pos();
       if (p > 0) { opts.startAt = p; if (opts.key) saveProgress(opts.key, p, STB.len()); }
     };
     this.enter = function () { start(); watch(); };
     this.close = function () {
-      clearInterval(tick); clearTimeout(osdTimer); clearTimeout(numTimer);
+      clearInterval(tick); clearTimeout(osdTimer); clearTimeout(numTimer); clearTimeout(versionTimer);
       if (!opts.live && opts.key) saveProgress(opts.key, STB.pos(), STB.len());
       STB.stop();
       if (opts.onBack) opts.onBack(index);
@@ -1046,34 +1060,71 @@
     };
   }
 
+  // What a version of a film is called in the "Language" row: its languages
+  // and its picture; its own title where two would read the same.
+  function versionName(v) {
+    var l = [], q = v.quality || {};
+    for (var i = 0; i < (v.languages || []).length; i++) l.push(LANGS[v.languages[i]] || String(v.languages[i]).toUpperCase());
+    return (l.join(' + ') || '–') + (q.resolution ? ' · ' + q.resolution + 'p' : '') + (q.hdr ? ' HDR' : '');
+  }
+  function movieVersions(r) {
+    var out = [], seen = {}, i, v = (r && r.versions) || [];
+    for (i = 0; i < v.length; i++) if (v[i].stream_id) out.push({ id: v[i].stream_id, name: versionName(v[i]), title: v[i].name || '', def: !!v[i]['default'], url: A.movieURL(v[i].stream_id, v[i].container_extension), key: 'movie:' + v[i].stream_id });
+    for (i = 0; i < out.length; i++) seen[out[i].name] = (seen[out[i].name] || 0) + 1;
+    for (i = 0; i < out.length; i++) if (seen[out[i].name] > 1 && out[i].title) out[i].name = out[i].title;
+    return out;
+  }
+
   function Movie(it) {
-    var self = this, info = null, btn = 0;
-    function buttons() { var pr = progress[it.key]; return pr ? [['resume', T('resume') + ' ' + dur(pr.pos)], ['start', T('fromstart')]] : [['start', T('play')]]; }
+    var self = this, info = null, btn = 0, vers = [], ver = 0, row = 1; // row 0: the language, 1: the buttons
+    function at() { for (var i = 0; i < vers.length; i++) if (vers[i].id === ver) return i; return 0; }
+    // the position of the film: of the version chosen, else the newest one of another
+    function pos() {
+      var pr = progress[vers.length ? vers[at()].key : it.key];
+      if (pr) return pr;
+      for (var i = 0; i < vers.length; i++) { var o = progress[vers[i].key]; if (o && (!pr || o.at > pr.at)) pr = o; }
+      return pr;
+    }
+    function buttons() { var pr = pos(); return pr ? [['resume', T('resume') + ' ' + dur(pr.pos)], ['start', T('fromstart')]] : [['start', T('play')]]; }
     this.render = function () {
       if (!info) {
         app.innerHTML = header(it.name) + '<div class="spinner"></div>';
-        A.api('get_vod_info', { vod_id: it.id }, function (err, r) { info = (r && r.info) || {}; if (r && r.movie_data) it.ext = r.movie_data.container_extension || it.ext; self.render(); });
+        A.api('get_vod_info', { vod_id: it.id }, function (err, r) {
+          info = (r && r.info) || {}; if (r && r.movie_data) it.ext = r.movie_data.container_extension || it.ext;
+          vers = movieVersions(r);
+          if (vers.length < 2) vers = [];
+          for (var i = 0; i < vers.length; i++) if (vers[i].def) ver = vers[i].id;
+          if (vers.length && !ver) ver = vers[0].id;
+          self.render();
+        });
         return;
       }
       var b = buttons(), h = '';
       if (info.backdrop_path && info.backdrop_path[0]) h += '<div class="backdrop" style="background-image:url(\'' + cssUrl(info.backdrop_path[0]) + '\')"></div>';
       h += header() + '<div class="details"><div class="poster" style="background-image:url(\'' + cssUrl(info.cover_big || it.poster || '') + '\')"></div><div class="info">' +
         '<h1>' + esc(info.name || it.name) + '</h1><div class="meta">' + esc([info.releasedate && String(info.releasedate).slice(0, 4), info.genre, info.duration, info.rating && ('★ ' + info.rating)].filter(function (x) { return !!x; }).join(' · ')) + '</div>' +
-        '<div class="plot">' + esc(info.plot || info.description || '') + '</div><div class="btns">';
-      for (var i = 0; i < b.length; i++) h += '<span class="btn' + (i === btn ? ' focus' : '') + '">' + esc(b[i][1]) + '</span>';
-      h += '</div></div></div>' + hints([['◀ ▶', ''], [T('ok'), T('play')], [T('back'), '']]);
+        '<div class="plot">' + esc(info.plot || info.description || '') + '</div>';
+      if (vers.length) h += '<div class="pick' + (row === 0 ? ' focus' : '') + '">' + esc(T('s_lang')) + '<span class="val">◀ ' + esc(vers[at()].name) + ' ▶</span></div>';
+      h += '<div class="btns">';
+      for (var i = 0; i < b.length; i++) h += '<span class="btn' + (row === 1 && i === btn ? ' focus' : '') + '">' + esc(b[i][1]) + '</span>';
+      h += '</div></div></div>' + hints((vers.length ? [['▲ ▼', '']] : []).concat([['◀ ▶', row === 0 ? T('change') : ''], [T('ok'), T('play')], [T('back'), '']]));
       app.innerHTML = h;
     };
     this.key = function (k) {
       var b = buttons();
-      if (k === KEY.LEFT && btn > 0) { btn--; self.render(); }
+      if (vers.length && (k === KEY.UP || k === KEY.DOWN)) { row = k === KEY.UP ? 0 : 1; self.render(); }
+      else if (row === 0 && (k === KEY.LEFT || k === KEY.RIGHT)) { ver = vers[(at() + (k === KEY.LEFT ? vers.length - 1 : 1)) % vers.length].id; btn = 0; self.render(); }
+      else if (k === KEY.LEFT && btn > 0) { btn--; self.render(); }
       else if (k === KEY.RIGHT && btn < b.length - 1) { btn++; self.render(); }
       else if (k === KEY.OK) {
-        var pr = progress[it.key];
-        open(new Player({ url: A.movieURL(it.id, it.ext), title: info.name || it.name, key: it.key, startAt: b[btn][0] === 'resume' && pr ? pr.pos : 0 }));
+        var pr = pos(), v = vers.length ? vers[at()] : null;
+        open(new Player({
+          url: v ? v.url : A.movieURL(it.id, it.ext), title: info.name || it.name, key: v ? v.key : it.key, startAt: b[row === 1 ? btn : 0][0] === 'resume' && pr ? pr.pos : 0,
+          versions: vers, version: ver, onVersion: function (id) { ver = id; }
+        }));
       } else if (k === KEY.BACK || k === KEY.EXIT) back();
     };
-    this.enter = function () { btn = 0; };
+    this.enter = function () { btn = 0; row = 1; };
   }
 
   function Show(it) {

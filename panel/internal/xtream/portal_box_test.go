@@ -158,6 +158,43 @@ func TestPortalTracks(t *testing.T) {
 	}
 }
 
+// A film that is there in several languages has a row "Language" on its
+// page and as the first row of the options while it plays; changing it there
+// plays the other version from the position reached.
+func TestPortalFilmLanguages(t *testing.T) {
+	v := func(id int, lang string, res int, def bool) map[string]any {
+		return map[string]any{"stream_id": id, "name": "Plain film " + lang, "languages": []any{lang}, "subtitles": []any{}, "quality": map[string]any{"resolution": res, "hdr": false}, "container_extension": "mkv", "default": def, "current": id == 70}
+	}
+	versions := []any{v(71, "de", 1080, true), v(70, "en", 1080, false), v(72, "en", 1080, false)}
+	r := runPlayer(t, map[string]any{"box": true, "pos": 300, "versions": versions, "steps": []any{
+		"right ok", "ok", "ok", "look", "up right", "look", "down ok", "event 4", // the film's page, English, Play
+		"blue", "look", "right", 500, "right", 1000, "event 4", "look", "back", "look",
+	}})
+	if !strings.Contains(r.Looks[0], "Language") || !strings.Contains(r.Looks[0], "◀ Deutsch · 1080p ▶") {
+		t.Errorf("the page opens with the line's default version: %s", r.Looks[0])
+	}
+	if !strings.Contains(r.Looks[1], "◀ Plain film en ▶") {
+		t.Errorf("two versions of one language go by their own title: %s", r.Looks[1])
+	}
+	if len(r.Played) != 2 || !strings.HasSuffix(r.Played[0], "/movie/u/tok/70.mkv") || !strings.HasSuffix(r.Played[1], "/movie/u/tok/71.mkv") {
+		t.Fatalf("played %q, want the chosen version, then after two steps the one two further, without the one between", r.Played)
+	}
+	if i, j := strings.Index(r.Looks[2], ">Language<"), strings.Index(r.Looks[2], ">Audio<"); i < 0 || j < i {
+		t.Errorf("the options start with the language: %s", r.Looks[2])
+	}
+	if got := fmt.Sprint(r.Sent); got != "[seek 300]" {
+		t.Errorf("the box did %s, want the new version at the position of the old one", got)
+	}
+	if !strings.Contains(r.Looks[4], "◀ Deutsch · 1080p ▶") || !strings.Contains(r.Looks[4], "Resume") {
+		t.Errorf("back on the page: the version played last, to go on with: %s", r.Looks[4])
+	}
+	// a film alone has no such row
+	r = runPlayer(t, map[string]any{"box": true, "versions": []any{v(70, "en", 1080, true)}, "steps": []any{"right ok", "ok", "ok", "look", "ok", "blue", "look"}})
+	if strings.Contains(r.Looks[0], "Language") || strings.Contains(r.Looks[1], "Language") {
+		t.Errorf("one version: %q", r.Looks)
+	}
+}
+
 // No picture of the portal is a character old boxes may have no font for.
 func TestPortalNoEmoji(t *testing.T) {
 	src, err := os.ReadFile("portal/app.js")

@@ -664,6 +664,10 @@ Die Startseite des Portals hat neben Live-TV, Filmen, Serien und Favoriten
   setzt du im Panel, nicht an der Box.
 - Während etwas läuft, öffnet die blaue Taste **Ton, Untertitel, Bild**: die
   Tonspur und die Untertitel unter denen, die der Stream hat, und das Bild.
+- Ein Film, den es in mehreren Sprachen gibt, hat eine Zeile **Sprache** auf
+  seiner Seite und als erste Zeile hinter der blauen Taste. Änderst du sie,
+  während der Film läuft, geht er in der anderen Sprache an derselben Stelle
+  weiter. Serien haben diese Zeile noch nicht.
 
 Die Wahl von Ton und Untertiteln und **Bild** nutzen den Player einer
 MAG-kompatiblen Box; in einem Emulator oder Browser hängen sie davon ab, was er

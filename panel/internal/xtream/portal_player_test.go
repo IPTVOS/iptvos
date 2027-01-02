@@ -64,7 +64,8 @@ const answer = (url, body) => {
     case 'get_series_categories': return [200, [{ category_id: '2', category_name: 'Two' }]];
     case 'get_series': return [200, [{ series_id: 71, name: 'Plain show', category_id: '2', is_adult: '0' }, { series_id: 81, name: 'Late show', category_id: '2', is_adult: '1' }]];
     case 'get_series_info': return [200, { info: { name: q.get('series_id') === '81' ? 'Late show' : 'Plain show', is_adult: q.get('series_id') === '81' ? '1' : '0' }, episodes: {} }];
-    case 'get_vod_info': return [200, { info: { name: q.get('vod_id') === '80' ? 'Late film' : 'Plain film' }, movie_data: { stream_id: q.get('vod_id'), is_adult: q.get('vod_id') === '80' ? '1' : '0' } }];
+    case 'get_vod_info': if (sc.versions && q.get('vod_id') === '70') return [200, { info: { name: 'Plain film' }, movie_data: { stream_id: 70 }, versions: sc.versions }];
+      return [200, { info: { name: q.get('vod_id') === '80' ? 'Late film' : 'Plain film' }, movie_data: { stream_id: q.get('vod_id'), is_adult: q.get('vod_id') === '80' ? '1' : '0' } }];
     case 'get_simple_data_table': return [200, { epg_listings: [{ start_timestamp: '1000', stop_timestamp: '2800', title: '', has_archive: 1 }] }];
   }
   return [200, {}];

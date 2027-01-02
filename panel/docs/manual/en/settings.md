@@ -644,6 +644,10 @@ movies, series and favourites.
   not at the box.
 - While something plays, the blue key opens **Audio, subtitles, picture**: the
   audio track and the subtitles among those the stream has, and the picture.
+- A movie that is there in several languages has a row **Language** on its
+  page and as the first row behind the blue key. Changing it while the movie
+  plays goes on in the other language from the same position. Series do not
+  have this row yet.
 
 The audio and subtitle choice and **Picture** use the player of a
 MAG-compatible box; in an emulator or a browser they depend on what it offers.
