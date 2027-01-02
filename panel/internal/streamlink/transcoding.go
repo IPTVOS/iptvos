@@ -10,6 +10,8 @@ package streamlink
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"net/http"
 	"sort"
 	"time"
@@ -104,6 +106,20 @@ func transcodingFor(chans []uplink.Channel, profiles map[string]uplink.Transcode
 	}
 	sort.Slice(t.Profiles, func(i, j int) bool { return t.Profiles[i].ID < t.Profiles[j].ID })
 	return t
+}
+
+// chansHash is the hash of what a server gets with its channel list: the
+// list's own while there is nothing to say about transcoding.
+func chansHash(chans []uplink.Channel, t *uplink.Transcoding) [32]byte {
+	var v any = chans
+	if t != nil {
+		v = struct {
+			C []uplink.Channel
+			T *uplink.Transcoding
+		}{chans, t}
+	}
+	b, _ := json.Marshal(v)
+	return sha256.Sum256(b)
 }
 
 // ConvertedChannel is a channel a server converts now.

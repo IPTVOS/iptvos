@@ -95,6 +95,17 @@ func TestOwnProfilesToServers(t *testing.T) {
 	if transcodingFor(mine[3:], profiles, transcodeLimits{}) != nil {
 		t.Error("a server without own profiles and limits gets nothing")
 	}
+	// a changed profile is sent again: it is part of what the list's hash covers
+	edited := map[string]uplink.TranscodeProfile{}
+	for k, p := range profiles {
+		edited[k] = p
+	}
+	p0 := edited[keys[0]]
+	p0.MaxKbps--
+	edited[keys[0]] = p0
+	if was := chansHash(mine, tc); was == chansHash(mine, transcodingFor(mine, edited, transcodeLimits{MaxChannels: 4})) || was == chansHash(mine, nil) {
+		t.Error("the hash does not see a profile's change")
+	}
 
 	// the server's limits
 	l := r.addServer("tc-limits")

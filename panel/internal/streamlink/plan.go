@@ -493,10 +493,7 @@ func (e *Engine) route(ctx context.Context) {
 			}
 		}
 		tc := transcodingFor(cl, e.tcProfiles, e.tcLimits[id])
-		sends = append(sends, send{id: id, l: l, first: sortRoutes(first), final: final, chans: cl, tc: tc, ch: hash(struct {
-			C []uplink.Channel
-			T *uplink.Transcoding
-		}{cl, tc}), carry: c, legacy: legacy[id]})
+		sends = append(sends, send{id: id, l: l, first: sortRoutes(first), final: final, chans: cl, tc: tc, ch: chansHash(cl, tc), carry: c, legacy: legacy[id]})
 	}
 	for id, rs := range heldRoutes {
 		if l := e.live[id]; l != nil {
