@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/channel"
 	"github.com/IPTVOS/iptvos/internal/engine/norm"
 	"github.com/IPTVOS/iptvos/internal/engine/ts"
+	"github.com/IPTVOS/iptvos/internal/engine/tstest"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/internal/engine/vod/ffx/ffxtest"
 )
@@ -441,4 +443,65 @@ func TestCardAndUpgrade(t *testing.T) {
 		t.Errorf("with the card the last picture has PTS %d, without %d", a, b)
 	}
 	waitUntil(t, "FFmpeg ends", 5*time.Second, func() bool { return len(variantPids()) == 0 })
+}
+
+// TestCardAndUpdateOverTLS: viewers over TLS stay with the process of before
+// an update. One of them sees a card then: both go on with every picture of
+// the channel, and the card ends.
+func TestCardAndUpdateOverTLS(t *testing.T) {
+	s := &switchSource{}
+	s.set(cardSource(t, "h264 720p"))
+	r := cardRigOf(t, ffxtest.Runner(t), s, channel.Config{}, 16, 1)
+	srv := httptest.NewTLSServer(r.a.Handler())
+	t.Cleanup(srv.Close)
+	watch := func(line uint64) *tsViewer {
+		return watchWith(t, srv.Client(), fmt.Sprintf("%s/live/%d.ts?t=%s", srv.URL, testNum, r.m.token(r.id, line, testNum, "127.0.0.1")))
+	}
+	carded, plain := watch(1001), watch(1002)
+	time.Sleep(3 * time.Second)
+	showCard(t, r, 8, 1001)
+	insideCard(t, r)
+	time.Sleep(1500 * time.Millisecond)
+	res, err := r.a.Freeze(everything)
+	if err != nil || res.Kept != 2 {
+		t.Fatalf("%d viewers kept, %v", res.Kept, err)
+	}
+	n := newLBRig(t, r.m, 77, uplink.Policy{})
+	waitUntil(t, "the next one connected", 5*time.Second, connected(n))
+	if err := n.a.ResumeFrom(res.State, res.Conns); err != nil {
+		t.Fatal(err)
+	}
+	r.a.HandedOver()
+	stayed := make(chan bool, 1)
+	go func() { stayed <- r.a.Stay(nil) }()
+	time.Sleep(15 * time.Second)
+	waitUntil(t, "FFmpeg ends with the card", 10*time.Second, func() bool { return len(variantPids()) == 0 })
+	for name, v := range map[string]*tsViewer{"with the card": carded, "without": plain} {
+		if e := v.ended(); e != nil {
+			t.Errorf("%s: the connection ended: %v", name, e)
+		}
+		b := v.bytes()
+		rep, err := tstest.Check(b, norm.OutFirstPID, 0x1B)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		var most int64
+		for i := 1; i < len(rep.DTS); i++ {
+			most = max(most, rep.DTS[i]-rep.DTS[i-1])
+		}
+		t.Logf("%s: %d pictures over %v, longest step %d ms", name, len(rep.DTS), time.Duration(rep.LastDTS-rep.FirstDTS)*time.Second/90000, most/90)
+		if most > 90*100 {
+			t.Errorf("%s: pictures are missing for %d ms", name, most/90)
+		}
+		if d := time.Duration(rep.LastDTS-rep.FirstDTS) * time.Second / 90000; d < 17*time.Second {
+			t.Errorf("%s: only %v of the channel", name, d)
+		}
+	}
+	srv.CloseClientConnections()
+	select {
+	case <-stayed:
+	case <-time.After(10 * time.Second):
+		t.Error("the old process does not end")
+	}
 }
