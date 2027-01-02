@@ -1321,6 +1321,9 @@ export interface PlayoutChannel {
   audio_lang: string;
   audio_lang2: string;
   shuffle: boolean;
+  run_mode: 'live' | 'on_demand' | 'stopped';
+  run_held?: 'catchup' | 'push';
+  engine_options?: ChannelOptions;
   edits: number; // counts the saves: sent back, so that nobody saves over somebody else
   mix?: PlayoutMix; // with one channel, not in the list
 }

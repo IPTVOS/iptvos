@@ -10,21 +10,26 @@ import { Alert, Button, ChoiceCard, Field, Modal, Select, errorMessage } from '.
 // A live channel's mode: Live, On demand or Stopped. The cards of the editor,
 // the choice of the imports and the window for many channels at once.
 
-/** What the live channels do now, by stream id; the idle and the stopped ones are left out. */
+/** The live channels that should run and do not, by stream id, with the reason. */
 export function useRunStates(enabled = true) {
-  return useQuery({ queryKey: ['run-states'], queryFn: () => api<{ states: Record<string, { state: RunState; reason?: string }> }>('GET', '/api/admin/streams/run-states'),
-    refetchInterval: 5_000, retry: false, enabled });
+  return useQuery({ queryKey: ['run-states'], queryFn: () => api<{ down: Record<string, number[]> }>('GET', '/api/admin/streams/run-states'), select: byStream,
+    refetchInterval: 10_000, retry: false, enabled });
 }
+const byStream = ({ down }: { down: Record<string, number[]> }) => {
+  const states: Record<number, { state: RunState; reason: string }> = {};
+  for (const reason in down) for (const id of down[reason]) states[id] = { state: 'down', reason };
+  return { states };
+};
 
-/** The three modes side by side; blocked: modes that cannot be chosen. */
-export function ModeCards({ value, onChange, disabled, blocked = [] }: { value: RunMode | ''; onChange: (m: RunMode) => void; disabled?: boolean; blocked?: readonly RunMode[] }) {
+/** The three modes side by side; blocked: modes that cannot be chosen; custom: a custom channel, which uses no provider. */
+export function ModeCards({ value, onChange, disabled, blocked = [], custom }: { custom?: boolean; value: RunMode | ''; onChange: (m: RunMode) => void; disabled?: boolean; blocked?: readonly RunMode[] }) {
   const { t } = useI18n();
   const name = useId();
   return (
     <div role="radiogroup" aria-label={t('admin.rm_title')} className="grid gap-3 sm:grid-cols-3">
       {RUN_MODES.map((m) => (
         <ChoiceCard key={m} name={name} on={value === m} onPick={() => onChange(m)} disabled={disabled || blocked.includes(m)} title={t(`admin.rm_${m}`)}
-          sub={<span className="text-xs">{t(`admin.rm_${m}_desc`)}</span>} />
+          sub={<span className="text-xs">{t(custom && m === 'live' ? 'admin.rm_live_desc_custom' : `admin.rm_${m}_desc`)}</span>} />
       ))}
     </div>
   );

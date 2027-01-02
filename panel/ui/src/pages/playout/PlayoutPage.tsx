@@ -7,6 +7,12 @@ import { usePlayoutList, useStats } from '../../lib/queries';
 import type { PlayoutChannel, PlayoutSlot } from '../../lib/types';
 import { Alert, Badge, Button, Card, DataTable, EmptyState, PageHeader, RefreshButton, SearchInput, Segmented, Skeleton, Toolbar, cn, type Column } from '../../components/ui';
 import { Logo } from '../ChannelsPage';
+import { useEngineStates } from '../EngineDashboard';
+import { useRunStates } from '../ChannelMode';
+import { ChannelStatusBadge } from '../ChannelStatusBadge';
+import { channelStatus, downReason } from '../../lib/channelStatus';
+import { reasonKey, type EngineReason } from '../../lib/engineStatus';
+import { RUN_MODES, type RunMode } from '../../lib/runMode';
 import { PreviewDrawer } from '../StreamPreview';
 import { FingerprintModal } from '../Fingerprint';
 
@@ -71,7 +77,8 @@ function NowLine({ c }: { c: PlayoutChannel }) {
 }
 
 type View = 'list' | 'cards';
-type Filter = 'all' | 'online' | 'idle' | 'problems' | 'disabled';
+type Filter = 'all' | RunMode | 'problems' | 'disabled';
+const FILTERS: Filter[] = ['all', ...RUN_MODES, 'problems', 'disabled'];
 
 export function PlayoutPage() {
   const { t } = useI18n();
@@ -85,25 +92,34 @@ export function PlayoutPage() {
   const [filter, setFilter] = useState<Filter>('all');
   const [view, setViewState] = useState<View>(() => { try { return (localStorage.getItem('playout.view') as View) || 'list'; } catch { return 'list'; } });
   const setView = (v: View) => { setViewState(v); try { localStorage.setItem('playout.view', v); } catch { /* private mode */ } };
-  const online = useMemo(() => new Set((stats.data?.channels ?? []).filter((c) => c.online).map((c) => c.id)), [stats.data]);
+  const live = useMemo(() => new Map((stats.data?.channels ?? []).map((c) => [c.id, c])), [stats.data]);
+  const states = useEngineStates().data?.channels;
+  const runs = useRunStates().data?.states;
   const all = list.data ?? [];
-  const stateOf = (c: PlayoutChannel): Exclude<Filter, 'all' | 'problems'> => (!c.enabled ? 'disabled' : online.has(c.stream_id) ? 'online' : 'idle'); // idle: on demand, nothing runs while nobody watches
+  const groupOf = (c: PlayoutChannel): Exclude<Filter, 'all' | 'problems'> => (c.enabled ? c.run_mode : 'disabled');
+  const badge = (c: PlayoutChannel) => { // as in the channel list
+    const facts = { engine: states?.[c.stream_id], known: !!states && !!runs, run: runs?.[c.stream_id], live: live.get(c.stream_id) };
+    const s = { ...c, id: c.stream_id, stream_type: 'live' as const, stopped_at: c.run_mode === 'stopped' ? c.updated_at : null, engine_options: c.engine_options };
+    const status = channelStatus(s, facts);
+    const why = status === 'down' ? reasonKey(downReason(facts) as EngineReason) : '';
+    return <span className="flex flex-col items-start gap-0.5"><span className="flex items-center gap-1.5 whitespace-nowrap"><ChannelStatusBadge s={s} status={status} /></span>
+      {why && <span className="block max-w-44 truncate text-[11px] leading-3.5 text-danger" title={t(why)}>{t(why)}</span>}</span>;
+  };
   const problem = (c: PlayoutChannel) => c.check.skip > 0 || !c.now;
   const counts = useMemo(() => {
-    const n = { all: all.length, online: 0, idle: 0, problems: 0, disabled: 0 };
-    for (const c of all) { n[stateOf(c)]++; if (problem(c)) n.problems++; }
+    const n = { all: all.length, live: 0, on_demand: 0, stopped: 0, problems: 0, disabled: 0 };
+    for (const c of all) { n[groupOf(c)]++; if (problem(c)) n.problems++; }
     return n;
-  }, [all, online]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [all]); // eslint-disable-line react-hooks/exhaustive-deps
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();
     return all.filter((c) => (!s || c.name.toLowerCase().includes(s) || c.stream_slug.includes(s) || (c.now && slotTitle(c.now).toLowerCase().includes(s)))
-      && (filter === 'all' || (filter === 'problems' ? problem(c) : stateOf(c) === filter)));
-  }, [all, q, filter, online]); // eslint-disable-line react-hooks/exhaustive-deps
+      && (filter === 'all' || (filter === 'problems' ? problem(c) : groupOf(c) === filter)));
+  }, [all, q, filter]); // eslint-disable-line react-hooks/exhaustive-deps
   const columns: Column<PlayoutChannel>[] = [
     { key: 'name', header: t('admin.col_name'), sortValue: (c) => c.name.toLowerCase(),
       cell: (c) => <span className="flex items-center gap-2.5"><Logo url={c.logo_url} size={28} /><span className="min-w-0"><Link to={`/playout/${c.stream_id}`} className="block truncate font-medium text-text hover:text-primary">{c.name}</Link><span className="block text-[11px] text-muted">{t('admin.playout_titles_n', { n: c.items })} · {fmtDur(c.duration_ms)}</span></span></span> },
-    { key: 'status', header: t('admin.status'), sortValue: (c) => ['online', 'idle', 'disabled'].indexOf(stateOf(c)),
-      cell: (c) => { const st = stateOf(c); return <Badge tone={st === 'online' ? 'success' : 'neutral'} dot>{t(`admin.pl_state_${st}`)}</Badge>; } },
+    { key: 'status', header: t('admin.status'), sortValue: (c) => FILTERS.indexOf(groupOf(c)), cell: badge },
     { key: 'now', header: t('ui.now'), cell: (c) => <NowLine c={c} /> },
     { key: 'check', header: t('admin.pl_files'), hideBelow: 'md', sortValue: (c) => c.check.skip * 1000 + c.check.warn, cell: (c) => <CheckBadge c={c} /> },
     { key: 'actions', header: '', align: 'right', cell: (c) => (
@@ -129,8 +145,8 @@ export function PlayoutPage() {
         <Card className="mb-4">
         <Toolbar>
           <SearchInput value={q} onChange={setQ} placeholder={t('admin.pl_search')} className="w-full sm:w-72" />
-          <Segmented<Filter> size="sm" value={filter} onChange={setFilter} options={(['all', 'online', 'idle', 'problems', 'disabled'] as Filter[])
-            .filter((f) => f === 'all' || counts[f] > 0 || f === filter).map((f) => ({ value: f, label: t(`admin.pl_filter_${f}`), count: counts[f] }))} />
+          <Segmented<Filter> size="sm" value={filter} onChange={setFilter} options={FILTERS
+            .filter((f) => f === 'all' || counts[f] > 0 || f === filter).map((f) => ({ value: f, label: t(f === 'live' || f === 'on_demand' || f === 'stopped' ? `admin.rm_${f}` : `admin.pl_filter_${f}`), count: counts[f] }))} />
           <span className="flex-1" />
           <Segmented<View> size="sm" value={view} onChange={setView} options={[
             { value: 'list', label: <List className="size-4" aria-label={t('admin.t_view_table')} /> }, { value: 'cards', label: <LayoutGrid className="size-4" aria-label={t('admin.t_view_grid')} /> },
@@ -151,7 +167,7 @@ export function PlayoutPage() {
                   <span>{t('admin.playout_titles_n', { n: c.items })}</span><span>·</span><span>{t('admin.playout_loop')} {fmtDur(c.duration_ms)}</span>
                 </div>
               </div>
-              <CheckBadge c={c} />
+              <span className="flex flex-col items-end gap-1">{badge(c)}<CheckBadge c={c} /></span>
             </div>
             <div className="flex-1 px-4 py-3"><NowPlaying c={c} /></div>
             <div className="flex gap-1 border-t border-border px-3 py-2">

@@ -449,7 +449,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
       logo_url: f.logo.trim(), epg_channel_id: f.epg.trim(), sort_order: f.sort, provider_id: f.providerId, notes: f.notes, archive_days: f.archiveDays,
     };
     if (f.type === 'live' && (f.radio !== initial.radio || !edit)) body.radio = f.radio;
-    if (f.type === 'live' && !isPlayout && (f.stopped !== initial.stopped || f.opts.keep_running !== initial.opts.keep_running) && !(mode === 'on_demand' && held)) body.run_mode = mode;
+    if (f.type === 'live' && (f.stopped !== initial.stopped || f.opts.keep_running !== initial.opts.keep_running) && !(mode === 'on_demand' && held)) body.run_mode = mode;
     if (!same(f.delivery, initial.delivery)) body.delivery = f.delivery;
     if (f.nameSync !== initial.nameSync) body.name_sync = f.nameSync;
     if (f.type === 'live' && !same(f.restart, initial.restart)) body.restart_schedule = f.restart;
@@ -610,10 +610,10 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
       <Section id="details">
         <Card>
           <CardBody className="space-y-4">
-            {f.type === 'live' && !isPlayout && (
+            {f.type === 'live' && (
               <div className="space-y-3 border-b border-border pb-4">
                 <Field label={t('admin.rm_title')} hint={held ? t(`admin.rm_held_${held}`) : f.opts.direct_stream ? t('admin.adv_keep_running_direct') : undefined}>
-                  {() => <ModeCards value={mode} onChange={chooseMode} disabled={!canWrite} blocked={held ? ['on_demand'] : f.opts.direct_stream ? ['live'] : []} />}
+                  {() => <ModeCards custom={isPlayout} value={mode} onChange={chooseMode} disabled={!canWrite} blocked={held ? ['on_demand'] : f.opts.direct_stream ? ['live'] : []} />}
                 </Field>
                 {mode === 'live' && !held && (
                   <div className="sm:max-w-sm">
@@ -818,7 +818,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
                   {health.data && (health.data.recent.get(stream!.id) ?? 0) > 0 && (
                     <Row label={t('admin.ed_dropouts')}><Badge tone={(health.data.recent.get(stream!.id) ?? 0) >= health.data.threshold ? 'warning' : 'neutral'}>{t('admin.st_dropouts', { n: health.data.recent.get(stream!.id) ?? 0, h: health.data.hours })}</Badge></Row>
                   )}
-                  {downWhy && <Row label={t('admin.ed_down_reason')}><span className="text-danger">{t(downWhy)}</span></Row>}
+                  {downWhy && <Row label={t('admin.ed_down_reason')}><span className="text-danger">{t(downWhy)}</span>{downWhy === 'admin.ch2_reason_server_full' && <p className="mt-0.5 text-xs text-text-2">{t('admin.ch2_server_full_todo')}</p>}</Row>}
                   {status === 'down' && !downWhy && !healthRec?.last_error && fails.length === 0 && <p className="col-span-2 text-xs text-text-2">{t('admin.ed_down_no_report')}</p>}
                   {fails.map((a) => (
                     <Row key={a.server} label={t('admin.ed_last_start', { server: startServer(a.server, t, serverNames, a.server_name) })}>
