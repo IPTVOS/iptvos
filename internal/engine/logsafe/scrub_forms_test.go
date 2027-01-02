@@ -18,6 +18,8 @@ func TestScrubForms(t *testing.T) {
 		`//bobuser:hunter2pw@prov.example/x`,
 		`bobuser:hunter2pw@10.0.0.1:80`,
 		`proxy prov.example:3128:bobuser:hunter2pw refused`,
+		`GET /api/admin/streams/42/preview-file/hunter2pw/0.ts`,
+		`GET /api/shop/ref/hunter2pw`,
 		`GET /bobuser/hunter2pw/12.ts 404`,
 		`bobuser/hunter2pw/12.ts: not found`,
 		`dial prov.example:8080/bobuser/hunter2pw/12.ts`,
@@ -65,7 +67,7 @@ func TestScrubForms(t *testing.T) {
 func TestScrubKeepsTheRest(t *testing.T) {
 	for _, l := range []string{
 		"listen tcp 0.0.0.0:8080: bind: address already in use",
-		"GET /api/admin/lines/42 took 1.2s", "GET /healthz 200", "POST /lb/v1/report: connection refused",
+		"GET /api/admin/lines/42 took 1.2s", "GET /healthz 200", "Request failed: GET /api/admin/ops-incidents: context canceled", "GET /api/admin/tickets/counts", "GET /api/admin/inbox", "POST /lb/v1/report: connection refused",
 		"write /var/lib/iptvos/hls/c12/3.ts: no space left on device",
 		"video/mp2t, audio/mp4; TCP/IP 12/50 MB/s n/a 12/30/2026",
 		"100% of 250 frames at 25 fps", "VLC/3.0.20 LibVLC/3.0.20",

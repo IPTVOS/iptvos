@@ -111,20 +111,20 @@ export function EventsPage() {
               <option value="">{t('admin.ev_kind_all')}</option>
               {(d?.all_kinds ?? []).map((k) => <option key={k} value={k}>{kind(k)}{d?.kinds[k] ? ` (${d.kinds[k].toLocaleString(lang)})` : ''}</option>)}
             </Select>
-            <Select value={f.severity} onChange={(e) => set({ severity: e.target.value })} aria-label={t('admin.ev_filter_severity')} className="w-full sm:w-36">
+            <Select value={f.severity} onChange={(e) => set({ severity: e.target.value })} aria-label={t('admin.ev_filter_severity')} className="w-full sm:w-44">
               <option value="">{t('admin.ev_sev_all')}</option>
               {SEVERITIES.map((s) => <option key={s} value={s}>{t(`admin.ev_sev_${s}`)}</option>)}
             </Select>
-            <Select value={f.server} onChange={(e) => set({ server: e.target.value })} aria-label={t('admin.col_server')} className="w-full sm:w-36">
+            <Select value={f.server} onChange={(e) => set({ server: e.target.value })} aria-label={t('admin.col_server')} className="w-full sm:w-44">
               <option value="">{t('admin.ev_server_all')}</option>
               {names(d?.servers).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
             </Select>
-            <Select value={f.provider} onChange={(e) => set({ provider: e.target.value })} aria-label={t('admin.col_provider')} className="w-full sm:w-36">
+            <Select value={f.provider} onChange={(e) => set({ provider: e.target.value })} aria-label={t('admin.col_provider')} className="w-full sm:w-44">
               <option value="">{t('admin.ev_provider_all')}</option>
               {names(d?.providers).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
             </Select>
             {view === 'all' && (
-              <Select value={hours} onChange={(e) => set({ hours: e.target.value === '24' ? '' : e.target.value })} aria-label={t('admin.ev_filter_time')} className="w-full sm:w-36">
+              <Select value={hours} onChange={(e) => set({ hours: e.target.value === '24' ? '' : e.target.value })} aria-label={t('admin.ev_filter_time')} className="w-full sm:w-44">
                 {HOURS.filter((h) => h <= Math.max(24, (d?.keep_days ?? 14) * 24)).map((h) => <option key={h} value={h}>{t(`admin.ev_hours_${h}`)}</option>)}
               </Select>
             )}

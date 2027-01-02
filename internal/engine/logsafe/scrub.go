@@ -212,7 +212,7 @@ var pathWords = func() map[string]bool {
 		get.php player_api.php xmltv.php portal.php load.php panel_api.php stalker_portal server master.m3u8 index.m3u8 init.mp4
 		control enroll report release slot login-check vod-source vod-subs vod-upload download-reply pong install.sh lbinstall.sh SHA256SUMS
 		channels lines servers engine events connections connection quality server-logs sources support-bundle alert-rules providers bouquets categories titles
-		settings tickets messages files customers orders invoices resellers packages users accounts incidents backups updates notifications movies episodes
+		settings tickets counts messages files customers orders invoices resellers packages users accounts incidents backups updates notifications movies episodes
 		login logout sign-in me stats health version m3u m3u_plus ts json png jpg`) {
 		out[w] = true
 	}
@@ -222,6 +222,9 @@ var pathWords = func() map[string]bool {
 // accessAfter are the words a login or a token follows at once.
 var accessAfter = map[string]bool{"live": true, "movie": true, "series": true, "timeshift": true, "play": true, "playlist": true, "player_api": true,
 	"epg": true, "xmltv": true, "vodrelay": true}
+
+// resourceRe is the word of an API path that names what was asked for.
+var resourceRe = regexp.MustCompile(`^[a-z]+(?:-[a-z]+)*$`)
 
 // fileRoots are where the files of a server are: such a path names no viewer.
 var fileRoots = map[string]bool{"var": true, "etc": true, "usr": true, "opt": true, "home": true, "tmp": true, "root": true, "srv": true, "run": true,
@@ -271,6 +274,7 @@ func path(s string, stays func(string) bool) string {
 		switch {
 		case g == "" || g == Removed || pathWords[g] || stays(g):
 		case k == len(segs)-1 && lastRe.MatchString(g) && (len(segs) > 1 || !lead || strings.Contains(g, ".")):
+		case segs[0] == "api" && k == 2 && resourceRe.MatchString(g): // /api/admin/inbox: what it asked for, never a value
 		case segs[0] == "api" && k > 1 && len(g) < 10 && strings.Trim(g, "0123456789") == "": // an id
 		default:
 			g = Removed
