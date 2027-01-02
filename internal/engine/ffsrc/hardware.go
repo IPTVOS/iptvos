@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,7 +46,11 @@ type Card struct {
 type card struct {
 	Card
 	device   string    // VA-API: the render node
-	failedAt time.Time // an encode on it failed: left alone for cardRest
+	failedAt time.Time // it rests for cardRest from then on
+	// fails: the channels whose encode on it failed, and when. Each of them
+	// leaves it alone for cardRest.
+	fails   map[string]time.Time
+	testing bool // the test encode after a failure runs
 }
 
 // Limits keep conversion from harming the channels that are only passed on.
@@ -62,8 +68,22 @@ const (
 	// sessionTries: so many encodes are started at once to find the driver's
 	// limit (consumer cards of NVIDIA allow fewer).
 	sessionTries = 10
-	// cardRest: a card whose encode failed is tried again after this.
+	// cardRest: a card that rests is tried again after this.
 	cardRest = 5 * time.Minute
+	// failWindow: two channels that fail on a card within this time show
+	// that it is the card.
+	failWindow = 2 * time.Minute
+	// measuredAfter: FFmpeg ran so long: what it takes of the processor is
+	// what was measured, not the estimate. learnAfter: and it is what the
+	// next conversion of this kind is estimated as.
+	measuredAfter = 5 * time.Second
+	learnAfter    = 10 * time.Second
+	// DefaultOverFor: the conversions take more than the limit for so long:
+	// one of them is passed on.
+	DefaultOverFor = 30 * time.Second
+	// DefaultCardWait: a conversion that starts while the cards are looked
+	// for waits so long for the answer at most.
+	DefaultCardWait = 8 * time.Second
 	// triedLong: an encode that ran this long before it failed is started
 	// once more; one that fails sooner would fail again.
 	triedLong = time.Minute
@@ -93,6 +113,10 @@ type hardware struct {
 	cpu      float64   // percent of the processor the conversions took at the last sample
 	statAt   time.Time // the driver was last asked
 	statBusy bool
+	seq      uint64
+	// learnt: what a conversion was measured to take, by Profile.learntKey.
+	learnt map[string]float64
+	overAt time.Time // the conversions take more than the limit since then
 }
 
 // conv is one running conversion.
@@ -106,6 +130,12 @@ type conv struct {
 	ticks   uint64 // processor time of pid at the last sample
 	at      time.Time
 	cpu     float64 // percent of the processor (all cores)
+	codec   string
+	seq     uint64    // the order the conversions were admitted in
+	began   time.Time // pid started
+	stop    func()    // ends pid
+	key     string    // of hardware.learnt
+	est     float64   // percent of the processor it counts as until it is measured
 }
 
 // JobState is a channel's conversion as the report shows it.
@@ -123,8 +153,13 @@ func (r *Runner) SetLimits(l Limits) {
 	r.hw.mu.Unlock()
 }
 
-// Detect finds the cards once, in the background; a conversion that starts
-// before it is done runs on the processor.
+// Detect finds the cards once, in the background. A conversion that starts
+// meanwhile waits for the answer (awaitCards).
+//
+// The answer is kept in the runtime directory: an agent that starts again
+// (an update) on the same FFmpeg, cards and drivers knows it at once and
+// delays no channel. A card that was not usable, or one that rested since,
+// is looked at again.
 func (r *Runner) Detect() {
 	h := &r.hw
 	h.mu.Lock()
@@ -136,16 +171,155 @@ func (r *Runner) Detect() {
 	h.mu.Unlock()
 	go func() {
 		defer close(h.done)
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer cancel()
-		cards, why := r.detect(ctx)
+		key := r.cardsKey()
+		cards, known := r.knownCards(key)
+		why := ""
+		if !known {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			cards, why = r.detect(ctx)
+			r.keepCards(key, cards, why)
+		}
 		h.mu.Lock()
 		h.cards, h.ffmpeg = cards, why
 		h.mu.Unlock()
 		for _, c := range cards {
-			r.Log.Info("graphics card", "kind", c.Kind, "card", c.Name, "driver", c.Driver, "codecs", strings.Join(c.Codecs, ","), "sessions", c.Max, "unusable", c.Why)
+			r.Log.Info("graphics card", "kind", c.Kind, "card", c.Name, "driver", c.Driver, "codecs", strings.Join(c.Codecs, ","), "sessions", c.Max, "unusable", c.Why, "known", known)
 		}
 	}()
+}
+
+// awaitCards waits until the cards are known, on a server that has a card's
+// device file and for DefaultCardWait at most: a channel that started on the
+// processor meanwhile would stay there.
+func (r *Runner) awaitCards(ctx context.Context, p Profile) {
+	if p.Hardware == HardwareCPU {
+		return
+	}
+	r.Detect()
+	done := r.hw.done
+	select {
+	case <-done:
+		return
+	default:
+	}
+	if len(r.glob("dev/nvidia[0-9]*")) == 0 && len(r.glob("dev/dri/renderD*")) == 0 {
+		return
+	}
+	wait := time.NewTimer(r.cardWait)
+	defer wait.Stop()
+	select {
+	case <-done:
+	case <-wait.C:
+		r.Log.Warn("the graphics cards are still looked for: the channel starts without waiting longer", "waited", r.cardWait.String())
+	case <-ctx.Done():
+	}
+}
+
+// cardsFile is where the answer of Detect is kept ("": nowhere).
+func (r *Runner) cardsFile() string {
+	if r.Dir == "" {
+		return ""
+	}
+	return filepath.Join(r.Dir, "cards.json")
+}
+
+// cardsKey says what the answer of Detect depends on: FFmpeg's file, the
+// kernel, the cards' device files and their drivers.
+func (r *Runner) cardsKey() string {
+	var b strings.Builder
+	if path, err := exec.LookPath(r.FFmpeg); err == nil {
+		if real, err := filepath.EvalSymlinks(path); err == nil {
+			path = real
+		}
+		if st, err := os.Stat(path); err == nil {
+			fmt.Fprintln(&b, path, st.Size(), st.ModTime().UnixNano())
+		}
+	}
+	for _, f := range []string{"proc/sys/kernel/osrelease", "proc/driver/nvidia/version", "sys/module/i915/srcversion", "sys/module/xe/srcversion", "sys/module/amdgpu/srcversion"} {
+		c, _ := os.ReadFile(filepath.Join(r.devRoot, f))
+		fmt.Fprintln(&b, f, string(c))
+	}
+	fmt.Fprintln(&b, r.glob("dev/nvidia[0-9]*"))
+	for _, node := range r.glob("dev/dri/renderD*") {
+		vendor, driver := r.driInfo(node)
+		fmt.Fprintln(&b, node, vendor, driver)
+	}
+	sum := sha256.Sum256([]byte(b.String()))
+	return hex.EncodeToString(sum[:])
+}
+
+// keptCards is the file's content.
+type keptCards struct {
+	Key   string     `json:"key"`
+	Cards []keptCard `json:"cards"`
+}
+
+type keptCard struct {
+	Kind   string   `json:"kind"`
+	Name   string   `json:"name"`
+	Driver string   `json:"driver"`
+	Codecs []string `json:"codecs"`
+	Max    int      `json:"max"`
+	Device string   `json:"device"`
+}
+
+// knownCards reads the kept answer, if it is one for key.
+func (r *Runner) knownCards(key string) ([]*card, bool) {
+	f := r.cardsFile()
+	if f == "" {
+		return nil, false
+	}
+	b, err := os.ReadFile(f)
+	var k keptCards
+	if err != nil || json.Unmarshal(b, &k) != nil || k.Key != key {
+		return nil, false
+	}
+	var cards []*card
+	for _, c := range k.Cards {
+		if !slices.Contains([]string{EncNVENC, EncQSV, EncVAAPI}, c.Kind) || len(c.Codecs) == 0 {
+			return nil, false
+		}
+		cards = append(cards, &card{Card: Card{Kind: c.Kind, Name: c.Name, Driver: c.Driver, Codecs: c.Codecs, Max: c.Max, Sessions: -1, Load: -1}, device: c.Device})
+	}
+	return cards, true
+}
+
+// keepCards writes the answer down when every card it found can be used.
+func (r *Runner) keepCards(key string, cards []*card, why string) {
+	f := r.cardsFile()
+	if f == "" {
+		return
+	}
+	k := keptCards{Key: key, Cards: []keptCard{}}
+	for _, c := range cards {
+		if c.Why != "" {
+			why = c.Why
+		}
+		k.Cards = append(k.Cards, keptCard{Kind: c.Kind, Name: c.Name, Driver: c.Driver, Codecs: c.Codecs, Max: c.Max, Device: c.device})
+	}
+	if why != "" {
+		_ = os.Remove(f)
+		return
+	}
+	b, err := json.Marshal(k)
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+		return
+	}
+	tmp := f + ".tmp"
+	if os.WriteFile(tmp, b, 0o600) == nil {
+		_ = os.Rename(tmp, f)
+	}
+}
+
+// forgetCards removes the kept answer.
+func (r *Runner) forgetCards() {
+	if f := r.cardsFile(); f != "" {
+		_ = os.Remove(f)
+	}
 }
 
 // Detected waits for Detect's end (tests).
@@ -361,24 +535,106 @@ func vendorName(pci string) string {
 	return ""
 }
 
+// cores is how many processors the agent and its FFmpeg may use: the
+// server's, or fewer when its container has a quota (Go reads the cgroup).
+func (r *Runner) coreCount() float64 {
+	if r.cores > 0 {
+		return r.cores
+	}
+	return float64(min(runtime.NumCPU(), runtime.GOMAXPROCS(0)))
+}
+
+// estimate is the share of the processor (percent of cores) a conversion of
+// p on enc is taken to need until it is measured: from the size of the
+// picture, its frames and the codec. 1080p25 H.264 is taken as one and a half
+// cores; a card leaves the processor the decoding and the filters.
+func (p Profile) estimate(enc string, cores float64) float64 {
+	h, fps := orDefault(p.Height, 1080), orDefault(p.FPS, 25)
+	c := float64(h*h*fps) / (1080 * 1080 * 25)
+	switch {
+	case enc != EncCPU:
+		c *= 0.4
+	case p.codec() == "hevc":
+		c *= 4
+	default:
+		c *= 1.5
+	}
+	return min(100, max(c, 0.1)/cores*100)
+}
+
+// learntKey names what a measurement is good for: the same picture made the
+// same way.
+func (p Profile) learntKey(enc string) string {
+	return fmt.Sprint(enc, " ", p.codec(), " ", p.Height, " ", p.FPS, " ", p.Quality, " ", p.Deinterlace)
+}
+
+// reserve sets what j is counted as until it is measured (h.mu is held).
+func (h *hardware) reserve(j *conv, p Profile, cores float64) {
+	j.key = p.learntKey(j.enc)
+	if v, ok := h.learnt[j.key]; ok {
+		j.est = v
+	} else {
+		j.est = p.estimate(j.enc, cores)
+	}
+}
+
+// load is what j counts for in the processor's share: what it was measured
+// to take once its FFmpeg ran for measuredAfter, its estimate before (a
+// conversion that starts takes little at first).
+func (j *conv) load(now time.Time) float64 {
+	switch {
+	case j.enc == "":
+		return 0
+	case j.pid != 0 && !j.began.IsZero() && now.Sub(j.began) >= measuredAfter:
+		return j.cpu
+	}
+	return max(j.est, j.cpu)
+}
+
+// others is the load of every channel but channel and how many of them are
+// converted (h.mu is held). A channel counts once: the session that ends and
+// the one that takes its place are one conversion.
+func (h *hardware) others(now time.Time, channel string) (load float64, n int) {
+	by := map[string]float64{}
+	for o := range h.jobs {
+		if o.channel == channel || o.enc == "" {
+			continue
+		}
+		by[o.channel] = max(by[o.channel], o.load(now))
+	}
+	for _, v := range by {
+		load += v
+	}
+	return load, len(by)
+}
+
+// sessions is how many other channels encode on c (h.mu is held).
+func (h *hardware) sessions(c *card, channel string) int {
+	seen := map[string]bool{}
+	for o := range h.jobs {
+		if o.card == c && o.channel != channel {
+			seen[o.channel] = true
+		}
+	}
+	return len(seen)
+}
+
 // admit decides how j starts: on a card, on the processor, or not at all
 // (passed on as it is). It sets j's encoder and note.
 func (r *Runner) admit(j *conv, p Profile) {
-	r.sample(time.Now(), false)
+	now := time.Now()
+	r.sample(now, false)
+	cores := r.coreCount()
 	h := &r.hw
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.jobs == nil {
 		h.jobs = map[*conv]struct{}{}
 	}
+	h.seq++
+	j.seq, j.codec = h.seq, p.codec()
 	h.jobs[j] = struct{}{}
-	running := 0
-	for o := range h.jobs {
-		if o != j && o.enc != "" {
-			running++
-		}
-	}
-	if h.limits.Channels > 0 && running >= h.limits.Channels {
+	if _, running := h.others(now, j.channel); h.limits.Channels > 0 && running >= h.limits.Channels {
 		j.enc, j.note = "", NoteLimit
 		return
 	}
@@ -388,57 +644,104 @@ func (r *Runner) admit(j *conv, p Profile) {
 			note = NoteNoCard
 		}
 		for _, c := range h.cards {
-			if !slices.Contains(c.Codecs, p.codec()) {
+			if !slices.Contains(c.Codecs, j.codec) {
 				continue
 			}
 			switch {
-			case time.Since(c.failedAt) < cardRest:
+			case now.Sub(c.failedAt) < cardRest || now.Sub(c.fails[j.channel]) < cardRest:
 				note = NoteCardFailed
-			case c.Max > 0 && c.InUse >= c.Max:
+			case c.Max > 0 && h.sessions(c, j.channel) >= c.Max:
 				note = NoteCardFull
 			default:
 				c.InUse++
 				j.enc, j.card, j.note = c.Kind, c, ""
+				h.reserve(j, p, cores)
 				return
 			}
 		}
 		j.note = note
 	}
-	h.onCPU(j)
+	h.onCPU(j, p, now, cores)
 }
 
-// onCPU puts j on the processor if the server has room (h.mu is held).
-func (h *hardware) onCPU(j *conv) {
-	limit := h.limits.CPU
+// onCPU puts j on the processor if the server has room for it beside the
+// conversions that run (h.mu is held). A conversion that would be alone
+// starts: only measuring shows what it takes.
+func (h *hardware) onCPU(j *conv, p Profile, now time.Time, cores float64) {
+	limit := float64(h.limits.CPU)
 	if limit <= 0 {
 		limit = DefaultCPULimit
 	}
-	if h.cpu >= float64(limit) {
-		j.enc, j.note = "", NoteLimit
-		return
-	}
 	j.enc = EncCPU
+	h.reserve(j, p, cores)
+	if load, _ := h.others(now, j.channel); load >= limit || load > 0 && load+j.est > limit {
+		j.enc, j.note, j.est = "", NoteLimit, 0
+	}
 }
 
 // failed takes j one step down after its FFmpeg failed with why, having run
 // for ran.
-func (r *Runner) failed(j *conv, why string, ran time.Duration) {
+func (r *Runner) failed(j *conv, p Profile, why string, ran time.Duration) {
+	now := time.Now()
+	cores := r.coreCount()
 	h := &r.hw
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	j.pid, j.cpu = 0, 0
 	switch {
 	case j.card != nil:
-		j.card.InUse--
-		j.card.failedAt = time.Now()
-		r.Log.Warn("the graphics card failed: the processor converts the channel", "channel", j.channel, "card", j.card.Kind, "err", why)
+		c := j.card
+		c.InUse--
+		r.Log.Warn("the graphics card's encoder failed: the processor converts the channel", "channel", j.channel, "card", c.Kind, "err", why)
+		// One channel's failure may be its source's or its profile's: the card
+		// rests when a second channel fails on it too, or when it cannot make
+		// the test picture any more. This channel leaves it alone meanwhile.
+		if c.fails == nil {
+			c.fails = map[string]time.Time{}
+		}
+		c.fails[j.channel] = now
+		n := 0
+		for ch, at := range c.fails {
+			if now.Sub(at) >= cardRest {
+				delete(c.fails, ch)
+			} else if now.Sub(at) < failWindow {
+				n++
+			}
+		}
+		if n >= 2 {
+			r.rest(c, now, "channels failed on it one after another")
+		} else if !c.testing {
+			c.testing = true
+			go r.retest(c, j.codec)
+		}
 		j.card, j.note, j.detail = nil, NoteCardFailed, why
-		h.onCPU(j)
+		h.onCPU(j, p, now, cores)
 	case ran >= triedLong:
 		r.Log.Warn("the conversion failed and starts again", "channel", j.channel, "err", why)
 	default:
 		r.Log.Warn("the conversion failed: the channel is passed on as it is", "channel", j.channel, "err", why)
 		j.enc, j.note, j.detail = "", NoteFailed, why
+	}
+}
+
+// rest leaves c alone for cardRest (h.mu is held). What was found of the
+// cards is looked for again when the agent starts next.
+func (r *Runner) rest(c *card, now time.Time, why string) {
+	c.failedAt = now
+	r.Log.Warn("the graphics card rests: the processor converts meanwhile", "card", c.Kind, "why", why, "for", cardRest.String())
+	r.forgetCards()
+}
+
+// retest makes the test picture on c once more after a channel failed on it.
+func (r *Runner) retest(c *card, codec string) {
+	p := Profile{Codec: codec, MaxKbps: 2000}
+	_, why, err := r.run(context.Background(), testTimeout, r.FFmpeg, p.testArgs(c.Kind, c.device)...)
+	h := &r.hw
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	c.testing = false
+	if err != nil {
+		r.rest(c, time.Now(), "the test encode failed: "+short(redact(why)))
 	}
 }
 
@@ -454,17 +757,32 @@ func (r *Runner) leave(j *conv) {
 	delete(h.jobs, j)
 }
 
-// runs notes j's FFmpeg (0: none runs).
-func (r *Runner) runs(j *conv, pid int) {
+// how is the way j is converted now: its encoder ("": passed on as it is)
+// and the card's device.
+func (r *Runner) how(j *conv) (enc, device string, onCard bool) {
 	h := &r.hw
 	h.mu.Lock()
-	j.pid, j.ticks, j.at = pid, 0, time.Time{}
+	defer h.mu.Unlock()
+	if j.card != nil {
+		return j.enc, j.card.device, true
+	}
+	return j.enc, "", false
+}
+
+// runs notes j's FFmpeg (0: none runs) and how it is stopped.
+func (r *Runner) runs(j *conv, pid int, stop func()) {
+	h := &r.hw
+	h.mu.Lock()
+	j.pid, j.ticks, j.at, j.began, j.stop = pid, 0, time.Time{}, time.Now(), stop
 	h.mu.Unlock()
 }
 
 // sample measures what the conversions take of the processor; not more often
-// than once a second unless force says so.
+// than once a second unless force says so. When they take more than the
+// server's limit for overFor, the conversion that started last is passed on
+// as it is: one at a time, and it stays so until its channel starts again.
 func (r *Runner) sample(now time.Time, force bool) {
+	cores := r.coreCount()
 	h := &r.hw
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -472,7 +790,6 @@ func (r *Runner) sample(now time.Time, force bool) {
 		return
 	}
 	h.sampled = now
-	cores := float64(runtime.NumCPU())
 	total := 0.0
 	for j := range h.jobs {
 		if j.pid == 0 {
@@ -483,12 +800,55 @@ func (r *Runner) sample(now time.Time, force bool) {
 		if t, ok := r.cpuTicks(j.pid); ok && (j.at.IsZero() || now.Sub(j.at) >= 500*time.Millisecond) {
 			if !j.at.IsZero() && t >= j.ticks {
 				j.cpu = float64(t-j.ticks) / ticksPerSecond / now.Sub(j.at).Seconds() * 100 / cores
+				if now.Sub(j.began) >= learnAfter && j.enc != "" {
+					if h.learnt == nil {
+						h.learnt = map[string]float64{}
+					}
+					if old, ok := h.learnt[j.key]; ok {
+						h.learnt[j.key] = 0.8*old + 0.2*j.cpu
+					} else {
+						h.learnt[j.key] = j.cpu
+					}
+				}
 			}
 			j.ticks, j.at = t, now
 		}
 		total += j.cpu
 	}
 	h.cpu = total
+	limit := float64(h.limits.CPU)
+	if limit <= 0 {
+		limit = DefaultCPULimit
+	}
+	switch {
+	case total <= limit:
+		h.overAt = time.Time{}
+	case h.overAt.IsZero():
+		h.overAt = now
+	case now.Sub(h.overAt) >= r.overFor:
+		var last *conv
+		for j := range h.jobs {
+			if j.pid == 0 || j.enc == "" {
+				continue
+			}
+			// one the processor encodes first: a card's frees little
+			if last == nil || j.enc == EncCPU && last.enc != EncCPU || (j.enc == EncCPU) == (last.enc == EncCPU) && j.seq > last.seq {
+				last = j
+			}
+		}
+		if last != nil {
+			h.overAt = time.Time{}
+			r.Log.Warn("the conversions take more of the processor than the server's limit: the channel that started last is passed on as it is", "channel", last.channel, "percent", int(total), "limit", int(limit))
+			if last.card != nil {
+				last.card.InUse--
+				last.card = nil
+			}
+			last.enc, last.note, last.detail, last.est = "", NoteLimit, "", 0
+			if last.stop != nil {
+				go last.stop()
+			}
+		}
+	}
 	for _, c := range h.cards {
 		if c.Kind == EncNVENC && c.Why == "" && !h.statBusy && now.Sub(h.statAt) >= statEvery {
 			h.statBusy, h.statAt = true, now
@@ -509,7 +869,7 @@ const ticksPerSecond = 100
 type State struct {
 	Cards    []Card
 	Jobs     map[string]JobState // by channel
-	Running  int                 // conversions that run (not those passed on)
+	Running  int                 // channels that are converted (not those passed on)
 	CPU      float64             // percent of the processor they take
 	Limits   Limits
 	Detected bool   // Detect is done
@@ -534,15 +894,17 @@ func (r *Runner) State(now time.Time) State {
 		s.Cards = append(s.Cards, c.Card)
 	}
 	for j := range h.jobs {
-		if j.enc != "" {
-			s.Running++
-		}
 		js, seen := s.Jobs[j.channel]
 		if !seen || js.Encoder == "" { // a session beside the playing one: the one that converts counts
 			js.Encoder, js.Note, js.Detail = j.enc, j.note, j.detail
 		}
 		js.CPU += j.cpu
 		s.Jobs[j.channel] = js
+	}
+	for _, js := range s.Jobs {
+		if js.Encoder != "" {
+			s.Running++
+		}
 	}
 	return s
 }

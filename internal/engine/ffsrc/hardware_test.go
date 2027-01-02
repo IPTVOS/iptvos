@@ -545,3 +545,311 @@ func TestTranscodeLoop(t *testing.T) {
 		t.Errorf("%d loops after a reconnect: they stay", n)
 	}
 }
+
+// keepRunning starts a conversion of channel that goes on until the test ends
+// or stop is called.
+func keepRunning(t *testing.T, r *Runner, channel string, p Profile) (stop func()) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	var n atomic.Int32
+	go func() {
+		defer close(done)
+		_ = r.Transcode(ctx, Job{Channel: channel, Profile: p}, func(b []byte) { source.PutBatch(b) }, endless(&n))
+	}()
+	stop = func() { cancel(); <-done }
+	t.Cleanup(stop)
+	return stop
+}
+
+// jobIs waits until channel's conversion is as want says.
+func jobIs(t *testing.T, r *Runner, channel string, d time.Duration, want func(JobState) bool) JobState {
+	t.Helper()
+	var js JobState
+	for end := time.Now().Add(d); ; time.Sleep(20 * time.Millisecond) {
+		var ok bool
+		if js, ok = r.State(time.Now()).Jobs[channel]; ok && want(js) {
+			return js
+		}
+		if time.Now().After(end) {
+			t.Fatalf("channel %s: %+v (there: %v)", channel, js, ok)
+		}
+	}
+}
+
+// A channel whose sources are read again has two sessions for a moment: they
+// are one conversion for the server's limit and for the card's sessions.
+func TestOneChannelCountsOnce(t *testing.T) {
+	r := testRunner(t)
+	r.FFmpeg, _ = standIn(t, "libx264 h264_nvenc", "", "")
+	r.Grace = 200 * time.Millisecond
+	r.nvidiaSMI = fakeFFmpeg(t, "exit 1")
+	devices(t, r, "dev/nvidia0")
+	r.Detected(t.Context())
+	r.hw.cards[0].Max = 1
+	r.SetLimits(Limits{Channels: 1})
+	p := Profile{Height: 480, MaxKbps: 1500}
+	nvenc := func(js JobState) bool { return js.Encoder == EncNVENC }
+	stopOld := keepRunning(t, r, "a", p)
+	jobIs(t, r, "a", 2*time.Second, nvenc)
+	keepRunning(t, r, "a", p) // the next session, beside the old one
+	for end := time.Now().Add(2 * time.Second); time.Now().Before(end) && cardsOf(r)[EncNVENC].InUse < 2; time.Sleep(10 * time.Millisecond) {
+	}
+	if c := cardsOf(r)[EncNVENC]; c.InUse != 2 {
+		t.Fatalf("the channel's next session is not on the card: %+v, %+v", c, r.State(time.Now()).Jobs)
+	}
+	stopOld()
+	if js := jobIs(t, r, "a", 2*time.Second, nvenc); js.Note != "" {
+		t.Errorf("%+v", js)
+	}
+	if s := r.State(time.Now()); s.Running != 1 {
+		t.Errorf("running %d", s.Running)
+	}
+	// another channel is one too many
+	keepRunning(t, r, "b", p)
+	jobIs(t, r, "b", 2*time.Second, func(js JobState) bool { return js.Encoder == "" && js.Note == NoteLimit })
+}
+
+// A channel that starts while the cards are looked for waits for the answer
+// and gets the card; on a server without a card's device file nothing waits.
+func TestStartWhileCardsAreLookedFor(t *testing.T) {
+	p := Profile{Height: 480, MaxKbps: 1500}
+	t.Run("a card", func(t *testing.T) {
+		r := testRunner(t)
+		r.FFmpeg, _ = standIn(t, "libx264 h264_nvenc", "", "")
+		r.Grace = 200 * time.Millisecond
+		r.nvidiaSMI = fakeFFmpeg(t, "sleep 1; exit 1")
+		devices(t, r, "dev/nvidia0")
+		r.Detect()
+		keepRunning(t, r, "early", p)
+		r.Detected(t.Context())
+		if js := jobIs(t, r, "early", 3*time.Second, func(js JobState) bool { return js.Encoder != "" }); js.Encoder != EncNVENC {
+			t.Errorf("%+v", js)
+		}
+	})
+	t.Run("the look takes too long", func(t *testing.T) {
+		r := testRunner(t)
+		r.FFmpeg, _ = standIn(t, "libx264 h264_nvenc", "", "")
+		r.Grace = 200 * time.Millisecond
+		r.nvidiaSMI = fakeFFmpeg(t, "sleep 3; exit 1")
+		r.cardWait = 300 * time.Millisecond
+		devices(t, r, "dev/nvidia0")
+		r.Detect()
+		began := time.Now()
+		keepRunning(t, r, "early", p)
+		js := jobIs(t, r, "early", 2*time.Second, func(js JobState) bool { return js.Encoder != "" })
+		if d := time.Since(began); js.Encoder != EncCPU || d < 300*time.Millisecond {
+			t.Errorf("%+v after %v", js, d)
+		}
+		r.Detected(t.Context())
+	})
+	t.Run("no card", func(t *testing.T) {
+		r := testRunner(t)
+		r.FFmpeg, _ = standIn(t, "libx264", "", "")
+		r.Grace = 200 * time.Millisecond
+		devices(t, r)
+		block := make(chan struct{})
+		r.hw.started, r.hw.done = true, block // a look that never ends
+		defer close(block)
+		began := time.Now()
+		r.awaitCards(t.Context(), p)
+		if d := time.Since(began); d > 200*time.Millisecond {
+			t.Errorf("waited %v", d)
+		}
+	})
+}
+
+// What was found of the cards is kept for the agent that starts next, as
+// long as FFmpeg, the cards and their drivers are the same.
+func TestCardsAreKept(t *testing.T) {
+	dir, root := t.TempDir(), t.TempDir()
+	ffmpeg, _ := standIn(t, "libx264 h264_nvenc hevc_nvenc", "", "")
+	asked := filepath.Join(t.TempDir(), "asked")
+	smi := fakeFFmpeg(t, `case "$*" in *name*) echo x >>`+asked+`; echo "Test Card 1, 550.1" ;; *) echo "3, 42" ;; esac`)
+	version := filepath.Join(root, "proc/driver/nvidia/version")
+	for f, c := range map[string]string{filepath.Join(root, "dev/nvidia0"): "", version: "550.1\n"} {
+		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	look := func() (Card, int) {
+		r := New(Config{RuntimeDir: dir, FFmpeg: ffmpeg}, nil)
+		r.devRoot, r.nvidiaSMI = root, smi
+		r.Detected(t.Context())
+		b, _ := os.ReadFile(asked)
+		return cardsOf(r)[EncNVENC], strings.Count(string(b), "x")
+	}
+	first, n := look()
+	if n != 1 || len(first.Codecs) != 2 || first.Name != "Test Card 1" {
+		t.Fatalf("%+v, looked %d times", first, n)
+	}
+	again, n := look()
+	if n != 1 || !slices.Equal(again.Codecs, first.Codecs) || again.Name != first.Name || again.Driver != first.Driver || again.Max != first.Max || again.Sessions != -1 {
+		t.Errorf("kept: %+v, looked %d times", again, n)
+	}
+	if err := os.WriteFile(version, []byte("560.2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, n := look(); n != 2 {
+		t.Errorf("another driver: looked %d times", n)
+	}
+	// a card that cannot be used is looked at again the next time
+	ffmpeg, _ = standIn(t, "libx264 h264_nvenc hevc_nvenc", "*_nvenc", "")
+	if c, n := look(); n != 3 || c.Why == "" {
+		t.Errorf("%+v, looked %d times", c, n)
+	}
+	if _, n := look(); n != 4 {
+		t.Errorf("an unusable card was kept: looked %d times", n)
+	}
+}
+
+// ticksOf makes every FFmpeg "take" share of the processors of r.
+func ticksOf(r *Runner, share float64) {
+	began := time.Now()
+	r.cpuTicks = func(int) (uint64, bool) {
+		return uint64(time.Since(began).Seconds() * ticksPerSecond * share * r.cores), true
+	}
+}
+
+// Channels that start together are counted by an estimate until they are
+// measured: they do not all pass a limit none of them has reached yet.
+func TestShareOfManyThatStartTogether(t *testing.T) {
+	r := testRunner(t)
+	r.FFmpeg, _ = standIn(t, "libx264", "", "")
+	r.Grace = 200 * time.Millisecond
+	r.cores = 4
+	devices(t, r)
+	r.Detected(t.Context())
+	r.SetLimits(Limits{CPU: 50})
+	ticksOf(r, 0.07)
+	p := Profile{Height: 480, MaxKbps: 1500, Hardware: HardwareCPU}
+	est := p.estimate(EncCPU, 4)
+	if est < 5 || est > 10 {
+		t.Fatalf("480p is estimated as %.1f %% of four cores", est)
+	}
+	want := int(50 / est)
+	for i := range 20 {
+		keepRunning(t, r, "c"+string(rune('a'+i)), p)
+	}
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && len(r.State(time.Now()).Jobs) < 20; time.Sleep(20 * time.Millisecond) {
+	}
+	s := r.State(time.Now())
+	passed := 0
+	for _, js := range s.Jobs {
+		if js.Encoder == "" && js.Note == NoteLimit {
+			passed++
+		}
+	}
+	if s.Running != want || passed != 20-want {
+		t.Errorf("%d are converted, %d passed on; the estimate allows %d", s.Running, passed, want)
+	}
+}
+
+// Conversions that take more than the limit for a while: the one that
+// started last is passed on, one at a time, and stays so.
+func TestOverTheLimitOneIsPassedOn(t *testing.T) {
+	r := testRunner(t)
+	r.FFmpeg, _ = standIn(t, "libx264", "", "")
+	r.Grace = 200 * time.Millisecond
+	r.cores = 4
+	r.overFor = 1500 * time.Millisecond
+	devices(t, r)
+	r.Detected(t.Context())
+	r.SetLimits(Limits{CPU: 50})
+	ticksOf(r, 0.3) // each takes 30 %, far more than its estimate
+	p := Profile{Height: 480, MaxKbps: 1500, Hardware: HardwareCPU}
+	cpu := func(js JobState) bool { return js.Encoder == EncCPU }
+	for _, ch := range []string{"first", "second", "third"} {
+		keepRunning(t, r, ch, p)
+		jobIs(t, r, ch, 2*time.Second, cpu)
+	}
+	began := time.Now()
+	limit := func(js JobState) bool { return js.Encoder == "" && js.Note == NoteLimit }
+	jobIs(t, r, "third", 6*time.Second, limit)
+	if s := r.State(time.Now()); s.Running != 2 || time.Since(began) < time.Second {
+		t.Fatalf("after %v: %+v", time.Since(began), s.Jobs)
+	}
+	jobIs(t, r, "second", 6*time.Second, limit)
+	// 30 % is under the limit: the first one goes on, the others stay passed on
+	for end := time.Now().Add(3 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		if s := r.State(time.Now()); s.Running != 1 || s.Jobs["first"].Encoder != EncCPU {
+			t.Fatalf("%+v", s.Jobs)
+		}
+	}
+	// a channel that starts now is counted by what the others were measured to take
+	time.Sleep(learnAfter - time.Since(began))
+	r.State(time.Now())
+	keepRunning(t, r, "fourth", p)
+	jobIs(t, r, "fourth", 2*time.Second, limit)
+}
+
+// One channel that fails on the card does not take the card from the
+// others: it rests when a second channel fails too, or when the card cannot
+// make the test picture any more.
+func TestCardRestsOnlyWhenItIsTheCard(t *testing.T) {
+	p := Profile{Height: 480, MaxKbps: 1500}
+	bad := Profile{Height: 480, MaxKbps: 1500, Codec: "hevc"}
+	failed := func(js JobState) bool { return js.Encoder == EncCPU && js.Note == NoteCardFailed }
+	nvenc := func(js JobState) bool { return js.Encoder == EncNVENC }
+	setup := func(t *testing.T, script string) *Runner {
+		r := testRunner(t)
+		broken := filepath.Join(t.TempDir(), "broken")
+		// the card makes the test picture until the file "broken" is there;
+		// its HEVC encoder fails every channel
+		r.FFmpeg = fakeFFmpeg(t, `
+case " $* " in
+*" -encoders "*) for e in libx264 libx265 h264_nvenc hevc_nvenc; do echo " V....D $e x"; done; exit 0 ;;
+*" lavfi "*) [ -e `+broken+` ] && exit 1; exit 0 ;;
+*" hevc_nvenc "*) echo "no such picture" >&2; exit 1 ;;
+esac
+exec cat`)
+		r.Grace = 200 * time.Millisecond
+		r.nvidiaSMI = fakeFFmpeg(t, "exit 1")
+		devices(t, r, "dev/nvidia0")
+		r.Detected(t.Context())
+		if script == "broken" {
+			if err := os.WriteFile(broken, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return r
+	}
+	t.Run("one channel", func(t *testing.T) {
+		r := setup(t, "")
+		keepRunning(t, r, "a", bad)
+		jobIs(t, r, "a", 3*time.Second, failed)
+		time.Sleep(300 * time.Millisecond) // the test encode after the failure
+		keepRunning(t, r, "b", p)
+		jobIs(t, r, "b", 3*time.Second, nvenc)
+		// the channel itself does not try the card again at once
+		keepRunning(t, r, "a", bad)
+		time.Sleep(500 * time.Millisecond)
+		jobIs(t, r, "a", 3*time.Second, failed)
+		if _, err := os.Stat(r.cardsFile()); err != nil {
+			t.Errorf("what was found of the cards is gone: %v", err)
+		}
+	})
+	t.Run("two channels", func(t *testing.T) {
+		r := setup(t, "")
+		keepRunning(t, r, "a", bad)
+		jobIs(t, r, "a", 3*time.Second, failed)
+		keepRunning(t, r, "b", bad)
+		jobIs(t, r, "b", 3*time.Second, failed)
+		keepRunning(t, r, "c", p)
+		jobIs(t, r, "c", 3*time.Second, failed)
+		if _, err := os.Stat(r.cardsFile()); err == nil {
+			t.Error("a card that rests is still kept as found")
+		}
+	})
+	t.Run("the test encode fails", func(t *testing.T) {
+		r := setup(t, "broken")
+		keepRunning(t, r, "a", bad)
+		jobIs(t, r, "a", 3*time.Second, failed)
+		time.Sleep(300 * time.Millisecond)
+		keepRunning(t, r, "b", p)
+		jobIs(t, r, "b", 3*time.Second, failed)
+	})
+}

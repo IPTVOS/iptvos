@@ -200,13 +200,10 @@ func (r *Runner) Transcode(ctx context.Context, job Job, sink func([]byte), run 
 	if slow != nil {
 		defer slow(false)
 	}
+	r.awaitCards(ctx, p)
 	j := &conv{channel: job.Channel}
 	r.admit(j, p)
 	defer r.leave(j)
-	logo := ""
-	if p.Logo != nil {
-		logo = r.logoFile(p.Logo.PNG)
-	}
 
 	var next chunk
 	var ok bool
@@ -227,7 +224,8 @@ func (r *Runner) Transcode(ctx context.Context, job Job, sink func([]byte), run 
 		if next.fresh {
 			audio, pic = next.audio, next.pic
 		}
-		if j.enc == "" {
+		how, device, onCard := r.how(j)
+		if how == "" {
 			// passed on as it is: the channel normalizes it as any source's
 			if slow != nil && behind {
 				behind = false
@@ -238,23 +236,27 @@ func (r *Runner) Transcode(ctx context.Context, job Job, sink func([]byte), run 
 			}
 			break
 		}
-		device, as := "", r.transcodeAS()
-		if j.card != nil {
+		as := r.transcodeAS()
+		if onCard {
 			// a card's driver maps far more address space than it uses
-			device, as = j.card.device, 0
+			as = 0
+		}
+		logo := ""
+		if p.Logo != nil {
+			logo = r.logoFile(p.Logo.PNG) // each time: the file of a profile that changed meanwhile is gone
 		}
 		began := time.Now()
-		enc, err := r.startIO(p.transcodeArgs(j.enc, device, audio, pic, logo), true, transcodeNice, as)
+		enc, err := r.startIO(p.transcodeArgs(how, device, audio, pic, logo), true, transcodeNice, as)
 		if err != nil {
 			if errors.Is(err, errClosed) {
 				source.PutBatch(next.b)
 				break
 			}
-			r.failed(j, redact(err.Error()), 0)
+			r.failed(j, p, redact(err.Error()), 0)
 			continue
 		}
 		enc.hard = true // what it still holds when it is stopped is of no use
-		r.runs(j, enc.cmd.Process.Pid)
+		r.runs(j, enc.cmd.Process.Pid, enc.stop)
 		var wg sync.WaitGroup
 		var (
 			quit     = make(chan struct{})
@@ -296,7 +298,7 @@ func (r *Runner) Transcode(ctx context.Context, job Job, sink func([]byte), run 
 		enc.stop() // also frees a writer that waits for it
 		close(quit)
 		wg.Wait()
-		r.runs(j, 0)
+		r.runs(j, 0, nil)
 		if outer.Err() != nil {
 			if have {
 				source.PutBatch(next.b)
@@ -323,7 +325,9 @@ func (r *Runner) Transcode(ctx context.Context, job Job, sink func([]byte), run 
 		case why == "":
 			why = "it ended"
 		}
-		r.failed(j, short(redact(why)), time.Since(began))
+		if now, _, _ := r.how(j); now != "" { // else the server's limit stopped it (sample)
+			r.failed(j, p, short(redact(why)), time.Since(began))
+		}
 		if !have {
 			select {
 			case next, ok = <-queue:
