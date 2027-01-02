@@ -16,9 +16,11 @@ import (
 	"time"
 	_ "time/tzdata" // TIMEZONE works in minimal images without zoneinfo
 
+	"github.com/IPTVOS/iptvos/internal/engine/logring"
 	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 	"github.com/IPTVOS/iptvos/panel/internal/analytics"
 	"github.com/IPTVOS/iptvos/panel/internal/emailblock"
+	"github.com/IPTVOS/iptvos/panel/internal/events"
 	"github.com/IPTVOS/iptvos/panel/internal/mailtpl"
 
 	"github.com/IPTVOS/iptvos/panel/internal/admin"
@@ -169,6 +171,9 @@ func run() error {
 		}
 		return a
 	}}))
+	// The panel's last log lines, kept in memory without access data (Maintenance › Logs).
+	panelLog := logring.New(logring.Size)
+	base = slog.New(logring.Handler(base.Handler(), panelLog))
 	log := i18n.NewLogger(bundle, "", base) // logs follow the default language
 	log.Info("log.starting", "version", version)
 
@@ -328,6 +333,10 @@ func run() error {
 	adm := admin.New(cfg, bundle, log, authSvc, st, c, sysMon, adminAuth, providers, set, logoLib, guide, library, box, reqs, play, cleanup)
 	adm.SetModuleContent(xc) // a paid module's app shows a line's content (modules.LineContent)
 	adm.SetNotifier(alerts)
+	adm.SetLogRing(panelLog)
+	// The events of all channels and servers (Streams › Events): written in batches, a flapping channel is one row.
+	eventLog := events.New(st, log)
+	workers.Go("events", eventLog.Run)
 	adm.SetMailer(mail)
 	upd := updates.New(cfg.UpdateURL, func() string { return set.Get().UpdateChannel }, cfg.ReleasePubKey, version) // "update available" in the panel
 	upd.SetHost(cfg.ReleaseChannelsDir, cfg.ReleaseCheckFile)                                                       // a private repository: the host reads the channel
@@ -570,6 +579,7 @@ func run() error {
 		Country:          geo.Country, // the servers' countries on the Servers page (#145)
 		ASN:              geoASN(geo), // the reach watch's networks (#193)
 		GeoReady:         func() (bool, bool) { return geo.Ready(), geo.ASNReady() },
+		Events:           eventLog, // Streams › Events
 		Suspended:        func(owner int64) bool { return auth.SuspendedOwner != nil && auth.SuspendedOwner(owner) }}, cfg.PublicURL)
 	engineOff := "" // why its API answers 404: Servers says what is missing (#170)
 	if err != nil {
@@ -584,6 +594,15 @@ func run() error {
 		// tracks, start / stop / restart, start history, stream health,
 		// statistics and the lines' connection counts from the servers' reports
 		adm.SetStreamEngine(engine2)
+		// The alert thresholds (Settings › Notifications): all off until the operator switches one on.
+		thresholds := &events.Watcher{Notify: alerts, Rules: func() events.Rules { return adm.AlertRules(ctx) },
+			Facts: func() events.Facts {
+				f := engine2.AlertFacts()
+				f.Now = f.Now.In(set.Get().Location()) // the quiet hours are the panel's time of day
+				return f
+			},
+			Names: func(ctx context.Context) map[int64]string { names, _ := st.ProviderNames(ctx); return names }}
+		workers.Go("alert thresholds", thresholds.Run)
 		health.SetEngine(engine2)
 		engine2.SetHealth(health)
 		usage.SetEngine(engine2)

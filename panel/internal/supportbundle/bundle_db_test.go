@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/logsafe"
 	"github.com/IPTVOS/iptvos/panel/internal/db"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
 )
@@ -41,6 +42,7 @@ var planted = map[string]string{
 	"token in a log":       "zqtoken5510aabbccddeeff00112233445566",
 	"event detail login":   "zqeventpass661",
 	"server key":           "zqserverkey772",
+	"deleted line's name":  "zqgoneline883", // in no table any more, only in a log line that marked it
 }
 
 func TestBundleCarriesNoSecret(t *testing.T) {
@@ -116,6 +118,7 @@ func TestBundleCarriesNoSecret(t *testing.T) {
 		{At: now, Level: "warn", Text: "password " + p["line password"] + " of " + p["customer name"] + " <" + p["customer e-mail"] + "> rejected"},
 		{At: now, Level: "error", Text: "source http://feed.example:8080/live/" + p["source path user"] + "/" + p["source path password"] + "/55.ts: 403, token=" + p["token in a log"]},
 		{At: now, Level: "error", Text: "account " + p["account name"] + " (" + p["account e-mail"] + ") with " + p["provider account"] + ":" + p["provider account pw"] + " via " + p["provider proxy pass"]},
+		{At: now, Level: "info", Text: logsafe.MarkNames("Line "+p["deleted line's name"]+" refused: expired", p["deleted line's name"])},
 		{At: now, Level: "info", Text: "box " + p["box"] + " / " + strings.ToLower(p["box"]) + " user=" + p["provider url user"] + " pw " + p["provider url pass"] + " key " + p["token in a log"]},
 	}
 	src := Source{Pool: pool, Box: box, Key: []byte("k"), Version: "2.1.0-test", Now: now,
@@ -185,6 +188,9 @@ func TestBundleCarriesNoSecret(t *testing.T) {
 			i := strings.Index(lower, strings.ToLower(secret))
 			t.Errorf("the bundle carries the %s: …%s…", what, text[max(0, i-60):min(len(text), i+len(secret)+20)])
 		}
+	}
+	if strings.Contains(text, logsafe.Mark) || !strings.Contains(text, "Line name-") {
+		t.Error("a marked name was not replaced by a placeholder")
 	}
 	if bytes.Contains(data, []byte(planted["line user"])) {
 		t.Error("the zip itself carries a secret uncompressed")

@@ -23,11 +23,13 @@ const routeArea: Record<string, Area | 'monitor' | 'self'> = {
   audit: 'audit',
   account: 'self', 'api-docs': 'self', whmcs: 'self', // the account's own API keys
   'mass-edit': 'monitor', // the tabs check their own areas
+  events: 'channels', // and the servers' right (routeAlso); its tab Alert thresholds checks the settings' right
+  logs: 'servers', 'support-bundle': 'settings', // the bundle is the owner's
 };
 
 // Pages that hold a tab of another area: shown to who may read either (Incidents › Restream suspects is
 // the lines' area; the tab itself checks it).
-const routeAlso: Record<string, Area[]> = { incidents: ['lines'] };
+const routeAlso: Record<string, Area[]> = { incidents: ['lines'], events: ['servers'] };
 
 /** Whether rights allow opening a route (its own area, or an area one of its tabs belongs to). */
 export function seesRoute(perms: Record<string, string> | undefined, path: string): boolean {

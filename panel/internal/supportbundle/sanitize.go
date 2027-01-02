@@ -106,6 +106,15 @@ func (s *Sanitizer) Text(in string) string {
 	if in == "" {
 		return in
 	}
+	// what a log marked as somebody's name: the known ones get their
+	// placeholder below, every other one its own
+	in = logsafe.Names(in, func(name string) string {
+		name = strings.TrimSpace(name)
+		if _, ok := s.words[name]; ok || name == "" {
+			return name
+		}
+		return s.placeholder("name", name)
+	})
 	if len(s.phrases) > 0 {
 		if s.rep == nil {
 			s.rep = strings.NewReplacer(s.phrases...)
