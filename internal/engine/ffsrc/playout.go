@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -29,26 +30,64 @@ import (
 // session (then the channel's rules apply: retry, backup source, breaker).
 // With a schedule the skipped file's time is filled with the files after it,
 // and at its end the list goes on where the schedule is.
+//
+// What may differ from file to file: the picture's size, its frame rate,
+// the bit rate and the H.264 or HEVC profile and level. Every file starts
+// with a keyframe that carries its own parameter sets, and the joint is a
+// new session for the normalizer, so a player sets its decoder up anew
+// there. Every audio frame says how many channels and which sample rate it
+// has, so these may differ too. What must be the same is what the channel's
+// PMT names once: the video codec, the audio codec and the number of audio
+// tracks. A file with another one of these plays as its prepared copy
+// (PlayoutFile.Copy, internal/engine/vod/prepared), made before and never
+// here.
+//
+// A list with a key (Playout.Key) is followed while it plays: when the
+// agent has another list under that key (SetPlayouts), the file that plays
+// goes on to its end and the next one comes from the new list.
 
 // mediaInfo is what a playout file was probed to be.
 type mediaInfo struct {
 	size     int64
 	mod      time.Time
-	video    string // codec name, "" for none
-	audio    string
+	video    string   // codec name, "" for none
+	audio    []string // the audio tracks' codec names, in order
 	duration time.Duration
 }
 
-func (m mediaInfo) codecs() string {
-	a := m.audio
-	if a == "" {
-		a = "no audio"
+// codecs is what f brings into the channel's stream from a file that is m:
+// the video codec and the codec of each audio track that plays.
+func (m mediaInfo) codecs(f source.PlayoutFile) (string, error) {
+	var a []string
+	if len(f.Audio) == 0 {
+		if len(m.audio) > 0 {
+			a = m.audio[:1]
+		}
 	}
-	return m.video + "/" + a
+	for _, i := range f.Audio {
+		if i < 0 || i >= len(m.audio) {
+			return "", fmt.Errorf("it has no audio track %d", i+1)
+		}
+		a = append(a, m.audio[i])
+	}
+	if len(a) == 0 {
+		return m.video + "/no audio", nil
+	}
+	return m.video + "/" + strings.Join(a, "+"), nil
 }
 
 // resolve finds a playout file on disk.
 func (r *Runner) resolve(f source.PlayoutFile) (string, error) {
+	if f.VOD != "" && f.Copy != "" {
+		if r.Prepared == nil {
+			return "", errors.New("this server has no VOD library")
+		}
+		p, ok := r.Prepared(f.VOD, f.Copy)
+		if !ok {
+			return "", fmt.Errorf("the prepared copy %s of library file %s is not ready on this server", f.Copy, f.VOD)
+		}
+		return p, nil
+	}
 	if f.VOD != "" {
 		if r.Library == nil {
 			return "", errors.New("this server has no VOD library")
@@ -109,8 +148,8 @@ func (r *Runner) mediaOf(ctx context.Context, path string) (mediaInfo, error) {
 	}
 	m = mediaInfo{size: st.Size(), mod: st.ModTime(), video: v.Codec,
 		duration: time.Duration(pr.Duration * float64(time.Second))}
-	if as := pr.Of("audio"); len(as) > 0 {
-		m.audio = as[0].Codec
+	for _, a := range pr.Of("audio") {
+		m.audio = append(m.audio, a.Codec)
 	}
 	r.mu.Lock()
 	if len(r.media) > 20000 {
@@ -307,32 +346,86 @@ func (s *schedule) loop(t time.Time, last int) (i int, off time.Duration) {
 	return i, 0
 }
 
-// runPlayout plays the list until ctx ends or a whole round of files
-// brought no data.
-func (r *Runner) runPlayout(ctx context.Context, pl *source.Playout, stall func() time.Duration, sink func([]byte)) error {
-	n := len(pl.Files)
-	var ref *mediaInfo
-	refusedAll := true
+// SetPlayouts is every keyed list the agent has now (Playout.Key): a list
+// that plays follows the one under its key.
+func (r *Runner) SetPlayouts(lists map[string]*source.Playout) {
+	r.mu.Lock()
+	r.lists = lists
+	r.mu.Unlock()
+}
+
+// listNow is the list that plays under pl's key now: pl itself, or the one
+// that took its place.
+func (r *Runner) listNow(pl *source.Playout) *source.Playout {
+	if pl.Key == "" {
+		return pl
+	}
+	r.mu.Lock()
+	now := r.lists[pl.Key]
+	r.mu.Unlock()
+	if now == nil || now == pl || len(now.Files) == 0 || reflect.DeepEqual(now, pl) {
+		return pl
+	}
+	return now
+}
+
+// reference is what the files of a list must bring (mediaInfo.codecs): what
+// the list's first file that can be read has.
+func (r *Runner) reference(ctx context.Context, pl *source.Playout) (string, error) {
 	var firstErr error
-	for i := 0; i < n && ref == nil; i++ { // the reference codecs: the list's first file that can be read
-		p, err := r.resolve(pl.Files[i])
+	for i, f := range pl.Files {
+		p, err := r.resolve(f)
 		if err == nil {
 			var m mediaInfo
 			if m, err = r.mediaOf(ctx, p); err == nil {
-				ref = &m
-				break
+				var ref string
+				if ref, err = m.codecs(f); err == nil {
+					return ref, nil
+				}
 			}
 		}
 		if firstErr == nil {
 			firstErr = fmt.Errorf("file %d: %w", i+1, err)
 		}
 		if ctx.Err() != nil {
-			return &source.Error{Kind: source.KindStopped, Err: ctx.Err()}
+			return "", ctx.Err()
 		}
 	}
-	if ref == nil {
-		return &source.Error{Kind: source.KindDead, Err: fmt.Errorf("no playable file: %w", firstErr)}
+	return "", fmt.Errorf("no playable file: %w", firstErr)
+}
+
+// placeIn finds the file that played as number was of the list before in pl:
+// the same file nearest to that place; -1: it is not in it.
+func placeIn(pl *source.Playout, f source.PlayoutFile, was int) int {
+	at := -1
+	for i, x := range pl.Files {
+		if x.VOD == f.VOD && x.Path == f.Path && x.Copy == f.Copy && (at < 0 || abs(i-was) < abs(at-was)) {
+			at = i
+		}
 	}
+	return at
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
+}
+
+// runPlayout plays the list until ctx ends or a whole round of files
+// brought no data.
+func (r *Runner) runPlayout(ctx context.Context, pl *source.Playout, stall func() time.Duration, sink func([]byte)) error {
+	pl = r.listNow(pl)
+	n := len(pl.Files)
+	ref, err := r.reference(ctx, pl)
+	if ctx.Err() != nil {
+		return &source.Error{Kind: source.KindStopped, Err: ctx.Err()}
+	}
+	if err != nil {
+		return &source.Error{Kind: source.KindDead, Err: err}
+	}
+	refusedAll := true
 	sched := r.scheduleOf(ctx, pl)
 	now := time.Now()
 	idx, inpoint, end, _ := sched.at(now)
@@ -345,7 +438,7 @@ func (r *Runner) runPlayout(ctx context.Context, pl *source.Playout, stall func(
 	var lastErr error
 	for {
 		f := pl.Files[idx]
-		o, err := r.playFile(ctx, f, *ref, inpoint, limit, stall, pace, func() {
+		o, err := r.playFile(ctx, f, ref, inpoint, limit, stall, pace, func() {
 			if played {
 				pace.next()
 				sink(source.GetBatch(1)[:0]) // the joint marker (package source)
@@ -377,6 +470,23 @@ func (r *Runner) runPlayout(ctx context.Context, pl *source.Playout, stall func(
 				return &source.Error{Kind: source.KindTransient, Err: lastErr}
 			}
 		}
+		if next := r.listNow(pl); next != pl { // the list changed while this file played: on with the new one
+			nref, err := r.reference(ctx, next)
+			if ctx.Err() != nil {
+				return &source.Error{Kind: source.KindStopped, Err: ctx.Err()}
+			}
+			if err != nil {
+				return &source.Error{Kind: source.KindDead, Err: err}
+			}
+			last := placeIn(next, f, idx)
+			pl, n, ref, sched = next, len(next.Files), nref, r.scheduleOf(ctx, next)
+			empty, refusedAll = 0, true
+			if last < 0 { // the file that played is not in it: what the schedule has now
+				idx, inpoint, limit, onTime = sched.next(pace.due(), n-1)
+				continue
+			}
+			idx = last
+		}
 		if onTime {
 			idx, inpoint, limit, onTime = sched.follow(pace.due(), idx)
 		} else {
@@ -391,7 +501,7 @@ type errRefused struct{ error }
 
 // playFile plays one file to its end, or for limit (0: none). err says why it did not play (or
 // ended badly); a clean end is nil.
-func (r *Runner) playFile(ctx context.Context, f source.PlayoutFile, ref mediaInfo, inpoint, limit time.Duration,
+func (r *Runner) playFile(ctx context.Context, f source.PlayoutFile, ref string, inpoint, limit time.Duration,
 	stall func() time.Duration, pace *pacer, first func(), sink func([]byte)) (outcome, error) {
 	path, err := r.resolve(f)
 	if err != nil {
@@ -404,9 +514,12 @@ func (r *Runner) playFile(ctx context.Context, f source.PlayoutFile, ref mediaIn
 		}
 		return outcome{}, errRefused{err}
 	}
-	if m.video != ref.video || m.audio != ref.audio {
-		return outcome{}, errRefused{fmt.Errorf("codecs %s, the list's first file has %s: not played (conform it at import)",
-			m.codecs(), ref.codecs())}
+	has, err := m.codecs(f)
+	if err != nil {
+		return outcome{}, errRefused{err}
+	}
+	if has != ref {
+		return outcome{}, errRefused{fmt.Errorf("codecs %s, the list's first file has %s: not played (conform it at import)", has, ref)}
 	}
 	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error"}
 	if inpoint > 0 {
@@ -416,7 +529,14 @@ func (r *Runner) playFile(ctx context.Context, f source.PlayoutFile, ref mediaIn
 	if limit > 0 {
 		args = append(args, "-t", strconv.FormatFloat(limit.Seconds(), 'f', 3, 64))
 	}
-	args = append(args, "-map", "0:v:0", "-map", "0:a:0?", "-dn", "-sn", "-c", "copy",
+	args = append(args, "-map", "0:v:0")
+	if len(f.Audio) == 0 {
+		args = append(args, "-map", "0:a:0?")
+	}
+	for _, a := range f.Audio {
+		args = append(args, "-map", "0:a:"+strconv.Itoa(a))
+	}
+	args = append(args, "-dn", "-sn", "-c", "copy",
 		// one audio frame per PES: the normalizer then knows where the file's
 		// audio ends, and the next file joins after it (no audio overlap)
 		"-pes_payload_size", "0", "-f", "mpegts", "pipe:1")

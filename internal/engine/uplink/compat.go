@@ -108,6 +108,10 @@ import "time"
 // and scans its config's folders).
 // Channel.RecordMinutes, Channel.RecordYields and VODRecord.Partial: planned
 // recordings. Main asks only agents of 28 for these.
+// MsgVODCopies, VODStatus.Copies, PlayoutFile.Copy and PlayoutFile.Audio:
+// 24/7 channels of titles in several formats and with a chosen sound
+// language (an older agent gets none of it, plays the first sound track and
+// leaves out the titles that differ from the first).
 const ProtocolVersion = 28
 
 // SetLastContact carries the last contact with Main over an agent upgrade,

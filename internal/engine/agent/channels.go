@@ -143,6 +143,15 @@ func (a *Agent) ApplyChannels(list []channel.Config) int {
 	}
 	a.failures.Keep(func(id string) bool { _, ok := t.configs[id]; return ok })
 	a.mainChans = append([]channel.Config{}, ok...)
+	lists := map[string]*source.Playout{}
+	for _, c := range ok {
+		for _, s := range c.Sources {
+			if s.Playout != nil && s.Playout.Key != "" {
+				lists[s.Playout.Key] = s.Playout
+			}
+		}
+	}
+	a.ff.SetPlayouts(lists)
 	a.mu.Unlock()
 	for _, c := range stop {
 		c.Stop()
@@ -180,6 +189,15 @@ func sameStream(x, y channel.Config) bool {
 	x.KeepRunning, y.KeepRunning = false, false // who holds it, not what plays (keep.go)
 	x.Race, y.Race = false, false
 	x.LeavePoor, y.LeavePoor = false, false
+	if len(x.Sources) == len(y.Sources) { // a file list that changed is followed while it plays (ffsrc)
+		xs := slices.Clone(x.Sources)
+		for i := range xs {
+			if channel.SameSource(xs[i], y.Sources[i]) {
+				xs[i].Playout = y.Sources[i].Playout
+			}
+		}
+		x.Sources = xs
+	}
 	if x.Direct() && y.Direct() && sameDirect(x, y) { // they read the first source only
 		x.Sources, y.Sources = nil, nil
 	}
@@ -220,9 +238,10 @@ func fromUplink(list []uplink.Channel) []channel.Config {
 		for _, s := range c.Sources {
 			spec := source.Spec{URL: s.URL, Proxy: s.Proxy, UserAgent: s.UserAgent, Cookie: s.Cookie, Headers: s.Headers, HLSMaxBandwidth: s.HLSMaxBandwidth}
 			if p := s.Playout; p != nil {
-				spec.Playout = &source.Playout{Epoch: p.Epoch, Zone: p.Zone}
+				spec.Playout = &source.Playout{Epoch: p.Epoch, Zone: p.Zone, Key: c.ID}
 				for _, f := range p.Files {
-					spec.Playout.Files = append(spec.Playout.Files, source.PlayoutFile{VOD: f.VOD, Path: f.Path, DurationMS: f.DurationMS, At: f.At, Days: f.Days})
+					spec.Playout.Files = append(spec.Playout.Files, source.PlayoutFile{VOD: f.VOD, Path: f.Path, DurationMS: f.DurationMS, At: f.At, Days: f.Days,
+						Copy: f.Copy, Audio: f.Audio})
 				}
 			}
 			cfg.Sources = append(cfg.Sources, spec)

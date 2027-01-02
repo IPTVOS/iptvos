@@ -413,9 +413,14 @@ func (c *Channel) setSources(cfg Config, relayed bool) bool {
 }
 
 // SameSource tells whether x and y read the same: the user agent, the cookie,
-// the headers and the proxy they are read with aside.
+// the headers and the proxy they are read with aside. Two file lists under
+// one key are the same source: the one that plays follows the other
+// (source.Playout.Key).
 func SameSource(x, y source.Spec) bool {
 	x.UserAgent, x.Cookie, x.Headers, x.Proxy = y.UserAgent, y.Cookie, y.Headers, y.Proxy
+	if x.Playout != nil && y.Playout != nil && x.Playout.Key != "" && x.Playout.Key == y.Playout.Key {
+		x.Playout = y.Playout
+	}
 	return reflect.DeepEqual(x, y)
 }
 
