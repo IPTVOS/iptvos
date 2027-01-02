@@ -308,6 +308,11 @@ func (s *Store) SaveMainCurrency(ctx context.Context, from, to string, live FXLi
 				}
 			}
 		}
+		for _, prices := range f.periods.LineAddons {
+			if v, ok := prices[from]; ok && prices[to] == 0 {
+				prices[to] = v
+			}
+		}
 		if _, err := tx.Exec(ctx, `UPDATE storefronts SET currency = $2, periods = $3, updated_at = now() WHERE id = $1`, f.id, to, f.periods); err != nil {
 			return err
 		}
@@ -369,7 +374,7 @@ type Order struct {
 	Pay11Connection string        `json:"-"`
 	ID              int64         `json:"id"`
 	Ref             string        `json:"ref"`
-	Kind            string        `json:"kind"`   // credits | renew | line
+	Kind            string        `json:"kind"`   // credits | renew | line | line_addons (add-ons for a line: addonshop.go)
 	Status          string        `json:"status"` // pending | paid | expired | invalid | failed
 	AccountID       *int64        `json:"account_id"`
 	CustomerID      *int64        `json:"customer_id"`
@@ -426,6 +431,10 @@ type Order struct {
 	PricedLine     string        `json:"-"`
 	PricedTerms    PricedTerms   `json:"-"` // the prices it was worked out with
 	CouponPercent  bool          `json:"-"` // the coupon was a percentage
+	// LineAddons: the add-ons of the line a renewal renews with it, or (kind
+	// line_addons) puts on it, as agreed when the order was made. Credits
+	// holds the selling reseller's credits for them too.
+	LineAddons []OrderLineAddon `json:"line_addons"`
 	// DeliveryNote: what the seller should know about a delivered order, the
 	// Note… codes, comma separated ("" = nothing); too_much:<cents> with an amount.
 	DeliveryNote string `json:"delivery_note"`
@@ -439,7 +448,7 @@ const orderCols = `o.id, o.ref, o.kind, o.status, o.account_id, o.customer_id, o
 	o.credits, o.days, o.amount_cents, o.currency, o.email, o.line_kind, o.mac, o.ip, o.invoice_id, o.invoice_status, o.checkout_url,
 	o.error, o.created_at, o.paid_at, COALESCE(a.username, ''), COALESCE(u.username, ''), COALESCE(c.email, ''),
 	o.coupon_id, o.discount_cents, o.method, COALESCE(cp.code, ''), o.paid_cents, o.seller_id, o.by_seller, COALESCE(sl.username, ''), o.months, o.restream_package_id, o.extra_connections, o.addon_package_id, o.addon_user_id, o.reward_cents,
-	o.storefront_id, COALESCE(sf.name, ''), o.ab,COALESCE(o.pay11_connection,''), o.upgrade_cents, o.upgrade_credits, o.priced_at, o.priced_line, o.priced_terms, o.coupon_percent, o.delivery_note`
+	o.storefront_id, COALESCE(sf.name, ''), o.ab,COALESCE(o.pay11_connection,''), o.upgrade_cents, o.upgrade_credits, o.priced_at, o.priced_line, o.priced_terms, o.coupon_percent, o.delivery_note, o.line_addons`
 
 const orderFrom = ` FROM orders o LEFT JOIN admins a ON a.id = o.account_id LEFT JOIN users u ON u.id = o.user_id
 	LEFT JOIN customers c ON c.id = o.customer_id LEFT JOIN coupons cp ON cp.id = o.coupon_id LEFT JOIN admins sl ON sl.id = o.seller_id
@@ -451,7 +460,7 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&o.Credits, &o.Days, &o.AmountCents, &o.Currency, &o.Email, &o.LineKind, &o.MAC, &o.IP, &o.InvoiceID, &o.InvoiceStatus, &o.CheckoutURL,
 		&o.Error, &o.CreatedAt, &o.PaidAt, &o.AccountName, &o.Username, &o.CustomerEmail,
 		&o.CouponID, &o.DiscountCents, &o.Method, &o.CouponCode, &o.PaidCents, &o.SellerID, &o.BySeller, &o.SellerName, &o.Months, &o.RestreamPackageID, &o.ExtraConnections, &o.AddonPackageID, &o.AddonUserID, &o.RewardCents,
-		&o.StorefrontID, &o.StorefrontName, &o.AB, &o.Pay11Connection, &o.UpgradeCents, &o.UpgradeCredits, &o.PricedAt, &o.PricedLine, &o.PricedTerms, &o.CouponPercent, &o.DeliveryNote); err != nil {
+		&o.StorefrontID, &o.StorefrontName, &o.AB, &o.Pay11Connection, &o.UpgradeCents, &o.UpgradeCredits, &o.PricedAt, &o.PricedLine, &o.PricedTerms, &o.CouponPercent, &o.DeliveryNote, &o.LineAddons); err != nil {
 		return nil, mapErr(err)
 	}
 	return &o, nil
@@ -462,6 +471,9 @@ func (s *Store) CreateOrder(ctx context.Context, o *Order) (*Order, error) {
 	var id int64
 	if o.Method == "" {
 		o.Method = "manual"
+	}
+	if o.LineAddons == nil {
+		o.LineAddons = []OrderLineAddon{}
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -480,10 +492,10 @@ func (s *Store) CreateOrder(ctx context.Context, o *Order) (*Order, error) {
 		}
 	}
 	err = tx.QueryRow(ctx, `INSERT INTO orders (ref, kind, account_id, user_id, package_id, pack_id, description,
-		credits, days, amount_cents, currency, email, line_kind, mac, ip, customer_id, coupon_id, discount_cents, method, seller_id, by_seller, months, restream_package_id, extra_connections, addon_package_id, reward_cents, storefront_id, ab, pay11_connection, upgrade_cents, upgrade_credits, priced_at, priced_line, priced_terms, coupon_percent)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20::bigint IS NOT NULL, $21, $22, $23, $24, $25, $26, COALESCE($27::jsonb, '{}'), NULLIF($28, ''), $29, $30, $31, $32, $33, $34) RETURNING id`,
+		credits, days, amount_cents, currency, email, line_kind, mac, ip, customer_id, coupon_id, discount_cents, method, seller_id, by_seller, months, restream_package_id, extra_connections, addon_package_id, reward_cents, storefront_id, ab, pay11_connection, upgrade_cents, upgrade_credits, priced_at, priced_line, priced_terms, coupon_percent, line_addons)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20::bigint IS NOT NULL, $21, $22, $23, $24, $25, $26, COALESCE($27::jsonb, '{}'), NULLIF($28, ''), $29, $30, $31, $32, $33, $34, COALESCE($35::jsonb, '[]')) RETURNING id`,
 		o.Ref, o.Kind, o.AccountID, o.UserID, o.PackageID, o.PackID, o.Description, o.Credits, o.Days,
-		o.AmountCents, o.Currency, o.Email, o.LineKind, o.MAC, o.IP, o.CustomerID, o.CouponID, o.DiscountCents, o.Method, o.SellerID, o.Months, o.RestreamPackageID, o.ExtraConnections, o.AddonPackageID, o.RewardCents, o.StorefrontID, o.AB, o.Pay11Connection, o.UpgradeCents, o.UpgradeCredits, o.PricedAt, o.PricedLine, o.PricedTerms, o.CouponPercent).Scan(&id)
+		o.AmountCents, o.Currency, o.Email, o.LineKind, o.MAC, o.IP, o.CustomerID, o.CouponID, o.DiscountCents, o.Method, o.SellerID, o.Months, o.RestreamPackageID, o.ExtraConnections, o.AddonPackageID, o.RewardCents, o.StorefrontID, o.AB, o.Pay11Connection, o.UpgradeCents, o.UpgradeCredits, o.PricedAt, o.PricedLine, o.PricedTerms, o.CouponPercent, o.LineAddons).Scan(&id)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -779,20 +791,36 @@ func (s *Store) fulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCent
 		// A reseller's line renewed in its storefront costs the reseller the
 		// package's credits (it must have them, like in the panel).
 		var charge *LineCharge
+		var lineCredits credit.Amount
 		if o.BySeller {
 			if o.SellerID == nil {
 				return nil, nil, ErrNotFound // the selling account was deleted
 			}
-			credits := o.Credits - o.UpgradeCredits + upgrade.credits
+			credits := o.Credits - o.lineAddonCredits() - o.UpgradeCredits + upgrade.credits // the line's part
+			lineCredits = credits
 			charge = &LineCharge{AccountID: *o.SellerID, Credits: credits, Upgrade: upgrade.credits, Reason: "line_extend", Free: credits <= 0}
-			if credits != o.Credits {
+			if credits += o.lineAddonCredits(); credits != o.Credits {
 				if _, err := tx.Exec(ctx, `UPDATE orders SET credits = $2, upgrade_credits = $3 WHERE id = $1`, id, credits, upgrade.credits); err != nil {
 					return nil, nil, err
 				}
 			}
 		}
-		if u, err = extendUserTx(ctx, tx, *o.UserID, days, pkg, charge, nil); err != nil {
+		// The add-ons agreed in the order are renewed with the line; the
+		// line's others end with the old term.
+		addons := o.addonRenewal()
+		if u, err = extendUserTx(ctx, tx, *o.UserID, days, pkg, charge, addons); err != nil {
 			return nil, nil, err
+		}
+		if addons != nil {
+			renewed := map[int]bool{}
+			for _, a := range addons.Renewed {
+				renewed[a.ID] = true
+			}
+			more, err := settleLineAddons(ctx, tx, o, renewed, nil, lineCredits+addons.Charged)
+			if err != nil {
+				return nil, nil, err
+			}
+			notes = append(notes, more...)
 		}
 		// A restream line takes the (perhaps other) restream package it was renewed with.
 		if o.RestreamPackageID != nil {
@@ -808,6 +836,12 @@ func (s *Store) fulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCent
 				return nil, nil, err
 			}
 		}
+	case "line_addons":
+		var more []string
+		if u, more, err = deliverLineAddons(ctx, tx, o); err != nil {
+			return nil, nil, err
+		}
+		notes = append(notes, more...)
 	case "line":
 		if nu == nil {
 			return nil, nil, errors.New("no line for the order")

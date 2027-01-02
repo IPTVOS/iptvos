@@ -561,6 +561,11 @@ type AddonRenewal struct {
 	// RefundMinutes: the refund window, for add-ons that do not fit another
 	// package and go at once.
 	RefundMinutes int
+	// Agreed (a paid order of the shop, addonshop.go): the credits each
+	// add-on costs the payer were fixed when the order was made and are not
+	// worked out again; and only an add-on that runs to the line's end is
+	// renewed – one that ends sooner would get days nobody paid for.
+	Agreed map[int]credit.Amount
 
 	// Set by the store: what was renewed, what ends, the credits charged.
 	Renewed []PaidAddon
@@ -604,7 +609,7 @@ func renewAddons(ctx context.Context, tx pgx.Tx, u *User, oldExp *time.Time, day
 	for i := range has {
 		a := &has[i]
 		// a line that has every channel now, or no package, has nothing to renew an add-on for
-		if !r.wants(a.ID) || !own || u.PackageID == nil || u.ExpDate == nil {
+		if !r.wants(a.ID) || !own || u.PackageID == nil || u.ExpDate == nil || r.Agreed != nil && a.EndsAt != nil {
 			end := EndedAddon{ID: a.ID, Name: a.Name}
 			if oldExp != nil && oldExp.After(now) {
 				at := *oldExp
@@ -626,6 +631,11 @@ func renewAddons(ctx context.Context, tx pgx.Tx, u *User, oldExp *time.Time, day
 			p.Days = addonDays(a, *u.ExpDate, now)
 		}
 		p.Credits = credit.Amount(AddonPrice(int64(r.monthly(a.ID)), p.Days))
+		if r.Agreed != nil {
+			if p.Credits = 0; r.Account != nil {
+				p.Credits = r.Agreed[a.ID]
+			}
+		}
 		charge, err := chargeAddon(ctx, tx, &r.AddonPayer, u.ID, a.Name, p.Credits, p.Days)
 		if err != nil {
 			return err

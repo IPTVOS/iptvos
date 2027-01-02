@@ -34,3 +34,14 @@ SELECT DISTINCT la.user_id, pb.bouquet_id, NULL::int
  WHERE (la.ends_at IS NULL OR la.ends_at > now())
    AND EXISTS (SELECT 1 FROM user_bouquets o WHERE o.user_id = la.user_id)
    AND NOT EXISTS (SELECT 1 FROM user_bouquets o WHERE o.user_id = la.user_id AND o.bouquet_id = pb.bouquet_id);
+
+-- The shop sells add-ons for money: an order that puts add-ons on a line
+-- (kind line_addons), and the add-ons of a line a renewal renews with it.
+-- line_addons keeps what was agreed when the order was made – each add-on
+-- with its name, days, amount, the selling reseller's credits and (kind
+-- line_addons) the day it was priced to –, so that a later price or a changed
+-- line does not alter a paid order. Not the restream add-on of an order
+-- (addon_package_id): that is a second line.
+ALTER TABLE orders DROP CONSTRAINT orders_kind_check;
+ALTER TABLE orders ADD CONSTRAINT orders_kind_check CHECK (kind IN ('credits', 'renew', 'line', 'line_addons'));
+ALTER TABLE orders ADD COLUMN line_addons JSONB NOT NULL DEFAULT '[]';
