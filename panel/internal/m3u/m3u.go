@@ -240,7 +240,6 @@ func Parse(r io.Reader) (Result, error) {
 			if name != "" {
 				e.Name = name // the display name after the comma wins
 			}
-			live = live || e.Radio // a station whose address ends like a file is still a channel
 			cur = &e
 		case hdr.directive(line):
 		case strings.HasPrefix(line, "#EXTGRP:"):

@@ -448,8 +448,7 @@ func TestParseOtherLists(t *testing.T) {
 	}
 }
 
-// A playlist marks radio stations with radio="true" or tvg-type="radio";
-// such an entry is a channel even when its address ends like a file.
+// A playlist marks radio stations with radio="true" or tvg-type="radio".
 func TestParseRadio(t *testing.T) {
 	in := strings.Join([]string{
 		"#EXTM3U",
@@ -460,7 +459,7 @@ func TestParseRadio(t *testing.T) {
 		`#EXTINF:-1 radio="false" group-title="News",News HD`,
 		"https://example.com/u/p/12",
 		`#EXTINF:-1 group-title="Clips",A clip`,
-		"https://example.com/clip.mp3",
+		"https://example.com/clip.mp4",
 	}, "\n")
 	res, err := Parse(strings.NewReader(in))
 	if err != nil {

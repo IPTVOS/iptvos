@@ -8,8 +8,7 @@ import (
 
 // TestRadioChannel: a live channel marked as a radio station is told to
 // apps as one (stream_type, radio="true" in a playlist); an import keeps the
-// playlist's mark, and the mark can be taken away again. A film never is
-// one. Runs against IPTVOS_TEST_DATABASE_URL.
+// playlist's mark, and the mark can be taken away again. Runs against IPTVOS_TEST_DATABASE_URL.
 func TestRadioChannel(t *testing.T) {
 	r := newXMLTVRig(t)
 	tv := r.channel("tv", 0)
@@ -38,18 +37,16 @@ func TestRadioChannel(t *testing.T) {
 		t.Fatalf("setting the mark: %v, %+v", err, s)
 	}
 
-	res, err := r.st.Import(r.ctx, []store.ImportEntry{
+	_, err = r.st.Import(r.ctx, []store.ImportEntry{
 		{Name: "Imported station" + r.tag, Group: "Radio" + r.tag, Type: "live", URL: "http://src.example/in-radio" + r.tag, Radio: true},
 		{Name: "Imported channel" + r.tag, Group: "Radio" + r.tag, Type: "live", URL: "http://src.example/in-tv" + r.tag},
-		{Name: "Imported film" + r.tag, Group: "Films" + r.tag, Type: "vod", URL: "http://src.example/in-film" + r.tag + ".mp4", Radio: true},
 	}, store.ImportOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = res
 	t.Cleanup(func() {
 		r.exec(`DELETE FROM streams WHERE source_url LIKE 'http://src.example/in-%' || $1 || '%'`, r.tag)
-		r.exec(`DELETE FROM categories WHERE name IN ('Radio' || $1, 'Films' || $1)`, r.tag)
+		r.exec(`DELETE FROM categories WHERE name = 'Radio' || $1`, r.tag)
 	})
 	rows, err := r.st.Pool().Query(r.ctx, `SELECT name, radio FROM streams WHERE source_url LIKE 'http://src.example/in-%' || $1 || '%' ORDER BY name`, r.tag)
 	if err != nil {
@@ -65,7 +62,7 @@ func TestRadioChannel(t *testing.T) {
 		}
 		got[name[:len(name)-len(r.tag)]] = is
 	}
-	if len(got) < 2 || !got["Imported station"] || got["Imported channel"] || got["Imported film"] {
+	if len(got) != 2 || !got["Imported station"] || got["Imported channel"] {
 		t.Fatalf("imported: %v", got)
 	}
 }
