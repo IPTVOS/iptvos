@@ -1304,6 +1304,29 @@ connections elsewhere are known only for its line, every 5 min; an account remov
 channels until they stop; an account change reaches the pool with the next channel build (5 s); while a backup of the
 same provider plays, the channel's look at its primary (up to 15 s) opens a second connection on the same slot.
 
+## Source proxies (`internal/engine/srcproxy`, `agent/sourceproxies.go`, `panel/internal/streamlink/sourceproxies.go`, migration 0334)
+
+The operator's own proxies that sources go out through: HTTP, HTTPS (TLS to the proxy) and SOCKS5 with the name
+resolved by the proxy. A provider uses none, one proxy or a group (ordered, or shared by open connections).
+
+| Part | What it does |
+|---|---|
+| One place | `srcproxy.Dialer` opens the way through a proxy (its own CONNECT and SOCKS5; a plain `http://` target through an HTTP or HTTPS proxy is sent in forward form, as before) and `Dialer.Transport` makes an `http.Transport` of it. `srcproxy.Session` is the `http.RoundTripper` of one source session: its first request chooses the proxy and everything after it (playlist, segments, keys, redirects, a reconnect) goes the same way. MPEG-TS over HTTP, HLS (`source`), the worker processes (`worker`: the agent chooses, the worker gets `via`), titles of playlists (`vodremote`) and the panel's own requests to a provider use it. A reader that makes its own HTTP client takes `Session` as its transport |
+| Whose fault | `srcproxy.FaultOf` and the session's verdict: the proxy's fault is no connection to it, its TLS, 407, a refused CONNECT, a SOCKS5 refusal of the login or "not allowed"; it is set aside and the next one is tried at once, inside the start's budget (5 s). A status of the source (403, 404, 5xx through a tunnel) is never the proxy's. Unclear (no answer through a tunnel, 502/503/504 from the proxy, SOCKS5 "host unreachable"): the next proxy is tried once, and the first is set aside only when the next one gets an answer; two unclear ends in one start end it |
+| Set aside | 5 minutes (`AsideFor`), then one connection on trial; a success clears it. All set aside: the one set aside the longest is tried, or the source is read directly when the group says so (`Route.Direct`, off by default). A break in the middle of a running session never moves it; a clear proxy fault in the middle sets the proxy aside and the session's reconnect chooses again |
+| Sticky | Per group and key (the channel's id, `title/<id>`, `provider/<id>`): the proxy used last is preferred while it works and has room |
+| Limit | A proxy's connection limit counts open source sessions. Main splits it like a provider's limit: every server that needs the proxy, and the panel itself, may hold what it holds plus its part of what is free (`sourceProxyTick`); a full proxy is skipped, all full: `ErrFull`, never directly |
+| Link | Additive in protocol 28: `Source.Via` (the route by proxy ids), the `source_proxies` message (the table of the proxies this server's channels and asked titles need, with logins and its shares; nothing of other proxies) and `Report.SourceProxies` (each proxy's state on that server; its presence says the agent reads routes). An agent without it gets the single HTTP proxy in `Source.Proxy` when the route's first proxy is one, and is not sent a source that needs more (`srcProto`, `sourceProtocol`); a title's answer is fitted the same way (`titleRoute`). The table is carried over an upgrade |
+| Not proxied | UDP, RTP, SRT, RTMP and RTSP sources are read directly. A file address FFmpeg reads uses an HTTP proxy of the route only (FFmpeg's `-http_proxy`), sets nothing aside and is not read without one |
+| Panel | `provider.Gate` has the panel's own pool: playlist download, `player_api`, the source check and the titles the panel passes on. `providers.proxy_enc` (the single proxy of before) is turned into an entry at the panel's start (`AdoptLegacyProxies`); until then, and for one that cannot be read, the old path is used unchanged. The check asks the panel's own address through the proxy for a one-time path (`/api/proxy-echo/<nonce>`) and reads the exit address from that request |
+
+Tested with local stand-ins (`srcproxy/proxytest`: HTTP, HTTPS and SOCKS5, one that never answers, one that breaks
+after n bytes, 407, a refusal, 502): `srcproxy` (pool, failover, limits, trial), `source/route_test.go` (every kind
+against `http://` and `https://` sources with the round trips counted, HLS on one proxy), `worker/route_test.go`,
+`vodremote/route_test.go`, `streamlink/sourceproxies_e2e_test.go` (Main, a stream server and a group whose first
+proxy refuses the login), `admin/sourceproxies_db_test.go`. Not verified on a real server or against a real proxy
+service.
+
 ## Running it locally
 
 ```sh
