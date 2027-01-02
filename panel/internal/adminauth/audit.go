@@ -24,10 +24,11 @@ const maxAuditBody = 64 << 10
 var auditSkip = map[string]bool{
 	"streams.preview": true, "lists.preview": true, "providers.check": true, "import.preview": true, "lines.quote": true, "playout.check": true, "streams.bulk_preview": true,
 	"engine.recordings_check": true, "engine.recordings_rules_preview": true, // planned recordings: nothing is saved
-	"titles.bulk_preview":     true,
-	"lines.bulk_preview":      true,
-	"titles.subtitles_search": true, // asks the subtitle service, changes nothing
-	"auth.touch":              true, // activity ping of the panel
+	"engine.reach_servers_check": true, // a look at a server's play addresses
+	"titles.bulk_preview":        true,
+	"lines.bulk_preview":         true,
+	"titles.subtitles_search":    true, // asks the subtitle service, changes nothing
+	"auth.touch":                 true, // activity ping of the panel
 	// the Cloudflare check changes nothing; a change it offers is recorded by
 	// its handler, with the zone and the old and new value
 	"origin.cloudflare": true, "origin.cloudflare_fix": true,
@@ -36,7 +37,7 @@ var auditSkip = map[string]bool{
 // auditByMethod are resources below another one's path that are made,
 // changed and removed on the same path: their action says which it was
 // (vod.watch_folders_create, _update, _delete).
-var auditByMethod = map[string]bool{"vod.watch_folders": true}
+var auditByMethod = map[string]bool{"vod.watch_folders": true, "status_page.notes": true}
 
 var secretKey = regexp.MustCompile(`(?i)pass|secret|token|(^|_|api)key$|private|totp|otp|code|recovery|(^|_)pin$|cookie|authorization|^(find|replace)$`)
 

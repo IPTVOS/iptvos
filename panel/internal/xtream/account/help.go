@@ -2,8 +2,10 @@ package account
 
 import (
 	"encoding/json"
+	"maps"
 	"math"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,6 +32,7 @@ func (h *Handler) registerHelp(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/account/incidents", h.account(h.accIncidents))
 	mux.HandleFunc("POST /api/account/tickets/{id}/rating", h.account(h.accRateTicket))
 	mux.HandleFunc("GET /api/status", h.publicStatus)
+	mux.HandleFunc("GET /api/status/notes", h.statusNotes)
 	mux.HandleFunc("GET /api/status/feed.atom", h.statusFeed)
 	mux.HandleFunc("GET /api/status/feed.rss", h.statusFeed)
 	mux.HandleFunc("GET /api/maintenance", h.publicMaintenance)
@@ -229,6 +232,56 @@ func (h *Handler) accRateTicket(w http.ResponseWriter, r *http.Request, s *sessi
 }
 
 var _ = tickets.ErrInvalid
+
+// SetNetworks tells an address's network and country (the GeoIP databases).
+func (h *Handler) SetNetworks(f func(ip string) (asn int64, country string)) { h.networkOf = f }
+
+// statusNotes are the operator's notes this visitor sees on the status page:
+// those for everybody, and those for the network the visitor comes from. An
+// answer of their own, as no cache may keep it for somebody else.
+func (h *Handler) statusNotes(w http.ResponseWriter, r *http.Request) {
+	if !h.set.Get().StatusPage {
+		httpx.Error(w, r, h.b, http.StatusNotFound, "error.not_found")
+		return
+	}
+	list, err := h.st.StatusNotes(r.Context(), time.Now())
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	type note struct {
+		ID   int64     `json:"id"`
+		Text string    `json:"text"`
+		At   time.Time `json:"at"`
+	}
+	asn, country := int64(0), ""
+	if h.networkOf != nil && len(list) > 0 {
+		asn, country = h.networkOf(httpx.ClientIP(r))
+	}
+	lang := h.b.Resolve(r.URL.Query().Get("lang"), r.Header.Get("Accept-Language"), "")
+	out := []note{}
+	for _, n := range list {
+		if n.For(asn, country) {
+			out = append(out, note{n.ID, noteText(n.Texts, lang, h.b.Default()), n.CreatedAt})
+		}
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	httpx.JSON(w, http.StatusOK, out)
+}
+
+// noteText is a note in the visitor's language, else in the panel's, in
+// English or in the first there is.
+func noteText(texts map[string]string, langs ...string) string {
+	for _, l := range append(langs, "en") {
+		if t := texts[l]; t != "" {
+			return t
+		}
+	}
+	for _, l := range slices.Sorted(maps.Keys(texts)) {
+		return texts[l]
+	}
+	return ""
+}
 
 // publicStatus is the public status page (/status, no sign-in; #131, #187):
 // the components the operator shows (their state, 90 days of bars and the

@@ -7,8 +7,8 @@ import { useI18n } from '../lib/i18n';
 import { REACH_LIMITS, reachFieldOk, reachParse, type ReachValues } from '../lib/reach';
 import { Button, Card, CardActions, CardBody, CardHeader, Field, Input, Switch, useToastError } from '../components/ui';
 
-// The reach watch (#193): per stream server, viewers and failed starts by country and network; a sudden drop of one
-// group while the others stay, or a jump of its failed starts, opens an incident. Nothing changes by itself.
+// The reach watch's settings (#193; the findings are Monitor › Reach): from how many viewers a drop of one country or
+// network counts, and from how many lines that do not arrive a network is a finding. Nothing changes by itself.
 
 const REACH_KEY = ['engine-reach'];
 
@@ -20,7 +20,7 @@ export function ReachWatchCard() {
   const q = useQuery({ queryKey: REACH_KEY, queryFn: () => api<ReachValues>('GET', '/api/admin/engine/reach') });
   const init = (v?: ReachValues) => ({
     min_viewers: String(v?.min_viewers ?? ''), drop_pct: String(v?.drop_pct ?? ''), min_starts: String(v?.min_starts ?? ''), fail_pct: String(v?.fail_pct ?? ''),
-    min_ips: String(v?.min_ips ?? ''),
+    min_lines: String(v?.min_lines ?? ''),
   });
   const [f, setF] = useState(() => init(q.data));
   const [on, setOn] = useState(q.data?.on ?? true);
@@ -45,7 +45,7 @@ export function ReachWatchCard() {
   );
   return (
     <Card>
-      <CardHeader icon={<Radar />} accent="orange" title={t('admin.reach_title')} description={t('admin.reach_sub')} />
+      <CardHeader icon={<Radar />} accent="orange" title={t('admin.reach_title')} description={t('admin.reach_sub')} link={{ to: '/reach', label: t('admin.nav_reach') }} />
       <CardBody className="space-y-5">
         <Switch checked={on} onChange={setOn} disabled={ro} label={t('admin.reach_on')} description={t('admin.reach_on_desc')} />
         <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-5">
@@ -53,7 +53,7 @@ export function ReachWatchCard() {
           {num('drop_pct', t('admin.reach_drop_pct'), t('admin.reach_drop_pct_hint'), '%')}
           {num('min_starts', t('admin.reach_min_starts'), t('admin.reach_min_starts_hint'))}
           {num('fail_pct', t('admin.reach_fail_pct'), t('admin.reach_fail_pct_hint'), '%')}
-          {num('min_ips', t('admin.reach_min_ips'), t('admin.reach_min_ips_hint'))}
+          {num('min_lines', t('admin.reach_min_lines'), t('admin.reach_min_lines_hint'))}
         </div>
         <p className="text-xs text-muted">{t('admin.reach_note')}</p>
       </CardBody>

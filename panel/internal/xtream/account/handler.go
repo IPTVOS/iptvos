@@ -48,6 +48,9 @@ type Handler struct {
 	req     *requests.Service  // title requests and reports of lines
 	an      *analytics.Service // visitors of the shop
 	engine  StreamEngine       // the stream servers (nil: none)
+
+	// networkOf: an address's network and country (the notes on the status page; nil: not known)
+	networkOf func(ip string) (asn int64, country string)
 }
 
 // StreamEngine ends a line's sessions on the stream servers.

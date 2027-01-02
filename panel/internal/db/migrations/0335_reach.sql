@@ -56,8 +56,7 @@ CREATE INDEX reach_findings_found ON reach_findings (found_at);
 
 -- A note of the operator on the public status page for the customers of one
 -- network ("Customers of …: we know that …"), written by hand: nothing
--- publishes one by itself. texts: language → text ('' is shown to every
--- other language). audience network: only visitors whose address belongs to
+-- publishes one by itself. texts: language → text. audience network: only visitors whose address belongs to
 -- the network (asn, and country when set) see it.
 CREATE TABLE status_notes (
     id         BIGSERIAL PRIMARY KEY,

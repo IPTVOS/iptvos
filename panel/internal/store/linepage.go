@@ -18,6 +18,7 @@ type LineQuery struct {
 	Kind          string  // line (restream lines too) | mag; "": all
 	Owner         *int64  // of this account; 0: the operator's own
 	Q             string  // part of the name, notes, customer's e-mail or a MAC
+	IDs           []int64 // only these lines (nil: every one)
 	TeamNotes     bool    // search the team's notes, too
 	Sort          string  // a key of lineSorts ("": username)
 	Desc          bool
@@ -98,6 +99,10 @@ func (q *LineQuery) where(paused []int64) (string, []any) {
 	if q.Owner != nil {
 		args = append(args, *q.Owner)
 		w += ` AND COALESCE(u.owner_id, 0) = ` + arg(len(args))
+	}
+	if q.IDs != nil {
+		args = append(args, q.IDs)
+		w += ` AND u.id = ANY(` + arg(len(args)) + `::bigint[])`
 	}
 	if t := strings.TrimSpace(q.Q); t != "" {
 		args = append(args, t)

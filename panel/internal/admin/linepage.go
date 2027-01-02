@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 
@@ -38,10 +39,33 @@ func lineQuery(r *http.Request, scope []int64) (store.LineQuery, bool) {
 	return lq, true
 }
 
+// reachLines keeps the list to the lines of a finding of Monitor › Reach
+// (?reach=<id>; the team only).
+func (h *Handler) reachLines(r *http.Request, lq *store.LineQuery) bool {
+	v := r.URL.Query().Get("reach")
+	if v == "" {
+		return true
+	}
+	id, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || !principal(r).IsStaff() {
+		return false
+	}
+	lq.IDs = []int64{} // one that is gone has no lines
+	e, ok := h.engine2.(interface {
+		ReachFindingLines(ctx context.Context, id int64) (lines []int64, more, found bool, err error)
+	})
+	if !ok {
+		return true
+	}
+	lines, _, _, err := e.ReachFindingLines(r.Context(), id)
+	lq.IDs = append(lq.IDs, lines...)
+	return err == nil
+}
+
 // linePage is a page of the list (GET /api/admin/lines?page=…).
 func (h *Handler) linePage(w http.ResponseWriter, r *http.Request, scope []int64) {
 	lq, ok := lineQuery(r, scope)
-	if !ok {
+	if !ok || !h.reachLines(r, &lq) {
 		h.badRequest(w, r, "invalid filter")
 		return
 	}
@@ -106,7 +130,7 @@ func (h *Handler) lineIDs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	lq, ok := lineQuery(r, scope)
-	if !ok {
+	if !ok || !h.reachLines(r, &lq) {
 		h.badRequest(w, r, "invalid filter")
 		return
 	}

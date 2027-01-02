@@ -198,6 +198,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	h.registerNotify(mux)
 	h.registerOpsIncidents(mux)
 	h.registerStatusPage(mux)
+	h.registerStatusNotes(mux) // for the customers of one network (statusnotes.go)
 	h.registerMailSettings(mux)
 	h.registerNewsletters(mux)
 	h.registerMailTemplates(mux)

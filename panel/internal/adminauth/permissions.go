@@ -44,6 +44,7 @@ var areaOfPart = map[string][]string{
 	"tickets/mailbox":       {"settings"},           // Settings › E-mail
 	"origin/upload":         {"monitor"},            // every page that sends a file asks whether Cloudflare in front takes it
 	"status-page/incidents": {"support", "servers"}, // the public updates; servers: only of incidents the status watch opened (admin/statuspage.go)
+	"status-page/notes":     {"servers"},            // for the customers of a network, from Monitor › Reach (admin/statusnotes.go)
 }
 
 // alsoReads: areas that may read (never change) a list of another area,

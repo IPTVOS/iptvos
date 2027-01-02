@@ -327,6 +327,7 @@ func run() error {
 	xc := xtream.New(cfg, bundle, log, authSvc, st, c, set, library.Catalog, play)
 	acc := account.New(xc, cfg, bundle, log, authSvc, st, c, set) // customer area and shop
 	acc.SetRequests(reqs)
+	acc.SetNetworks(func(ip string) (int64, string) { asn, _ := geo.ASN(ip); return int64(asn), geo.Country(ip) }) // whose notes on the status page a visitor sees
 	xc.SetNotifier(alerts)
 	xc.SetTitleSources(providers)
 	adm := admin.New(cfg, bundle, log, authSvc, st, c, sysMon, adminAuth, providers, set, logoLib, guide, library, box, reqs, play, cleanup)

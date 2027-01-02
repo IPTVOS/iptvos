@@ -116,6 +116,10 @@ func TestStaffPagesReachTheirRoutes(t *testing.T) {
 		{"servers", "/api/admin/status-page/incidents/4/updates", true, true}, // those the status watch opened (admin/statuspage.go)
 		{"support", "/api/admin/status-page/incidents/4/updates", true, true},
 		{"settings", "/api/admin/status-page/incidents/4/updates", false, false},
+		{"servers", "/api/admin/status-page/notes", true, true},
+		{"settings", "/api/admin/status-page/notes", false, false},
+		{"servers", "/api/admin/engine/reach/overview", true, true},
+		{"lines", "/api/admin/engine/reach/overview", false, false},
 		{"support", "/api/admin/status-page", false, false},
 		{"servers", "/api/admin/maintenance", true, true}, // the tab of Incidents
 		{"support", "/api/admin/bouquets", false, false},

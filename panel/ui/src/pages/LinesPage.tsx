@@ -42,7 +42,7 @@ import { bouquetHint } from '../lib/bouquets';
 type Filter = 'all' | 'due' | 'unused' | 'active' | 'expired' | 'disabled';
 type KindFilter = 'all' | 'line' | 'mag';
 const FILTERS = ['all', 'due', 'unused', 'active', 'expired', 'disabled'] as const;
-const LIST_KEYS = ['type', 'owner'] as const;
+const LIST_KEYS = ['type', 'owner', 'reach'] as const; // reach: the lines of a finding (Monitor › Reach)
 
 function lineState(u: User): { key: Filter; tone: Tone; label: string } {
   if (u.status === 'banned') return { key: 'disabled', tone: 'danger', label: 'admin.status_banned' };
@@ -304,6 +304,7 @@ export function LinesPage() {
           <SavedViews area="lines" />
           <ColumnsMenu columns={columns} state={cols} />
         </Toolbar>
+        {list.filters.reach && <Alert tone="info" className="m-4" action={<Button size="sm" onClick={() => list.set('reach', 'all')}>{t('admin.re_lines_all')}</Button>}>{t('admin.re_lines_filter')}</Alert>}
         {lines.isError && <Alert tone="danger" className="m-4">{(lines.error as Error).message}</Alert>}
         {canWrite && selectedCount > 0 && lines.total > (lines.rows?.length ?? 0) && <MatchBar n={lines.total} selected={selectedCount} onAll={selectAll} onNone={clearSelection} />}
         <DataTable
