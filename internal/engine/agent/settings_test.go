@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -270,7 +271,7 @@ func TestSettingsFromMain(t *testing.T) {
 		Probesize: 512000, DirectSource: true, FPSRestart: true, FPSThreshold: 80, AutoRestart: "05:30", LLOD: "v3", RestartOnEdit: true}})
 	want := channel.Options{GenPTS: true, NativeFrames: true, Probesize: 512000, DirectSource: true, FPSRestart: true, FPSThreshold: 80,
 		AutoRestart: "05:30", LLOD: "v3", RestartOnEdit: true}
-	if cfgs[0].Options != want {
+	if !reflect.DeepEqual(cfgs[0].Options, want) {
 		t.Fatalf("options %+v", cfgs[0].Options)
 	}
 	a := New(Config{BufferBudgetMB: 64}, channel.Timing{}, nil)

@@ -7,6 +7,7 @@ import { toggleFullscreen } from '../lib/fullscreen';
 import { useI18n } from '../lib/i18n';
 import { fmtKbps, fmtRelative, fixed } from '../lib/format';
 import { usePreviewURL, useStreamLive } from '../lib/queries';
+import { choose, heightsOf, keepEstimate, startEstimate } from '../lib/hlsLevels';
 import { trackBitrate } from '../lib/hlsRate';
 import { bufferedAhead, hlsOptions, type PreviewMode } from '../lib/hlsPreview';
 import type { Stream, StreamLive } from '../lib/types';
@@ -100,8 +101,9 @@ function failureFor(code: number | undefined, detail?: string): Failure {
   return { key: 'admin.preview_error', detail };
 }
 
-function PreviewPlayer({ streamId, mode, online, lastError, onStats }: {
-  streamId: number; mode: PreviewMode; online?: boolean; lastError?: string; onStats: (s: ClientStats) => void;
+function PreviewPlayer({ streamId, mode, height, online, lastError, onStats, onHeights }: {
+  streamId: number; mode: PreviewMode; /** the quality chosen, 0 = automatic */ height: number; online?: boolean; lastError?: string;
+  onStats: (s: ClientStats) => void; /** the qualities the channel has, [] = only one */ onHeights: (list: number[]) => void;
 }) {
   const { t } = useI18n();
   const video = useRef<HTMLVideoElement>(null);
@@ -115,6 +117,8 @@ function PreviewPlayer({ streamId, mode, online, lastError, onStats }: {
   const [elapsed, setElapsed] = useState(0);
   const [muted, setMuted] = useState(true);
   const [attempt, setAttempt] = useState(0);
+  const wanted = useRef(height);
+  useEffect(() => { wanted.current = height; if (hlsRef.current?.levels.length) choose(hlsRef.current, height); }, [height]);
 
   const fail = (f: Failure) => {
     hlsRef.current?.stopLoad(); // no more retries behind the message
@@ -141,13 +145,19 @@ function PreviewPlayer({ streamId, mode, online, lastError, onStats }: {
           // The first playlist comes once the channel runs (up to START_TIMEOUT); one retry for a network hiccup,
           // none when the server already said why (refused, Main unreachable, not started).
           const hls = new HlsCtor({
-            ...hlsOptions(mode),
+            ...hlsOptions(mode), ...startEstimate(),
             manifestLoadPolicy: { default: { maxTimeToFirstByteMs: START_TIMEOUT * 1000, maxLoadTimeMs: (START_TIMEOUT + 15) * 1000, timeoutRetry: null,
               errorRetry: { maxNumRetry: 1, retryDelayMs: 1000, maxRetryDelayMs: 2000,
                 shouldRetry: (_c, _n, _timeout, res, retry) => retry && ![401, 403, 404, 502, 503].includes(res?.code ?? 0) } } },
           });
           hlsRef.current = hls;
           rate.current = trackBitrate(hls, HlsCtor);
+          hls.on(HlsCtor.Events.MANIFEST_PARSED, () => {
+            const list = heightsOf(hls.levels);
+            onHeights(list);
+            if (list.length && wanted.current) choose(hls, wanted.current);
+          });
+          hls.on(HlsCtor.Events.FRAG_BUFFERED, () => keepEstimate(hls));
           const recoveries: number[] = [];
           hls.on(HlsCtor.Events.ERROR, (_, d) => {
             if (!d.fatal) return;
@@ -297,6 +307,8 @@ export function PreviewDrawer({ stream, onClose }: { stream: Pick<Stream, 'id' |
   const live = useStreamLive(stream.id, !vod);
   const [cs, setCs] = useState<ClientStats | null>(null);
   const [mode, setModeState] = useState<PreviewMode>(storedMode);
+  const [heights, setHeights] = useState<number[]>([]);
+  const [height, setHeight] = useState(0);
   const setMode = (m: PreviewMode) => { setModeState(m); try { localStorage.setItem(MODE_KEY, m); } catch { /* this browser only */ } };
   if (vod) {
     return (
@@ -312,11 +324,13 @@ export function PreviewDrawer({ stream, onClose }: { stream: Pick<Stream, 'id' |
       description={<span className="flex items-center gap-2"><code className="text-xs">{stream.stream_slug}</code>{live.data?.online ? <Badge tone="success" dot pulse>{t('admin.state_online')}</Badge>
         : <Badge dot>{t('admin.preview_connecting')}</Badge>}</span>}
       footer={<Button onClick={onClose}>{t('admin.close')}</Button>}>
-      <PreviewPlayer streamId={stream.id} mode={mode} online={!!live.data?.online} lastError={live.data?.last_error} onStats={setCs} />
+      <PreviewPlayer streamId={stream.id} mode={mode} height={height} onHeights={setHeights} online={!!live.data?.online} lastError={live.data?.last_error} onStats={setCs} />
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Segmented size="sm" value={mode} onChange={setMode} options={[
           { value: 'stable', label: t('admin.preview_mode_stable') }, { value: 'low', label: t('admin.preview_mode_low') }]} />
-        <p className="min-w-0 flex-1 text-xs text-muted">{t(mode === 'stable' ? 'admin.preview_mode_stable_hint' : 'admin.preview_mode_low_hint')}</p>
+        {heights.length > 0 && <Segmented size="sm" value={String(height)} onChange={(v) => setHeight(Number(v))} options={[
+          { value: '0', label: t('ui.quality_auto') }, ...heights.map((n) => ({ value: String(n), label: `${n}p` }))]} />}
+        <p className="min-w-0 flex-1 basis-60 text-xs text-muted">{t(mode === 'stable' ? 'admin.preview_mode_stable_hint' : 'admin.preview_mode_low_hint')}</p>
       </div>
       <p className="text-xs text-muted">{t(stream.stream_slug.startsWith('247-') ? 'admin.preview_hint_247' : 'admin.preview_hint')}</p>
       <div className="grid gap-4 sm:grid-cols-2">

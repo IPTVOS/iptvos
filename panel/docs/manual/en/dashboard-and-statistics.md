@@ -183,7 +183,7 @@ are part of the page's address, so a filtered view can be bookmarked or sent.
 | Column | Content |
 |---|---|
 | **Line** | The username. "marked" appears next to it when the line currently sees a fingerprint. |
-| **Watching** | The channel, or **Movie** / **Episode** with the title. For the team a click on the channel opens "Watching now: {name}". |
+| **Watching** | The channel, or **Movie** / **Episode** with the title. For the team a click on the channel opens "Watching now: {name}". A size next to the channel, for example **480p**: the player gets this lower quality now (chapter [Live Streams](./live-streams.md), section 5.6, Lower qualities). |
 | **Server** | The load balancer the connection runs through, or **Main** |
 | **IP address** | Flag, address and the internet provider below |
 | **Client** | The player (user agent). The tooltip shows the full text. |

@@ -71,6 +71,9 @@ type segmenter struct {
 	pcrLead   int64 // DTS of the key stream minus the PCR before it
 	haveLead  bool
 
+	// fw is who gets a copy of what is written (Output.Follow); nil: nobody
+	fw *follower
+
 	// shift is added to every timestamp (PCR, PTS, DTS) of the channel's
 	// output before it is written: after a slate the live output goes on
 	// after the slate's time, so the HLS timeline never goes back (#97)
@@ -106,6 +109,9 @@ func (s *segmenter) run(ctx context.Context, rd *buffer.Reader) {
 		}
 	}()
 	for {
+		if fw := s.o.follow.Load(); fw != s.fw {
+			s.follow(fw)
+		}
 		n, mark, err := rd.ReadMarked(ctx, buf, 100*time.Millisecond)
 		now := time.Now()
 		switch {
@@ -150,6 +156,7 @@ func (s *segmenter) finish(full bool) error {
 	if f.haveFirst {
 		dur = ts.Diff(f.last, f.first) + s.frameDur
 	}
+	s.pass(f)
 	if err := f.close(); err != nil {
 		f.discard()
 		return err
@@ -159,7 +166,7 @@ func (s *segmenter) finish(full bool) error {
 		s.discNext = s.discNext || f.disc
 		return nil
 	}
-	seg := Segment{Duration: dur, Disc: f.disc, Size: f.size}
+	seg := Segment{Duration: dur, Disc: f.disc, Size: f.size, Picture: s.picture()}
 	if full && f.own && s.at > f.at { // finished at the start point the reader is at
 		seg.At, seg.End = f.at, s.at
 	}
@@ -217,6 +224,7 @@ func (s *segmenter) data(b []byte, mark buffer.Mark, skips int, now time.Time) e
 	if _, err := s.cur.Write(b); err != nil {
 		return err
 	}
+	s.pass(s.cur)
 	s.lastWrite = now
 	for i := 0; i+ts.PacketSize <= len(b); i += ts.PacketSize {
 		s.scan(b[i : i+ts.PacketSize])
@@ -326,6 +334,16 @@ func (s *segmenter) setPMT(m ts.PMT) {
 	if !s.video {
 		s.keyAU = s.keyAU[:0]
 	}
+}
+
+// picture is the stream type of the channel's picture (0: it has none).
+func (s *segmenter) picture() uint8 {
+	for _, st := range s.prog.Streams {
+		if ts.IsVideo(st.Type) {
+			return st.Type
+		}
+	}
+	return 0
 }
 
 // maxAhead: at most this much content sent ahead puts the slate off.
@@ -458,12 +476,13 @@ func (s *segmenter) slateSegment(disc bool) error {
 		f.discard()
 		return m.err
 	}
+	s.pass(f)
 	if err := f.close(); err != nil {
 		f.discard()
 		return err
 	}
 	s.slateClock = end
-	return s.o.publish(f.tmp, Segment{Duration: s.slateDur, Disc: disc, Slate: true, Size: f.size}, false)
+	return s.o.publish(f.tmp, Segment{Duration: s.slateDur, Disc: disc, Slate: true, Size: f.size, Picture: s.picture()}, false)
 }
 
 // endSlate ends the slate. The live output that follows goes on after the

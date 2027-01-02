@@ -86,7 +86,7 @@ func (h *Handler) updateStream(w http.ResponseWriter, r *http.Request) {
 			h.badRequest(w, r, err.Error())
 			return
 		}
-		if h.transcodeKnown(w, r, in.EngineOptions.Transcode) {
+		if h.transcodeKnown(w, r, append([]string{in.EngineOptions.Transcode}, in.EngineOptions.Qualities...)...) {
 			return
 		}
 	}
@@ -246,6 +246,7 @@ type connectionView struct {
 	Created    string `json:"created"`
 	Bytes      int64  `json:"bytes"`
 	Skips      int    `json:"skips,omitempty"`   // pieces the viewer's connection was too slow for (MPEG-TS)
+	Picture    string `json:"picture,omitempty"` // the lower quality the viewer's player gets ("480p")
 	Preview    bool   `json:"preview,omitempty"` // admin preview, not a line connection
 	Country    string `json:"country,omitempty"` // ISO code from GeoIP
 	ISP        string `json:"isp,omitempty"`     // network (ASN organisation)
@@ -365,6 +366,8 @@ type channelState struct {
 	TranscodeSlow bool `json:"transcode_slow,omitempty"`
 	// Transcode: how its server converts it now (nil: it does not).
 	Transcode *channelTranscode `json:"transcode,omitempty"`
+	// Qualities: its lower qualities, on each server that runs it.
+	Qualities []streamlink.ServerQuality `json:"qualities,omitempty"`
 	// Input: the source's packets were damaged in the last minute (nil: not
 	// worth telling).
 	Input *damagedInput `json:"input,omitempty"`

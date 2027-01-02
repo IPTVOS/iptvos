@@ -85,6 +85,9 @@ func (f *Filter) Wait(d time.Duration) bool { return f.p.wait(d) != errNotEnded 
 // Err is the last line of FFmpeg's error output.
 func (f *Filter) Err() string { return f.p.stderr.String() }
 
+// Failed is how FFmpeg ended once Done is closed; nil: as it should.
+func (f *Filter) Failed() error { return f.p.err }
+
 // Pid is FFmpeg's process id.
 func (f *Filter) Pid() int { return f.p.cmd.Process.Pid }
 

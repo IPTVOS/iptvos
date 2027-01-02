@@ -104,7 +104,7 @@ func (e *Engine) planCards(ctx context.Context, svc *cards.Service, now time.Tim
 		}
 		free[id] = limit - max(l.rep.Cards.Running, waiting[id])
 		for _, s := range l.rep.Sessions {
-			if s.Archive || isTitle(s.Channel) || s.Line == 0 || s.Idle {
+			if s.Archive || isTitle(s.Channel) || s.Line == 0 || s.Idle || s.Quality != "" { // a lower quality has no copy with the card
 				continue
 			}
 			viewers = append(viewers, cards.Viewer{Server: id, Line: int64(s.Line), Channel: int64(s.Channel), Started: s.Started})

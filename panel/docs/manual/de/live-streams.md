@@ -732,8 +732,8 @@ Das hilft, wenn
 
 - eine Quelle HEVC (H.265), 4K, MPEG-2 oder ein Tonformat sendet, das Geräte
   deiner Zuschauer nicht abspielen,
-- Zuschauer eine langsame Verbindung haben und mit einem kleineren Bild besser
-  fahren.
+- alle Zuschauer eines Kanals eine langsame Verbindung haben und mit einem kleineren
+  Bild besser fahren. Nur für einen Teil nimm **Niedrigere Qualitäten** (unten).
 
 Gut zu wissen:
 
@@ -822,6 +822,83 @@ wer ihn umwandelt und warum:
 | „Der Encoder der Grafikkarte ist ausgefallen. Der Prozessor wandelt um.“ | Mit der letzten Zeile des Encoders. Sieh dir Karte und Treiber auf dem Server an. Ein einzelner Kanal, der scheitert, lässt die Karte den anderen und bleibt selbst fünf Minuten beim Prozessor. Scheitert innerhalb von zwei Minuten auch ein Kanal mit einem anderen Profil oder schafft die Karte ihr Testbild nicht mehr, lässt der Server die Karte fünf Minuten in Ruhe. |
 | **Nicht umgewandelt**: „Das Transcoding-Limit des Servers ist erreicht. Der Kanal wird so weitergegeben, wie die Quelle ihn sendet.“ | Der Server wandelt so viele Kanäle um, wie seine Limits erlauben (Kapitel [Server](./server.md), Abschnitt 6.1). Erhöhe das Limit, nutze eine Grafikkarte oder einen anderen Quellserver. Ein Kanal, der startet, zählt mit einer Schätzung, bis der Server ihn gemessen hat. Brauchen die Umwandlungen eine halbe Minute lang mehr als den Anteil des Servers, wird der zuletzt gestartete Kanal weitergegeben, einer nach dem anderen. Er wird wieder umgewandelt, wenn er das nächste Mal startet und Platz ist. |
 | **Nicht umgewandelt**: „Die Umwandlung ist fehlgeschlagen. Der Kanal wird so weitergegeben, wie die Quelle ihn sendet.“ | Weder Karte noch Prozessor konnten ihn umwandeln, mit der letzten Zeile des Encoders. Der Server versucht es wieder, wenn der Kanal das nächste Mal startet. |
+
+#### Niedrigere Qualitäten
+
+Ein Zuschauer mit schwacher Leitung sieht ein Bild, das stehen bleibt. Mit
+**Niedrigere Qualitäten** (Karte **Erweitert**, **Ausgabe**) kann sein Player auf
+ein kleineres Bild wechseln und von selbst zurück, sobald die Leitung es erlaubt.
+Niemand muss etwas tun.
+
+Wähle bis zu drei: **720p**, **480p**, **1080p** oder eigene Profile, die das Bild
+kleiner machen. Der Kanal, wie er ankommt, bleibt die erste Wahl („Original“). Für
+jeden Kanal aus, bis du eine wählst.
+
+- Das gilt für Zuschauer, die über **HLS** schauen: der Web-Player, die
+  Kanalvorschau und jede App, die die Adresse mit `.m3u8` abspielt und ihrer Liste
+  der Qualitäten folgt. Nicht jede App tut das (siehe unten). **MPEG-TS-Zuschauer behalten das
+  Original**: In MPEG-TS lässt sich die Qualität nicht wechseln.
+- Die Quelle wird einmal gelesen, und das Original wird dafür nie umgewandelt. Jede
+  niedrigere Qualität ist eine eigene Umwandlung auf **jedem Server mit
+  HLS-Zuschauern des Kanals** und zählt bei dessen Limits mit (Kapitel
+  [Server](./server.md), Abschnitt 6.1). Das kostet Prozessorleistung: Fang mit
+  einem Kanal und ein oder zwei Qualitäten an.
+- Sie starten mit dem ersten Zuschauer über HLS und enden etwa 20 Sekunden nach dem
+  letzten. Niemand wartet auf sie, und das Umschalten bleibt so schnell wie ohne
+  sie. **Niedrigere Qualitäten immer bereit** lässt sie laufen, solange der Kanal
+  läuft, auch ohne Zuschauer über HLS. Der Kanal selbst läuft dadurch nicht weiter;
+  das macht **Dauerhaft laufen lassen**.
+- **Ein Kanal in H.264** hat sie ab dem ersten Zuschauer: Bis eine niedrigere Qualität
+  da ist, steht an ihrer Stelle das Original.
+- **Ein Kanal in HEVC oder MPEG-2** kann diese Stelle nicht füllen, denn die
+  niedrigeren Qualitäten sind H.264. Der Player, der den Kanal startet, bekommt deshalb
+  nur das Original. Die niedrigeren Qualitäten findet er, wenn er den Kanal wieder
+  öffnet, meist ab etwa zehn Sekunden nach dem Start des Kanals, und ebenso jeder, der
+  später dazukommt. Mit **Niedrigere Qualitäten immer bereit** und **Dauerhaft laufen
+  lassen** hat sie jeder. Endet eine niedrigere Qualität, werden ihre Zuschauer zum
+  Original geschickt. Manche Apps wechseln nicht von selbst zwischen zwei Bildcodecs
+  und bleiben beim Original. Ein Gerät, das HEVC nicht abspielen kann, zeigt die
+  niedrigeren Qualitäten, aber nichts, solange keine von ihnen läuft.
+- Apps, die mit FFmpeg lesen (zum Beispiel mpv und viele Player auf Boxen), können die
+  Qualität beim Abspielen nicht wechseln. Der Server erkennt sie und gibt ihnen nur das
+  Original, damit sie so schnell starten wie immer.
+- Beim Wechsel springt nichts: Bild und Ton aller Qualitäten sind an denselben
+  Stellen geschnitten. Der Ton ist in jeder Qualität der des Kanals.
+- Aus einem Profil kommen die Größe, die höchste Bitrate, die **Qualität** und wer das
+  Bild umwandelt. Der Codec ist immer H.264; Ton, Bildrate, Keyframes und Logo des
+  Profils gelten hier nicht.
+- Eine Qualität, die nicht kleiner ist als das Bild des Kanals, fällt weg.
+- Eine Line zählt eine Verbindung, egal welche Qualität ihr Player nimmt.
+- Catch-up, ein **Minute Delay**, Aufnahmen und **An andere Plattformen senden**
+  nehmen das Original. Ebenso ein Zuschauer, dessen Line einen sichtbaren Fingerprint
+  trägt. Radiokanäle haben keine niedrigeren Qualitäten. Nicht mit **Direkter Quelle**
+  oder **Direktem Stream**.
+- Ein Player liest die Liste der Qualitäten, wenn er den Kanal öffnet: Wer schon
+  schaut, wenn du sie einschaltest, bekommt sie beim nächsten Mal. Schaltest du sie
+  aus, geht es für die Zuschauer mit dem Original weiter.
+- Sie brauchen Platz im Speicher des Servers für die HLS-Segmente (`/dev/shm`, meist die
+  Hälfte des Arbeitsspeichers): drei Qualitäten bis zum 1,7-Fachen dessen, was das
+  Original dort belegt, zusätzlich zu ihm. Wird der Platz knapp, fallen die niedrigeren
+  Qualitäten weg, und die Kanäle behalten ihren.
+- Aktualisiere dafür deine Stream-Server (**Server → Agent aktualisieren**); ein
+  älterer Agent bietet nur das Original an, und die Karte **Status** des Kanals sagt
+  das.
+
+Die Karte **Status** eines laufenden Kanals zeigt unter **Niedrigere Qualitäten** jede
+mit ihrem Server, ihrer Bitrate, dem, der sie umwandelt, und ihrem Anteil am
+Prozessor; die Seite des Servers hat dasselbe in der Karte **Transcoding**. Die
+**Live-Verbindungen** zeigen neben dem Kanal, welche niedrigere Qualität ein Zuschauer
+bekommt. Eine Qualität, die nicht angeboten wird, nennt den Grund:
+
+| Anzeige | Bedeutung |
+|---|---|
+| „Das Transcoding-Limit des Servers ist erreicht. Der Kanal wird ohne diese Qualität angeboten.“ | Erhöhe das Limit oder wähle weniger Qualitäten. Niedrigere Qualitäten gehen zuerst: Ein Kanal, der selbst umgewandelt werden muss, nimmt ihren Platz. Der Server versucht es alle zwei Minuten wieder. |
+| „Der Server erzeugt diese Qualität langsamer, als sie läuft; der Kanal wird deshalb ohne sie angeboten. …“ | Wähle eine kleinere oder einen schnelleren Server. |
+| „Die Umwandlung ist fehlgeschlagen. …“ | Mit der letzten Zeile des Encoders. |
+| „Das Bild des Kanals hat keine vollständigen Keyframes …“ | Die Quelle erneuert ihr Bild Stück für Stück. Bitte den Anbieter um einen Stream mit Keyframes oder wandle den Kanal mit einem **Transcoding-Profil** um; die niedrigeren Qualitäten entstehen dann aus dem umgewandelten Bild. |
+| „Im Speicher des Servers für die HLS-Segmente ist … kein Platz mehr. …“ | Wähle weniger oder kleinere Qualitäten oder einen Server mit mehr Arbeitsspeicher. Der Server versucht es alle zwei Minuten wieder. |
+| „Das Bild des Kanals ist selbst nicht größer als diese Qualität, sie wird also nicht gebraucht.“ | Nichts zu tun. |
+| „Die Software dieses Servers erzeugt noch keine niedrigeren Qualitäten und bietet nur das Original an. Aktualisiere den Server.“ | **Server → Agent aktualisieren**. |
 
 #### Startpuffer
 

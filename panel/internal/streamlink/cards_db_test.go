@@ -91,6 +91,15 @@ func TestCardsOverTheLink(t *testing.T) {
 	if w, can := e.CardWatching(1 << 40); w || can {
 		t.Error("a line that watches nothing")
 	}
+	low := e.live[2].rep.Sessions
+	e.live[2].rep.Sessions = []uplink.ReportSession{watch(lines[2], 11)}
+	e.live[2].rep.Sessions[0].Quality = "480"
+	one0 := e.live[1].rep.Sessions
+	e.live[1].rep.Sessions = nil
+	if got := e.planCards(ctx, svc, now); len(got) != 0 {
+		t.Fatalf("a card for a viewer of a lower quality: %+v", got)
+	}
+	e.live[1].rep.Sessions, e.live[2].rep.Sessions = one0, low
 	msgs := e.planCards(ctx, svc, now)
 	if len(msgs) != 2 || len(msgs[1].Shows) != 1 || len(msgs[2].Shows) != 1 {
 		t.Fatalf("messages %+v", msgs)

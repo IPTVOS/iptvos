@@ -310,6 +310,7 @@ func (a *Agent) serveCardSegment(w http.ResponseWriter, r *http.Request, id, sid
 		}
 		if a.lb != nil && validSID(sid) {
 			a.lb.addSent(sid, cw.n)
+			a.lb.noteQuality(sid, "") // the copy is of the channel, no lower quality
 		}
 		return true
 	}

@@ -284,7 +284,7 @@ func Analyze(p *Panel, now int64) Analysis {
 			if ls.Restart.Mode != "" {
 				codes = append(codes, info("live.auto_restart"))
 			}
-			if ls.Options != store.DefaultChannelOptions() {
+			if !ls.Options.Equal(store.DefaultChannelOptions()) {
 				codes = append(codes, info("live.channel_settings"))
 			}
 			if len(ls.Headers) > 0 {

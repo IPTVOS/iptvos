@@ -237,9 +237,8 @@ func TestPlayoutCodecNeverReported(t *testing.T) {
 // change; when the first is back, it plays again. Both only after a while: a
 // control stream that drops for a moment changes nothing.
 func TestPlayoutFailsOver(t *testing.T) {
-	grace, settled := playoutGrace, playoutSettled
-	playoutGrace, playoutSettled = 4*time.Second, 6*time.Second
-	t.Cleanup(func() { playoutGrace, playoutSettled = grace, settled })
+	grace, settled := playoutGrace.Swap(int64(4*time.Second)), playoutSettled.Swap(int64(6*time.Second))
+	t.Cleanup(func() { playoutGrace.Store(grace); playoutSettled.Store(settled) })
 	r := newRig(t)
 	pc := newPlayoutRig(r, "pf", 0)
 	l1, l2, l3 := r.addServer("one"), r.addServer("two"), r.addServer("three")

@@ -275,6 +275,8 @@ line. Besides live channels, TV guide, movies and series it offers:
   Enter. **L** goes back to the last channel.
 - **Pause** on a live channel with the space bar or **K**. The play button over the
   picture, or the same key, goes on with what is on air now.
+- **Quality** on a live channel that has several: **Automatic** follows the
+  connection, or the customer keeps one size. The menu says what plays now.
 - **Request a title**: the customer searches in one of the five languages of the
   panel; the language of the player is chosen at first.
 - Keys on the keyboard, headset and lock screen: play, pause, next episode or
@@ -901,7 +903,9 @@ on this channel or server, why.
   is possible** and the viewer sees a still picture with the message for about 7
   seconds the next time it starts the channel. Without the switch these viewers
   do not see it. Players that use HLS do not get the still picture.
-- Radio channels and restream lines never get messages.
+- Radio channels and restream lines never get messages. A viewer whose player
+  is on one of the channel's **Lower qualities** gets it when the player is back
+  on the full one.
 - Stream servers need the current version and FFmpeg. The page says when some
   cannot show messages.
 

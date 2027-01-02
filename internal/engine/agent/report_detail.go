@@ -293,7 +293,7 @@ func rss(pid int) int64 {
 func (a *Agent) transcodeReport(rep *uplink.Report, now time.Time) {
 	a.ff.Detect() // the first report starts the look for cards; it is told when it is done
 	st := a.ff.State(now)
-	tr := &uplink.TranscodeReport{Detected: st.Detected, Running: st.Running, CPUPct: round1(st.CPU)}
+	tr := &uplink.TranscodeReport{Detected: st.Detected, Running: st.Running, Qualities: st.Extras, CPUPct: round1(st.CPU)}
 	for _, c := range st.Cards {
 		tc := uplink.TranscodeCard{Kind: c.Kind, Name: c.Name, Driver: c.Driver, Codecs: c.Codecs, Why: c.Why, MaxSessions: c.Max, InUse: c.InUse}
 		if c.Sessions >= 0 {
@@ -314,6 +314,7 @@ func (a *Agent) transcodeReport(rep *uplink.Report, now time.Time) {
 		}
 	}
 	rep.Transcode = tr
+	a.renditionReport(rep)
 }
 
 func round1(v float64) float64 { return math.Round(v*10) / 10 }

@@ -1,5 +1,11 @@
 package probe
 
+import (
+	"fmt"
+	mathbits "math/bits"
+	"strings"
+)
+
 // The video headers: H.264 and HEVC sequence parameter sets, the MPEG-1/2
 // sequence header. Other codecs report their name only.
 
@@ -118,8 +124,8 @@ func h264SPS(nal []byte, v *Video) bool {
 	r := newBits(nal)
 	profile := r.u(8)
 	constraints := r.u(8)
-	r.skip(8) // level
-	r.ue()    // seq_parameter_set_id
+	level := r.u(8)
+	r.ue() // seq_parameter_set_id
 	chroma := uint64(1)
 	switch profile {
 	case 100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135:
@@ -198,6 +204,7 @@ func h264SPS(nal []byte, v *Video) bool {
 	}
 	v.Width, v.Height = width, height
 	v.Fields = !frameOnly
+	v.Tag = fmt.Sprintf("avc1.%02X%02X%02X", profile, constraints, level)
 	v.Profile = h264Profiles[profile]
 	switch {
 	case profile == 66 && constraints&0x40 != 0:
@@ -217,10 +224,14 @@ func hevcSPS(nal []byte, v *Video) bool {
 	sub := int(r.u(3))
 	r.skip(1)
 	// profile_tier_level(1, sub)
-	r.skip(3) // profile space, tier
+	space, tier := r.u(2), r.u(1)
 	profile := r.u(5)
-	r.skip(32 + 48) // compatibility flags; source flags and reserved bits
-	r.skip(8)       // general_level_idc
+	compat := uint32(r.u(32))
+	var flags [6]byte // source flags and reserved bits
+	for i := range flags {
+		flags[i] = byte(r.u(8))
+	}
+	level := r.u(8)
 	prof, lvl := make([]bool, sub), make([]bool, sub)
 	for i := range sub {
 		prof[i], lvl[i] = r.flag(), r.flag()
@@ -260,7 +271,27 @@ func hevcSPS(nal []byte, v *Video) bool {
 		return false
 	}
 	v.Width, v.Height, v.Profile = width, height, hevcProfiles[profile]
+	v.Tag = hevcTag(space, tier, profile, level, compat, flags)
 	return true
+}
+
+// hevcTag is the codec's name in a playlist or a MIME type (ISO/IEC 14496-15,
+// annex E).
+func hevcTag(space, tier, profile, level uint64, compat uint32, flags [6]byte) string {
+	t := "hvc1."
+	if space > 0 {
+		t += string(rune('A' + space - 1))
+	}
+	t += fmt.Sprintf("%d.%X.%c%d", profile, mathbits.Reverse32(compat), "LH"[tier], level)
+	n := len(flags)
+	for n > 0 && flags[n-1] == 0 {
+		n--
+	}
+	var b strings.Builder
+	for _, f := range flags[:n] {
+		fmt.Fprintf(&b, ".%X", f)
+	}
+	return t + b.String()
 }
 
 var mpeg2Profiles = map[byte]string{1: "High", 2: "Spatially Scalable", 3: "SNR Scalable", 4: "Main", 5: "Simple"}

@@ -19,6 +19,7 @@ type Video struct {
 	FPS     float64 // frames per second from the timestamps (0: unknown)
 	Profile string  // "High", "Main 10" … ("" unknown)
 	Fields  bool    // H.264: pictures may be coded as fields (interlaced)
+	Tag     string  // the codec in a playlist's CODECS (RFC 6381): "avc1.640028", "hvc1.1.6.L120.90" ("": another codec, or not read yet)
 }
 
 // Audio is an audio stream.
@@ -27,6 +28,22 @@ type Audio struct {
 	Language   string // ISO 639 from the PMT ("" none)
 	Channels   int    // 0: unknown
 	SampleRate int
+}
+
+// Tag is the codec's name in a playlist's CODECS ("": one without, or that
+// players do not agree on).
+func (a Audio) Tag() string {
+	switch a.Codec {
+	case "aac":
+		return "mp4a.40.2"
+	case "mp3":
+		return "mp4a.40.34"
+	case "ac3":
+		return "ac-3"
+	case "eac3":
+		return "ec-3"
+	}
+	return ""
 }
 
 // Subtitle is a subtitle or teletext stream.

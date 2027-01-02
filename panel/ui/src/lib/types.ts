@@ -132,6 +132,7 @@ export interface ChannelState {
   low_bitrate?: boolean;
   transcode_slow?: boolean; // its server converts it more slowly than it plays
   transcode?: ChannelTranscode; // how its server converts it now
+  qualities?: ChannelQuality[]; // its lower qualities, on each server that runs it
   input?: DamagedInput; // the source's packets were damaged in the last minute
 }
 
@@ -177,6 +178,7 @@ export interface Connection {
   user_agent: string;
   created: string;
   bytes: number;
+  picture?: string; // the lower quality the viewer's player gets ("480p"); absent: the channel as it comes
   skips?: number; // pieces the viewer's connection was too slow for (MPEG-TS)
   country?: string;
   fingerprint?: boolean; // watching the marked copy
@@ -1474,6 +1476,8 @@ export interface ChannelOptions {
   keep_running: boolean; // runs without viewers
   keep_from: string; // HH:MM, the panel's time zone; both empty: all day
   keep_to: string;
+  qualities: string[]; // lower qualities beside the channel as it comes: keys of transcoding profiles, at most 3
+  qualities_ready: boolean; // they run as long as the channel does, not only while somebody watches over HLS
   start_buffer: '' | StartBuffer; // what a new viewer gets at once; '': as in Settings › Streaming
 }
 
@@ -1508,6 +1512,20 @@ export interface TranscodeProfile {
   updated_at: string;
 }
 
+/** A lower quality of a running channel on one server (uplink.ChannelRendition). key '': the server's agent makes none (note old_agent). */
+export interface ChannelQuality {
+  key: string;
+  on?: boolean; // players are offered it
+  width?: number;
+  height?: number;
+  kbps?: number;
+  encoder?: 'cpu' | 'nvenc' | 'qsv' | 'vaapi';
+  note?: string;
+  detail?: string;
+  cpu_pct?: number;
+  server: string;
+}
+
 /** How a stream server converts a running channel (ChannelLive.transcode). */
 export interface ChannelTranscode {
   encoder: '' | 'cpu' | 'nvenc' | 'qsv' | 'vaapi'; // '': passed on as it is
@@ -1525,7 +1543,7 @@ export type StartBuffer = typeof START_BUFFERS[number];
 export const DEFAULT_CHANNEL_OPTIONS: ChannelOptions = {
   gen_pts: true, native_frames: false, all_streams: false, allow_recording: true, direct_source: false, direct_stream: false,
   fps_restart: true, fps_threshold: 85, custom_sid: '', probesize: 512000, auto_restart: false, auto_restart_time: '06:00', llod: '', restart_on_edit: false, transcode: '',
-  keep_running: false, keep_from: '', keep_to: '', start_buffer: '',
+  keep_running: false, keep_from: '', keep_to: '', start_buffer: '', qualities: [], qualities_ready: false,
 };
 
 /** A line's playback address (#192). */

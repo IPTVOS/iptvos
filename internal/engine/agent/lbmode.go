@@ -110,6 +110,8 @@ type LB struct {
 	// connection's *tsReader, session → *segQuality (HLS)
 	readers sync.Map
 	segq    sync.Map
+	// quality: session → string: the lower quality an HLS viewer gets (protocol 28)
+	quality sync.Map
 
 	load       hostMeter    // the server's load in the report (protocol 17, hostload.go)
 	restarting atomic.Bool  // an agent_restart from Main runs (protocol 17)
@@ -649,6 +651,9 @@ func (l *LB) report() uplink.Report {
 		if n, ok := l.parts.Load(s.ID); ok {
 			rs.Parts = n.(*atomic.Uint64).Load()
 		}
+		if q, ok := l.quality.Load(s.ID); ok {
+			rs.Quality = q.(string)
+		}
 		if ua, ok := l.ua.Load(s.ID); ok {
 			rs.UserAgent = ua.(string)
 		}
@@ -664,7 +669,7 @@ func (l *LB) report() uplink.Report {
 	// entries of sessions that ended go once two reports missed them (one
 	// admitted after the snapshot has its entries already)
 	gone := map[string]bool{}
-	for _, m := range []*sync.Map{&l.sent, &l.ua, &l.skips, &l.size, &l.parts, &l.segq} {
+	for _, m := range []*sync.Map{&l.sent, &l.ua, &l.skips, &l.size, &l.parts, &l.segq, &l.quality} {
 		m.Range(func(k, _ any) bool {
 			sid := k.(string)
 			if !live[sid] {
