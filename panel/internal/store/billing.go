@@ -816,7 +816,7 @@ func (s *Store) fulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCent
 			for _, a := range addons.Renewed {
 				renewed[a.ID] = true
 			}
-			more, err := settleLineAddons(ctx, tx, o, renewed, nil, lineCredits+addons.Charged)
+			more, err := settleLineAddons(ctx, tx, o, renewed, nil, 0, lineCredits+addons.Charged)
 			if err != nil {
 				return nil, nil, err
 			}

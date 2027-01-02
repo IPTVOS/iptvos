@@ -58,6 +58,9 @@ const (
 	NoteAddonLate  = "line_addon_late"  // paid after the day the add-on was bought to: nothing to put on the line
 	NoteAddonTwice = "line_addon_twice" // the line has it already to that day: paid twice
 	NoteAddonGone  = "line_addon_gone"  // the line takes it no more, or no longer has it to renew
+	// NoteAddonOverlap: delivered, but the line had it already for some of the
+	// days bought (another order for it was paid meanwhile): those were paid twice.
+	NoteAddonOverlap = "line_addon_overlap"
 )
 
 // StorefrontAddonPrice is what a month of add-on p costs in storefront f (nil:
@@ -123,9 +126,13 @@ func (o *Order) addonRenewal() *AddonRenewal {
 
 // settleLineAddons writes down which add-ons of order o were delivered and
 // returns the notes for those that were not: the money paid for them, by
-// reason. credits: what the seller pays for the order now.
-func settleLineAddons(ctx context.Context, tx pgx.Tx, o *Order, delivered map[int]bool, why map[int]string, credits credit.Amount) ([]string, error) {
+// reason. twice: cents of delivered ones that bought days the line had
+// already. credits: what the seller pays for the order now.
+func settleLineAddons(ctx context.Context, tx pgx.Tx, o *Order, delivered map[int]bool, why map[int]string, twice int, credits credit.Amount) ([]string, error) {
 	open := map[string]int{}
+	if twice > 0 {
+		open[NoteAddonOverlap] = twice
+	}
 	for i := range o.LineAddons {
 		a := &o.LineAddons[i]
 		if a.Delivered = delivered[a.ID]; !a.Delivered {
@@ -140,7 +147,7 @@ func settleLineAddons(ctx context.Context, tx pgx.Tx, o *Order, delivered map[in
 		return nil, err
 	}
 	var notes []string
-	for _, code := range []string{NoteAddonLate, NoteAddonTwice, NoteAddonGone} {
+	for _, code := range []string{NoteAddonLate, NoteAddonTwice, NoteAddonOverlap, NoteAddonGone} {
 		if cents, ok := open[code]; ok {
 			notes = append(notes, code+":"+strconv.Itoa(o.paidPart(cents)))
 		}
@@ -179,6 +186,7 @@ func deliverLineAddons(ctx context.Context, tx pgx.Tx, o *Order) (*User, []strin
 	}
 	delivered, why := map[int]bool{}, map[int]string{}
 	var charged credit.Amount
+	overlap := 0
 	for _, a := range o.LineAddons {
 		var row *LineAddon
 		if i := slices.IndexFunc(has, func(x LineAddon) bool { return x.ID == a.ID }); i >= 0 {
@@ -212,7 +220,15 @@ func deliverLineAddons(ctx context.Context, tx pgx.Tx, o *Order) (*User, []strin
 		if u.ExpDate.After(a.Until.Add(time.Minute)) {
 			ends = a.Until
 		}
-		charge, err := chargeAddon(ctx, tx, pay, u.ID, a.Name, a.Credits, a.Days)
+		// The days it runs to already were bought by another order paid in
+		// between: the seller pays and is told of those that are new.
+		credits, days := a.Credits, a.Days
+		if n := a.newDays(row, now); n < a.Days {
+			days = n
+			credits = credit.Amount(partOf(int64(a.Credits), n, a.Days))
+			overlap += a.Cents - int(partOf(int64(a.Cents), n, a.Days))
+		}
+		charge, err := chargeAddon(ctx, tx, pay, u.ID, a.Name, credits, days)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -224,11 +240,30 @@ func deliverLineAddons(ctx context.Context, tx pgx.Tx, o *Order) (*User, []strin
 		}
 		delivered[a.ID] = true
 		if pay.Account != nil {
-			charged += a.Credits
+			charged += credits
 		}
 	}
-	notes, err := settleLineAddons(ctx, tx, o, delivered, why, charged)
+	notes, err := settleLineAddons(ctx, tx, o, delivered, why, overlap, charged)
 	return u, notes, err
+}
+
+// newDays is how many of the days add-on a was bought for the line (row: its
+// add-on now, nil = none) does not have yet: all of them, unless it runs
+// longer than it did when the order was made.
+func (a *OrderLineAddon) newDays(row *LineAddon, now time.Time) int {
+	if row == nil || row.EndsAt == nil || a.Until == nil || !row.EndsAt.After(now) || a.From != nil && !row.EndsAt.After(a.From.Add(time.Minute)) {
+		return a.Days
+	}
+	return min(AddonDays(a.Until.Sub(*row.EndsAt)), a.Days)
+}
+
+// partOf is the part of an agreed amount that days of all its days cost,
+// rounded up as the whole was.
+func partOf(amount int64, days, all int) int64 {
+	if all <= 0 {
+		return amount
+	}
+	return (amount*int64(days) + int64(all) - 1) / int64(all)
 }
 
 // ShopLineAddons are the add-ons a line has now with when each ends (nil:
