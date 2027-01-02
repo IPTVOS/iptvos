@@ -68,7 +68,7 @@ export function OfferTab({ ed }: { ed: EditorApi }) {
         {packages.length === 0
           ? <EmptyState icon={<Boxes />} title={t('admin.sf_offer_none')} description={t('admin.sf_offer_none_desc')} />
           : (
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-surface-2 text-left text-xs text-muted">
                   <tr>
@@ -113,7 +113,7 @@ export function OfferTab({ ed }: { ed: EditorApi }) {
       {(o.line_addons ?? []).length > 0 && (
         <Card>
           <CardHeader icon={<Puzzle />} title={t('admin.sf_offer_addons')} description={t(own ? 'admin.sf_offer_addons_sub_reseller' : 'admin.sf_offer_addons_sub', { currency: cur })} />
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-surface-2 text-left text-xs text-muted">
                 <tr>
@@ -140,7 +140,7 @@ export function OfferTab({ ed }: { ed: EditorApi }) {
             <Switch checked={allRs} disabled={ro} label={t('admin.sf_offer_restream_all')} description={t('admin.sf_offer_all_hint')}
               onChange={(v) => ed.patch({ restream_package_ids: v ? [] : restream.filter(sellsRs).map((p) => p.id) })} />
           </CardBody>
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-surface-2 text-left text-xs text-muted">
                 <tr>
