@@ -340,3 +340,24 @@ func TestAddonsAtTheSameMoment(t *testing.T) {
 		t.Error("no line was deleted")
 	}
 }
+
+// TestAddonOfADeletedPackage: an add-on for a package that was deleted can
+// still be edited, and does not fit every package then.
+func TestAddonOfADeletedPackage(t *testing.T) {
+	e := newLineEnv(t)
+	owner := e.account("dpO", "owner", 0)
+	pkg := e.pkg("dp-pkg", 1, 10)
+	sports := e.addon(owner, "dp-sports", 30, e.bouquet("dp-sport"), pkg)
+	if err := e.st.DeletePackage(e.ctx, pkg); err != nil {
+		t.Fatal(err)
+	}
+	if c := e.call(e.h.updateAddon, owner, "PATCH", int64(sports), fmt.Sprintf(`{"credits":4,"fits_package_ids":[%d]}`, pkg), nil); c != 200 {
+		t.Fatalf("edited after its package was deleted: %d", c)
+	}
+	if a, err := e.st.AddonByID(e.ctx, sports); err != nil || len(a.FitsPackageIDs) != 1 || a.Credits != credit.Whole(4) {
+		t.Fatalf("%+v %v", a, err)
+	}
+	if c := e.call(e.h.updateAddon, owner, "PATCH", int64(sports), fmt.Sprintf(`{"fits_package_ids":[%d]}`, pkg+1000000), nil); c != 400 {
+		t.Fatalf("a package that never was: %d", c)
+	}
+}

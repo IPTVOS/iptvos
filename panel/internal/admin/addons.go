@@ -117,10 +117,18 @@ func (h *Handler) saveAddon(w http.ResponseWriter, r *http.Request, id int) {
 			h.fail(w, r, err)
 			return
 		}
+		// A package it had that was deleted since stays named: the form sends it
+		// back, and dropping the last one would make the add-on fit every package.
+		var had []int
+		if id != 0 {
+			if a, err := h.st.AddonByID(r.Context(), id); err == nil {
+				had = a.FitsPackageIDs
+			}
+		}
 		fits := slices.Compact(slices.Sorted(slices.Values(*in.FitsPackageIDs)))
 		for _, f := range fits {
 			// a trial package has test lines, which take no add-on
-			if !slices.ContainsFunc(all, func(p store.Package) bool { return p.ID == f && !p.IsTrial }) {
+			if !slices.Contains(had, f) && !slices.ContainsFunc(all, func(p store.Package) bool { return p.ID == f && !p.IsTrial }) {
 				h.badRequest(w, r, "fits_package_ids: unknown package "+strconv.Itoa(f))
 				return
 			}
