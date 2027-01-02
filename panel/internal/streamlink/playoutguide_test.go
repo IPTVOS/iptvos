@@ -334,13 +334,14 @@ func (p *playoutRig) scan(dst any, sql string, args ...any) {
 }
 
 // file makes a movie of an hour with a ready file; codec "" = not reported.
+// It has its title already: the engine's round has nothing to write to it.
 func (p *playoutRig) file(name string, home int, codec string) {
 	p.r.t.Helper()
 	var id, f int64
 	p.scan(&id, `INSERT INTO vod_items (library_id, kind, folder, title) VALUES ($1, 'movie', $2, $2) RETURNING id`, p.lib, name)
 	p.ids[name] = id
-	p.scan(&f, `INSERT INTO engine_vod_files (kind, source, source_ref, file_id, state, duration, item_id, ready_at, home_lb)
-		VALUES ('movie', 'path', $1, $1, 'ready', 3600, $2, now(), $3) RETURNING id`, p.tag+name, id, home)
+	p.scan(&f, `INSERT INTO engine_vod_files (kind, source, source_ref, file_id, state, duration, item_id, ready_at, home_lb, titled)
+		VALUES ('movie', 'path', $1, $1, 'ready', 3600, $2, now(), $3, true) RETURNING id`, p.tag+name, id, home)
 	if codec != "" {
 		p.media(name, codec)
 	}

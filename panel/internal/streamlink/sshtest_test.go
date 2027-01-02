@@ -25,9 +25,9 @@ type fakeSSH struct {
 	addr     string
 	password string
 	run      func(cmd, stdin string) (stdout, stderr string, exit int)
-	kbdOnly  bool // passwords only as keyboard-interactive answers
 
 	mu       sync.Mutex
+	kbdOnly  bool         // passwords only as keyboard-interactive answers
 	hostKey  ssh.Signer   // its first host key (fingerprint, line)
 	moreKeys []ssh.Signer // host keys of other kinds beside it
 	onLogin  func()       // runs when a password arrives, before the answer
@@ -60,6 +60,12 @@ func (f *fakeSSH) newHostKey(t *testing.T) ssh.Signer {
 	f.hostKey = k
 	f.mu.Unlock()
 	return k
+}
+
+func (f *fakeSSH) askOnly(on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.kbdOnly = on
 }
 
 func (f *fakeSSH) key() ssh.PublicKey {
@@ -138,14 +144,14 @@ func (f *fakeSSH) serve(c net.Conn) {
 	f.mu.Lock()
 	f.conns++
 	hostKeys := append([]ssh.Signer{f.hostKey}, f.moreKeys...)
-	onLogin := f.onLogin
+	onLogin, kbdOnly := f.onLogin, f.kbdOnly
 	f.mu.Unlock()
 	cfg := &ssh.ServerConfig{AuthLogCallback: func(_ ssh.ConnMetadata, method string, _ error) {
 		f.mu.Lock()
 		f.auths = append(f.auths, method)
 		f.mu.Unlock()
 	}}
-	if f.kbdOnly {
+	if kbdOnly {
 		cfg.KeyboardInteractiveCallback = func(m ssh.ConnMetadata, ask ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
 			ans, err := ask("", "", []string{"Password: "}, []bool{false})
 			if err != nil || len(ans) != 1 {

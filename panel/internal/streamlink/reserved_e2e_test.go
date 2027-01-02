@@ -107,7 +107,7 @@ func TestMainNamesReserved(t *testing.T) {
 	if c := r.call("PUT", mainPath, map[string]any{"addresses": []map[string]any{{"id": mv.Addresses[0].ID, "url": "tv.example.test", "enabled": true}}}, &mv); c != http.StatusOK {
 		t.Fatalf("Main's list again: %d", c)
 	}
-	dns["tv.example.test"] = []string{"127.0.0.1"}
+	dns.set("tv.example.test", "127.0.0.1")
 	row := r.addrState(m.id, "http://tv.example.test", AddrOK)
 	if row.Cert == nil || row.Cert.State != "play" {
 		t.Fatalf("the play name's certificate: %s", mustJSON(t, row))
