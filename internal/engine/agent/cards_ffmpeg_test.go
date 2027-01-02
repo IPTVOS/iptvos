@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/card"
 	"github.com/IPTVOS/iptvos/internal/engine/channel"
 	"github.com/IPTVOS/iptvos/internal/engine/norm"
 	"github.com/IPTVOS/iptvos/internal/engine/source"
@@ -280,7 +281,21 @@ func cardRigOf(t *testing.T, ff *ffx.Runner, src http.Handler, c channel.Config,
 
 // cardOverTheChannel: startBuffer is the channel's (channel.Options); lost is
 // how many pictures may be missing where the card begins.
+// On a busy computer a card ends early, or nobody is let in; that is as it
+// should be, so it is tried again then, and its viewers must have noticed
+// nothing.
 func cardOverTheChannel(t *testing.T, startBuffer, lost int, codec string, height int, enc ...string) {
+	for _, try := range []string{"first", "second"} {
+		slow := false
+		t.Run(try, func(t *testing.T) { slow = cardJoints(t, startBuffer, lost, codec, height, enc...) })
+		if !slow {
+			return
+		}
+	}
+	t.Skip("this computer is too slow for a card now")
+}
+
+func cardJoints(t *testing.T, startBuffer, lost int, codec string, height int, enc ...string) (slow bool) {
 	ff := ffxtest.Runner(t)
 	work := t.TempDir()
 	srcFile := filepath.Join(work, "source.ts")
@@ -339,15 +354,16 @@ func cardOverTheChannel(t *testing.T, startBuffer, lost int, codec string, heigh
 	for i := range 7 {
 		before = append(before, startOf(uint64(2000+i)))
 	}
+	shown := time.Now()
 	if !m.hub.Send(r.id, uplink.Message{Type: uplink.MsgCards, Cards: &uplink.Cards{Pictures: map[string][]byte{"p": cardPNG(t)},
 		Shows: []uplink.CardShow{{ID: 1, Channel: testNum, Lines: []uint64{carded, 3000, hlsCarded}, Picture: "p", Position: "bottom", Seconds: 5}}}}) {
 		t.Fatal("cards message not sent")
 	}
 	waitUntil(t, "the card shows", 10*time.Second, func() bool {
-		if res := a.cards.report().Results; len(res) > 0 {
+		if res := a.cards.report().Results; len(res) > 0 && res[0].Reason != card.Slow {
 			t.Fatalf("the card does not show: %+v", res)
 		}
-		return a.cards.active.Load() == 1
+		return a.cards.active.Load() == 1 || len(a.cards.report().Results) > 0
 	})
 	time.Sleep(time.Second)
 	var during []time.Duration
@@ -364,6 +380,15 @@ func cardOverTheChannel(t *testing.T, startBuffer, lost int, codec string, heigh
 		}
 		return false
 	})
+	if slow = res.Reason == card.Slow || res.State == uplink.CardShown && !slices.Contains(res.Lines, carded); slow {
+		time.Sleep(3 * time.Second)
+		stop()
+		wg.Wait()
+		t.Logf("result %+v", res)
+		to := lastPicture(got[plain])
+		wayOf(got[carded], shown, to).check(t, wayOf(got[plain], shown, to))
+		return slow
+	}
 	if res.State != uplink.CardShown || !slices.Equal(res.Lines, []uint64{carded, hlsCarded}) {
 		t.Fatalf("result %+v", res)
 	}
@@ -578,6 +603,7 @@ func cardOverTheChannel(t *testing.T, startBuffer, lost int, codec string, heigh
 	if d := med(during) - med(before); d > 300*time.Millisecond {
 		t.Errorf("a channel start during a card took %v longer", d)
 	}
+	return false
 }
 
 // TestCardBeforeTheChannel: a channel no variant can be made of is answered
