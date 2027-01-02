@@ -1021,6 +1021,7 @@ oder nur **Auf diesem Panel**.
 | Ein Log komplett leeren | ✓ | – | – | – |
 | **Geänderte Einstellungen**: zurücksetzen; **Export / Import**: importieren | ✓ | ✓ | Bereich **Einstellungen**, schreiben | – |
 | Bereich **Logos** | ✓ | ✓ | Bereich **Kanäle** | ✓ |
+| Bereich **Transcoding** | ✓ | ✓ | Bereich **Kanäle** | ✓ |
 
 Betrachter sehen die meisten Bereiche nur zum Lesen. **Integrationen**,
 **Status**, **Daten & Logs** und die E-Mail-Vorlagen zeigen ihnen keine Daten. Reseller sehen die

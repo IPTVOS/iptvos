@@ -982,6 +982,7 @@ only **On this panel**.
 | Empty a log completely | ✓ | – | – | – |
 | **Changed settings**: reset; **Export / import**: import | ✓ | ✓ | area **Settings**, write | – |
 | **Logos** section | ✓ | ✓ | area **Channels** | ✓ |
+| **Transcoding** section | ✓ | ✓ | area **Channels** | ✓ |
 
 Viewers see most sections read-only. **Integrations**, **Status**, **Data & logs**
 and the e-mail templates show them no data. Resellers do not see the settings.
