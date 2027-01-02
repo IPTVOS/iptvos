@@ -699,6 +699,21 @@ func (p *Pool) claim(channel, specHash string, ev chan Msg) (*proc, string) {
 	return nil, ""
 }
 
+// leftWith is the proxy of a session the last agent left for channel and
+// spec (0: it has none); false: there is no such session.
+func (p *Pool) leftWith(channel, specHash string) (proxy int64, ok bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, w := range p.workers {
+		for _, si := range w.adopted {
+			if !w.stopping && si.Channel == channel && si.SpecHash == specHash {
+				return si.Proxy, true
+			}
+		}
+	}
+	return 0, false
+}
+
 func (p *Pool) release(w *proc, id string) {
 	p.mu.Lock()
 	delete(w.sessions, id)
@@ -928,7 +943,21 @@ func (r *Runner) inWorker(ctx context.Context, spec source.Spec, stall func() ti
 	if r.local.Proxies == nil {
 		return &source.Error{Kind: source.KindTransient, Err: srcproxy.ErrNoProxy}
 	}
-	err := r.local.Proxies.Each(ctx, *spec.Route, spec.RouteKey, func(via *srcproxy.Proxy, answered func()) (srcproxy.Fault, string, error) {
+	if id, ok := r.pool.leftWith(r.channel, SpecHash(spec)); ok {
+		// a session of the last agent: it goes on, and counts on the proxy it has
+		var l *srcproxy.Lease
+		if id != 0 {
+			l = r.local.Proxies.Hold(*spec.Route, id, spec.RouteKey, spec.URL)
+			defer l.Release()
+		}
+		err := r.pool.run(ctx, r.channel, spec, nil, false, nil, stall, sink)
+		var e *source.Error
+		if l != nil && errors.As(err, &e) {
+			l.Broke(e.ProxyFault, e.ProxyWhy)
+		}
+		return err
+	}
+	err := r.local.Proxies.Each(ctx, *spec.Route, spec.RouteKey, spec.URL, func(via *srcproxy.Proxy, answered func()) (srcproxy.Fault, string, error) {
 		var once sync.Once
 		told := func() { once.Do(answered) }
 		err := r.pool.run(ctx, r.channel, spec, via, via == nil, told, stall, sink)

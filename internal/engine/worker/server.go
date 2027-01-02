@@ -280,8 +280,12 @@ func (s *Server) hello() Msg {
 	defer s.mu.Unlock()
 	m := Msg{Op: OpHello, Version: Version, PID: os.Getpid(), Worker: s.ID, Dedicated: s.Dedicated, Routes: true}
 	for _, ws := range s.sessions {
-		m.Sessions = append(m.Sessions, SessionInfo{ID: ws.id, Channel: ws.channel, SpecHash: ws.specHash,
-			Attached: ws.detached.Load() == 0, Dropped: ws.dropped.Load()})
+		si := SessionInfo{ID: ws.id, Channel: ws.channel, SpecHash: ws.specHash,
+			Attached: ws.detached.Load() == 0, Dropped: ws.dropped.Load()}
+		if ws.via != nil {
+			si.Proxy = ws.via.ID
+		}
+		m.Sessions = append(m.Sessions, si)
 	}
 	return m
 }

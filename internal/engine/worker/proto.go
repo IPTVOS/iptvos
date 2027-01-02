@@ -98,6 +98,9 @@ type SessionInfo struct {
 	SpecHash string `json:"spec_hash"`
 	Attached bool   `json:"attached"`
 	Dropped  uint64 `json:"dropped"` // batches dropped while no agent read them
+	// Proxy is the source proxy it reads through (0: none), so that the
+	// next agent counts it where it is.
+	Proxy int64 `json:"proxy,omitempty"`
 }
 
 // Conn is a control connection: Send is safe for concurrent use, Recv is

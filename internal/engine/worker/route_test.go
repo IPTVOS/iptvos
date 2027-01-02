@@ -55,3 +55,54 @@ func TestWorkerReadsThroughTheAgentsProxy(t *testing.T) {
 		t.Fatalf("the connection is still counted: %+v", st)
 	}
 }
+
+// A session that goes on in its worker while the agent is replaced is counted
+// for its proxy by the next agent too, and ends the count when it ends.
+func TestAdoptedSessionKeepsItsProxy(t *testing.T) {
+	src := patternSource(t)
+	one, two := proxytest.Start(t, "http"), proxytest.Start(t, "http")
+	one.Set(proxytest.NoLogin)
+	cfg := Config{CAFile: src.caFile, RuntimeDir: shortDir(t)}
+	table := []srcproxy.Proxy{{ID: 1, Kind: "http", Addr: one.Addr}, {ID: 2, Kind: "http", Addr: two.Addr}}
+	spec := source.Spec{URL: src.URL, Route: &srcproxy.Route{Group: 1, Proxies: []int64{1, 2}}, RouteKey: "ch1"}
+	agent := func() (*Pool, *source.Reader) {
+		p := testPool(t, cfg)
+		rd := source.NewReader()
+		rd.Proxies = srcproxy.NewPool()
+		rd.Proxies.SetTable(table, nil)
+		return p, rd
+	}
+	open := func(rd *source.Reader) int {
+		for _, st := range rd.Proxies.States() {
+			if st.ID == 2 {
+				return st.Open
+			}
+		}
+		return 0
+	}
+	p1, r1 := agent()
+	c1 := &collector{}
+	go func() { _ = p1.Runner("ch1", r1).Run(context.Background(), spec, stallOf(2*time.Second), c1.sink) }()
+	waitFor(t, 10*time.Second, "data", func() bool { return c1.len() > 50_000 })
+	p1.Detach()
+	p2, r2 := agent()
+	t.Cleanup(p2.Shutdown)
+	waitFor(t, 5*time.Second, "the worker to be free", func() bool {
+		return len(p2.Adopt(func(ch, hash string) bool { return ch == "ch1" && hash == SpecHash(spec) })) == 1
+	})
+	c2 := &collector{}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- p2.Runner("ch1", r2).Run(ctx, spec, stallOf(2*time.Second), c2.sink) }()
+	waitFor(t, 10*time.Second, "data again", func() bool { return c2.len() > 50_000 })
+	if two.Through.Load() != 1 {
+		t.Fatalf("%d connections through the proxy: the session did not go on", two.Through.Load())
+	}
+	if open(r2) != 1 {
+		t.Fatalf("the session that went on is not counted: %+v", r2.Proxies.States())
+	}
+	cancel()
+	<-done
+	waitFor(t, 3*time.Second, "the end of its count", func() bool { return open(r2) == 0 })
+}
