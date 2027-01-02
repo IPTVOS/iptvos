@@ -156,6 +156,80 @@ func TestPlayoutCheckBeforeSaving(t *testing.T) {
 	}
 }
 
+// TestPlayoutSetsAreChecked: a category with nothing in it is no title that
+// plays; an adult one is refused for a channel that is in none, when it is made
+// and when it is saved; and a page loaded before somebody else saved saves
+// nothing.
+func TestPlayoutSetsAreChecked(t *testing.T) {
+	ctx, st := epgTestStore(t)
+	h := testHandler(t)
+	h.st, h.set, h.play = st, settings.New(st), playout.New(st, nil, nil)
+	tag := fmt.Sprint("ps-", time.Now().UnixNano()%1e9)
+	category := func(name string, adult bool, kind string) (id int) {
+		t.Helper()
+		if err := st.Pool().QueryRow(ctx, `INSERT INTO categories (name, category_type, is_adult) VALUES ($1, $2, $3) RETURNING id`, tag+name, kind, adult).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	empty, adult, late, live := category("e", false, "vod"), category("a", true, "vod"), category("l", false, "vod"), category("c", true, "live")
+	t.Cleanup(func() {
+		_, _ = st.Pool().Exec(ctx, `DELETE FROM streams WHERE name LIKE $1`, tag+"%")
+		_, _ = st.Pool().Exec(ctx, `DELETE FROM categories WHERE name LIKE $1`, tag+"%")
+	})
+	call := func(do http.HandlerFunc, id int64, body string) (int, map[string]any) {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/api/admin/playout", strings.NewReader(body))
+		r.SetPathValue("id", fmt.Sprint(id))
+		w := httptest.NewRecorder()
+		do(w, r)
+		out := map[string]any{}
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		return w.Code, out
+	}
+	set := func(id int) string {
+		return fmt.Sprintf(`"items":[{"set":{"kind":"category","category_id":%d}}]`, id)
+	}
+	_, out := call(h.checkPlayout, 0, fmt.Sprintf(`{%s}`, set(empty)))
+	it := out["items"].([]any)[0].(map[string]any)
+	if c := it["check"].(map[string]any); c["status"] != "skip" || fmt.Sprint(c["reasons"]) != "[no_titles]" || it["titles"] != 0.0 {
+		t.Errorf("an empty category: %v", it)
+	}
+	if code, _ := call(h.createPlayout, 0, fmt.Sprintf(`{"name":"%s no",%s}`, tag, set(adult))); code != http.StatusConflict {
+		t.Errorf("an adult category in a new channel: %d", code)
+	}
+	var n int
+	if err := st.Pool().QueryRow(ctx, `SELECT count(*) FROM streams WHERE name = $1`, tag+" no").Scan(&n); err != nil || n != 0 {
+		t.Errorf("%d channels left, %v", n, err)
+	}
+	if code, out := call(h.createPlayout, 0, fmt.Sprintf(`{"name":"%s adult","category_ids":[%d],%s}`, tag, live, set(adult))); code != http.StatusCreated {
+		t.Errorf("in an adult channel: %d %v", code, out)
+	}
+	code, out := call(h.createPlayout, 0, fmt.Sprintf(`{"name":"%s",%s}`, tag, set(late)))
+	if code != http.StatusCreated {
+		t.Fatalf("%d %v", code, out)
+	}
+	id := int64(out["stream_id"].(float64))
+	if code, _ := call(h.updatePlayout, id, fmt.Sprintf(`{%s}`, set(adult))); code != http.StatusConflict {
+		t.Errorf("an adult category in a saved channel: %d", code)
+	}
+	if _, err := st.Pool().Exec(ctx, `UPDATE categories SET is_adult = true WHERE id = $1`, late); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := call(h.updatePlayout, id, fmt.Sprintf(`{%s}`, set(late))); code/100 != 2 { // one the channel has already
+		t.Errorf("one that became adult later: %d %v", code, out)
+	}
+	_, view := call(h.getPlayout, id, "")
+	edits := view["channel"].(map[string]any)["edits"].(float64)
+	body := fmt.Sprintf(`{"edits":%v,%s}`, edits, set(late))
+	if code, out := call(h.updatePlayout, id, body); code/100 != 2 {
+		t.Errorf("the first editor: %d %v", code, out)
+	}
+	if code, _ := call(h.updatePlayout, id, body); code != http.StatusConflict {
+		t.Errorf("the second editor: %d", code)
+	}
+}
+
 // TestPlayoutChannelNames: a custom channel has only a name to give, so any
 // name makes a channel: one used before, and one without Latin letters.
 func TestPlayoutChannelNames(t *testing.T) {

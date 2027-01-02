@@ -4,7 +4,7 @@ import { useAuth } from './auth';
 import type { StoreModule, StorePageData } from './store';
 import type {
   HealthData, ProviderAccountInfo, ShopCategory, StartAttempt, StreamHealthInfo, StreamQuality, LookupHit, MediaRequest, ProblemReport, ProviderAutoResult,
-  Health, StreamLive, PlayoutChannel, PlayoutDetail, PlayoutItemInput, AuditEntry, AuditSummary, LogStats,
+  Health, StreamLive, PlayoutChannel, PlayoutDetail, PlayoutItemInput, PlayoutOptions, PlayoutSources, AuditEntry, AuditSummary, LogStats,
   TMDBHit, VODEpisode, VODFile, VODItem, VODLibrary, VODSeason, LibraryTitle,
   EPGChannel, EPGDecision, EPGMapResult, EPGProgramme, EPGSource, EPGSuggestion, LibraryLogo, LogoAssignResult, LogoStatus,
   Admin, Bouquet, CatalogContent, OwnTemplate, Category, Connection, CreditEntry, ResellerGroup, Dashboard, ImportAction, ImportGroup, ImportResult, ImportSavedMapping, LineAccess, CatalogEntries, Package, ProbeResult, Provider, ProviderEntries, Role, SettingsResponse, SettingsValues, Stats, Stream, SystemSnapshot, User, LineIP, BillingSetup, CreditPack, BillingOffer, Order, Coupon, Currencies, UnlimitedPlan, AccountPlan, ShopText, PlayScheme } from './types';
@@ -677,6 +677,8 @@ export type ProviderInput = Partial<{
   enforce_limit: boolean;
   user_agent: string;
   proxy: string;
+  proxy_id: number; // a proxy entry or a group of them (0: none)
+  proxy_group_id: number;
   enabled: boolean;
   notes: string;
   auto_add: boolean;
@@ -1121,12 +1123,16 @@ export const usePlayoutList = () =>
 export const usePlayout = (id: number | null) =>
   useQuery({ queryKey: ['playout', id], queryFn: () => api<PlayoutDetail>('GET', `/api/admin/playout/${id}`), enabled: !!id, refetchInterval: POLL.slow });
 
-export type PlayoutCreate = { name: string; logo_url: string; category_ids: number[]; bouquet_ids: number[]; items: PlayoutItemInput[]; server_ids?: number[] };
+export type PlayoutCreate = { name: string; logo_url: string; category_ids: number[]; bouquet_ids: number[]; items: PlayoutItemInput[]; server_ids?: number[] } & Partial<PlayoutOptions>;
+
+/** The Watch Folders and categories a 24/7 channel can take as a whole. */
+export const usePlayoutSources = (enabled: boolean) =>
+  useQuery({ queryKey: ['playout', 'sources'], queryFn: () => api<PlayoutSources>('GET', '/api/admin/playout/sources'), enabled });
 
 export function useSavePlayout() {
   const invalidate = useInvalidate('playout', 'streams', 'stats');
   return useMutation({
-    mutationFn: (a: { id?: number; create?: PlayoutCreate; update?: { items: PlayoutItemInput[]; restart: boolean } }) =>
+    mutationFn: (a: { id?: number; create?: PlayoutCreate; update?: { items?: PlayoutItemInput[]; edits?: number; restart: boolean } & Partial<PlayoutOptions> }) =>
       a.id ? api<{ restarted?: boolean; stream_id?: number }>('PUT', `/api/admin/playout/${a.id}`, a.update) : api<{ restarted?: boolean; stream_id?: number }>('POST', '/api/admin/playout', a.create),
     onSettled: invalidate,
   });

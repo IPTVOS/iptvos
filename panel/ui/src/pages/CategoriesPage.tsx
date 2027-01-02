@@ -52,6 +52,7 @@ export function CategoriesPage() {
       c.stream_count ? t('admin.delete_category_desc', { n: c.stream_count }) : '',
       c.item_count ? t('admin.delete_category_titles_desc', { n: c.item_count }) : '',
       c.bouquet_count ? t('admin.delete_category_bouquets_desc', { n: c.bouquet_count }) : '',
+      c.playout_count ? t('admin.delete_category_playout_desc', { n: c.playout_count }) : '',
     ].filter(Boolean).join(' ') || undefined,
     action: () => del.mutateAsync(c.id),
   });
@@ -117,6 +118,7 @@ export function CategoriesPage() {
             pickedStreams ? t('admin.delete_categories_desc', { n: pickedStreams }) : '',
             pickedTitles ? t('admin.delete_categories_titles_desc', { n: pickedTitles }) : '',
             pickedBouquets ? t('admin.delete_categories_bouquets_desc', { n: pickedBouquets }) : '',
+            picked.some((c) => c.playout_count) ? t('admin.delete_categories_playout_desc') : '',
           ].filter(Boolean).join(' ') || undefined}
           remove={delMany.mutateAsync} onDone={(failed) => setSelected(new Set(failed))} />
       )}

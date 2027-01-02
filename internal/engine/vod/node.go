@@ -38,6 +38,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/vod/cache"
 	"github.com/IPTVOS/iptvos/internal/engine/vod/ffx"
 	"github.com/IPTVOS/iptvos/internal/engine/vod/ingest"
+	"github.com/IPTVOS/iptvos/internal/engine/vod/prepared"
 	"github.com/IPTVOS/iptvos/internal/engine/vod/variant"
 )
 
@@ -141,6 +142,7 @@ type Node struct {
 	pipe     *ingest.Pipeline // nil without a library
 	watch    *ingest.Watcher
 	variants *variant.Manager
+	copies   *prepared.Manager // the 24/7 channels' prepared copies (nil without a library)
 	lib      *library
 	pull     atomic.Pointer[puller] // nil without a cache
 	client   *http.Client
@@ -247,6 +249,14 @@ func newNode(cfg Config, client *http.Client, log *slog.Logger, media ingest.Med
 		n.lib = newLibrary(cfg, n.log)
 		n.check = newChecker(n)
 		n.variants = &variant.Manager{Library: cfg.Library, Enc: enc, Slots: n.slots, Log: n.log, Writable: n.writable}
+		n.copies = &prepared.Manager{Library: cfg.Library, R: n.runner, Slots: n.slots, Log: n.log, Writable: n.writable, Wait: n.CatchupFirst,
+			Source: func(id string) (ffx.Probe, bool) {
+				j, ok := n.local(id)
+				if !ok || j.Output.Probe == nil || n.present() != nil {
+					return ffx.Probe{}, false
+				}
+				return *j.Output.Probe, true
+			}}
 		iv, _ := time.ParseDuration(cfg.WatchInterval)
 		if iv <= 0 {
 			iv = 5 * time.Minute
@@ -359,6 +369,7 @@ func (n *Node) Close() {
 	if n.pipe != nil {
 		n.pipe.Close()
 		n.variants.Close()
+		n.copies.Close()
 	}
 	if p := n.pull.Load(); p != nil {
 		p.Close()
@@ -483,6 +494,10 @@ func (n *Node) LocalFile(id string) (string, bool) {
 	}
 	return filepath.Join(n.cfg.Library, j.ID, "vod.mp4"), true
 }
+
+// Copies is what makes the 24/7 channels' prepared copies of this node's
+// files (nil: the node has no library).
+func (n *Node) Copies() *prepared.Manager { return n.copies }
 
 // local is a ready file of this node's library.
 func (n *Node) local(id string) (ingest.Job, bool) {
@@ -825,6 +840,7 @@ type Ready struct {
 	HLS          bool    `json:"hls"`
 	Folder       int64   `json:"folder,omitempty"` // the panel's Watch Folder that found it
 	FolderKey    string  `json:"folder_key,omitempty"`
+	FolderDir    string  `json:"folder_dir,omitempty"` // the directory it lies in below that folder ("": in it)
 }
 
 // Unlisted returns up to max ready files Main has not listed.
@@ -849,8 +865,10 @@ func (n *Node) Unlisted(max int) []Ready {
 		// folder (its number and its key) and the file's path is in it: a
 		// number that meets another folder must not give the file to that
 		// folder's library
-		if n.watch != nil && n.watch.Covers(j.Folder, j.FolderKey, j.Source) {
-			r.Folder, r.FolderKey = j.Folder, j.FolderKey
+		if n.watch != nil {
+			if dir, ok := n.watch.Inside(j.Folder, j.FolderKey, j.Source); ok {
+				r.Folder, r.FolderKey, r.FolderDir = j.Folder, j.FolderKey, dir
+			}
 		}
 		out = append(out, r)
 		if len(out) >= max {

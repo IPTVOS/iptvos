@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/picture"
+	"github.com/IPTVOS/iptvos/internal/engine/reachcheck"
 )
 
 // Registry tells the hub which certificates are still allowed (the panel's
@@ -48,10 +49,16 @@ type Hub struct {
 	// (protocol 26). ErrSlotFull as for OnSlot; ErrNoTitle: the viewer may not have it or it is gone;
 	// another error is a 503. Nil: 404.
 	OnVODSource func(ctx context.Context, lb uint32, req VODSourceRequest) (VODSource, error)
+	// OnSourceProxy answers an LB that wants one more connection of a source
+	// proxy with a limit; ErrSlotFull: none is free. Nil: 404.
+	OnSourceProxy func(lb uint32, req SourceProxyRequest) (SourceProxyGrant, error)
 	// OnPicture takes a live picture of a channel (a JPEG of at most
 	// picture.MaxBytes, checked); false: it was not asked of this LB, 409.
 	// Nil: 404.
 	OnPicture func(lb uint32, channel string, jpeg []byte) bool
+	// OnReachCheck takes an agent's answer to MsgReachCheck (at most
+	// reachcheck.MaxTargets results). Nil: 404.
+	OnReachCheck func(lb uint32, ans ReachCheckAnswer)
 	// OnLogs takes an agent's answer to MsgLogs (at most MaxLogLines lines
 	// of MaxLogText bytes). Nil: 404.
 	OnLogs func(lb uint32, ans LogsAnswer)
@@ -104,8 +111,10 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("POST /lb/v1/report", h.report)
 	mux.HandleFunc("POST /lb/v1/slot", h.slot)
 	mux.HandleFunc("POST /lb/v1/vod-source", h.vodSource)
+	mux.HandleFunc("POST /lb/v1/source-proxy", h.sourceProxy)
 	mux.HandleFunc("POST /lb/v1/pong", h.pong)
 	mux.HandleFunc("POST /lb/v1/picture", h.picture)
+	mux.HandleFunc("POST /lb/v1/reach-check", h.reachCheck)
 	mux.HandleFunc("POST /lb/v1/logs", h.logs)
 	return mux
 }
@@ -174,6 +183,30 @@ func (h *Hub) vodSource(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (h *Hub) sourceProxy(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.lb(r)
+	if !ok {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if h.OnSourceProxy == nil {
+		http.NotFound(w, r)
+		return
+	}
+	var req SourceProxyRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil || len(req.IDs) == 0 {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	g, err := h.OnSourceProxy(id, req)
+	if err != nil {
+		http.Error(w, "no connection of these proxies is free", SlotFull)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(g)
+}
+
 func (h *Hub) picture(w http.ResponseWriter, r *http.Request) {
 	id, ok := h.lb(r)
 	if !ok {
@@ -194,6 +227,26 @@ func (h *Hub) picture(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not asked for", http.StatusConflict)
 		return
 	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Hub) reachCheck(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.lb(r)
+	if !ok {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if h.OnReachCheck == nil {
+		http.NotFound(w, r)
+		return
+	}
+	var ans ReachCheckAnswer
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&ans); err != nil || ans.Ref == "" || len(ans.Ref) > 64 ||
+		len(ans.Results) > reachcheck.MaxTargets {
+		http.Error(w, "bad answer", http.StatusBadRequest)
+		return
+	}
+	h.OnReachCheck(id, ans)
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -230,19 +230,23 @@ func TestEventsLogsBundleRights(t *testing.T) {
 		t.Errorf("events page: %+v", page)
 	}
 
-	// the thresholds: all off until somebody switches one on; bad numbers are refused
+	// the thresholds: off until somebody switches one on, but for the networks
+	// that do not arrive; bad numbers are refused
 	var rules struct {
 		Rules struct {
 			ChannelDown struct {
 				On    bool `json:"on"`
 				Value int  `json:"value"`
 			} `json:"channel_down"`
+			Reach struct {
+				On bool `json:"on"`
+			} `json:"reach"`
 			Resolved bool `json:"resolved"`
 		} `json:"rules"`
 	}
 	raw := call("viewer", "GET", "/api/admin/alert-rules", "").Body.Bytes()
 	_ = json.Unmarshal(raw, &rules)
-	if rules.Rules.ChannelDown.On || rules.Rules.ChannelDown.Value != 5 || !rules.Rules.Resolved || strings.Contains(string(raw), `"on":true`) {
+	if rules.Rules.ChannelDown.On || rules.Rules.ChannelDown.Value != 5 || !rules.Rules.Resolved || !rules.Rules.Reach.On || strings.Count(string(raw), `"on":true`) != 2 { // the rules and the defaults
 		t.Fatalf("defaults: %s", raw)
 	}
 	var doc map[string]json.RawMessage
@@ -256,6 +260,18 @@ func TestEventsLogsBundleRights(t *testing.T) {
 	}
 	if got, err := h.AlertRules(ctx); err != nil || !got.ChannelDown.On || got.ChannelDown.Value != 3 || got.ServerCPU.On {
 		t.Errorf("saved rules: %+v", got)
+	}
+	// a client that does not know a threshold leaves it as it is
+	for _, c := range []struct {
+		put string
+		on  bool
+	}{{`{"channel_down":{"on":true,"value":4}}`, true}, {`{"reach":{"on":false}}`, false}, {`{"channel_down":{"on":true,"value":5}}`, false}} {
+		if w := call("settings", "PUT", "/api/admin/alert-rules", c.put); w.Code != http.StatusOK {
+			t.Fatalf("saving %s: %d %s", c.put, w.Code, w.Body)
+		}
+		if got, err := h.AlertRules(ctx); err != nil || got.Reach.On != c.on || !got.ChannelDown.On || got.ServerCPU.Value != 90 {
+			t.Errorf("after %s: %+v %v", c.put, got, err)
+		}
 	}
 
 	// the bundle: what is shown is what is downloaded, once made; the audit log keeps both

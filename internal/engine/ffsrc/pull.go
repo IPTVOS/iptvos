@@ -5,16 +5,20 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/source"
+	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
 )
 
 // Uses tells whether the runner reads spec (source.ViaFFmpeg).
@@ -56,13 +60,10 @@ func pullArgs(spec source.Spec, timeout time.Duration) []string {
 			ua = "Mozilla/5.0"
 		}
 		protocols := "http,https,tls,tcp"
-		if spec.Proxy != "" {
+		if spec.Proxy != "" || spec.Route != nil { // the proxy itself: proxyEnv
 			protocols += ",httpproxy" // FFmpeg's CONNECT, for https
 		}
 		args = append(args, "-protocol_whitelist", protocols, "-user_agent", ua)
-		if spec.Proxy != "" {
-			args = append(args, "-http_proxy", spec.Proxy)
-		}
 		var h strings.Builder
 		if spec.Cookie != "" {
 			h.WriteString("Cookie: " + spec.Cookie + "\r\n")
@@ -126,7 +127,115 @@ func (r *Runner) runPull(ctx context.Context, spec source.Spec, stall func() tim
 	if ctx.Err() != nil {
 		return &source.Error{Kind: source.KindStopped, Err: ctx.Err()}
 	}
-	p, err := r.start(pullArgs(spec, r.Timeout))
+	if source.Routed(spec) {
+		return r.pullRouted(ctx, spec, u, stall, sink)
+	}
+	return r.pull(ctx, spec, spec.Proxy, u, stall, sink)
+}
+
+// pullRouted is a pull through the route's proxies. FFmpeg speaks to HTTP
+// proxies only, and does not say whose fault a failure was: that is looked
+// into here (proxyFault). Never directly.
+func (r *Runner) pullRouted(ctx context.Context, spec source.Spec, u *url.URL, stall func() time.Duration, sink func([]byte)) error {
+	if r.Proxies == nil {
+		return &source.Error{Kind: source.KindTransient, Err: srcproxy.ErrNoProxy}
+	}
+	route := r.Proxies.Only(*spec.Route, srcproxy.KindHTTP)
+	if len(route.Proxies) == 0 {
+		return &source.Error{Kind: source.KindTransient, Err: errors.New("this source is a file FFmpeg reads, which goes through HTTP proxies only: its proxy choice has none")}
+	}
+	d := &srcproxy.Dialer{}
+	err := r.Proxies.Each(ctx, route, spec.RouteKey, spec.URL, func(via *srcproxy.Proxy, answered func()) (srcproxy.Fault, string, error) {
+		pu := url.URL{Scheme: "http", Host: via.Addr}
+		if via.User != "" || via.Pass != "" {
+			pu.User = url.UserPassword(via.User, via.Pass)
+		}
+		tctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		var mu sync.Mutex
+		told, dead := false, ""
+		t := time.AfterFunc(srcproxy.SilentAfter, func() { // as a start of our own readers (srcproxy.Session)
+			f, why := d.Alive(tctx, *via)
+			mu.Lock()
+			defer mu.Unlock()
+			if f == srcproxy.FaultProxy && srcproxy.Gone(why) && !told {
+				dead = why
+				cancel()
+			}
+		})
+		defer t.Stop()
+		err := r.pull(tctx, spec, pu.String(), u, stall, func(b []byte) {
+			if len(b) > 0 {
+				mu.Lock()
+				first := !told
+				told = true
+				mu.Unlock()
+				if first {
+					answered()
+				}
+			}
+			sink(b)
+		})
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case ctx.Err() != nil || told:
+			return srcproxy.FaultNone, "", err
+		case dead != "":
+			return srcproxy.FaultProxy, dead, &source.Error{Kind: source.KindTransient, Err: &srcproxy.Error{Fault: srcproxy.FaultProxy, Why: dead}}
+		}
+		f, why := proxyFault(ctx, d, *via, u, err)
+		return f, why, err
+	})
+	var e *source.Error
+	if err != nil && !errors.As(err, &e) {
+		if ctx.Err() != nil {
+			return &source.Error{Kind: source.KindStopped, Err: ctx.Err()}
+		}
+		return &source.Error{Kind: source.KindTransient, Err: err}
+	}
+	return err
+}
+
+// proxyFault says whose fault it was that FFmpeg got nothing through via. To
+// an https address it asks the proxy for the tunnel again. To a plain one it
+// asks the proxy for a sign of life, which tells a refused login too (FFmpeg
+// names no 407), and then goes by the status FFmpeg names.
+func proxyFault(ctx context.Context, d *srcproxy.Dialer, via srcproxy.Proxy, u *url.URL, err error) (srcproxy.Fault, string) {
+	if strings.EqualFold(u.Scheme, "https") {
+		c, derr := d.Tunnel(ctx, via, srcproxy.Target(u.String()))
+		if derr == nil {
+			c.Close()
+		}
+		var pe *srcproxy.Error
+		if errors.As(derr, &pe) {
+			return pe.Fault, pe.Why
+		}
+	} else if f, why := d.Alive(ctx, via); f == srcproxy.FaultProxy {
+		return f, why
+	}
+	var e *source.Error
+	if strings.EqualFold(u.Scheme, "https") || !errors.As(err, &e) {
+		return srcproxy.FaultNone, ""
+	}
+	switch e.Status {
+	case http.StatusProxyAuthRequired:
+		return srcproxy.FaultProxy, srcproxy.WhyLogin
+	case 0:
+		return srcproxy.FaultUnclear, srcproxy.WhySilent
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return srcproxy.FaultUnclear, srcproxy.WhyRefused
+	}
+	return srcproxy.FaultNone, ""
+}
+
+// pull runs FFmpeg once, through the HTTP proxy when there is one.
+func (r *Runner) pull(ctx context.Context, spec source.Spec, proxy string, u *url.URL, stall func() time.Duration, sink func([]byte)) error {
+	var env []string
+	if proxy != "" && isHTTPFile(u) {
+		env = proxyEnv(os.Environ(), proxy)
+	}
+	p, err := r.startEnv(pullArgs(spec, r.Timeout), env, false, 0, r.RlimitAS)
 	if err != nil {
 		return &source.Error{Kind: source.KindTransient, Err: fmt.Errorf("ffmpeg: %w", err)}
 	}

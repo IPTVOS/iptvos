@@ -36,6 +36,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/vod"
 	"github.com/IPTVOS/iptvos/internal/engine/vod/ingest"
 	"github.com/IPTVOS/iptvos/internal/engine/vod/place"
+	"github.com/IPTVOS/iptvos/internal/engine/vod/prepared"
 )
 
 // Import request states (uplink.VODImportState).
@@ -789,6 +790,21 @@ func (l *LB) vodWatchMessage(m uplink.Message) {
 	}
 }
 
+// vodCopiesMessage takes Main's list of prepared copies (protocol 28).
+func (l *LB) vodCopiesMessage(m uplink.Message) {
+	if m.VODCopies == nil || l.a.vod == nil || l.a.vod.node.Copies() == nil {
+		return
+	}
+	list := make([]prepared.Spec, 0, len(m.VODCopies.Copies))
+	for _, c := range m.VODCopies.Copies {
+		list = append(list, prepared.Spec{File: c.File, Key: c.Key, Video: c.Video, Audio: c.Audio, Tracks: c.Tracks, Have: c.Have})
+	}
+	l.a.vod.node.Copies().Set(list)
+}
+
+// maxCopyStates is how many copies that are not ready one report names.
+const maxCopyStates = 200
+
 // vodStatus is the VOD part of the report beyond alarms and ready files.
 func (a *Agent) vodStatus() *uplink.VODStatus {
 	n := a.vod.node
@@ -809,6 +825,14 @@ func (a *Agent) vodStatus() *uplink.VODStatus {
 	}
 	if w := n.Watch(); w != nil {
 		out.Watch = w.Report()
+	}
+	if c := n.Copies(); c != nil {
+		out.Copies = &uplink.VODCopyReport{}
+		out.Copies.Used, out.Copies.Limit = c.Usage()
+		for _, s := range c.States(maxCopyStates) {
+			out.Copies.States = append(out.Copies.States, uplink.VODCopyState{File: s.File, Key: s.Key, State: s.State, Percent: s.Percent,
+				Size: s.Size, DurationMS: s.DurationMS, Error: s.Error})
+		}
 	}
 	return out
 }

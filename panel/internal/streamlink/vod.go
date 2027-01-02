@@ -96,6 +96,18 @@ type vodMain struct {
 	watchNames map[watchNamesKey]watchNamed
 	watchAsked map[uint32]time.Time     // when a server was asked for held names last
 	watchLists map[uint32]chan struct{} // one directory listing at a time per server
+
+	// the prepared copies of 24/7 channels (playoutcopies.go): what each
+	// server should keep, what it was sent and what it said last
+	copies      map[uint32][]uplink.VODCopy
+	copiesKnown bool
+	copiesHash  [32]byte
+	copiesAt    time.Time
+	copiesSent  map[uint32]watchSent
+	copiesSeen  map[copySeen]uplink.VODCopyState // what was noted of them
+	copiesWant  map[copySeen]bool                // the ones that are needed
+	copiesUse   map[uint32][2]int64              // what they take on a server, and may
+	dirsHash    map[uint32][32]byte              // the directories of Watch Folder files, as last noted
 }
 
 func (v *vodMain) init() {
@@ -106,6 +118,8 @@ func (v *vodMain) init() {
 		v.failAt, v.finished, v.started = map[int64]time.Time{}, map[int64]bool{}, time.Now()
 		v.expanded, v.useAnyway = map[int64]bool{}, map[int64]bool{}
 		v.watchSent = map[uint32]watchSent{}
+		v.copiesSent, v.copiesSeen, v.dirsHash = map[uint32]watchSent{}, map[copySeen]uplink.VODCopyState{}, map[uint32][32]byte{}
+		v.copiesWant, v.copiesUse = map[copySeen]bool{}, map[uint32][2]int64{}
 		v.watchNames, v.watchAsked, v.watchLists = map[watchNamesKey]watchNamed{}, map[uint32]time.Time{}, map[uint32]chan struct{}{}
 	}
 }
@@ -169,6 +183,9 @@ func (e *Engine) vodConnected(id uint32) {
 	delete(v.catHash, id)
 	delete(v.sent, id)
 	delete(v.watchSent, id)
+	delete(v.copiesSent, id)
+	clear(v.copiesSeen) // and says anew what it has
+	delete(v.copiesUse, id)
 }
 
 // vodSend sends import requests to a server, at most every vodResend per
@@ -322,6 +339,14 @@ func (e *Engine) vodTick(ctx context.Context, now time.Time) {
 			e.log.Info("VOD file of a Watch Folder added", "lb", id, "file", r.ID, "name", r.Name)
 		}
 	}
+	homes := make(map[int64]uint32, len(files))
+	for _, f := range files {
+		if f.Home != nil {
+			homes[f.ID] = *f.Home
+		}
+	}
+	e.watchDirs(ctx, srv, known, homes)
+	e.copiesTick(ctx, srv, known, homes, now)
 	media := map[int64]*ffx.Probe{}
 	for id, s := range srv {
 		for _, m := range s.media {

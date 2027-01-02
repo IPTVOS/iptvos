@@ -20,7 +20,10 @@ type Category struct {
 	StreamCount int    `json:"stream_count"`
 	ItemCount   int    `json:"item_count"` // library movies / series placed in it by hand
 	// BouquetCount: bouquets that contain it (deleting it takes it out of them)
-	BouquetCount int  `json:"bouquet_count"`
+	BouquetCount int `json:"bouquet_count"`
+	// PlayoutCount: 24/7 channels that follow it (deleting it leaves them
+	// the titles they have)
+	PlayoutCount int  `json:"playout_count"`
 	IsAdult      bool `json:"is_adult"`
 	NumberStart  *int `json:"number_start"` // first channel number in the apps (nil: count on)
 	// Auto: an automatic category of a library (its rule; nil = made by hand)
@@ -68,7 +71,8 @@ func (s *Store) ListCategories(ctx context.Context) ([]Category, error) {
 		SELECT c.id, c.name, c.category_type, c.sort_order, count(sc.stream_id),
 		       (SELECT count(*) FROM vod_item_categories ic WHERE ic.category_id = c.id),
 		       (SELECT count(*) FROM bouquet_categories bc WHERE bc.category_id = c.id), c.is_adult, c.number_start,
-		       COALESCE(c.auto_key, ''), c.auto_rule, c.content_language, c.epg_language, c.epg_fill, c.epg_fill_text
+		       COALESCE(c.auto_key, ''), c.auto_rule, c.content_language, c.epg_language, c.epg_fill, c.epg_fill_text,
+		       (SELECT count(DISTINCT p.stream_id) FROM playout_sets p WHERE p.category_id = c.id)
 		  FROM categories c LEFT JOIN stream_categories sc ON sc.category_id = c.id
 		 GROUP BY c.id
 		 ORDER BY c.category_type, c.sort_order, c.name`)
@@ -80,7 +84,7 @@ func (s *Store) ListCategories(ctx context.Context) ([]Category, error) {
 	for rows.Next() {
 		var c Category
 		var rule []byte
-		if err := rows.Scan(&c.ID, &c.Name, &c.Type, &c.SortOrder, &c.StreamCount, &c.ItemCount, &c.BouquetCount, &c.IsAdult, &c.NumberStart, &c.AutoKey, &rule, &c.ContentLanguage, &c.EPGLanguage, &c.EPGFill, &c.EPGFillText); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Type, &c.SortOrder, &c.StreamCount, &c.ItemCount, &c.BouquetCount, &c.IsAdult, &c.NumberStart, &c.AutoKey, &rule, &c.ContentLanguage, &c.EPGLanguage, &c.EPGFill, &c.EPGFillText, &c.PlayoutCount); err != nil {
 			return nil, err
 		}
 		if len(rule) > 0 {

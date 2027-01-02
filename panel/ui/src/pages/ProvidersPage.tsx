@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { CircleAlert, CircleCheck, ListVideo, Pencil, Plus, RefreshCw, Server, ShieldCheck, Sparkles, Trash2, Unlink } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
@@ -11,9 +11,10 @@ import { AccountCell, Expiry, daysLeft, storedAccount } from './ProviderAccount'
 import { useProviderAccounts } from '../lib/queries';
 import { probeError } from '../lib/engineStatus';
 import {
-  Alert, Badge, Button, Card, DataTable, actionsColumn, FormModal, EmptyState, Field, Input, NumberInput, Menu, PageHeader, RefreshButton, Select, Switch, Textarea, useDeleteAction, useToast, type Column,
+  Alert, Badge, Button, Card, DataTable, actionsColumn, FormModal, EmptyState, Field, Input, NumberInput, Menu, PageHeader, RefreshButton, Select, Switch, Tabs, Textarea, useDeleteAction, useToast, type Column,
 } from '../components/ui';
 import { useNewParam } from '../lib/useNewParam';
+import { ProxiesTab, useSourceProxies } from './ProviderProxies';
 
 /** "1 / 1" connections with the channels that hold them. */
 export function ConnectionUsage({ p, pool }: { p: Provider; pool?: { in_use: number; max: number }[] | null }) {
@@ -85,6 +86,8 @@ export function ProvidersPage() {
   const toast = useToast();
   const [drawer, setDrawer] = useState<Provider | 'new' | null>(null);
   useNewParam(() => setDrawer('new'));
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') === 'proxies' ? 'proxies' : 'providers';
 
   const remove = (p: Provider) => deleteWith({
     title: t('admin.delete_provider_title', { name: p.name }), description: t('admin.delete_provider_desc', { n: p.stream_count }),
@@ -178,17 +181,26 @@ export function ProvidersPage() {
   return (
     <>
       <PageHeader title={t('admin.nav_providers')} description={t('admin.providers_sub')}
-        actions={<><RefreshButton keys={['providers', 'provider-accounts']} />
-          {canWrite && (providers.data ?? []).some((x) => x.enabled) && <Button icon={<RefreshCw />} loading={reloadingAll} onClick={reloadAll} title={t('admin.providers_reload_all_hint')}>{t('admin.providers_reload_all')}</Button>}
-          {canWrite && <Button variant="primary" icon={<Plus />} onClick={() => setDrawer('new')}>{t('admin.new_provider')}</Button>}</>} />
-      {errors.map((p) => <Alert key={p.id} tone="warning" className="mb-4">{p.name}: {p.last_error}</Alert>)}
-      <Card>
-        <DataTable rows={providers.data} columns={columns} rowKey={(p) => p.id} loading={providers.isLoading}
-          onRowClick={(p) => nav(`/providers/${p.id}`)}
-          empty={<EmptyState icon={<Server />} title={t('admin.empty_providers')} description={t('admin.providers_sub')}
-            action={canWrite && <Button variant="primary" icon={<Plus />} onClick={() => setDrawer('new')}>{t('admin.new_provider')}</Button>} />} />
-      </Card>
-      <p className="mt-3 text-xs text-muted">{t('admin.providers_safety')}</p>
+        actions={<><RefreshButton keys={['providers', 'provider-accounts', 'source-proxies']} />
+          {tab === 'providers' && canWrite && (providers.data ?? []).some((x) => x.enabled) && <Button icon={<RefreshCw />} loading={reloadingAll} onClick={reloadAll} title={t('admin.providers_reload_all_hint')}>{t('admin.providers_reload_all')}</Button>}
+          {tab === 'providers' && canWrite && <Button variant="primary" icon={<Plus />} onClick={() => setDrawer('new')}>{t('admin.new_provider')}</Button>}</>} />
+      <Tabs<'providers' | 'proxies'> value={tab} onChange={(v) => setParams(v === 'providers' ? {} : { tab: v }, { replace: true })} className="mb-4" items={[
+        { value: 'providers', label: t('admin.nav_providers') },
+        { value: 'proxies', label: t('admin.sproxy_tab') },
+      ]} />
+      {tab === 'proxies' && <ProxiesTab />}
+      {tab === 'providers' && (
+        <>
+          {errors.map((p) => <Alert key={p.id} tone="warning" className="mb-4">{p.name}: {p.last_error}</Alert>)}
+          <Card>
+            <DataTable rows={providers.data} columns={columns} rowKey={(p) => p.id} loading={providers.isLoading}
+              onRowClick={(p) => nav(`/providers/${p.id}`)}
+              empty={<EmptyState icon={<Server />} title={t('admin.empty_providers')} description={t('admin.providers_sub')}
+                action={canWrite && <Button variant="primary" icon={<Plus />} onClick={() => setDrawer('new')}>{t('admin.new_provider')}</Button>} />} />
+          </Card>
+          <p className="mt-3 text-xs text-muted">{t('admin.providers_safety')}</p>
+        </>
+      )}
       {drawer && <ProviderDrawer key={drawer === 'new' ? 'new' : drawer.id} provider={drawer === 'new' ? undefined : drawer} onClose={() => setDrawer(null)} />}
     </>
   );
@@ -210,8 +222,9 @@ function ProviderDrawer({ provider, onClose }: { provider?: Provider; onClose: (
   const [maxConn, setMaxConn] = useState(provider?.max_connections ?? 1);
   const [enforce, setEnforce] = useState(provider?.enforce_limit ?? true);
   const [ua, setUa] = useState(provider?.user_agent ?? '');
-  const [proxy, setProxy] = useState('');
-  const [removeProxy, setRemoveProxy] = useState(false);
+  // what its sources go out through: "" none, "p<id>" a proxy, "g<id>" a group, "keep" the single proxy of before
+  const proxies = useSourceProxies();
+  const [via, setVia] = useState(provider?.proxy_id ? `p${provider.proxy_id}` : provider?.proxy_group_id ? `g${provider.proxy_group_id}` : provider?.has_proxy ? 'keep' : '');
   const [enabled, setEnabled] = useState(provider?.enabled ?? true);
   const [notes, setNotes] = useState(provider?.notes ?? '');
   // Xtream Codes lines report their own limit (player_api): no number to type.
@@ -223,8 +236,10 @@ function ProviderDrawer({ provider, onClose }: { provider?: Provider; onClose: (
     if (!name.trim() || (!provider && !url.trim())) throw new Error(t('admin.required'));
     const body: ProviderInput = { name: name.trim(), max_connections: maxConn, enforce_limit: enforce, user_agent: ua.trim(), enabled, notes };
     if (url.trim()) body.url = url.trim();
-    if (proxy.trim()) body.proxy = proxy.trim();
-    else if (removeProxy) body.proxy = '';
+    if (via !== 'keep') {
+      body.proxy_id = via.startsWith('p') ? Number(via.slice(1)) : 0;
+      body.proxy_group_id = via.startsWith('g') ? Number(via.slice(1)) : 0;
+    }
     // Saving a URL reads the provider line right away (server side): its limit replaces the number above.
     await save.mutateAsync({ id: provider?.id, body });
     qc.invalidateQueries({ queryKey: ['provider-accounts'] });
@@ -266,11 +281,24 @@ function ProviderDrawer({ provider, onClose }: { provider?: Provider; onClose: (
             </div>
           )}
         </Field>
-        <Field label={t('admin.outgoing_proxy')} hint={t('admin.outgoing_proxy_hint')}>
-          {(id) => <Input id={id} value={proxy} onChange={(e) => setProxy(e.target.value)} autoComplete="off" className="font-mono text-[13px]"
-            placeholder={provider?.has_proxy ? t('admin.proxy_keep') : 'http://user:pass@proxy.example.com:3128'} />}
+        <Field label={t('admin.outgoing_proxy')} hint={t('admin.sproxy_choice_hint')}>
+          {(id) => (
+            <Select id={id} value={via} onChange={(e) => setVia(e.target.value)}>
+              <option value="">{t('admin.sproxy_choice_none')}</option>
+              {provider?.has_proxy && !provider.proxy_id && !provider.proxy_group_id && <option value="keep">{t('admin.proxy_keep')}</option>}
+              {(proxies.data?.proxies.length ?? 0) > 0 && (
+                <optgroup label={t('admin.sproxy_tab')}>
+                  {proxies.data!.proxies.map((p) => <option key={p.id} value={`p${p.id}`}>{p.name}{p.enabled ? '' : ` (${t('admin.sproxy_off')})`}</option>)}
+                </optgroup>
+              )}
+              {(proxies.data?.groups.length ?? 0) > 0 && (
+                <optgroup label={t('admin.sproxy_groups')}>
+                  {proxies.data!.groups.map((g) => <option key={g.id} value={`g${g.id}`}>{g.name}</option>)}
+                </optgroup>
+              )}
+            </Select>
+          )}
         </Field>
-        {provider?.has_proxy && !proxy && <Switch checked={removeProxy} onChange={setRemoveProxy} label={t('admin.proxy_remove')} />}
       </section>
 
       <Field label={t('admin.notes')} hint={t('admin.notes_hint')}>{(id) => <Textarea id={id} value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} />}</Field>

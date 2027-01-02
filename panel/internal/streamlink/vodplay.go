@@ -128,6 +128,7 @@ func (e *Engine) vodPlayURL(ctx context.Context, lineID int64, maxConn int, ip s
 	}
 	base, ok := e.playBase(ctx, lb, e.viewerOf(lineID, addr, hls), now)
 	if !ok {
+		e.notSent()
 		return "", false, true, ErrNoServer
 	}
 	if playscheme.IsProbe(ctx) {

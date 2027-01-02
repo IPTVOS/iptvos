@@ -510,6 +510,23 @@ den Fehler, damit der Server dahinter auf seine Ersatzquelle wechseln kann.
 Eigene Videos: MPEG-TS (.ts) mit H.264 und AAC, am besten 10–30 Sekunden, bis 30
 MB. Die Standard-Videos sprechen Englisch, Deutsch und Türkisch.
 
+### 6.7 Erreichbarkeit beobachten
+
+„Merkt, wenn Zuschauer eines Netzes nicht mehr bei einem Stream-Server ankommen,
+während andere es noch tun.“ Die Befunde stehen unter **Überwachung ›
+Erreichbarkeit** (Kapitel [Server](./server.md), Abschnitt 11).
+
+| Feld | Standard | Bedeutung |
+|---|---|---|
+| **Erreichbarkeit der Server beobachten** | an | Aus: Ankünfte werden weiter gezählt, aber es gibt keine Befunde und keine Meldungen. |
+| **Einbruch: beobachtet ab** | 20 | Zuschauer, die ein Land oder Netz auf dem Server sonst hat, bevor ein Einbruch bei denen zählt, die gerade schauen. |
+| **Einbruch** | 90 % | Wie weit die letzten 5 Minuten unter dem üblichen Wert liegen müssen, während die übrigen Zuschauer des Servers bleiben. |
+| **Ankünfte: bewertet ab** | 10 | Lines eines Netzes, die in zehn Minuten zum Server geschickt wurden, bevor es bewertet wird. |
+| **Ankünfte: fehlend** | 50 % | Anteil dieser Lines, der nicht ankam. |
+| **Ankünfte: fehlende Lines** | 5 | Mindestens so viele Lines müssen fehlen. |
+
+Kleinere Zahlen finden kleinere Netze, und mit ihnen mehr Zufall.
+
 ---
 
 ## 7. Playlist & API

@@ -9,6 +9,7 @@ package vodremote
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -23,6 +24,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
 )
 
 // Source is where a title comes from and how its provider wants to be asked.
@@ -31,8 +34,11 @@ type Source struct {
 	UserAgent string            `json:"user_agent,omitempty"`
 	Cookie    string            `json:"cookie,omitempty"`
 	Headers   map[string]string `json:"headers,omitempty"`
-	Proxy     string            `json:"proxy,omitempty"`   // http://[user:pass@]host:port
-	Private   bool              `json:"private,omitempty"` // the source may be in a private network
+	Proxy     string            `json:"proxy,omitempty"` // http://[user:pass@]host:port
+	// Route is the provider's proxies (internal/engine/srcproxy), with
+	// their table: it takes the place of Proxy.
+	Route   *srcproxy.Route `json:"route,omitempty"`
+	Private bool            `json:"private,omitempty"` // the source may be in a private network
 	// The login in URL when another account of the provider may take its place.
 	User string `json:"user,omitempty"`
 	Pass string `json:"pass,omitempty"`
@@ -76,9 +82,22 @@ type Relay struct {
 	// ResumeWait is the pause before a broken source is asked again
 	// (default 500 ms, longer with every try).
 	ResumeWait time.Duration
+	// Proxies knows the proxies of a source's route and their state.
+	// Without it a source with a route is not read.
+	Proxies *srcproxy.Pool
+
+	// DialProxy opens the connection to a route's proxy. nil: as to a title's
+	// address, so not in a private network unless the title may be in one. A
+	// stream server's channels use the same proxies without that rule.
+	DialProxy srcproxy.DialFunc
+
+	// ProxyTLS is the TLS configuration for HTTPS proxies; nil uses the
+	// system roots.
+	ProxyTLS *tls.Config
 
 	mu      sync.Mutex
 	clients map[clientKey]*http.Client
+	routed  map[clientKey]*http.Transport // per proxy of a route
 }
 
 type clientKey struct {
@@ -128,12 +147,25 @@ func (rl *Relay) Serve(w http.ResponseWriter, r *http.Request, q Request) error 
 	if err != nil || (tu.Scheme != "http" && tu.Scheme != "https") || tu.Host == "" {
 		return errors.New("the source is no http address")
 	}
-	if q.Source.Proxy != "" && !q.Source.Private && !publicName(tu.Hostname()) {
+	if (q.Source.Proxy != "" || q.Source.Route != nil) && !q.Source.Private && !publicName(tu.Hostname()) {
 		return errPrivate // the proxy would open it in its own network
 	}
 	client, err := rl.client(q.Source)
 	if err != nil {
 		return err
+	}
+	if q.Source.Route != nil {
+		// one request of a viewer is one session: its first fetch chooses
+		// the proxy (the title prefers the one it used last), what follows
+		// it (a redirect, the rest after a break) goes the same way
+		if rl.Proxies == nil {
+			return srcproxy.ErrNoProxy
+		}
+		sess := &srcproxy.Session{Pool: rl.Proxies, Route: *q.Source.Route, Key: "title/" + q.ID,
+			Alive: rl.proxyDialer(transport(q.Source.Private)).Alive,
+			Make:  func(via *srcproxy.Proxy) http.RoundTripper { return rl.via(via, q.Source.Private) }}
+		defer sess.Close()
+		client = &http.Client{Transport: sess, CheckRedirect: client.CheckRedirect}
 	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
@@ -435,6 +467,14 @@ func plain(err error) error {
 		return errRedirect
 	case errors.Is(err, context.Canceled):
 		return context.Canceled
+	case errors.Is(err, srcproxy.ErrNoProxy):
+		return srcproxy.ErrNoProxy
+	case errors.Is(err, srcproxy.ErrFull):
+		return srcproxy.ErrFull
+	}
+	var pe *srcproxy.Error
+	if errors.As(err, &pe) && pe.Fault != srcproxy.FaultNone {
+		return errors.New(pe.Error()) // names the proxy's failure, never its login
 	}
 	var ne net.Error
 	if errors.As(err, &ne) && ne.Timeout() {
@@ -457,19 +497,10 @@ func ProxyURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-func (rl *Relay) client(src Source) (*http.Client, error) {
-	k := clientKey{src.Proxy, src.Private}
-	rl.mu.Lock()
-	defer rl.mu.Unlock()
-	if c := rl.clients[k]; c != nil {
-		return c, nil
-	}
-	proxy, err := ProxyURL(src.Proxy)
-	if err != nil {
-		return nil, err
-	}
+// transport is the relay's transport for sources in the given networks.
+func transport(private bool) *http.Transport {
 	d := &net.Dialer{Timeout: 10 * time.Second}
-	if !src.Private {
+	if !private {
 		// checked after DNS, on the address that is really dialled
 		d.Control = func(_, addr string, _ syscall.RawConn) error {
 			ap, err := netip.ParseAddrPort(addr)
@@ -479,8 +510,78 @@ func (rl *Relay) client(src Source) (*http.Client, error) {
 			return nil
 		}
 	}
-	tr := &http.Transport{DialContext: d.DialContext, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 30 * time.Second,
+	return &http.Transport{DialContext: d.DialContext, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 30 * time.Second,
 		MaxIdleConnsPerHost: 8, IdleConnTimeout: 90 * time.Second, DisableCompression: true}
+}
+
+// kept is a transport several sessions share: a session that ends leaves
+// its idle connections to the next.
+type kept struct{ http.RoundTripper }
+
+// via is the transport through a route's proxy (nil: directly), kept per
+// proxy so that a title's requests reuse their connections. Of a proxy with a
+// connection limit none stays open behind a session: nobody counts it there.
+func (rl *Relay) via(p *srcproxy.Proxy, private bool) http.RoundTripper {
+	k := clientKey{private: private}
+	if p != nil {
+		k.proxy = "\x00" + p.Kind + "\x00" + p.Addr + "\x00" + p.User + "\x00" + p.Pass
+	}
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+	share := func(t *http.Transport) http.RoundTripper {
+		if p != nil && rl.Proxies.Limited(p.ID) {
+			return t
+		}
+		return kept{t}
+	}
+	if t := rl.routed[k]; t != nil {
+		return share(t)
+	}
+	t := transport(private)
+	if p != nil {
+		t = rl.proxyDialer(t).Transport(t, *p)
+	}
+	if rl.routed == nil || len(rl.routed) >= 256 { // proxies that were changed long ago
+		for _, old := range rl.routed {
+			old.CloseIdleConnections()
+		}
+		rl.routed = map[clientKey]*http.Transport{}
+	}
+	rl.routed[k] = t
+	return share(t)
+}
+
+// proxyDialer reaches the proxies as t reaches a source.
+func (rl *Relay) proxyDialer(t *http.Transport) *srcproxy.Dialer {
+	dial := rl.DialProxy
+	if dial == nil {
+		dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			c, err := t.DialContext(ctx, network, addr)
+			if errors.Is(err, errPrivate) { // that says nothing about the proxy
+				return nil, &srcproxy.Error{Fault: srcproxy.FaultProxy, Why: srcproxy.WhyPrivate, Err: err}
+			}
+			return c, err
+		}
+	}
+	return &srcproxy.Dialer{Dial: dial, ConnectTimeout: 10 * time.Second, TLS: rl.ProxyTLS}
+}
+
+func (rl *Relay) client(src Source) (*http.Client, error) {
+	k := clientKey{src.Proxy, src.Private}
+	if src.Route != nil {
+		k.proxy = "\x00route" // the session brings its own transport: only the redirect rule is used
+	}
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+	if c := rl.clients[k]; c != nil {
+		return c, nil
+	}
+	proxy, err := ProxyURL(src.Proxy)
+	if err != nil {
+		return nil, err
+	}
+	proxied := proxy != nil || src.Route != nil
+	tr := transport(src.Private)
 	if proxy != nil {
 		tr.Proxy = http.ProxyURL(proxy)
 	}
@@ -488,7 +589,7 @@ func (rl *Relay) client(src Source) (*http.Client, error) {
 		if len(via) >= 5 || req.URL.User != nil || (req.URL.Scheme != "http" && req.URL.Scheme != "https") {
 			return errRedirect
 		}
-		if proxy != nil && !src.Private && !publicName(req.URL.Hostname()) {
+		if proxied && !src.Private && !publicName(req.URL.Hostname()) {
 			return errPrivate
 		}
 		// never the address we came from: it carries the provider's login

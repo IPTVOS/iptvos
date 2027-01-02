@@ -121,13 +121,14 @@ type Verifier struct {
 
 	mu      sync.Mutex
 	used    map[uint64]time.Time // nonce → when it may be forgotten
+	arrived map[uint64]arrival   // nonce → when it came here (arrivals.go)
 	revoked map[uint64]time.Time // line → revoked at
 	sweep   time.Time
 }
 
 // NewVerifier returns a verifier for LB id lb.
 func NewVerifier(pub ed25519.PublicKey, lb uint32) *Verifier {
-	return &Verifier{pub: pub, lb: lb, now: time.Now, used: map[uint64]time.Time{}, revoked: map[uint64]time.Time{}}
+	return &Verifier{pub: pub, lb: lb, now: time.Now, used: map[uint64]time.Time{}, arrived: map[uint64]arrival{}, revoked: map[uint64]time.Time{}}
 }
 
 // Revoke marks lines revoked at the given time (Main sends the list every
@@ -147,6 +148,9 @@ func (v *Verifier) Verify(tok string, ip netip.Addr) (Claims, error) {
 		return c, err
 	}
 	now, ip := v.now(), ip.Unmap()
+	if c.LB == v.lb {
+		v.noteArrival(c, now)
+	}
 	switch {
 	case now.After(c.Expires.Add(ClockSkew)):
 		return c, ErrExpired

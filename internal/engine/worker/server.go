@@ -17,6 +17,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/internal/engine/logsafe"
 	"github.com/IPTVOS/iptvos/internal/engine/source"
+	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
 	"github.com/IPTVOS/iptvos/internal/engine/ts"
 )
 
@@ -87,6 +88,8 @@ type wsession struct {
 	channel  string
 	specHash string
 	spec     source.Spec
+	via      *srcproxy.Proxy // the proxy the agent chose for it
+	direct   bool            // or the route's direct way
 	stall    atomic.Int64
 	ln       *net.UnixListener
 	path     string
@@ -275,10 +278,14 @@ func (s *Server) handle(c *Conn, m Msg) {
 func (s *Server) hello() Msg {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	m := Msg{Op: OpHello, Version: Version, PID: os.Getpid(), Worker: s.ID, Dedicated: s.Dedicated}
+	m := Msg{Op: OpHello, Version: Version, PID: os.Getpid(), Worker: s.ID, Dedicated: s.Dedicated, Routes: true}
 	for _, ws := range s.sessions {
-		m.Sessions = append(m.Sessions, SessionInfo{ID: ws.id, Channel: ws.channel, SpecHash: ws.specHash,
-			Attached: ws.detached.Load() == 0, Dropped: ws.dropped.Load()})
+		si := SessionInfo{ID: ws.id, Channel: ws.channel, SpecHash: ws.specHash,
+			Attached: ws.detached.Load() == 0, Dropped: ws.dropped.Load()}
+		if ws.via != nil {
+			si.Proxy = ws.via.ID
+		}
+		m.Sessions = append(m.Sessions, si)
 	}
 	return m
 }
@@ -300,6 +307,14 @@ func (s *Server) open(m Msg) error {
 	if err := m.Spec.Validate(); err != nil {
 		return &source.Error{Kind: source.KindDead, Err: err}
 	}
+	if source.Routed(*m.Spec) && m.Via == nil && !m.Direct { // never directly by oversight
+		return &source.Error{Kind: source.KindTransient, Err: errors.New("worker: a source with a proxy route came without its proxy")}
+	}
+	if m.Via != nil {
+		if err := m.Via.Validate(); err != nil {
+			return &source.Error{Kind: source.KindDead, Err: err}
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.sessions[m.ID] != nil {
@@ -314,7 +329,7 @@ func (s *Server) open(m Msg) error {
 	}
 	ln.SetUnlinkOnClose(true)
 	ctx, cancel := context.WithCancel(context.Background())
-	ws := &wsession{srv: s, id: m.ID, channel: m.Channel, specHash: SpecHash(*m.Spec), spec: *m.Spec, ln: ln,
+	ws := &wsession{srv: s, id: m.ID, channel: m.Channel, specHash: SpecHash(*m.Spec), spec: *m.Spec, via: m.Via, direct: m.Direct, ln: ln,
 		path: path, ctx: ctx, cancel: cancel, started: make(chan struct{}), q: make(chan qbatch, s.QueueBatches)}
 	stall := m.StallMS
 	if stall <= 0 {
@@ -458,7 +473,13 @@ func (ws *wsession) run() {
 		// meanwhile is told to the next that does)
 		var in source.Counters
 		var told ts.Faults
-		err = s.Reader.Run(source.WithCounters(ws.ctx, &in), ws.spec, func() time.Duration { return time.Duration(ws.stall.Load()) * time.Millisecond },
+		read := s.Reader.Run
+		if source.Routed(ws.spec) { // through the proxy the agent chose, and no other
+			read = func(ctx context.Context, spec source.Spec, stall func() time.Duration, sink func([]byte)) error {
+				return s.Reader.RunVia(ctx, spec, ws.via, func() { s.sendCtl(Msg{Op: OpAnswered, ID: ws.id}) }, stall, sink)
+			}
+		}
+		err = read(source.WithCounters(ws.ctx, &in), ws.spec, func() time.Duration { return time.Duration(ws.stall.Load()) * time.Millisecond },
 			func(b []byte) {
 				if len(b) == 0 { // a joint: a packet on the byte stream (source.JoinMark)
 					source.PutBatch(b)

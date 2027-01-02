@@ -111,8 +111,10 @@ type LB struct {
 	readers sync.Map
 	segq    sync.Map
 
-	load       hostMeter   // the server's load in the report (protocol 17, hostload.go)
-	restarting atomic.Bool // an agent_restart from Main runs (protocol 17)
+	load       hostMeter    // the server's load in the report (protocol 17, hostload.go)
+	restarting atomic.Bool  // an agent_restart from Main runs (protocol 17)
+	reachTurn  sync.Mutex   // one reach check for Main at a time (reachcheck.go) …
+	reachWait  atomic.Int32 // … and those that wait for it, with the running one
 
 	// proxy servers (#191, proxyserver.go): Main's `proxy` message and, on
 	// a proxy, its forwarding to the stream servers behind it
@@ -366,6 +368,8 @@ func (l *LB) onMessage(m uplink.Message) {
 		l.vodImportMessage(m)
 	case uplink.MsgVODWatch:
 		l.vodWatchMessage(m)
+	case uplink.MsgVODCopies:
+		l.vodCopiesMessage(m)
 	case uplink.MsgChannels:
 		l.a.ApplyTranscoding(m.Transcoding) // first: a channel that starts finds its profile
 		n := l.a.ApplyChannels(fromUplink(m.Channels))
@@ -383,10 +387,16 @@ func (l *LB) onMessage(m uplink.Message) {
 		}
 	case uplink.MsgProviders:
 		l.a.ApplyProviders(m.Providers)
+	case uplink.MsgSourceProxies:
+		if m.SourceProxies != nil {
+			l.a.ApplySourceProxies(m.SourceProxies.List)
+		}
 	case uplink.MsgFingerprint:
 		l.applyFingerprint(m.Fingerprint)
 	case uplink.MsgPictures:
 		l.a.pics.ask(m.Pictures)
+	case uplink.MsgReachCheck:
+		l.answerReachCheck(m.ReachCheck)
 	case uplink.MsgLogs:
 		l.answerLogs(m.Logs)
 	case uplink.MsgAgentRestart:
@@ -687,6 +697,11 @@ func (l *LB) report() uplink.Report {
 		l.a.pics.cpu.Store(int64(rep.Host.CPUPct))
 	}
 	rep.Pictures = l.a.pics.available(l.a.ff.FFmpeg)
+	rep.ReachCheck = true
+	rep.TellsArrivals = true
+	for _, a := range l.verify.Arrivals() {
+		rep.Arrivals = append(rep.Arrivals, uplink.Arrival{Nonce: a.Nonce, MS: a.After.Milliseconds()})
+	}
 	rep.Logs = l.a.logRing.Load() != nil
 	l.a.transcodeReport(&rep, time.Now())
 	rep.Ingest = l.a.ingestReport()
@@ -697,6 +712,7 @@ func (l *LB) report() uplink.Report {
 		}
 	}
 	rep.Proxy = l.proxyReport()
+	rep.SourceProxies = &uplink.SourceProxyReport{States: l.a.proxies.States()}
 	return rep
 }
 
