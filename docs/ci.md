@@ -27,7 +27,7 @@ comment. One difference from GitHub: `go`, `panel` and the package builds run on
 (`docker rmi iptv-os-ci` forces a rebuild). All logs of a run are
 kept in `~/.cache/iptv-os-ci/<date>-<commit>/` (the last 20 runs).
 
-The on-screen messages have a longer set of tests with real FFmpeg (about nine minutes, needs a quiet computer):
+The on-screen messages have a longer set of tests with real FFmpeg (about twelve minutes, needs a quiet computer):
 `IPTV_CARD_LONG=1 go test -timeout 20m -run TestCard ./internal/engine/agent`. Run it after a change to
 `internal/engine/card` or the agent's `card*.go`; the `go` job runs the short set.
 
