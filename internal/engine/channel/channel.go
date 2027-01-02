@@ -745,6 +745,12 @@ func (c *Channel) run(ctx context.Context) {
 			case st.fails >= c.t.FailStreak && time.Since(st.streakStart) >= c.t.BreakerAfter:
 				c.openBreaker(idx)
 				next = idx + 1
+			case kind == source.KindEnded:
+				// it said that it is over: the next one at once. With no
+				// other source it is opened again (a presentation that was
+				// over from the start plays once more from its beginning)
+				st.retried = false
+				next = idx + 1
 			case st.empties >= 2:
 				// answered without any data for the second time in a row:
 				// the next source, whatever was tried before. Its breaker

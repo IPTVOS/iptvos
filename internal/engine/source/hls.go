@@ -232,8 +232,44 @@ type hlsSession struct {
 	remuxed atomic.Bool // segments that are not MPEG-TS were read (deliver)
 
 	// the way to and from another agent process (hls_handoff.go)
+	hand  *Handoff      // nil: it stays (DASH)
 	leave chan struct{} // closed: the session goes to the next process
 	begin chan struct{} // closed when the process before has downloaded what it began (nil: nothing to wait for)
+	// gives up the tie to the caller's context; false: that has ended
+	release func() bool
+	gone    bool // it goes on in the background for the next process (play)
+
+	dash *dashState // a DASH source: where the tracks' playlists come from (dash.go); nil: HLS
+
+	busy atomic.Int64 // when something was last asked of the source, came from it or was handed on (UnixNano): watch
+}
+
+// hlsQuiet is how long a session may go without asking the source for
+// anything, getting or handing anything on before it is ended (at least;
+// twice the stall time when that is longer). A live playlist is reloaded at
+// least every hlsMaxReload, so a session that is this quiet waits for
+// something that cannot come any more.
+const hlsQuiet = 2*hlsMaxReload + 5*time.Second
+
+// watch ends a session that went quiet.
+func (s *hlsSession) watch() {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-tick.C:
+		}
+		limit := max(hlsQuiet, 2*s.stall())
+		if s.r.quiet > 0 {
+			limit = s.r.quiet
+		}
+		if quiet := time.Since(time.Unix(0, s.busy.Load())); quiet > limit {
+			s.fail(&Error{Kind: KindStall, Err: fmt.Errorf("nothing was asked of the source or sent on for %v", limit)})
+			return
+		}
+	}
 }
 
 // liveSegments is how many segments before the live edge a session
@@ -245,6 +281,14 @@ func (s *hlsSession) liveSegments() int {
 		return 1
 	}
 	return hlsLiveSegments
+}
+
+// firstSegments is liveSegments for a playlist that may ask for more.
+func (s *hlsSession) firstSegments(m *hlsMedia) int {
+	if s.spec.LiveEdge {
+		return 1
+	}
+	return max(hlsLiveSegments, m.back)
 }
 
 // hlsTrack is one media playlist of a session: the video variant (or the
@@ -275,6 +319,8 @@ type hlsTrack struct {
 	initData  []byte
 	renewAt   time.Time     // when it last asked for new addresses (renewMu)
 	joints    int           // joints of this track so far
+	missed    int           // DASH: segments in a row that were not there
+	begins    hlsChunk      // DASH: the start of the segment being read, not handed on yet
 	starts    *videoStarts  // with an audio rendition (both tracks)
 	wantStart bool          // the video's next first picture goes to starts
 	lead      time.Duration // how far after the video's first segment the audio's first one starts
@@ -286,6 +332,9 @@ func (s *hlsSession) track(u *url.URL, audio bool) *hlsTrack {
 
 // what names the track in errors.
 func (t *hlsTrack) what() string {
+	if t.s.dash != nil {
+		return "the manifest"
+	}
 	if t.audio {
 		return "the audio rendition's playlist"
 	}
@@ -302,67 +351,82 @@ type hlsOpened struct {
 
 // runHLS reads an HLS source; first is the playlist when the TS reader
 // already fetched it, from a session of the process before to go on with.
-func (r *Reader) runHLS(parent context.Context, spec Spec, stall func() time.Duration, sink func([]byte), batchN int, first *hlsFetched, from *Handed) error {
+func (r *Reader) runHLS(ctx context.Context, spec Spec, stall func() time.Duration, sink func([]byte), batchN int, first *hlsFetched, from *Handed) error {
 	var jar http.CookieJar
 	if first != nil {
 		jar = first.jar
 	} else {
 		jar, _ = cookiejar.New(nil)
 	}
-	h := handoffOf(parent)
+	s, done, err := r.newHLSSession(ctx, spec, stall, batchN, jar)
+	if err != nil {
+		from.Close()
+		return err
+	}
+	defer done()
+	s.hand = handoffOf(ctx)
+	if from != nil {
+		return s.playOn(from, sink)
+	}
+	video, audio, err := s.open(first)
+	if err != nil {
+		return s.result(err)
+	}
+	return s.play(video, audio, sink, nil)
+}
+
+// newHLSSession is a session with its client; done ends it, unless it goes
+// on in the background (gone).
+func (r *Reader) newHLSSession(parent context.Context, spec Spec, stall func() time.Duration, batchN int, jar http.CookieJar) (*hlsSession, func(), error) {
+	tr, err := r.hlsTransport(spec)
+	if err != nil {
+		return nil, nil, &Error{Kind: KindDead, Err: err}
+	}
+	// the session's own connections: they are closed when it ends, and not
+	// up to 30 s later (a provider counts the ones that are open)
+	own, _ := tr.(*http.Transport)
+	if own != nil && spec.Proxy == "" {
+		own = own.Clone()
+		tr = own
+	}
 	// a session on its way to the next process outlives its caller
 	ctx, cancel := context.WithCancelCause(context.WithoutCancel(WithoutHandoff(parent)))
 	release := context.AfterFunc(parent, func() { cancel(context.Cause(parent)) })
-	handed := false
-	defer func() {
-		if !handed {
-			release()
-			cancel(nil)
-		}
-	}()
-	s := &hlsSession{r: r, spec: spec, ctx: ctx, end: cancel, stall: stall, batchN: batchN, keys: map[string][]byte{}, leave: make(chan struct{})}
-	tr, err := r.hlsTransport(spec)
-	if err != nil {
-		from.Close()
-		return &Error{Kind: KindDead, Err: err}
-	}
-	idle := func() { // the connections that wait for the next segment
-		if t, ok := tr.(*http.Transport); ok {
-			t.CloseIdleConnections()
-		}
-	}
-	if spec.Proxy != "" {
-		defer idle() // a transport of this session
-	}
+	s := &hlsSession{r: r, spec: spec, ctx: ctx, end: cancel, stall: stall, batchN: batchN, keys: map[string][]byte{},
+		leave: make(chan struct{}), release: release}
+	s.busy.Store(time.Now().UnixNano())
 	s.client = &http.Client{Transport: tr, Jar: jar, CheckRedirect: s.checkRedirect}
-	depth := max(4, hlsQueueBytes/(batchN*ts.PacketSize))
-	var play hlsPlay
-	var front *hlsFront
-	var video, audio *hlsOpened
-	exact := false
-	if from != nil {
-		if front, err = s.goOn(from, depth, &play, sink); err != nil {
-			return s.result(err)
+	return s, func() {
+		if s.gone {
+			return
 		}
-		if video, audio, exact, err = s.openFrom(from.State.HLS); err != nil {
-			<-front.played
-			return s.result(err)
+		release()
+		cancel(nil)
+		if own != nil {
+			own.CloseIdleConnections()
 		}
-	} else if video, audio, err = s.open(first); err != nil {
-		return s.result(err)
-	}
+	}, nil
+}
+
+// depth is how many batches a track's producer is ahead of the output.
+func (s *hlsSession) depth() int { return max(4, hlsQueueBytes/(s.batchN*ts.PacketSize)) }
+
+// play reads the opened tracks into sink until the session ends, or goes to
+// the next process; on is what the process before left of it (nil: nothing).
+func (s *hlsSession) play(video, audio *hlsOpened, sink func([]byte), on *hlsGoesOn) error {
+	ctx, cancel, spec := s.ctx, s.end, s.spec
 	if key := spec.URL + "\n" + video.url.String(); key != s.resume {
-		if front != nil {
-			<-front.played // it uses the key
+		if on != nil {
+			<-on.played // it uses the key
 		}
 		s.resume = key
 	}
 	v := s.track(video.url, false)
-	joint := front != nil && !(exact && v.startAfter(video.media, from.State.HLS.Begun))
+	joint := on != nil && !(on.exact && v.startAfter(video.media, on.begun))
 	var behind time.Duration
-	if front == nil || joint {
-		if front != nil {
-			r.setResume(s.resume, from.State.HLS.Begun)
+	if on == nil || joint {
+		if on != nil {
+			s.r.setResume(s.resume, on.begun)
 		}
 		behind = v.start(video.media)
 	}
@@ -374,16 +438,17 @@ func (r *Reader) runHLS(parent context.Context, spec Spec, stall func() time.Dur
 		v.starts = &videoStarts{ch: make(chan struct{})}
 		a.starts, v.wantStart = v.starts, true
 	}
-	vch := make(chan hlsChunk, depth)
+	vch := make(chan hlsChunk, s.depth())
 	chans := []chan hlsChunk{vch}
 	var wg sync.WaitGroup
 	var soft error // the session ended by itself (an ended playlist): after the output drained
-	wg.Add(2)
+	wg.Add(3)
+	go func() { defer wg.Done(); s.watch() }()
 	go func() { defer wg.Done(); v.refresh(video.media) }()
 	go func() { defer wg.Done(); soft = v.produce(vch) }()
 	out := vch
 	if a != nil {
-		ach, mch := make(chan hlsChunk, depth), make(chan hlsChunk, 4)
+		ach, mch := make(chan hlsChunk, s.depth()), make(chan hlsChunk, 4)
 		chans = append(chans, ach, mch)
 		wg.Add(3)
 		go func() { defer wg.Done(); a.refresh(audio.media) }()
@@ -406,14 +471,15 @@ func (r *Reader) runHLS(parent context.Context, spec Spec, stall func() time.Dur
 			}
 		}
 	}
-	if front != nil {
-		<-front.played
-		if joint || front.cut {
-			play = hlsPlay{}
+	play := &hlsPlay{}
+	if on != nil {
+		if <-on.played; joint || on.cut {
 			sink(GetBatch(1))
+		} else {
+			play = on.play
 		}
 	}
-	h.offer(func() bool {
+	s.hand.offer(func() bool {
 		v.halt()
 		if a != nil {
 			a.halt()
@@ -421,25 +487,25 @@ func (r *Reader) runHLS(parent context.Context, spec Spec, stall func() time.Dur
 		close(s.leave)
 		return true
 	})
-	left := s.deliver(out, sink, &play)
-	h.offer(nil)
+	left := s.deliver(out, sink, play)
+	s.hand.offer(nil)
 	if s.leaving() && ctx.Err() == nil {
-		next, pipe, err := s.handOver(v, a != nil || s.remuxed.Load(), play)
-		if err == nil && release() {
-			handed = true
+		next, pipe, err := s.handOver(v, a != nil || s.remuxed.Load(), *play)
+		if err == nil && s.release() {
+			s.gone = true
 			done := make(chan struct{})
 			next.Tail, next.Stop = done, func() { cancel(nil) }
 			go func() {
 				defer close(done)
 				defer pipe.Close()
-				clean := s.passOn(pipe, left, out, &play)
+				clean := s.passOn(pipe, left, out, play)
 				finish()
-				idle()
+				s.client.CloseIdleConnections()
 				if clean {
 					_ = writeFrame(pipe, frameEnd, nil)
 				}
 			}()
-			h.give(next)
+			s.hand.give(next)
 			return &Error{Kind: KindStopped, Err: ErrHanded}
 		}
 		if err == nil {
@@ -506,23 +572,40 @@ func (s *hlsSession) checkRedirect(req *http.Request, via []*http.Request) error
 	if s.toWorker(req.URL) {
 		return s.needWorker()
 	}
+	if s.dash != nil && len(via) > 0 && s.dash.own(via[len(via)-1].URL) {
+		s.dash.trust(req.URL) // reached by a redirect from one of the channel's hosts
+	}
 	return nil
 }
 
 // get requests u with the source's headers; rng is a Range header or "".
 // A 404 or 410 is dead, another status transient.
 func (s *hlsSession) get(ctx context.Context, u *url.URL, rng string) (*http.Response, error) {
+	return s.do(ctx, http.MethodGet, u, rng)
+}
+
+func (s *hlsSession) do(ctx context.Context, method string, u *url.URL, rng string) (*http.Response, error) {
 	if s.toWorker(u) {
 		return nil, s.needWorker()
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), nil)
 	if err != nil {
 		return nil, &Error{Kind: KindDead, Err: err}
 	}
 	setHeaders(req, s.spec)
+	if s.dash != nil && !s.dash.own(u) {
+		// a host the manifest names, not the channel's: nothing of the
+		// operator's but what says who asks
+		ua, ref := req.Header.Get("User-Agent"), req.Header.Get("Referer")
+		req.Header = http.Header{"User-Agent": {ua}}
+		if ref != "" {
+			req.Header.Set("Referer", ref)
+		}
+	}
 	if rng != "" {
 		req.Header.Set("Range", rng)
 	}
+	s.busy.Store(time.Now().UnixNano())
 	resp, err := s.client.Do(req)
 	if err != nil {
 		if errors.Is(err, ErrNeedsWorker) {
@@ -531,10 +614,16 @@ func (s *hlsSession) get(ctx context.Context, u *url.URL, rng string) (*http.Res
 		if s.ctx.Err() != nil {
 			return nil, s.ctx.Err()
 		}
+		if ue := new(url.Error); s.dash != nil && errors.As(err, &ue) {
+			err = ue.Err // the reason without the whole address the manifest made
+		}
 		return nil, &Error{Kind: KindTransient, Err: err}
 	}
 	switch {
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
+		if s.dash != nil && resp.ContentLength >= 0 && resp.ContentLength <= 4<<10 {
+			_, _ = io.Copy(io.Discard, resp.Body) // asked for again in a moment: on the same connection
+		}
 		resp.Body.Close()
 		return nil, &Error{Kind: KindDead, Status: resp.StatusCode, Err: fmt.Errorf("%s: status %d", redact(u), resp.StatusCode)}
 	case resp.StatusCode < 200 || resp.StatusCode > 299:
@@ -680,21 +769,36 @@ func (t *hlsTrack) start(m *hlsMedia) time.Duration {
 	t.target, t.ended, t.lastSeq, t.last = m.target, m.ended, m.seq-1, m
 	from := 0
 	if !m.ended {
-		from = max(0, len(m.segs)-t.s.liveSegments())
+		from = max(0, len(m.segs)-t.s.firstSegments(m))
 	}
-	if seq, ok := t.s.r.resumeAt(t.s.resume, hlsResumeFor*m.target); ok && len(m.segs) > 0 && seq >= m.segs[0].seq-1 && seq <= m.segs[len(m.segs)-1].seq {
+	d := t.s.dash
+	var seq int64
+	var resumed bool
+	if d != nil {
+		seq, resumed = d.after, d.after != 0
+	} else {
+		seq, resumed = t.s.r.resumeAt(t.s.resume, hlsResumeFor*m.target)
+	}
+	if resumed && len(m.segs) > 0 && seq >= m.segs[0].seq-1 && seq <= m.segs[len(m.segs)-1].seq {
 		from = max(from, int(seq+1-m.segs[0].seq)) // a retry: after what was played already
+	}
+	held := resumed && d != nil && !m.ended && len(m.segs) > 0 && seq > m.segs[len(m.segs)-1].seq
+	if held {
+		from = len(m.segs) // DASH: all of the list was played before (its clock fell back): on when it has passed that point
 	}
 	t.queue = append(t.queue, m.segs[from:]...)
 	if len(m.segs) > 0 {
 		t.lastSeq = m.segs[len(m.segs)-1].seq
 	}
 	t.begun = t.lastSeq - int64(len(t.queue))
-	var d time.Duration
-	for _, seg := range m.segs[from:] {
-		d += seg.dur
+	if held {
+		t.lastSeq = seq
 	}
-	return d
+	var queued time.Duration
+	for _, seg := range m.segs[from:] {
+		queued += seg.dur
+	}
+	return queued
 }
 
 // startAt queues an audio rendition's first segments: from the segment
@@ -767,14 +871,37 @@ func (t *hlsTrack) add(m *hlsMedia) int {
 	t.target = m.target
 	if m.ended {
 		t.ended = true
+		t.signal() // whatever this list adds: the reader of the queue must learn that no more comes
 	}
 	if len(m.segs) == 0 {
 		return 0
 	}
 	first, last := m.segs[0].seq, m.segs[len(m.segs)-1].seq
+	// DASH: the packager began again (dashNumbers)
+	again := t.s.dash != nil && last < t.lastSeq-dashAgain/2
+	if m.ended && t.s.dash != nil {
+		if again {
+			return 0 // the recording of another presentation
+		}
+		// a presentation that ended: what the clock had counted beyond its
+		// real end was never written
+		for len(t.queue) > 0 && t.queue[len(t.queue)-1].seq > last {
+			t.queue = t.queue[:len(t.queue)-1]
+		}
+		t.lastSeq = min(t.lastSeq, last)
+	}
 	prev := t.last
 	// went back: it starts before the last one, or ends before it
 	back := prev != nil && len(prev.segs) > 0 && (first < prev.seq || last < prev.segs[len(prev.segs)-1].seq)
+	if t.s.dash != nil {
+		// numbers go with what names the segments (dashNumbers): a list that
+		// ends before the last one is an older copy, or its clock was put
+		// back, and nothing of it is played again
+		if back && !again && last <= prev.segs[len(prev.segs)-1].seq {
+			return 0
+		}
+		back = false
+	}
 	if back && sameWindow(prev, m) && last > prev.segs[len(prev.segs)-1].seq {
 		back = false // a longer window that also moved on (another edge with more DVR): new segments only
 	} else if back && !t.older && sameWindow(prev, m) {
@@ -782,7 +909,7 @@ func (t *hlsTrack) add(m *hlsMedia) int {
 		return 0 // an older copy of the playlist: nothing new
 	}
 	t.last, t.older = m, false
-	if back || last < t.lastSeq-int64(len(m.segs))-hlsLiveSegments {
+	if back || again || t.s.dash == nil && last < t.lastSeq-int64(len(m.segs))-hlsLiveSegments {
 		// the media sequence went back: a restarted packager. Start again
 		// before its live edge, as a joint.
 		from := max(0, len(m.segs)-hlsLiveSegments)
@@ -879,28 +1006,8 @@ func (t *hlsTrack) renew(seen int) (*hlsMedia, bool) {
 		return nil, false // it asked a moment ago and is refused again: the source means it
 	}
 	t.renewAt = time.Now()
-	u, err := url.Parse(s.spec.URL)
-	if err != nil {
-		return nil, false
-	}
-	vs, m, err := s.load(u, target)
-	if err == nil && vs != nil {
-		v := s.sameVariant(vs)
-		s.variant = v
-		u = v.uri
-		if t.audio {
-			if v.audio == nil || v.audio.uri == nil {
-				return nil, false
-			}
-			u = v.audio.uri
-		}
-		if vs, m, err = s.load(u, target); err == nil && vs != nil {
-			return nil, false
-		}
-	} else if err == nil && t.audio {
-		return nil, false // no master playlist: nothing names the rendition
-	}
-	if err != nil || m.refuse != "" {
+	u, m, ok := t.asked(target)
+	if !ok {
 		return nil, false
 	}
 	t.mu.Lock()
@@ -916,6 +1023,39 @@ func (t *hlsTrack) renew(seen int) (*hlsMedia, bool) {
 	}
 	t.mu.Unlock()
 	return m, true
+}
+
+// asked is renew's request: the track's playlist from the source's address,
+// and where it is reloaded from now on.
+func (t *hlsTrack) asked(target time.Duration) (*url.URL, *hlsMedia, bool) {
+	s := t.s
+	if s.dash != nil {
+		u, _ := t.addr()
+		m, err := s.dash.media(t.audio, true)
+		return u, m, err == nil && m.refuse == ""
+	}
+	u, err := url.Parse(s.spec.URL)
+	if err != nil {
+		return nil, nil, false
+	}
+	vs, m, err := s.load(u, target)
+	if err == nil && vs != nil {
+		v := s.sameVariant(vs)
+		s.variant = v
+		u = v.uri
+		if t.audio {
+			if v.audio == nil || v.audio.uri == nil {
+				return nil, nil, false
+			}
+			u = v.audio.uri
+		}
+		if vs, m, err = s.load(u, target); err == nil && vs != nil {
+			return nil, nil, false
+		}
+	} else if err == nil && t.audio {
+		return nil, nil, false // no master playlist: nothing names the rendition
+	}
+	return u, m, err == nil && m.refuse == ""
 }
 
 // sameVariant finds the variant that plays in a master playlist that was
@@ -990,7 +1130,7 @@ func (t *hlsTrack) refresh(m *hlsMedia) {
 		case <-tm.C:
 		}
 		u, seen := t.addr()
-		vs, m, err := s.load(u, t.targetNow())
+		vs, m, err := t.reloaded(u)
 		if s.leaving() {
 			return
 		}
@@ -1034,6 +1174,10 @@ func (t *hlsTrack) refresh(m *hlsMedia) {
 			unchanged, wait, changed = 0, m.reload(), time.Now()
 			continue
 		}
+		if err == nil && m.clock { // (it says nothing about the source)
+			wait = t.reloadNow()
+			continue
+		}
 		unchanged++
 		poll := t.reloadNow()
 		if unchanged >= 2 && (poll == target || time.Since(changed) >= target*3/2) {
@@ -1064,6 +1208,16 @@ func (t *hlsTrack) refresh(m *hlsMedia) {
 			wait = poll / 2
 		}
 	}
+}
+
+// reloaded reads the track's playlist again: from u, or for a DASH source
+// from its manifest.
+func (t *hlsTrack) reloaded(u *url.URL) ([]hlsVariant, *hlsMedia, error) {
+	if t.s.dash != nil {
+		m, err := t.s.dash.media(t.audio, false)
+		return nil, m, err
+	}
+	return t.s.load(u, t.targetNow())
 }
 
 // next waits for the next segment; false: no more (an ended playlist that
@@ -1103,6 +1257,7 @@ type hlsChunk struct {
 	joint bool
 	start bool
 	seq   int64
+	name  dashID // of the segment that starts (DASH)
 }
 
 // produce downloads the queued segments into out (packet-aligned batches;
@@ -1125,6 +1280,9 @@ func (t *hlsTrack) produce(out chan<- hlsChunk) error {
 			if s.ctx.Err() != nil || s.leaving() {
 				return nil
 			}
+			if s.dash != nil {
+				return s.dash.ended()
+			}
 			return &Error{Kind: KindTransient, Err: errors.New("the playlist ended (EXT-X-ENDLIST)")}
 		}
 		if seg.disc {
@@ -1140,12 +1298,18 @@ func (t *hlsTrack) produce(out chan<- hlsChunk) error {
 			t.joints++
 			t.wantStart = t.starts != nil && !t.audio
 		}
-		if !t.audio && !s.send(out, hlsChunk{start: true, seq: seg.seq}) {
+		begins := hlsChunk{start: true, seq: seg.seq, name: seg.name}
+		switch {
+		case t.audio:
+		case s.dash != nil: // with its first packets: one that is not there has not played (batch)
+			t.begins = begins
+		case !s.send(out, begins):
 			return nil
 		}
 		_, seen := t.addr()
 		started, err := t.segment(seg, out)
-		if err != nil && !started && s.ctx.Err() == nil && KindOf(err) == KindTransient && !errors.Is(err, ErrNeedsWorker) {
+		absent := s.dash != nil && notThere(err) // (a DASH segment that is not there was waited for already)
+		if err != nil && !started && s.ctx.Err() == nil && KindOf(err) == KindTransient && !errors.Is(err, ErrNeedsWorker) && !absent {
 			started, err = t.segment(seg, out) // once more, at once
 		}
 		if err != nil && !started && s.ctx.Err() == nil && ranOut(err) {
@@ -1160,6 +1324,17 @@ func (t *hlsTrack) produce(out chan<- hlsChunk) error {
 				case !again.sameAddresses(seg): // (the same ones were refused just now)
 					started, err = t.segment(again, out)
 				}
+			}
+		}
+		if absent && err != nil && !started && notThere(err) && s.ctx.Err() == nil {
+			t.missed++
+			if (t.missed >= dashMisses || !sent && !t.audio) && s.dash.seek() {
+				s.fail(&Error{Kind: KindStall, Err: errors.New("the DASH stream's segments are not there when its manifest's clock says: starting again")})
+				return nil
+			}
+			if t.missed < dashMisses { // left out: the next one is a joint
+				t.skipped()
+				continue
 			}
 		}
 		if err != nil {
@@ -1182,7 +1357,14 @@ func (t *hlsTrack) produce(out chan<- hlsChunk) error {
 			return nil
 		}
 		sent = sent || started
+		t.missed = 0
 	}
+}
+
+// notThere: answered 404 or 410.
+func notThere(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && (e.Status == http.StatusNotFound || e.Status == http.StatusGone)
 }
 
 // skipped notes that a segment was left out: the next one is a joint.
@@ -1265,6 +1447,9 @@ func (b *hlsBody) failed(err error) error {
 // fetch requests a resource or a byte range of it (size -1: all of it).
 func (t *hlsTrack) fetch(u *url.URL, off, size int64, key *hlsKey, seq int64) (*hlsBody, error) {
 	s := t.s
+	if s.dash != nil && s.dash.going.Load() {
+		return t.dashFetch(u, off, size)
+	}
 	target := t.targetNow()
 	var block cipher.Block
 	if key != nil {
@@ -1291,7 +1476,7 @@ func (t *hlsTrack) fetch(u *url.URL, off, size int64, key *hlsKey, seq int64) (*
 	var once sync.Once
 	watch := time.AfterFunc(idle, func() { once.Do(func() { close(hb.timedOut) }); resp.Body.Close() })
 	hb.close = func() { watch.Stop(); resp.Body.Close() }
-	var body io.Reader = &idleReader{r: resp.Body, t: watch, idle: idle}
+	var body io.Reader = &idleReader{r: resp.Body, t: watch, idle: idle, busy: &s.busy}
 	if size >= 0 {
 		if resp.StatusCode != http.StatusPartialContent && off > 0 {
 			if _, err := io.CopyN(io.Discard, body, off); err != nil {
@@ -1374,6 +1559,7 @@ func (t *hlsTrack) segment(seg hlsSegment, out chan<- hlsChunk) (started bool, e
 			err = m.setInit(seg.init.id(), initData)
 		}
 		if err == nil {
+			m.shift = seg.shift
 			err = m.segment(format, body.Reader, max(seg.off, 0))
 			started = m.sent
 		}
@@ -1478,6 +1664,13 @@ func (t *hlsTrack) batch(out chan<- hlsChunk, b []byte) bool {
 			}
 		}
 	}
+	if t.begins.start {
+		if !t.s.send(out, t.begins) {
+			PutBatch(b)
+			return false
+		}
+		t.begins = hlsChunk{}
+	}
 	return t.s.send(out, hlsChunk{b: b})
 }
 
@@ -1538,12 +1731,14 @@ type idleReader struct {
 	r    io.Reader
 	t    *time.Timer
 	idle time.Duration
+	busy *atomic.Int64 // hlsSession.busy
 }
 
 func (r *idleReader) Read(p []byte) (int, error) {
 	r.t.Reset(r.idle)
 	n, err := r.r.Read(p)
 	r.t.Stop()
+	r.busy.Store(time.Now().UnixNano())
 	return n, err
 }
 
@@ -1648,9 +1843,14 @@ func (s *hlsSession) deliver(in <-chan hlsChunk, sink func([]byte), y *hlsPlay) 
 		if !ok {
 			return nil
 		}
+		s.busy.Store(time.Now().UnixNano())
 		switch {
 		case c.start: // segment c.seq starts playing: a retry continues after it
-			s.r.setResume(s.resume, c.seq)
+			if s.dash != nil {
+				s.dash.played(c.name)
+			} else {
+				s.r.setResume(s.resume, c.seq)
+			}
 			continue
 		case c.joint:
 			*y = hlsPlay{}
@@ -1682,6 +1882,7 @@ func (s *hlsSession) deliver(in <-chan hlsChunk, sink func([]byte), y *hlsPlay) 
 				PutBatch(b)
 				return nil
 			}
+			s.busy.Store(time.Now().UnixNano())
 		}
 		if from == 0 {
 			sink(b)

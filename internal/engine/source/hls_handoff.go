@@ -10,7 +10,7 @@ package source
 //
 // A session with an audio rendition, or with segments that are written as
 // MPEG-TS here (fMP4), has more state than a position: it goes on after a
-// joint.
+// joint. A DASH session (dash.go) is opened again.
 
 import (
 	"encoding/binary"
@@ -149,6 +149,7 @@ const tailWrite = 30 * time.Second
 // passOn sends what the session still has; false: not all of it.
 func (s *hlsSession) passOn(pipe net.Conn, left []byte, out <-chan hlsChunk, y *hlsPlay) bool {
 	send := func(typ byte, data []byte) bool {
+		s.busy.Store(time.Now().UnixNano())
 		_ = pipe.SetWriteDeadline(time.Now().Add(tailWrite))
 		return writeFrame(pipe, typ, data) == nil
 	}
@@ -179,16 +180,35 @@ func (s *hlsSession) passOn(pipe net.Conn, left []byte, out <-chan hlsChunk, y *
 	return s.ctx.Err() == nil
 }
 
-// hlsFront is what the process before still passes on.
-type hlsFront struct {
-	played chan struct{} // closed when it went to the sink
+// hlsGoesOn is a session of the process before, which still passes on what it
+// has.
+type hlsGoesOn struct {
+	begun  int64         // the last segment that is in it
+	exact  bool          // the same media playlist is read on
+	play   *hlsPlay      // where the output stands (after played)
+	played chan struct{} // closed when all of it went to the sink
 	cut    bool          // it was not complete (after played)
+}
+
+// playOn goes on with a session of the process before.
+func (s *hlsSession) playOn(from *Handed, sink func([]byte)) error {
+	on, err := s.goOn(from, sink)
+	if err != nil {
+		return s.result(err)
+	}
+	video, audio, exact, err := s.openFrom(from.State.HLS)
+	if err != nil {
+		<-on.played
+		return s.result(err)
+	}
+	on.exact = exact
+	return s.play(video, audio, sink, on)
 }
 
 // goOn takes over what belongs to the whole session and begins to play what
 // the process before passes on.
-func (s *hlsSession) goOn(from *Handed, depth int, y *hlsPlay, sink func([]byte)) (*hlsFront, error) {
-	st := from.State.HLS
+func (s *hlsSession) goOn(from *Handed, sink func([]byte)) (*hlsGoesOn, error) {
+	st, y := from.State.HLS, &hlsPlay{}
 	pipe, err := net.FileConn(from.File)
 	from.Close()
 	if err != nil {
@@ -205,8 +225,8 @@ func (s *hlsSession) goOn(from *Handed, depth int, y *hlsPlay, sink func([]byte)
 	y.decided = true // the process before moved it
 	s.resume = s.spec.URL + "\n" + st.Media
 	s.begin = make(chan struct{})
-	f := &hlsFront{played: make(chan struct{})}
-	in := make(chan hlsChunk, depth)
+	f := &hlsGoesOn{begun: st.Begun, play: y, played: make(chan struct{})}
+	in := make(chan hlsChunk, s.depth())
 	stop := make(chan struct{})
 	go func() { // the session's end ends a Read
 		select {
