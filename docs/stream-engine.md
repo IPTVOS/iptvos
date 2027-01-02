@@ -1334,17 +1334,33 @@ modes, file mode, FEC, bonding.
 
 **RTMP** is a publish server: the simple handshake, chunk streams with all header forms and extended timestamps,
 AMF0 commands (`connect`, `createStream`, `publish`), then FLV tags with H.264 and AAC, or HEVC in the enhanced
-form (`hvc1`). They are written as MPEG-TS without encoding again, starting at a keyframe. Not done: RTMPS, RTMPE,
-the digest handshake's verification, audio other than AAC, HEVC under a vendor's own codec id, AMF3.
+form (`hvc1`). They are written as MPEG-TS without encoding again, starting at a keyframe. The messages since the
+last keyframe are kept (at most 4 MB and 4096 messages; a longer run is not kept), so a reader that attaches
+starts with that keyframe at once instead of waiting for the next one, however long the encoder's keyframe
+interval is; media that comes in counts as data whether it can be written yet or not, so a long interval is no
+stall. A reader that gets nothing out of it for 15 s is told so (a codec that is not taken, no keyframe at all), and
+the backups have their turn. The tracks have fixed PIDs (256 picture, 257 sound). When a track joins later (a picture after sound alone,
+sound after a picture) or the AAC settings change, the writer is opened again with the new streams and the
+reader's session is ended (`publisher.retune`): the channel reads the source again and gets a stream whose tables
+say what is in it. Not done: RTMPS, RTMPE, the digest handshake's verification, audio other than AAC, HEVC under a
+vendor's own codec id, AMF3.
 
-**Limits before the key is accepted.** Ten seconds from the first byte, at most 256 senders without an accepted
-key per protocol and 8 of one address (IPv6 by its /64), an RTMP command of at most 64 KB and no media at all, an
-SRT answer never larger than the request (no amplification). Every refusal looks the same to the sender (SRT
+**Limits before the key is accepted.** Ten seconds from the connection, the first RTMP byte within 2 s; at most
+256 senders without an accepted key per protocol and 8 of one address (IPv6 by its /64). When an RTMP pool or an
+address is full, the oldest waiting connection gives way to the new one, and addresses that showed a good key in
+the last hour have 32 places of their own, so silent connections do not keep encoders out. RTMP before the key: 8
+chunk streams, 64 KB in all, buffers that grow with the bytes that came, and no media at all. SRT handshakes are
+answered beside the data path, from a queue of 256 and with token buckets (5000 inductions a second in all, 20 per
+address): packets of running sessions are always read first, and an answer is never larger than the request (no
+amplification). The address table holds 8192 entries; a full one drops the entry that matters least (none with a
+waiting connection), never the newcomer. Every refusal looks the same to the sender (SRT
 rejection 1002, RTMP `NetStream.Publish.Denied`) whatever was wrong; the agent keeps the last one per channel and
 the last one with a key that is no channel's (time, address, reason: `key`, `passphrase`, `address`, `busy`,
-`stream`) for the editor. After 20 refusals in a minute an address is not answered for the rest of it. The key
-and the passphrase are never logged. After the key: an RTMP message of at most 8 MB, 16 MB in assembly, 32 chunk
-streams.
+`stream`) for the editor. After 20 refusals in a minute an address is not answered for the rest of it; `busy`
+(the right key while another encoder sends) does not count. The log takes at most 30 refusals a minute and then one
+line with how many it left out. The key and the passphrase are never logged. After the key: an RTMP message of at
+most 4 MB, 6 MB in assembly over 16 chunk streams, and a buffer above 256 KB is given back after its message. A
+fault in one connection (a panic) ends that connection and is logged with its stack; the agent goes on.
 
 **One encoder per channel.** While one sends, a second with the same key is refused (`busy`). One that has sent
 nothing for 2 s gives way to a new one, so an encoder whose connection broke is let in again at once. A new key,
@@ -1364,7 +1380,16 @@ sent only to an agent whose report has `ingest` (protocol 28, additive): an olde
 the encoder's source, plays its backups, and the editor says "Update the agent" instead of a channel that never
 starts. On another server than the home the source fails as dead and the backups play. The editor reads the state
 from the home server's report (`GET /api/admin/engine/channels/{id}/ingest`); the key is given out only by a POST
-(`…/ingest/secrets`, `…/ingest/new-key`), which the Viewer role cannot send.
+(`…/ingest/secrets`, `…/ingest/new-key`), which the Viewer role cannot send. These paths go with the Channels
+right (`adminauth.channelEncoder`), not the Servers right of the rest of `/api/admin/engine`: read shows the state,
+write the key. A playlist import leaves such a channel's source and servers (`store/import.go`), and `ingest:` is
+refused for a movie whether the change names the type or not.
+
+**Firewall.** Nothing opens 8890/udp and 1935/tcp by itself: the agent runs without the rights to, and a port for
+senders from anywhere is the operator's decision. `iptvos firewall encoders on|off` (Main: `deploy/panel/iptvos`,
+stream servers: `lbinstall.sh`) adds or deletes the two ufw rules; the installers, updates and the agent's
+enrollment do not touch them (`deploy/test/cli-host.sh`, `engine-host.sh`). The card names the command while it
+waits for the encoder.
 
 ## Running it locally
 

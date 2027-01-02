@@ -1,6 +1,8 @@
 package ingest
 
 import (
+	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/netip"
@@ -173,6 +175,38 @@ func TestRefusalsThatCount(t *testing.T) {
 	}
 	if strings.Contains(logged.String(), testKey) || strings.Contains(logged.String(), "wrong") {
 		t.Error("a key is in the log")
+	}
+}
+
+// An encoder whose media cannot be written (another sound codec here) is not
+// "sending" for ever: the channel's backups get their turn.
+func TestRunEndsWhenNothingComesOut(t *testing.T) {
+	old := nothingOut
+	nothingOut = 400 * time.Millisecond
+	defer func() { nothingOut = old }()
+	s := testServer(t, rtmpEntry())
+	k := rtmpDial(t, s.Addr(RTMP))
+	if code := k.publish("live", testKey); code != "NetStream.Publish.Start" {
+		t.Fatal(code)
+	}
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		for i := uint32(0); ; i++ {
+			select {
+			case <-stop:
+				return
+			case <-time.After(20 * time.Millisecond):
+				_, _ = k.c.Write(chunked(0, 5, 128, 8, 1, i*20, []byte{0x2F, 1, 2, 3})) // MP3
+			}
+		}
+	}()
+	waitFor(t, "the encoder", func() bool { return stateOf(s, "c1").Receiving })
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := s.Run(ctx, "c1", func() time.Duration { return 200 * time.Millisecond }, func(b []byte) { source.PutBatch(b) })
+	if !errors.Is(err, ErrNothingOut) {
+		t.Errorf("Run ended with %v", err)
 	}
 }
 

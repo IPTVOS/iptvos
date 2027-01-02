@@ -68,6 +68,13 @@ const (
 // one that sends keeps the channel.
 const quietTakeover = 2 * time.Second
 
+// nothingOut: a reader that gets nothing for this long is told so although
+// the encoder sends: what comes cannot be written (a codec this server does
+// not take, pictures without a keyframe), and the backups must have their
+// turn. Longer than the ten seconds encoders leave between keyframes (a
+// variable for tests).
+var nothingOut = 15 * time.Second
+
 // Config is the agent's "ingest" block.
 type Config struct {
 	SRTListen  string `json:"srt_listen"`  // UDP; default ":8890"
@@ -483,6 +490,8 @@ var (
 	ErrWaiting = errors.New("waiting for the encoder")
 	ErrGone    = errors.New("the encoder stopped sending")
 	ErrNotHere = errors.New("the encoder sends to another server")
+	// ErrNothingOut: it sends, and nothing of it can be played.
+	ErrNothingOut = errors.New("the encoder sends nothing this server can play (RTMP: H.264 or HEVC with AAC, and a keyframe at least every 10 seconds)")
 )
 
 // Run reads channel's encoder until ctx ends, the encoder goes or it sends
@@ -505,6 +514,7 @@ func (s *Server) Run(ctx context.Context, channel string, stall func() time.Dura
 		return &source.Error{Kind: source.KindTransient, Err: ErrWaiting}
 	}
 	r := &reader{sink: sink, counters: source.CountersOf(ctx)}
+	r.got.Store(time.Now().UnixNano())
 	p.attach(r)
 	defer p.detach(r)
 	tick := time.NewTicker(100 * time.Millisecond)
@@ -527,6 +537,9 @@ func (s *Server) Run(ctx context.Context, channel string, stall func() time.Dura
 			if time.Since(last) > stall() {
 				return &source.Error{Kind: source.KindStall}
 			}
+			if got := time.Unix(0, r.got.Load()); time.Since(got) > max(nothingOut, stall()) {
+				return &source.Error{Kind: source.KindTransient, Err: ErrNothingOut}
+			}
 		}
 	}
 }
@@ -535,6 +548,7 @@ func (s *Server) Run(ctx context.Context, channel string, stall func() time.Dura
 type reader struct {
 	sink     func([]byte)
 	counters *source.Counters
+	got      atomic.Int64 // when the sink last got something, or the reader came
 }
 
 // publisher is an encoder that was let in. Its connection's goroutine feeds
@@ -704,6 +718,7 @@ func (p *publisher) flush() {
 	}
 	p.deliver.Lock()
 	if r := p.reader.Load(); r != nil {
+		r.got.Store(time.Now().UnixNano())
 		r.sink(p.batch)
 		p.batch = nil
 	}
