@@ -2,7 +2,6 @@ package channel
 
 import (
 	"context"
-	"log/slog"
 	"slices"
 	"time"
 
@@ -10,13 +9,6 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/norm"
 	"github.com/IPTVOS/iptvos/internal/engine/source"
 )
-
-// StartAt begins a channel whose output continues tl (the timeline of the
-// same channel in the agent process before an upgrade): continuity
-// counters, timestamps and the PMT version go on across the processes.
-func StartAt(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logger, tl norm.Timeline) *Channel {
-	return start(ctx, cfg, t, rd, log, &tl, nil, nil)
-}
 
 // Timeline returns the output timeline of a stopped channel; ok is false
 // while it runs or when it never had output.

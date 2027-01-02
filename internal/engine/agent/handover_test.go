@@ -158,7 +158,7 @@ func TestHandoverKeepsSourceAndViewers(t *testing.T) {
 
 	// the upgrade: no new connections, freeze, hand over
 	s1.Listener.Close()
-	res, err := a1.Freeze(false)
+	res, err := a1.Freeze(Freezing{Sources: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +240,7 @@ func TestFreezeThenThaw(t *testing.T) {
 	s := httptest.NewServer(a.Handler())
 	defer s.Close()
 	watch(t, s.URL+"/live/demo.ts")
-	res, err := a.Freeze(false)
+	res, err := a.Freeze(Freezing{Sources: true})
 	if err != nil {
 		t.Fatal(err)
 	}

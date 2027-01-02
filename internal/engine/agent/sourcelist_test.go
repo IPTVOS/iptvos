@@ -112,7 +112,7 @@ func TestBackupChangeThenHandover(t *testing.T) {
 	send(src.URL, backup.URL)
 
 	r.srv.Listener.Close()
-	res, err := r.a.Freeze(false)
+	res, err := r.a.Freeze(Freezing{Sources: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestOldListThenHandover(t *testing.T) {
 		eventually(t, "viewer data", 10*time.Second, func() bool { return v.videoFrames() > 20 })
 
 		r.srv.Listener.Close()
-		res, err := r.a.Freeze(false)
+		res, err := r.a.Freeze(Freezing{Sources: true})
 		if err != nil {
 			t.Fatal(err)
 		}

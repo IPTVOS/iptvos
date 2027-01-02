@@ -121,6 +121,9 @@ type Output struct {
 	shift     int64   // the segmenter's timestamp shift (segmenter.shift)
 	keep      bool    // KeepFiles: the files outlive the output (an agent upgrade)
 	kept      *Window // the window when the output ended with keep
+	open      *OpenSegment
+	goOn      func(*segmenter)   // writes the old output's open segment on
+	end       context.CancelFunc // End
 	ready     chan struct{}
 	live      bool // caughtUp
 	done      chan struct{}
@@ -131,7 +134,8 @@ type Output struct {
 // is closed (the channel stopped) or ctx ends; then its files are removed.
 func Start(ctx context.Context, opt Options, open func(context.Context) (*buffer.Reader, error)) *Output {
 	opt = opt.withDefaults()
-	o := &Output{opt: opt, nextSeq: opt.FirstSeq, discSeq: opt.FirstDisc, full: map[uint64]bool{},
+	ctx, end := context.WithCancel(ctx)
+	o := &Output{opt: opt, nextSeq: opt.FirstSeq, discSeq: opt.FirstDisc, full: map[uint64]bool{}, end: end,
 		ready: make(chan struct{}), done: make(chan struct{})}
 	if opt.Carry != nil {
 		o.adopt(*opt.Carry)
@@ -139,16 +143,22 @@ func Start(ctx context.Context, opt Options, open func(context.Context) (*buffer
 	}
 	go func() {
 		defer close(o.done)
+		defer end()
 		defer o.cleanup()
 		if err := os.MkdirAll(opt.Dir, 0o750); err != nil {
 			opt.Log.Error("hls: segment directory", "err", err)
 			return
 		}
+		s := newSegmenter(o, opt)
+		if o.goOn != nil {
+			o.goOn(s)
+		}
 		rd, err := open(ctx)
 		if err != nil {
+			s.leave()
 			return
 		}
-		newSegmenter(o, opt).run(ctx, rd)
+		s.run(ctx, rd)
 	}()
 	return o
 }

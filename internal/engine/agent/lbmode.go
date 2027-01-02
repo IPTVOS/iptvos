@@ -430,6 +430,16 @@ func (l *LB) noteSkips(sid string, n int) {
 	l.skips.Store(sid, n)
 }
 
+// skipsOf is what noteSkips kept last.
+func (l *LB) skipsOf(sid string) int {
+	if l == nil {
+		return 0
+	}
+	n, _ := l.skips.Load(sid)
+	v, _ := n.(int)
+	return v
+}
+
 // noteAgent keeps the user agent of a session's newest request.
 func (l *LB) noteAgent(sid string, r *http.Request) {
 	if ua := r.UserAgent(); sid != "" && ua != "" {

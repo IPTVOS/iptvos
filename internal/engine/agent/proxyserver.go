@@ -257,7 +257,11 @@ func (a *Agent) serveProxy(w http.ResponseWriter, r *http.Request) {
 			refuse(w, http.StatusBadGateway, "stream server not reached")
 		},
 	}
-	cw := &countingWriter{ResponseWriter: w, n: &l.fwd.bytes}
+	ctx, end := context.WithCancel(r.Context())
+	kept := l.a.keepAnswer(keptView{Kind: keptForward}, nil, end) // an agent upgrade leaves it here
+	defer kept.drop()
+	r = r.WithContext(ctx)
+	cw := &countingWriter{ResponseWriter: w, n: &l.fwd.bytes, kept: kept}
 	l.fwd.active.Add(1)
 	defer l.fwd.active.Add(-1)
 	rp.ServeHTTP(cw, r)
@@ -461,12 +465,14 @@ func (l *LB) proxyReport() *uplink.ProxyReport {
 // countingWriter counts the bytes a proxy sends to its viewers.
 type countingWriter struct {
 	http.ResponseWriter
-	n *atomic.Int64
+	n    *atomic.Int64
+	kept *keptAnswer
 }
 
 func (c *countingWriter) Write(b []byte) (int, error) {
 	n, err := c.ResponseWriter.Write(b)
 	c.n.Add(int64(n))
+	c.kept.sent(n)
 	return n, err
 }
 

@@ -244,8 +244,8 @@ func (b *Buffer) KeepFirst(d time.Duration) {
 }
 
 // NewFirstReader is a reader at the very first packet, also when that is no
-// start point. When it is gone, or nothing was kept, it is NewReader; ok is
-// false while there is no output.
+// start point. When it is gone, or nothing was kept, it is NewReader with one
+// skip counted; ok is false while there is no output.
 func (b *Buffer) NewFirstReader() (*Reader, bool) {
 	b.mu.Lock()
 	first := !b.closed && !b.firstTo.IsZero() && b.first == 0
@@ -257,7 +257,11 @@ func (b *Buffer) NewFirstReader() (*Reader, bool) {
 	case first:
 		return &Reader{b: b}, true
 	}
-	return b.NewReader()
+	r, ok := b.NewReader()
+	if ok {
+		r.Skips = 1
+	}
+	return r, ok
 }
 
 // evict drops what is older than the window and the byte limit.

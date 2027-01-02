@@ -90,6 +90,9 @@ func (a *Agent) remoteSource(ctx context.Context, sid string, ch, line uint64, i
 			return s.src.Source, release, nil
 		}
 	}
+	if a.ho.frozen() { // after an update only the new process asks Main: the player comes back to it
+		return uplink.VODSource{}.Source, free, errUpgrading
+	}
 	v := titleViewer{line, ch, ip}
 	a.titleSlotsIdle(v, s.src.Holder)
 	if s.src.Holder != "" {
@@ -115,6 +118,19 @@ func (a *Agent) remoteSource(ctx context.Context, sid string, ch, line uint64, i
 		free = a.titleGranted(got, v)
 	}
 	return got.Source, free, nil
+}
+
+// remoteHolder is the provider connection of the session's title ("": none,
+// or Main is being asked just now).
+func (a *Agent) remoteHolder(sid string) string {
+	a.remote.mu.Lock()
+	s := a.remote.srcs[sid]
+	a.remote.mu.Unlock()
+	if s == nil || !s.mu.TryLock() {
+		return ""
+	}
+	defer s.mu.Unlock()
+	return s.src.Holder
 }
 
 // remoteDuration is the length of the session's title as Main said it (0:
@@ -165,8 +181,14 @@ func (a *Agent) serveVODRemote(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, url.PathEscape(r.PathValue("file"))+"?s="+p.sid, http.StatusFound)
 		return
 	}
-	ctx, end := a.vodHold(r.Context(), w, p.sid, ch, p.ip, r.URL.Query().Get("u") != "")
+	piece := r.URL.Query().Get("u") != ""
+	ctx, end := a.vodHold(r.Context(), w, p.sid, ch, p.ip, piece)
 	defer end()
+	var kept *keptAnswer
+	if !piece {
+		ctx, kept = a.keepFilm(ctx, p.sid, ch, p.ip)
+		defer kept.drop()
+	}
 	r = r.WithContext(ctx)
 	rl := a.remoteRelay()
 	q := vodremote.Request{ID: idStr, Sealed: r.URL.Query().Get("u"), Link: func(sealed, ext string) string {
@@ -174,7 +196,7 @@ func (a *Agent) serveVODRemote(w http.ResponseWriter, r *http.Request) {
 	}}
 	// a file is paced by its own bitrate, when Main knows its length from the file itself; the pieces of
 	// an HLS title say nothing about the title's
-	out := a.vodPaced(ctx, a.vodWriter(ctx, w, p.sid), p.sid, p.line, ch, p.ip, pace.Title{}, q.Sealed == "")
+	out := a.vodPaced(ctx, a.vodWriter(ctx, w, p.sid, kept), p.sid, p.line, ch, p.ip, pace.Title{}, q.Sealed == "")
 	defer out.End()
 	if q.Sealed == "" {
 		q.Size = func(n int64) {

@@ -391,4 +391,9 @@ func (a *Agent) drainMetrics(sb *strings.Builder) {
 		on = 1
 	}
 	fmt.Fprintf(sb, "# HELP iptv_agent_draining 1 while the agent takes no new viewers\n# TYPE iptv_agent_draining gauge\niptv_agent_draining %d\n", on)
+	n := 0
+	if o := a.Older(); o != nil {
+		n = o.Viewers
+	}
+	fmt.Fprintf(sb, "# HELP iptv_agent_previous_process_viewers viewers the process from before the last update still serves\n# TYPE iptv_agent_previous_process_viewers gauge\niptv_agent_previous_process_viewers %d\n", n)
 }

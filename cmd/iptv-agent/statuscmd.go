@@ -6,7 +6,8 @@ package main
 // the operator's `iptvos status|check|update|test` on a load balancer
 // (lbinstall.sh, #186): a summary, one value (-field: version, link.state,
 // link.main_version, link.decision, link.cert_not_after, viewers, channels,
-// draining) or one channel (-channel c12 or 12). Exit 3: the agent does not
+// draining, previous.pid, previous.viewers: the process from before the last
+// update while it still serves viewers) or one channel (-channel c12 or 12). Exit 3: the agent does not
 // answer; 4: no such channel.
 
 import (
@@ -111,6 +112,16 @@ func statusField(st agent.StatusView, f string) (string, bool) {
 		return strconv.Itoa(st.ChannelsRunning), true
 	case "draining":
 		return strconv.FormatBool(st.Draining), true
+	case "previous.pid", "previous.viewers":
+		switch {
+		case st.Previous == nil && f == "previous.pid":
+			return "", true
+		case st.Previous == nil:
+			return "0", true
+		case f == "previous.pid":
+			return strconv.Itoa(st.Previous.PID), true
+		}
+		return strconv.Itoa(st.Previous.Viewers), true
 	}
 	return "", false
 }
@@ -138,6 +149,9 @@ func printStatus(out io.Writer, st agent.StatusView) {
 	}
 	p("Viewers", strconv.FormatInt(st.Viewers, 10))
 	p("Channels", strconv.Itoa(st.ChannelsRunning)+" running")
+	if o := st.Previous; o != nil {
+		p("Old process", fmt.Sprintf("pid %d still serves %d of them (until %s at the latest)", o.PID, o.Viewers, o.Until.Local().Format("15:04")))
+	}
 	if st.Draining {
 		p("Draining", "yes: no new viewers (sudo iptvos drain off)")
 	} else {

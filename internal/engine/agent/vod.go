@@ -255,17 +255,22 @@ func (a *Agent) serveVODFile(w http.ResponseWriter, r *http.Request) {
 		line, sid = ss.Line, p.sid
 		ctx, end := a.vodHold(r.Context(), w, p.sid, ch, p.ip, false)
 		defer end()
+		ctx, kept := a.keepFilm(ctx, p.sid, ch, p.ip)
+		defer kept.drop()
 		r = r.WithContext(ctx)
 		// the variant for older players is another file than the one Main knows the size and length of
 		t, own := pace.Title{}, !variant.UseVariant(a.vod.node.Mode(line), f.NeedsVariant)
 		if own {
 			t = pace.Title{Size: f.Size, DurationMS: f.DurationMS}
 		}
-		paced := a.vodPaced(ctx, a.vodWriter(ctx, w, sid), sid, line, ch, p.ip, t, own)
+		paced := a.vodPaced(ctx, a.vodWriter(ctx, w, sid, kept), sid, line, ch, p.ip, t, own)
 		defer paced.End()
 		out = paced
 	} else {
-		out = a.vodWriter(r.Context(), w, sid)
+		ctx, kept := a.keepFilm(r.Context(), "", 0, netip.Addr{})
+		defer kept.drop()
+		r = r.WithContext(ctx)
+		out = a.vodWriter(ctx, w, sid, kept)
 	}
 	a.vod.node.Serve(out, r, f, "", line, "")
 }
@@ -308,7 +313,7 @@ func (a *Agent) serveVODPart(w http.ResponseWriter, r *http.Request) {
 		ctx, end := a.vodHold(r.Context(), w, p.sid, ch, p.ip, true)
 		defer end()
 		r = r.WithContext(ctx)
-		out = a.vodWriter(ctx, w, sid)
+		out = a.vodWriter(ctx, w, sid, nil)
 		// the film itself in pieces, when they are the file's own picture and sound; playlists, pictures
 		// and subtitles are never held back
 		if vod.Segment(name) && !f.NeedsVariant {
@@ -317,7 +322,7 @@ func (a *Agent) serveVODPart(w http.ResponseWriter, r *http.Request) {
 			out = paced
 		}
 	} else {
-		out = a.vodWriter(r.Context(), w, sid)
+		out = a.vodWriter(r.Context(), w, sid, nil)
 	}
 	a.vod.node.Serve(out, r, f, name, line, query)
 }
@@ -356,17 +361,32 @@ func (l *LB) continueVOD(w http.ResponseWriter, r *http.Request, ch uint64) (pla
 // closed (revoked, closed by Main, cancel). Several responses of one
 // session may run at once (Range requests).
 func (a *Agent) vodHold(parent context.Context, w http.ResponseWriter, sid string, ch uint64, ip netip.Addr, hls bool) (context.Context, func()) {
-	ctx, cancelCtx := context.WithCancel(parent)
 	rc := http.NewResponseController(w)
-	var cmu sync.Mutex
+	var mu sync.Mutex
 	ended := false
-	cancel := func() {
-		cancelCtx()
-		cmu.Lock()
-		defer cmu.Unlock()
+	ctx, end := a.filmHold(parent, sid, ch, ip, hls, func() {
+		mu.Lock()
+		defer mu.Unlock()
 		if !ended { // never on a keep-alive connection's next request
 			_ = rc.SetWriteDeadline(time.Now()) // a write blocked on a slow viewer ends too
 		}
+	})
+	return ctx, func() {
+		mu.Lock()
+		ended = true
+		_ = rc.SetWriteDeadline(time.Time{})
+		mu.Unlock()
+		end()
+	}
+}
+
+// filmHold is vodHold for an answer wherever it is sent (kept.go): stop is
+// called when the session ends.
+func (a *Agent) filmHold(parent context.Context, sid string, ch uint64, ip netip.Addr, hls bool, stop func()) (context.Context, func()) {
+	ctx, cancelCtx := context.WithCancel(parent)
+	cancel := func() {
+		cancelCtx()
+		stop()
 	}
 	c := &vodConn{cancel: cancel}
 	v := &a.vodConns
@@ -402,10 +422,6 @@ func (a *Agent) vodHold(parent context.Context, w http.ResponseWriter, sid strin
 	}()
 	return ctx, func() {
 		cancelCtx()
-		cmu.Lock()
-		ended = true
-		_ = rc.SetWriteDeadline(time.Time{})
-		cmu.Unlock()
 		v.mu.Lock()
 		delete(v.conns[sid], c)
 		if len(v.conns[sid]) == 0 {
@@ -423,12 +439,21 @@ func (a *Agent) vodHold(parent context.Context, w http.ResponseWriter, sid strin
 // agent's WriteTimeout, and at once when ctx ends (the session was
 // revoked or closed: a download served from disk stops too).
 // What goes out counts as sent to the session's viewer.
-func (a *Agent) vodWriter(ctx context.Context, w http.ResponseWriter, sid string) http.ResponseWriter {
+func (a *Agent) vodWriter(ctx context.Context, w http.ResponseWriter, sid string, kept *keptAnswer) http.ResponseWriter {
 	d := &deadlineWriter{ResponseWriter: w, ctx: ctx, rc: http.NewResponseController(w), d: a.WriteTimeout}
 	if a.lb != nil {
-		d.sent = func(n int) { a.lb.addSent(sid, int64(n)) }
+		d.sent = func(n int) {
+			a.lb.addSent(sid, int64(n))
+			kept.sent(n)
+		}
 	}
 	return d
+}
+
+// keepFilm notes a film's answer as one that ends in this process (kept.go).
+func (a *Agent) keepFilm(ctx context.Context, sid string, num uint64, ip netip.Addr) (context.Context, *keptAnswer) {
+	ctx, end := context.WithCancel(ctx)
+	return ctx, a.keepAnswer(keptView{Kind: keptFilm, SID: sid, Num: num, IP: ipString(ip)}, nil, end)
 }
 
 type deadlineWriter struct {

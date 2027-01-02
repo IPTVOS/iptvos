@@ -486,7 +486,8 @@ func (r *recorder) kept(id string, num uint64) *record.Archive {
 
 // serveDelayed serves a /live/ request of a channel with minute_delay from
 // the recording; false: the caller serves live (no delay, or the fallback).
-func (a *Agent) serveDelayed(w http.ResponseWriter, r *http.Request, id, sid string, master bool) bool {
+func (a *Agent) serveDelayed(w http.ResponseWriter, r *http.Request, id string, pass playPass, master bool) bool {
+	sid := pass.sid
 	rec := a.recr()
 	c := rec.delayed(id)
 	if c == nil {
@@ -527,7 +528,9 @@ func (a *Agent) serveDelayed(w http.ResponseWriter, r *http.Request, id, sid str
 	w.Header().Set("Content-Type", "video/mp2t")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
-	var out io.Writer = a.flusher(w, id, sid)
+	r, kept := a.keepArchive(r, id, pass)
+	defer kept.drop()
+	var out io.Writer = a.flusher(w, id, sid, kept)
 	if v := a.viewerMark(id, a.sessionLine(sid)); v != nil { // the fingerprint
 		out = &markWriter{w: out, v: v}
 	}
@@ -673,6 +676,7 @@ func (a *Agent) serveTimeshift(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sid := ""
+	var pass playPass
 	if a.lb != nil {
 		kind := kindTS
 		if hlsForm {
@@ -697,7 +701,7 @@ func (a *Agent) serveTimeshift(w http.ResponseWriter, r *http.Request) {
 			defer end()
 			r = r.WithContext(ctx)
 		}
-		sid = p.sid
+		sid, pass = p.sid, p
 	}
 	if !a.openArchive(w, &q) {
 		return
@@ -737,7 +741,9 @@ func (a *Agent) serveTimeshift(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "video/mp2t")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
-	var out io.Writer = a.flusher(w, q.id, sid)
+	r, kept := a.keepArchive(r, q.id, pass)
+	defer kept.drop()
+	var out io.Writer = a.flusher(w, q.id, sid, kept)
 	if v := a.viewerMark(q.id, a.sessionLine(sid)); v != nil { // the fingerprint
 		out = &markWriter{w: out, v: v}
 	}
@@ -830,10 +836,19 @@ type flushWriter struct {
 	lb  *LB // nil: not in LB mode
 	sid string
 	to  time.Duration
+
+	kept *keptAnswer
 }
 
-func (a *Agent) flusher(w http.ResponseWriter, id, sid string) io.Writer {
-	return &flushWriter{w: w, rc: http.NewResponseController(w), out: a.tab().bytesOut[id], lb: a.lb, sid: sid, to: a.WriteTimeout}
+func (a *Agent) flusher(w http.ResponseWriter, id, sid string, kept *keptAnswer) io.Writer {
+	return &flushWriter{w: w, kept: kept, rc: http.NewResponseController(w), out: a.tab().bytesOut[id], lb: a.lb, sid: sid, to: a.WriteTimeout}
+}
+
+// keepArchive notes an answer from the recording as one that ends in this
+// process (kept.go).
+func (a *Agent) keepArchive(r *http.Request, id string, p playPass) (*http.Request, *keptAnswer) {
+	ctx, end := context.WithCancel(r.Context())
+	return r.WithContext(ctx), a.keepAnswer(keptView{Kind: keptArchive, Channel: id, SID: p.sid, Num: p.num, IP: ipString(p.ip)}, nil, end)
 }
 
 func (f *flushWriter) Write(p []byte) (int, error) {
@@ -845,6 +860,7 @@ func (f *flushWriter) Write(p []byte) (int, error) {
 	if f.lb != nil {
 		f.lb.addSent(f.sid, int64(n))
 	}
+	f.kept.sent(n)
 	if err == nil {
 		_ = f.rc.Flush()
 	}

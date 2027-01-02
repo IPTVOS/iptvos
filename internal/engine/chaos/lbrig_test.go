@@ -269,8 +269,9 @@ func playPEM(t *testing.T) []byte {
 // player is an MPEG-TS viewer that connects again with its session when its
 // connection ends, as a player does.
 type player struct {
-	line uint64
-	sid  string
+	line  uint64
+	sid   string
+	leave func()
 
 	mu     sync.Mutex
 	data   []byte // of the current connection
@@ -363,8 +364,15 @@ func (l *lbRig) watchTS(t *testing.T, overTLS bool, line, num uint64) *player {
 		cancel()
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { cancel(); <-done })
+	p.leave = func() { cancel(); <-done }
+	t.Cleanup(p.leave)
 	return p
+}
+
+func (p *player) session() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.sid
 }
 
 func (p *player) state() (data []byte, conns int, gap time.Duration, gone string) {

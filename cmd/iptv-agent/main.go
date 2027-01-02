@@ -26,6 +26,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -128,17 +129,19 @@ func main() {
 	a.CollectFFmpeg() // FFmpeg processes of an agent that crashed (an old process during a handover stops its own)
 	var handoff *upgrade.Handoff
 	if child != nil {
-		if err := child.Hello(version); err != nil {
+		if err := child.Hello(version, agent.CapSources, agent.CapViewers); err != nil {
 			fail(1, "handover: hello", "err", err)
 		}
 		handoff, err = child.Receive(time.Minute)
 		if err != nil {
 			fail(1, "handover: receive", "err", err)
 		}
+		n := len(handoff.Conns)
 		if err := a.ResumeFrom(handoff.State, handoff.Conns); err != nil {
 			log.Warn("handover state not used", "err", err)
 		}
-		log.Info("took over from the old agent", "connections", len(handoff.Conns), "listeners", len(handoff.Listeners))
+		handoff.Conns = nil // the agent's now: a channel may take its source a moment later
+		log.Info("took over from the old agent", "connections", n, "listeners", len(handoff.Listeners))
 	} else {
 		a.Resume() // re-attach the workers a previous agent left running
 	}
@@ -232,7 +235,15 @@ func main() {
 	doUpgrade := func(stopWorkers bool) (upgrade.Result, error) {
 		log.Info("upgrade: starting the new agent", "binary", exe, "stop_workers", stopWorkers)
 		var lbStopped, frozen bool // how far the commit got: the rollback undoes only that
-		return upgrade.Run(ctx, upgrade.Options{Binary: exe, Args: os.Args[1:], Log: log, ReadyTimeout: time.Minute}, nil,
+		next := agent.Freezing{StopWorkers: stopWorkers}
+		return upgrade.Run(ctx, upgrade.Options{Binary: exe, Args: os.Args[1:], Log: log, ReadyTimeout: time.Minute},
+			func(h upgrade.Hello) error {
+				next.Sources = h.Can(agent.CapSources)
+				if h.Can(agent.CapViewers) {
+					next.Keep = cfg.UpgradeKeep()
+				}
+				return nil
+			},
 			func() (*upgrade.Handoff, error) {
 				h := &upgrade.Handoff{}
 				for _, l := range ls {
@@ -244,13 +255,13 @@ func main() {
 				}
 				lbStop()
 				lbStopped = true
-				fr, err := a.Freeze(stopWorkers)
+				fr, err := a.Freeze(next)
 				frozen = true
 				if err != nil {
 					return h, err
 				}
 				h.Conns, h.State = fr.Conns, fr.State
-				log.Info("upgrade: handing over", "connections", len(fr.Conns), "tls_viewers_reconnecting", fr.TLSLeft, "channels", fr.Channels)
+				log.Info("upgrade: handing over", "viewers", fr.Viewers, "sources", len(fr.Conns)-fr.Viewers, "staying", fr.Kept, "tls_viewers_reconnecting", fr.TLSLeft, "channels", fr.Channels)
 				return h, nil
 			},
 			func(h *upgrade.Handoff) {
@@ -322,16 +333,22 @@ wait:
 		}
 		log.Info("upgrade done: the new agent serves; finishing what is in flight", "pid", res.PID, "version", res.Version)
 		upgraded.Store(true)
+		a.HandedOver()
+		debug.FreeOSMemory() // what the channels held
 		break wait
 	}
 	close(quit)
 	stop()
-	grace := 5 * time.Second
-	if upgraded.Load() {
-		grace = upgradeLinger // VOD downloads, catch-up and delayed viewers finish here
-	}
-	sctx, cancel := context.WithTimeout(context.Background(), grace)
+	sctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	grace := time.AfterFunc(5*time.Second, cancel)
+	if upgraded.Load() {
+		grace.Stop()
+		go func() {
+			defer cancel()
+			finish(a, sig)
+		}()
+	}
 	var wg sync.WaitGroup
 	for _, l := range ls {
 		wg.Add(1)
@@ -350,9 +367,36 @@ wait:
 			}
 		}
 	}
+	if upgraded.Load() {
+		a.FinishSources(10 * time.Second)
+	}
 	closeAgent()
 	cancel()
 	os.Exit(exit)
+}
+
+// finish returns when the old process has to end after an update: nobody is
+// left whom only it can serve (agent.Stay), and the other requests had their
+// time. A signal to stop ends it at once.
+func finish(a *agent.Agent, sig <-chan os.Signal) {
+	stop := make(chan struct{})
+	go func() {
+		for s := range sig {
+			if s == syscall.SIGTERM || s == syscall.SIGINT {
+				close(stop)
+				return
+			}
+		}
+	}()
+	others := time.After(agent.UpgradeLinger)
+	if a.Stay(stop) {
+		time.Sleep(2 * time.Second) // the last answers end properly
+		return
+	}
+	select {
+	case <-others:
+	case <-stop:
+	}
 }
 
 type upgradeRes struct {
