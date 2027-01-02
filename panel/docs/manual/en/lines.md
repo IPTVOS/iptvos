@@ -882,7 +882,8 @@ on this channel or server, why.
   changes: all sound tracks, subtitles and teletext stay as they are.
 - If a copy gets stuck, comes late or the channel's source changes, it ends and
   the viewer is back on the channel, after a pause of the picture of at most
-  about half a second. When a server turns out to be too slow for a channel, the
+  about half a second, on a connection hardly faster than the channel up to one
+  and a half. When a server turns out to be too slow for a channel, the
   panel leaves that channel alone for 15 minutes.
 - A copy needs processor time. **Copies at the same time per server** (2 unless
   you change it) is the limit; the copies also count in the limits of the
@@ -895,7 +896,7 @@ on this channel or server, why.
   enough, or allow more copies.
 - Of some channels no copy can be made: MPEG-2 pictures, H.265 on a server with
   fewer than 8 processor cores, channels with **Direct stream** or
-  **Direct source**, and channels whose keyframes are more than 5 seconds apart. For
+  **Direct source**, and channels whose keyframes are more than 2 seconds apart. For
   MPEG-2 and H.265 there is another way. Switch on **Show it before the channel where no copy
   is possible** and the viewer sees a still picture with the message for about 7
   seconds the next time it starts the channel. Without the switch these viewers

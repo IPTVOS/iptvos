@@ -10863,7 +10863,7 @@
   "admin.osm_why_size": "No se ha mostrado: el tamaño de imagen de este canal no se conoce o es demasiado pequeño.",
   "admin.osm_why_ffmpeg": "No se ha mostrado: este servidor de streaming no tiene FFmpeg.",
   "admin.osm_why_direct": "No se ha mostrado: este canal pasa su fuente sin cambios (Emisión directa o Fuente directa).",
-  "admin.osm_why_keys": "No se ha mostrado: los fotogramas clave de este canal están a más de 5 segundos, la imagen se detendría.",
+  "admin.osm_why_keys": "No se ha mostrado: los fotogramas clave de este canal están a más de 2 segundos, la imagen se detendría.",
   "admin.osm_why_slow": "No se ha mostrado, o solo en parte: el servidor no ha dado abasto. Vuelve a intentarlo en este canal en 15 minutos.",
   "admin.osm_why_time": "No se ha mostrado: durante dos minutos no hubo ningún canal en directo abierto en esta línea en un servidor con capacidad libre.",
   "admin.osm_why_other": "No se ha mostrado: {reason}",

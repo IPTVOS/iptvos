@@ -10863,7 +10863,7 @@
   "admin.osm_why_size": "Nicht gezeigt: Die Bildgröße dieses Senders ist nicht bekannt oder zu klein.",
   "admin.osm_why_ffmpeg": "Nicht gezeigt: Dieser Stream-Server hat kein FFmpeg.",
   "admin.osm_why_direct": "Nicht gezeigt: Dieser Sender reicht seine Quelle unverändert durch (Direkter Stream oder Direkte Quelle).",
-  "admin.osm_why_keys": "Nicht gezeigt: Die Keyframes dieses Senders liegen mehr als 5 Sekunden auseinander, das Bild würde stocken.",
+  "admin.osm_why_keys": "Nicht gezeigt: Die Keyframes dieses Senders liegen mehr als 2 Sekunden auseinander, das Bild würde stocken.",
   "admin.osm_why_slow": "Nicht oder nur zum Teil gezeigt: Der Server kam nicht nach. Auf diesem Sender versucht er es in 15 Minuten wieder.",
   "admin.osm_why_time": "Nicht gezeigt: Zwei Minuten lang war auf dieser Line kein Live-Sender auf einem Server mit freier Leistung offen.",
   "admin.osm_why_other": "Nicht gezeigt: {reason}",

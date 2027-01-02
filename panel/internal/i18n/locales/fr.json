@@ -10863,7 +10863,7 @@
   "admin.osm_why_size": "Non affiché : la taille de l'image de cette chaîne est inconnue ou trop petite.",
   "admin.osm_why_ffmpeg": "Non affiché : ce serveur de diffusion n'a pas FFmpeg.",
   "admin.osm_why_direct": "Non affiché : cette chaîne transmet sa source telle quelle (Flux direct ou Source directe).",
-  "admin.osm_why_keys": "Non affiché : les images clés de cette chaîne sont espacées de plus de 5 secondes, l'image se figerait.",
+  "admin.osm_why_keys": "Non affiché : les images clés de cette chaîne sont espacées de plus de 2 secondes, l'image se figerait.",
   "admin.osm_why_slow": "Non affiché, ou en partie seulement : le serveur n'a pas suivi. Il réessaie sur cette chaîne dans 15 minutes.",
   "admin.osm_why_time": "Non affiché : pendant deux minutes, aucune chaîne en direct n'était ouverte sur cette ligne sur un serveur disponible.",
   "admin.osm_why_other": "Non affiché : {reason}",

@@ -1596,11 +1596,14 @@ is personal, so one picture serves everybody.
   it falls 0.45 s behind, makes no picture for 0.32 s while the channel goes on,
   ends, or the channel's source changes (the next pictures may have another codec
   or size), the card is over: everybody reads the channel again. The next
-  keyframe can be seconds away, so a viewer gets the channel from the last one
+  keyframe can be two seconds away, so a viewer gets the channel from the last one
   on; the pictures he has seen come again, which his decoder needs, with their
   timestamps pressed into the time between two pictures. Nothing is missing, no
-  timestamp goes back, and the sound is not involved. That is why a channel with
-  keyframes more than 5 s apart gets no card (`keys`). A server that was too slow
+  timestamp goes back. A line that carries 1.3
+  times the channel's rate needs up to 1.4 s for them (twice: 0.9 s, four times:
+  0.5 s; `TestCardViewSlowLine`), and the sound behind them waits with the new
+  pictures. That is why a channel with keyframes more than 2.1 s apart gets no
+  card (`keys`). A server that was too slow
   (`slow`) is not asked for this channel again for 15 minutes. An agent that is
   replaced (upgrade) takes its viewers back to the channel first.
   Measured with FFmpeg 7.1 (`TestCardFaults`, `TestCardTracks`, `TestCardsAtTheLimit`;

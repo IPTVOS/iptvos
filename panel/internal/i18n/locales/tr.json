@@ -10863,7 +10863,7 @@
   "admin.osm_why_size": "Gösterilmedi: bu kanalın görüntü boyutu bilinmiyor ya da çok küçük.",
   "admin.osm_why_ffmpeg": "Gösterilmedi: bu yayın sunucusunda FFmpeg yok.",
   "admin.osm_why_direct": "Gösterilmedi: bu kanal kaynağını değiştirmeden aktarıyor (Doğrudan yayın veya Doğrudan kaynak).",
-  "admin.osm_why_keys": "Gösterilmedi: bu kanalın anahtar kareleri 5 saniyeden fazla aralıklı; görüntü duraklardı.",
+  "admin.osm_why_keys": "Gösterilmedi: bu kanalın anahtar kareleri 2 saniyeden fazla aralıklı; görüntü duraklardı.",
   "admin.osm_why_slow": "Gösterilmedi ya da yalnızca bir kısmı gösterildi: sunucu yetişemedi. Bu kanalda 15 dakika sonra yeniden dener.",
   "admin.osm_why_time": "Gösterilmedi: iki dakika boyunca bu hatta, boş kapasitesi olan bir sunucuda canlı kanal açılmadı.",
   "admin.osm_why_other": "Gösterilmedi: {reason}",

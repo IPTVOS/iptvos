@@ -10863,7 +10863,7 @@
   "admin.osm_why_size": "Not shown: the size of this channel's picture is not known or too small.",
   "admin.osm_why_ffmpeg": "Not shown: this stream server has no FFmpeg.",
   "admin.osm_why_direct": "Not shown: this channel passes its source through unchanged (Direct stream or Direct source).",
-  "admin.osm_why_keys": "Not shown: this channel's keyframes are more than 5 seconds apart, so the picture would pause.",
+  "admin.osm_why_keys": "Not shown: this channel's keyframes are more than 2 seconds apart, so the picture would pause.",
   "admin.osm_why_slow": "Not shown, or only in part: the server could not keep up. It tries again on this channel in 15 minutes.",
   "admin.osm_why_time": "Not shown: for two minutes no live channel was open on this line on a server with free capacity.",
   "admin.osm_why_other": "Not shown: {reason}",

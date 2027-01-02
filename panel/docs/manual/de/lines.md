@@ -940,7 +940,8 @@ nicht geht, warum.
   nichts: Alle Tonspuren, Untertitel und der Teletext bleiben, wie sie sind.
 - Bleibt eine Kopie hängen, kommt sie zu spät oder wechselt die Quelle des
   Senders, endet sie, und der Zuschauer ist nach höchstens rund einer halben
-  Sekunde Standbild wieder auf dem Sender. Ist ein Server für einen Sender zu
+  Sekunde Standbild wieder auf dem Sender, bei einer Verbindung, die kaum
+  schneller ist als der Sender, nach bis zu anderthalb. Ist ein Server für einen Sender zu
   langsam, lässt das Panel diesen Sender 15 Minuten lang in Ruhe.
 - Eine Kopie braucht Prozessorzeit. **Kopien gleichzeitig je Server** (2, solange
   du nichts änderst) ist die Grenze; die Kopien zählen auch in den Grenzen der
@@ -954,7 +955,7 @@ nicht geht, warum.
   Wartung also früh genug, oder erlaube mehr Kopien.
 - Von manchen Sendern ist keine Kopie möglich: bei MPEG-2-Bildern, bei H.265 auf
   einem Server mit weniger als 8 Prozessorkernen, bei Sendern mit
-  **Direkter Stream** oder **Direkte Quelle** und bei Sendern, deren Keyframes mehr als 5
+  **Direkter Stream** oder **Direkte Quelle** und bei Sendern, deren Keyframes mehr als 2
   Sekunden auseinanderliegen. Für MPEG-2 und H.265 gibt es einen anderen Weg.
   Schalte **Vor dem Sender zeigen, wo
   keine Kopie möglich ist** ein, dann sieht der Zuschauer beim nächsten Start des

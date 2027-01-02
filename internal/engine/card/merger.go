@@ -112,8 +112,10 @@ const (
 	// leastSight: nobody enters for less than this.
 	leastSight = 3 * ts.ClockHz
 	// keyEvery: a viewer who loses the variant goes on with the channel from the
-	// keyframe before, which takes too long where keyframes are rarer than this.
-	keyEvery = 5 * ts.ClockHz
+	// keyframe before and sees nothing new until that is through: on a line that
+	// carries a third more than the channel needs, three quarters of this time. Two
+	// seconds, as most channels have it, and a little for odd picture rates.
+	keyEvery = 21 * ts.ClockHz / 10
 )
 
 // NewMerger returns a merger for a channel whose picture is on PID vpid; it
