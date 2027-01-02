@@ -222,6 +222,9 @@ du änderst.
 | **Erlaubte Apps (User-Agent)** | **Setzen auf…** mit einem pro Zeile oder **Jede App**. MAG-Lines in der Auswahl bleiben ohne Apps. |
 | **ISP-Sperre** | **An**, **Aus** oder **Anbieter zurücksetzen**: Gesperrte Lines vergessen ihren Anbieter, die nächste Nutzung sperrt sie neu. |
 | **VPN erlauben** (nur Team) | **An** oder **Aus**. |
+| **Bevorzugter Stream-Server** (nur Team) | Ein Stream-Server oder **Keiner: die normale Auswahl**. |
+| **Wenn alle Verbindungen belegt sind** (nur Team) | Eine der fünf Regeln (Kapitel [Lines](./lines.md), Abschnitt 7). |
+| **Ausgabeformate** (nur Team) | **Setzen auf…** mit **MPEG-TS**, **HLS** und **Webplayer**. Das Fenster warnt, wenn die Auswahl den Webplayer oder alle Apps aussperrt. |
 
 Unter den Feldern zählt das Fenster: „{n} von {total} ändern sich.“ und wie
 viele das alles schon haben. Der Knopf **Auf {n} anwenden** trägt dieselbe Zahl.

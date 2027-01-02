@@ -130,6 +130,9 @@ Alles darin ist optional.
 | **Erlaubte Apps (User-Agent)** | Einer pro Zeile, ein Teil des User-Agents. MAG-Lines übernehmen sie nicht: Eine Box ist keine App. |
 | **ISP-Sperre** | Eine Line funktioniert nur über den Internetanbieter, über den sie zuerst genutzt wird. |
 | **VPN erlauben** | Von der VPN-/Proxy-Sperre in den Einstellungen ausgenommen. |
+| **Bevorzugter Stream-Server** | Der Stream-Server, zu dem die Zuschauer einer Line gehen, wenn er sie bedienen kann; am Anfang **Keiner: die normale Auswahl**. |
+| **Ausgabeformate** | **MPEG-TS**, **HLS**, **Webplayer**: was die Player einer Line anfragen dürfen. Am Anfang alle angehakt. |
+| **Wenn alle Verbindungen belegt sind** | Am Anfang **Die neue abweisen**; die anderen Regeln lassen eine andere Adresse hinein oder halten eine Line an einem Zuhause. |
 
 Was die Felder an einer Line bewirken: Kapitel [Lines](./lines.md), Abschnitt 7.
 
@@ -202,7 +205,9 @@ mit **Zu allen Paketen hinzufügen** (siehe Kapitel
 
 Das Panel merkt sich für jede Line, welche der vier Werte (**Erlaubte Länder**,
 **Erlaubte Apps (User-Agent)**, **ISP-Sperre**, **VPN erlauben**) sie noch aus
-ihrem Paket hat und welche an der Line selbst gesetzt wurden.
+ihrem Paket hat und welche an der Line selbst gesetzt wurden. Dasselbe gilt für
+**Bevorzugter Stream-Server**, **Ausgabeformate** und **Wenn alle Verbindungen
+belegt sind**.
 
 - **Verlängern mit demselben Paket** ändert keinen davon.
 - **Ein anderes Paket** (beim Verlängern oder über **Paket wechseln…**) gibt der

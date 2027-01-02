@@ -162,6 +162,7 @@ Er enthält:
 
 | Abschnitt | Inhalt | Wofür |
 |---|---|---|
+| **Zugangstext** | Der Text zum Weitergeben an den Kunden, mit **Zugang kopieren** und, auf Geräten, die es können, **Teilen**. Du schreibst ihn unter **Einstellungen › Playlist & API › Zugangstext**. | Eine Nachricht an den Kunden. Das Panel verschickt selbst nichts. |
 | **M3U-Playlist** | Die Links **M3U Plus** und **M3U**, dazu **Herunterladen** (speichert `<benutzername>.m3u`). | Apps, die eine Playlist-URL oder -Datei erwarten. |
 | **Enigma2 (Dreambox, Vu+, Gigablue)** | **Installationsbefehl** und **Bouquet-Datei (userbouquet)**. | Den Befehl führt der Kunde einmal auf dem Receiver aus (Telnet / SSH). |
 | **Weitere Geräte** | **Gerät**, dann dessen **Link** mit **Herunterladen** oder dessen **Installationsbefehl**. | Sat-Receiver und ältere Geräte, siehe unten. |
@@ -172,6 +173,11 @@ Gut zu wissen:
 
 - Gehört die Line einem Reseller, beginnen die Links mit dessen DNS.
 - Der Rolle **Betrachter** zeigt der Dialog weder Passwort noch Links.
+- Der **Zugangstext** enthält das Passwort. Ein Konto, das Line-Passwörter
+  nicht lesen darf (die Rolle **Betrachter**, ein Reseller ohne
+  **Line-Passwörter sehen**), bekommt keinen Zugangstext.
+- Der Text kommt in der Sprache der Line. Ein Reseller mit eigenem Text bekommt
+  für seine Lines diesen.
 - Bei sehr alten Lines kann „Passwort nicht verfügbar“ erscheinen. Lege dann im
   Formular ein neues Passwort fest, danach erscheinen die Links.
 
@@ -254,6 +260,10 @@ Neben Live-Kanälen, TV-Guide, Filmen und Serien bietet er:
 War die Verbindung weg, spielt der Player von selbst weiter, sobald sie wieder da
 ist. Eine Liste, die nicht geladen werden konnte, sagt das und bietet **Erneut
 versuchen** an.
+
+Eine Line, deren **Ausgabeformate** den **Webplayer** auslassen (Abschnitt 7),
+liest im Player: „Diese Line kann im Webplayer keine Kanäle abspielen. Nutze
+eine App mit deinen Zugangsdaten.“
 
 ---
 
@@ -471,6 +481,60 @@ Außerdem:
 - **VPN erlauben** (nur Team): Die Line ist von der VPN-/Proxy-Sperre in den
   Einstellungen ausgenommen.
 
+### Auslieferung
+
+Die Karte **Auslieferung** im Formular der Line ist nur für das Team. Sie legt
+fest, wie die Line ausgeliefert wird. Eine Line hat diese drei Werte aus ihrem
+Paket, wie die Zugriffsregeln oben, bis du ihr einen anderen gibst.
+
+| Feld | Wirkung |
+|---|---|
+| **Bevorzugter Stream-Server** | Zuschauer der Line gehen zu diesem Server, wenn er das Gewünschte ausliefern kann und Platz hat. Sonst gilt die normale Auswahl: Ein Server, der weg, voll oder in Wartung ist oder den Kanal nicht führt, lässt nie einen Zuschauer ohne Bild. **Keiner: die normale Auswahl** schaltet das aus. |
+| **Ausgabeformate** | **MPEG-TS**, **HLS** und **Webplayer**, am Anfang alle angehakt; mindestens eines bleibt angehakt. |
+| **Wenn alle Verbindungen belegt sind** | Was passiert, wenn eine andere Adresse spielen will, siehe unten. |
+
+**Ausgabeformate** gelten für Kanäle und Catch-up. Playlists und die Player-API
+bieten nur an, was angehakt ist. Eine Anfrage ohne Format bekommt eines der
+angehakten; eine Anfrage nach einem anderen Format wird mit „Diese Line kann in
+diesem Format oder Player nicht abgespielt werden.“ abgewiesen und steht unter
+**Monitor › Abweisungen** als **Ausgabeformat nicht erlaubt**. Das Formular warnt,
+bevor du etwas aussperrst: Ohne **Webplayer** spielt der Webplayer im
+Kundenbereich für die Line keine Kanäle und kein Catch-up, und ohne **MPEG-TS**
+und **HLS** bekommt keine App ein Bild, und die Line hat keine Playlist.
+MAG-Lines sind nicht betroffen: Eine Box spielt auf ihrem Portal immer.
+Restream-Lines sind ebenfalls nicht betroffen.
+
+**Wenn alle Verbindungen belegt sind:**
+
+| Auswahl | Wirkung |
+|---|---|
+| **Die neue abweisen** | Die Vorgabe. Eine andere Adresse wird abgewiesen, bis eine Verbindung frei ist. |
+| **Die neue spielt, die älteste endet** | Eine andere Adresse kommt hinein, und die zuerst geöffnete Verbindung endet. |
+| **Die neue spielt, die am längsten laufende endet** | Eine andere Adresse kommt hinein, und die Adresse, die am längsten ohne Pause schaut, endet. |
+| **Ein Zuhause: eine andere Adresse wird abgewiesen** | Alle Verbindungen immer nur an einer Adresse (eine IPv4-Adresse oder ein IPv6-/64-Netz). Solange dort gespielt wird, wird jede andere Adresse abgewiesen, auch wenn Verbindungen frei sind. |
+| **Ein Zuhause: eine andere Adresse übernimmt** | Wie zuvor, aber eine andere Adresse kommt hinein und beendet alles, was die erste spielt. |
+
+Gut zu wissen:
+
+- Dieselbe Adresse schaltet um wie immer, bei jeder Regel: Ihr neuer Kanal nimmt
+  den Platz des bisherigen ein, und nichts Eigenes endet.
+- Eine Adresse, die durch eine Regel eine Verbindung verloren hat, kann
+  30 Sekunden lang keine zurückholen, und jeder Versuch in dieser Zeit startet
+  die 30 Sekunden neu. So beenden sich zwei Geräte, die ihren Kanal von selbst
+  wieder öffnen, nicht abwechselnd: Das zweite spielt weiter, das erste liest
+  „Alle Verbindungen dieser Line sind belegt: Ein anderes Gerät hat diese gerade
+  übernommen.“ Eine freie Verbindung bekommt es weiterhin.
+- Die Regel gilt auf allen Stream-Servern und für Kanäle, Filme, Serien,
+  Catch-up und Aufnahmen. Restream-Lines haben keine Regel.
+- Ein Zuschauer, den die Regel abweist, liest den Grund oder sieht das
+  Status-Video **Zu viele Geräte**, wenn es an ist. Unter **Abweisungen** heißen die Gründe
+  **an anderer Adresse in Benutzung (Ein Zuhause)** und **Verbindung von anderem
+  Gerät übernommen**.
+- **Live-Verbindungen** und das Fenster **Verbindungen** einer Line sagen, wenn
+  ein Zuschauer nicht auf dem bevorzugten Server der Line ist, und warum: Er ist
+  weg oder nimmt keine Zuschauer, er führt den Kanal nicht, oder er hatte keinen
+  Platz.
+
 ---
 
 ## 8. Weitere Aktionen
@@ -557,7 +621,9 @@ erlauben** für alle ausgewählten Lines. Jedes Feld steht auf **Unverändert
 lassen**, bis du es änderst. Das Fenster zählt, wie viele Lines sich ändern,
 bevor du anwendest (Kapitel
 [Massenbearbeitung und Werkzeuge](./massenbearbeitung-und-werkzeuge.md),
-Abschnitt 4).
+Abschnitt 4). Für das Team hat das Fenster außerdem die Gruppe
+**Auslieferung**: **Bevorzugter Stream-Server**, **Ausgabeformate** und **Wenn
+alle Verbindungen belegt sind** (Abschnitt 7).
 
 Für noch größere Änderungen gibt es **Kunden & Verkauf › Massenbearbeitung**.
 
@@ -583,6 +649,8 @@ Tiefe. Außerdem:
   der Berechtigung **Line-Einschränkungen ändern**, und ein Reseller ohne
   **Line-Passwörter sehen** liest ein Passwort nur einmal, wenn er es setzt
   (Kapitel [Reseller und Credits](./reseller-und-credits.md), Abschnitt 2).
+- Die Karte **Auslieferung** ist für das Team: Reseller sehen sie nicht und
+  können ihre Werte nicht ändern, auch nicht in einer Massenbearbeitung.
 - **Nachricht senden** geht an die eigenen Lines und die der Konten darunter.
 - Das Formular zeigt die Kosten und das Guthaben danach. Reicht das Guthaben
   nicht, lässt sich die Line nicht speichern.

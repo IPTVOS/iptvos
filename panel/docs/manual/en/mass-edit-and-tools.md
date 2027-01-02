@@ -213,6 +213,9 @@ Every field of the window is on **Leave as is**; only what you change is set.
 | **Allowed apps (user agent)** | **Set to…** with one per line, or **Any app**. MAG lines in the selection are left without apps. |
 | **ISP lock** | **On**, **Off**, or **Reset the provider**: locked lines forget their provider, and the next use locks them again. |
 | **Allow VPN** (team only) | **On** or **Off**. |
+| **Preferred stream server** (team only) | A stream server, or **None: the normal choice**. |
+| **When all connections are in use** (team only) | One of the five rules (chapter [Lines](./lines.md), section 7). |
+| **Output formats** (team only) | **Set to…** with **MPEG-TS**, **HLS** and **Web player**. The window warns when the choice locks out the web player or all apps. |
 
 Under the fields the window counts: "{n} of {total} change." and how many have
 all of it already. The button **Apply to {n}** carries the same number. What is
