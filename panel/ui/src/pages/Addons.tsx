@@ -189,7 +189,7 @@ export function LineAddonsModal({ line, onClose }: { line: User; onClose: () => 
             {d.free
               ? <div className={row}><span className="text-muted">{t('admin.cost')}</span><span className="text-right font-medium">{isStaff ? t('admin.addon_free_team') : t('admin.plan_free')}</span></div>
               : <div className={row}><span className="text-muted">{t('admin.cost')}</span>
-                  <span className="text-right font-medium tabular-nums">{creditsText(t, cost)} · {t('admin.balance_after', { n: Number((balance - cost).toFixed(1)) })}</span></div>}
+                  <span className="text-right font-medium tabular-nums">{chosen.length === 0 ? '–' : `${creditsText(t, cost)} · ${t('admin.balance_after', { n: Number((balance - cost).toFixed(1)) })}`}</span></div>}
             {!d.free && <p className="text-xs text-muted">{t('admin.addon_rule')}</p>}
           </div>
           {short && <Alert tone="danger">{t('error.insufficient_credits')}</Alert>}
