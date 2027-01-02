@@ -2,8 +2,10 @@ package dns
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -175,12 +177,16 @@ func TestApplyFix(t *testing.T) {
 		defer srv.Close()
 		return applyFix(context.Background(), cloudflare.New("t", srv.URL), z, id)
 	}
+	if fixes["ssl_strict"].to != "strict" || fixes["ssl_full"].to != "full" {
+		t.Fatal("the encryption modes")
+	}
 	for id, c := range map[string]struct {
 		change   func(a *zoneAPI)
 		from, to string
 		call     string
 	}{
 		"ssl_full":      {func(a *zoneAPI) { a.settings["ssl"] = "flexible" }, "flexible", "full", `PATCH /zones/z1/settings/ssl {"value":"full"}`},
+		"ssl_strict":    {func(a *zoneAPI) { a.settings["ssl"] = "off" }, "off", "strict", `PATCH /zones/z1/settings/ssl {"value":"strict"}`},
 		"https_off":     {func(a *zoneAPI) { a.settings["always_use_https"] = "on" }, "on", "off", `PATCH /zones/z1/settings/always_use_https {"value":"off"}`},
 		"rocket_off":    {func(a *zoneAPI) { a.settings["rocket_loader"] = "on" }, "on", "off", `PATCH /zones/z1/settings/rocket_loader {"value":"off"}`},
 		"security_norm": {func(a *zoneAPI) { a.settings["security_level"] = "under_attack" }, "under_attack", "medium", `PATCH /zones/z1/settings/security_level {"value":"medium"}`},
@@ -216,5 +222,77 @@ func TestApplyFix(t *testing.T) {
 	a := inOrder()
 	if _, err := run(a, "ssl_full"); !errors.Is(err, ErrNoFix) || a.settings["ssl"] != "strict" {
 		t.Errorf("strict was changed: %v, %v", err, a.settings)
+	}
+}
+
+// TestCertAt: the handshake with this server tells a certificate a strict
+// mode accepts from one only the plain "Full" mode accepts, and from no
+// HTTPS for the name at all.
+func TestCertAt(t *testing.T) {
+	srv := httptest.NewTLSServer(http.NotFoundHandler()) // its certificate is for example.com
+	defer srv.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(srv.Certificate())
+	addr := srv.Listener.Addr().String()
+	ctx := context.Background()
+	if got := certAt(ctx, "example.com", []string{addr}, roots); got != CertValid {
+		t.Errorf("a certificate for the name from a known authority: %s", got)
+	}
+	if got := certAt(ctx, "other.example.net", []string{addr}, roots); got != CertInvalid {
+		t.Errorf("a certificate for another name: %s", got)
+	}
+	if got := certAt(ctx, "example.com", []string{addr}, nil); got != CertInvalid {
+		t.Errorf("a certificate no public authority issued: %s", got)
+	}
+	plain := httptest.NewServer(http.NotFoundHandler()) // answers, but not TLS
+	defer plain.Close()
+	if got := certAt(ctx, "example.com", []string{plain.Listener.Addr().String()}, roots); got != CertNone {
+		t.Errorf("no HTTPS here: %s", got)
+	}
+	l, _ := net.Listen("tcp", "127.0.0.1:0")
+	closed := l.Addr().String()
+	l.Close()
+	if got := certAt(ctx, "example.com", []string{closed}, roots); got != CertNone {
+		t.Errorf("nothing listens: %s", got)
+	}
+	// the second address is asked when the first has nothing
+	if got := certAt(ctx, "example.com", []string{closed, addr}, roots); got != CertValid {
+		t.Errorf("the second address: %s", got)
+	}
+}
+
+// TestForHost: the encryption mode offered for a name is the one this
+// server's certificate for that name carries, and the finding says which;
+// the zone's other findings and the zone's own copy stay as they are.
+func TestForHost(t *testing.T) {
+	zone := []domains.Finding{
+		{Key: "ssl_flexible", Level: domains.LevelBad, Args: map[string]string{"mode": "flexible"}, Fix: &domains.Fix{ID: "ssl_full", Zone: "example.net", Setting: "ssl", From: "flexible", To: "full"}},
+		{Key: "https_forced", Level: domains.LevelWarn, Fix: &domains.Fix{ID: "https_off", Zone: "example.net", Setting: "always_use_https", From: "on", To: "off"}},
+	}
+	asked := ""
+	for cert, want := range map[string]string{CertValid: "ssl_strict>strict", CertInvalid: "ssl_full>full", CertNone: ""} {
+		got := forHost(context.Background(), zone, "tv.example.net", func(_ context.Context, host string) string { asked = host; return cert })
+		offer := ""
+		if f := got[0].Fix; f != nil {
+			offer = f.ID + ">" + f.To
+			if f.Zone != "example.net" || f.From != "flexible" || f.Setting != "ssl" {
+				t.Errorf("%s: %+v", cert, f)
+			}
+		}
+		if offer != want || got[0].Args["cert"] != cert || got[0].Args["mode"] != "flexible" || asked != "tv.example.net" {
+			t.Errorf("certificate %s: offers %q (want %q), args %v, asked %q", cert, offer, want, got[0].Args, asked)
+		}
+		if got[1].Fix == nil || got[1].Fix.ID != "https_off" {
+			t.Errorf("%s: the other finding changed: %+v", cert, got[1])
+		}
+	}
+	if zone[0].Fix.ID != "ssl_full" || zone[0].Args["cert"] != "" {
+		t.Errorf("the zone's own findings changed: %+v", zone[0])
+	}
+	// the mode set by Cloudflare itself or locked by the plan: nothing offered, nothing asked
+	asked = ""
+	locked := []domains.Finding{{Key: "ssl_flexible", Level: domains.LevelBad}}
+	if got := forHost(context.Background(), locked, "tv.example.net", func(context.Context, string) string { asked = "x"; return CertValid }); got[0].Fix != nil || asked != "" {
+		t.Errorf("no fix to offer: %+v, asked %q", got[0], asked)
 	}
 }

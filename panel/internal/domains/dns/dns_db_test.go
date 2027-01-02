@@ -35,6 +35,9 @@ type api struct {
 	records map[string]record
 	refuse  func(r *http.Request) bool
 	next    int
+	// the zones' settings, when a test has some: "ssl" → "flexible"
+	settings map[string]string
+	changes  []string
 }
 
 func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -46,6 +49,28 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/zones" {
 		reply(a.zones)
+		return
+	}
+	if _, id, ok := strings.Cut(r.URL.Path, "/settings/"); ok && a.settings != nil {
+		if r.Method == http.MethodPatch {
+			var in struct {
+				Value string `json:"value"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			a.settings[id] = in.Value
+			a.changes = append(a.changes, id+"="+in.Value)
+		}
+		v, ok := a.settings[id]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"success":false,"errors":[{"code":1006,"message":"Unknown setting"}]}`))
+			return
+		}
+		if n, err := strconv.Atoi(v); err == nil {
+			reply(map[string]any{"id": id, "value": n, "editable": true})
+		} else {
+			reply(map[string]any{"id": id, "value": v, "editable": true})
+		}
 		return
 	}
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/") // zones, zone, dns_records[, id]
@@ -304,6 +329,100 @@ func TestZoneReaderTokenScopes(t *testing.T) {
 	// reading the settings was refused; the records still work, and the token is not marked as broken
 	d := f.domain(0, "tv.example.net", true)
 	f.must(f.SyncDNS(f.ctx, d))
+	if st := f.DNSStatus(f.ctx); st.Error != "" || st.Problem != "" {
+		t.Fatalf("the token counts as broken: %+v", st)
+	}
+}
+
+// TestEncryptionFixNeedsCertificate: the encryption mode of a zone is
+// changed only as far as this server's certificate for the name carries it:
+// "Full (strict)" with a valid one, "Full" with another, nothing when this
+// server has no HTTPS for the name – and the finding offers the same.
+func TestEncryptionFixNeedsCertificate(t *testing.T) {
+	a := &api{zones: []cloudflare.Zone{{ID: "z1", Name: "example.net"}}, settings: map[string]string{"ssl": "flexible", "ssl_automatic_mode": "custom"}}
+	f := setup(t, a)
+	f.must(f.SetDNSToken(f.ctx, "all"))
+	cert := CertNone
+	f.cert = func(_ context.Context, host string) string {
+		if host != "tv.example.net" {
+			t.Errorf("handshake for %q", host)
+		}
+		return cert
+	}
+	offered := func() string {
+		got, err := f.ZoneReader(f.ctx).Findings(f.ctx, "tv.example.net")
+		f.must(err)
+		for _, x := range got {
+			if x.Key == "ssl_flexible" {
+				if x.Args["cert"] != cert {
+					t.Errorf("the finding says certificate %q, it is %q", x.Args["cert"], cert)
+				}
+				if x.Fix == nil {
+					return ""
+				}
+				return x.Fix.ID
+			}
+		}
+		t.Fatalf("no finding about the encryption mode: %+v", got)
+		return ""
+	}
+	// no HTTPS here: nothing is offered and nothing is changed
+	if id := offered(); id != "" {
+		t.Fatalf("without a certificate %q is offered", id)
+	}
+	for _, id := range []string{"ssl_full", "ssl_strict"} {
+		if _, err := f.ApplyFix(f.ctx, "tv.example.net", id); !errors.Is(err, ErrNoCert) {
+			t.Fatalf("%s without a certificate: %v", id, err)
+		}
+	}
+	// a certificate the strict mode would refuse: "Full", and not the strict one
+	cert = CertInvalid
+	if id := offered(); id != "ssl_full" {
+		t.Fatalf("with a self-signed certificate %q is offered", id)
+	}
+	if _, err := f.ApplyFix(f.ctx, "tv.example.net", "ssl_strict"); !errors.Is(err, ErrNoCert) {
+		t.Fatalf("strict with a self-signed certificate: %v", err)
+	}
+	if len(a.changes) != 0 {
+		t.Fatalf("changed: %v", a.changes)
+	}
+	// a valid certificate: the strict mode
+	cert = CertValid
+	if id := offered(); id != "ssl_strict" {
+		t.Fatalf("with a valid certificate %q is offered", id)
+	}
+	fix, err := f.ApplyFix(f.ctx, "tv.example.net", "ssl_strict")
+	if err != nil || fix.Zone != "example.net" || fix.From != "flexible" || fix.To != "strict" || len(a.changes) != 1 || a.changes[0] != "ssl=strict" {
+		t.Fatalf("%+v, %v, %v", fix, err, a.changes)
+	}
+}
+
+// TestUploadLimit: the zone's own upload limit is read with the token, kept
+// for a while, and unknown without a token or for a name of another zone.
+func TestUploadLimit(t *testing.T) {
+	a := &api{zones: []cloudflare.Zone{{ID: "z1", Name: "example.net"}}, settings: map[string]string{"max_upload": "200"}}
+	f := setup(t, a)
+	f.must(f.SetDNSToken(f.ctx, ""))
+	if mb, ok := f.UploadLimit(f.ctx, "tv.example.net"); ok || mb != 0 {
+		t.Fatalf("without a token: %d %v", mb, ok)
+	}
+	f.uploads = nil
+	f.must(f.SetDNSToken(f.ctx, "all"))
+	if mb, ok := f.UploadLimit(f.ctx, "tv.example.net"); !ok || mb != 200 {
+		t.Fatalf("the zone's limit: %d %v", mb, ok)
+	}
+	a.settings["max_upload"] = "500"
+	if mb, _ := f.UploadLimit(f.ctx, "tv.example.net"); mb != 200 {
+		t.Fatalf("asked again at once: %d", mb)
+	}
+	if mb, ok := f.UploadLimit(f.ctx, "tv.example.org"); ok || mb != 0 {
+		t.Fatalf("a name of another zone: %d %v", mb, ok)
+	}
+	a.refuse = func(r *http.Request) bool { return strings.Contains(r.URL.Path, "/settings/") }
+	f.uploads = nil
+	if mb, ok := f.UploadLimit(f.ctx, "tv.example.net"); ok || mb != 0 {
+		t.Fatalf("a token that may not read settings: %d %v", mb, ok)
+	}
 	if st := f.DNSStatus(f.ctx); st.Error != "" || st.Problem != "" {
 		t.Fatalf("the token counts as broken: %+v", st)
 	}
