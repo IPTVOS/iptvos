@@ -32,6 +32,13 @@ type Dialer struct {
 	ConnectTimeout time.Duration
 }
 
+// A start that has no answer after SilentAfter asks the proxy for a sign of
+// life (Alive), which has aliveWait to come.
+const (
+	SilentAfter = time.Second
+	aliveWait   = 2 * time.Second
+)
+
 func (d *Dialer) proxyTimeout() time.Duration {
 	if d.ProxyTimeout > 0 {
 		return d.ProxyTimeout
@@ -72,6 +79,10 @@ func (d *Dialer) Proxy(ctx context.Context, p Proxy) (net.Conn, error) {
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+		var known *Error // the caller's dialer says why
+		if errors.As(err, &known) {
+			return nil, known
 		}
 		return nil, &Error{Fault: FaultProxy, Why: WhyUnreachable, Err: err}
 	}
@@ -123,24 +134,66 @@ func (d *Dialer) Tunnel(ctx context.Context, p Proxy, target string) (net.Conn, 
 	return out, nil
 }
 
+// Alive asks p for a sign of life without naming a source: a SOCKS5 proxy
+// its greeting and login, an HTTP(S) proxy an answer to a request that is
+// not for a proxy (any will do, also a closed connection). It says what is
+// wrong with the proxy, or FaultNone.
+func (d *Dialer) Alive(ctx context.Context, p Proxy) (Fault, string) {
+	ctx, cancel := context.WithTimeout(ctx, aliveWait)
+	defer cancel()
+	c, err := d.Proxy(ctx, p)
+	if err == nil {
+		defer c.Close()
+		stop := context.AfterFunc(ctx, func() { c.Close() })
+		defer stop()
+		_ = c.SetDeadline(time.Now().Add(aliveWait))
+		if p.Kind == KindSOCKS5 {
+			err = greet(c, p)
+		} else {
+			_, _ = io.WriteString(c, "GET / HTTP/1.1\r\nHost: "+p.Addr+"\r\nConnection: close\r\n"+p.authorization()+"\r\n")
+			var resp *http.Response
+			resp, err = http.ReadResponse(bufio.NewReaderSize(c, 1024), nil)
+			switch {
+			case err == nil && resp.StatusCode == http.StatusProxyAuthRequired:
+				err = &Error{Fault: FaultProxy, Why: WhyLogin, Status: resp.StatusCode}
+			case err != nil && (timedOut(err) || ctx.Err() != nil): // the deadline may close the connection first
+				err = &Error{Fault: FaultProxy, Why: WhySilent, Err: err}
+			default: // it spoke
+				err = nil
+			}
+		}
+	}
+	var pe *Error
+	switch {
+	case err == nil || errors.Is(ctx.Err(), context.Canceled): // the caller needs it no longer
+		return FaultNone, ""
+	case errors.As(err, &pe):
+		return pe.Fault, pe.Why
+	}
+	return FaultProxy, WhySilent // the time ran out
+}
+
+// authorization is the request header with the proxy's login ("": none).
+func (p Proxy) authorization() string {
+	if p.User == "" && p.Pass == "" {
+		return ""
+	}
+	return "Proxy-Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte(p.User+":"+p.Pass)) + "\r\n"
+}
+
 // connect asks an HTTP(S) proxy for a tunnel. The login goes with the first
 // request: a proxy that wants one is not asked twice.
 func (d *Dialer) connect(c net.Conn, p Proxy, target string) (net.Conn, error) {
 	_ = c.SetDeadline(time.Now().Add(d.connectTimeout()))
-	req := "CONNECT " + target + " HTTP/1.1\r\nHost: " + target + "\r\n"
-	if p.User != "" || p.Pass != "" {
-		req += "Proxy-Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte(p.User+":"+p.Pass)) + "\r\n"
-	}
+	req := "CONNECT " + target + " HTTP/1.1\r\nHost: " + target + "\r\n" + p.authorization()
 	if _, err := io.WriteString(c, req+"\r\n"); err != nil {
 		return nil, &Error{Fault: FaultProxy, Why: WhyUnreachable, Err: err}
 	}
 	br := bufio.NewReaderSize(c, 1024)
 	resp, err := http.ReadResponse(br, &http.Request{Method: http.MethodConnect})
 	if err != nil {
-		if timedOut(err) { // it may be waiting for the source
-			return nil, &Error{Fault: FaultUnclear, Why: WhySilent, Err: err}
-		}
-		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		var ne net.Error // it may be waiting for the source, or closed the connection because of it
+		if errors.As(err, &ne) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 			return nil, &Error{Fault: FaultUnclear, Why: WhySilent, Err: err}
 		}
 		return nil, &Error{Fault: FaultProxy, Why: WhyProtocol, Err: errors.New("no HTTP answer to CONNECT")}
@@ -151,8 +204,8 @@ func (d *Dialer) connect(c net.Conn, p Proxy, target string) (net.Conn, error) {
 		return nil, &Error{Fault: FaultProxy, Why: WhyLogin, Status: s}
 	case s == http.StatusBadGateway || s == http.StatusServiceUnavailable || s == http.StatusGatewayTimeout:
 		return nil, &Error{Fault: FaultUnclear, Why: WhyRefused, Status: s} // it says it cannot reach the source
-	default:
-		return nil, &Error{Fault: FaultProxy, Why: WhyRefused, Status: s}
+	default: // it answers, and does not want to go there: another source may be welcome
+		return nil, &Error{Fault: FaultTarget, Why: WhyRefused, Status: s}
 	}
 	if br.Buffered() > 0 { // the source spoke first
 		return &prefixed{Conn: c, r: br}, nil
@@ -176,6 +229,54 @@ const (
 	socksRefused  = 0xFF
 )
 
+// bad is a failure of the proxy's own part of the conversation.
+func bad(err error) error {
+	if timedOut(err) {
+		return &Error{Fault: FaultProxy, Why: WhySilent, Err: err}
+	}
+	return &Error{Fault: FaultProxy, Why: WhyProtocol, Err: err}
+}
+
+// greet is the greeting and the login: the proxy's alone.
+func greet(c net.Conn, p Proxy) error {
+	login := p.User != "" || p.Pass != ""
+	hello := []byte{socksVersion, 1, socksNoAuth}
+	if login {
+		hello = []byte{socksVersion, 2, socksNoAuth, socksUserPass}
+	}
+	if _, err := c.Write(hello); err != nil {
+		return bad(err)
+	}
+	var b [4]byte
+	if _, err := io.ReadFull(c, b[:2]); err != nil {
+		return bad(err)
+	}
+	if b[0] != socksVersion {
+		return bad(errors.New("no SOCKS5 answer"))
+	}
+	switch b[1] {
+	case socksNoAuth:
+	case socksUserPass:
+		if !login {
+			return &Error{Fault: FaultProxy, Why: WhyLogin}
+		}
+		m := append([]byte{1, byte(len(p.User))}, p.User...)
+		m = append(append(m, byte(len(p.Pass))), p.Pass...)
+		if _, err := c.Write(m); err != nil {
+			return bad(err)
+		}
+		if _, err := io.ReadFull(c, b[:2]); err != nil {
+			return bad(err)
+		}
+		if b[1] != 0 {
+			return &Error{Fault: FaultProxy, Why: WhyLogin}
+		}
+	default: // socksRefused: none of the ways offered
+		return &Error{Fault: FaultProxy, Why: WhyLogin}
+	}
+	return nil
+}
+
 func (d *Dialer) socks5(c net.Conn, p Proxy, target string) (net.Conn, error) {
 	host, portStr, err := net.SplitHostPort(target)
 	port, _ := strconv.Atoi(portStr)
@@ -183,49 +284,12 @@ func (d *Dialer) socks5(c net.Conn, p Proxy, target string) (net.Conn, error) {
 		return nil, errors.New("the source's address cannot go through a SOCKS5 proxy")
 	}
 	_ = c.SetDeadline(time.Now().Add(d.proxyTimeout()))
-	bad := func(err error) error { // the greeting and the login are the proxy's alone
-		if timedOut(err) {
-			return &Error{Fault: FaultProxy, Why: WhySilent, Err: err}
-		}
-		return &Error{Fault: FaultProxy, Why: WhyProtocol, Err: err}
-	}
-	login := p.User != "" || p.Pass != ""
-	hello := []byte{socksVersion, 1, socksNoAuth}
-	if login {
-		hello = []byte{socksVersion, 2, socksNoAuth, socksUserPass}
-	}
-	if _, err := c.Write(hello); err != nil {
-		return nil, bad(err)
-	}
-	var b [4]byte
-	if _, err := io.ReadFull(c, b[:2]); err != nil {
-		return nil, bad(err)
-	}
-	if b[0] != socksVersion {
-		return nil, bad(errors.New("no SOCKS5 answer"))
-	}
-	switch b[1] {
-	case socksNoAuth:
-	case socksUserPass:
-		if !login {
-			return nil, &Error{Fault: FaultProxy, Why: WhyLogin}
-		}
-		m := append([]byte{1, byte(len(p.User))}, p.User...)
-		m = append(append(m, byte(len(p.Pass))), p.Pass...)
-		if _, err := c.Write(m); err != nil {
-			return nil, bad(err)
-		}
-		if _, err := io.ReadFull(c, b[:2]); err != nil {
-			return nil, bad(err)
-		}
-		if b[1] != 0 {
-			return nil, &Error{Fault: FaultProxy, Why: WhyLogin}
-		}
-	default: // socksRefused: none of the ways offered
-		return nil, &Error{Fault: FaultProxy, Why: WhyLogin}
+	if err := greet(c, p); err != nil {
+		return nil, err
 	}
 
 	_ = c.SetDeadline(time.Now().Add(d.connectTimeout()))
+	var b [4]byte
 	m := []byte{socksVersion, 1, 0}
 	if ip := net.ParseIP(host); ip == nil {
 		m = append(append(m, 3, byte(len(host))), host...) // the name itself: the proxy resolves it
@@ -239,10 +303,7 @@ func (d *Dialer) socks5(c net.Conn, p Proxy, target string) (net.Conn, error) {
 		return nil, bad(err)
 	}
 	if _, err := io.ReadFull(c, b[:4]); err != nil {
-		if timedOut(err) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) { // it may be waiting for the source
-			return nil, &Error{Fault: FaultUnclear, Why: WhySilent, Err: err}
-		}
-		return nil, bad(err)
+		return nil, &Error{Fault: FaultUnclear, Why: WhySilent, Err: err} // it took the login: it may be waiting for the source
 	}
 	if b[0] != socksVersion {
 		return nil, bad(errors.New("no SOCKS5 answer"))
@@ -250,7 +311,7 @@ func (d *Dialer) socks5(c net.Conn, p Proxy, target string) (net.Conn, error) {
 	switch b[1] {
 	case 0:
 	case 2, 7, 8: // not allowed by its rules, command or address kind not supported
-		return nil, &Error{Fault: FaultProxy, Why: WhyRefused, Status: int(b[1])}
+		return nil, &Error{Fault: FaultTarget, Why: WhyRefused, Status: int(b[1])}
 	case 5: // the source refused the connection
 		return nil, &Error{Fault: FaultNone, Why: WhyRefused, Status: int(b[1]), Err: errors.New("the source refused the connection")}
 	default: // a general failure, network or host unreachable, the time ran out

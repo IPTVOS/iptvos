@@ -2,6 +2,7 @@ package vodremote
 
 import (
 	"bytes"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -97,5 +98,68 @@ func TestTitleThroughProxyGroup(t *testing.T) {
 	rl.Proxies = nil
 	if resp, _ := get(t, s.URL+"/m1", ""); resp.StatusCode != http.StatusBadGateway || hits.Load() != before {
 		t.Fatal("a relay without a pool read the source")
+	}
+}
+
+// A title's first proxy is silent: with the product's own time limits the
+// film comes through the next one after three seconds, and from then on at
+// once.
+func TestTitlePastASilentProxy(t *testing.T) {
+	data := film(300_000)
+	src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeContent(w, r, "f.mp4", time.Time{}, bytes.NewReader(data))
+	}))
+	t.Cleanup(src.Close)
+	for _, kind := range []string{"http", "socks5"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			silent, good := proxytest.Start(t, kind), proxytest.Start(t, kind)
+			silent.Set(proxytest.Silent)
+			rl := New([]byte("a key"))
+			rl.Proxies = srcproxy.NewPool()
+			route := &srcproxy.Route{Group: 3, Proxies: []int64{1, 2}, Table: []srcproxy.Proxy{{ID: 1, Kind: kind, Addr: silent.Addr}, {ID: 2, Kind: kind, Addr: good.Addr}}}
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if err := rl.Serve(w, r, Request{Source: Source{URL: src.URL + "/f.mp4", Private: true, Route: route}, ID: r.URL.Path}); err != nil {
+					http.Error(w, err.Error(), http.StatusBadGateway)
+				}
+			}))
+			t.Cleanup(s.Close)
+			for i, bound := range []time.Duration{4500 * time.Millisecond, time.Second} {
+				began := time.Now()
+				resp, got := get(t, s.URL+"/m"+string(rune('1'+i)), "")
+				if took := time.Since(began); resp.StatusCode != 200 || !bytes.Equal(got, data) || took > bound {
+					t.Fatalf("title %d: status %d, %d bytes after %v", i+1, resp.StatusCode, len(got), took)
+				}
+			}
+		})
+	}
+}
+
+// A proxy in a private network: the panel's rule for titles keeps it out and
+// says why, which does not count as a broken proxy; a stream server goes to
+// it as its channels do. The title's own address stays under the rule.
+func TestTitleAndAProxyInAPrivateNetwork(t *testing.T) {
+	p := proxytest.Start(t, "http")
+	try := func(dial srcproxy.DialFunc, title string) (error, string) {
+		rl := New([]byte("a key"))
+		rl.Proxies, rl.DialProxy = srcproxy.NewPool(), dial
+		route := &srcproxy.Route{Proxies: []int64{1}, Table: []srcproxy.Proxy{{ID: 1, Kind: "http", Addr: p.Addr}}}
+		err := rl.Serve(httptest.NewRecorder(), httptest.NewRequest("GET", "/m", nil), Request{Source: Source{URL: title, Route: route}, ID: "m"})
+		why := ""
+		for _, st := range rl.Proxies.States() {
+			why = st.Why
+		}
+		return err, why
+	}
+	if err, why := try(nil, "http://titles.example/f.mp4"); err == nil || why != srcproxy.WhyPrivate || p.Conns.Load() != 0 {
+		t.Fatalf("with the rule: %v, %q, %d connections to the proxy", err, why, p.Conns.Load())
+	}
+	p.Set(proxytest.Refuses)
+	if err, why := try((&net.Dialer{}).DialContext, "http://titles.example/f.mp4"); err == nil || why != "" || p.Conns.Load() == 0 {
+		t.Fatalf("on a stream server: %v, %q, %d connections to the proxy", err, why, p.Conns.Load())
+	}
+	before := p.Conns.Load()
+	if err, _ := try((&net.Dialer{}).DialContext, "http://127.0.0.1:9/f.mp4"); err == nil || p.Conns.Load() != before {
+		t.Fatalf("a title in a private network: %v, %d connections", err, p.Conns.Load()-before)
 	}
 }

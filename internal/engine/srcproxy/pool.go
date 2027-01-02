@@ -8,25 +8,39 @@ import (
 	"time"
 )
 
-// AsideFor is how long a proxy that failed is set aside before it is tried
-// again, with one connection.
+// AsideFor is how long a proxy that failed is set aside before it is checked
+// again, and how long a proxy is passed over for a source it did not reach.
 const AsideFor = 5 * time.Minute
 
-// maxSticky bounds what the pool remembers of who used which proxy.
-const maxSticky = 200_000
+// Bounds of what the pool remembers.
+const (
+	maxSticky  = 200_000 // who used which proxy
+	maxTargets = 2_000   // the sources one proxy is passed over for
+)
+
+// fullFor is how long a proxy without a free connection is passed over
+// before it is asked for more again.
+const fullFor = 2 * time.Second
 
 // Pool is a process's knowledge of its proxies. The zero value is not
 // usable; NewPool.
 type Pool struct {
-	// Budget is how long after a start began another proxy is still
-	// tried: the source start's time limit. Default 5 s.
+	// Budget is how long after a start began a third proxy and the ones
+	// after it are still tried: the source start's time limit. Default 5 s.
 	Budget time.Duration
 	// OnAside is told when a proxy is set aside (not under the lock).
 	OnAside func(p Proxy, why string)
+	// Check looks whether a proxy that was set aside works again
+	// (Dialer.Alive). Default: with a plain dialer.
+	Check func(ctx context.Context, p Proxy) (Fault, string)
+	// OnFree is told that a connection of a proxy with a limit was given
+	// back (not under the lock).
+	OnFree func()
 
 	now func() time.Time
 
 	mu     sync.Mutex
+	more   func(ctx context.Context, ids []int64) bool // SetMore
 	table  map[int64]Proxy
 	limits map[int64]int // the connections this process may hold per proxy (absent: no limit)
 	states map[int64]*state
@@ -39,10 +53,14 @@ type state struct {
 	open    int
 	aside   bool
 	since   time.Time // set aside since
-	retryAt time.Time
+	retryAt time.Time // then it is checked again
 	why     string
-	trying  bool      // the one connection that tries it again is on its way
+	checked bool      // that check is on its way
 	lastOK  time.Time // the last answer through it
+	// refused: the sources (host:port) it is passed over for, since when
+	refused map[string]time.Time
+	// fullAt: no more connections were to be had then (more)
+	fullAt time.Time
 }
 
 // NewPool returns an empty pool.
@@ -68,10 +86,7 @@ func (p *Pool) SetTable(list []Proxy, limits map[int64]int) {
 	for _, x := range list {
 		p.table[x.ID] = x
 	}
-	p.limits = make(map[int64]int, len(limits))
-	for id, n := range limits {
-		p.limits[id] = max(n, 0)
-	}
+	p.setLimits(limits)
 	for id, st := range p.states { // forget what is gone and idle
 		if _, ok := p.table[id]; !ok && st.open == 0 && !st.aside {
 			delete(p.states, id)
@@ -83,9 +98,43 @@ func (p *Pool) SetTable(list []Proxy, limits map[int64]int) {
 func (p *Pool) SetLimits(limits map[int64]int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.setLimits(limits)
+}
+
+// SetWholeLimits is SetLimits for a process that nobody shares the limits
+// out to (SetMore): it may use them whole.
+func (p *Pool) SetWholeLimits(limits map[int64]int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.more == nil {
+		p.setLimits(limits)
+	}
+}
+
+func (p *Pool) setLimits(limits map[int64]int) {
 	p.limits = make(map[int64]int, len(limits))
 	for id, n := range limits {
 		p.limits[id] = max(n, 0)
+	}
+}
+
+// SetMore plugs in who shares out the connection limits: f asks for one more
+// connection through one of ids, the first choice first. It raises the limit
+// here (Raise) and returns true, or false: none is free. Without it the
+// limits are what they are.
+func (p *Pool) SetMore(f func(ctx context.Context, ids []int64) bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.more = f
+}
+
+// Raise sets this process's share of proxy id's connection limit to n when
+// that is more than it has (the answer to more).
+func (p *Pool) Raise(id int64, n int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if old, ok := p.limits[id]; ok && n > old {
+		p.limits[id] = n
 	}
 }
 
@@ -137,20 +186,36 @@ func (p *Pool) resolve(r Route) []Proxy {
 	return out
 }
 
+// passedOver: the proxy did not reach target lately (p.mu held).
+func (st *state) passedOver(target string, now time.Time) bool {
+	at, ok := st.refused[target]
+	return ok && now.Sub(at) < AsideFor
+}
+
 // Lease is one source's use of a proxy (or of none: Proxy is nil, the
 // route's direct way). It counts as a connection of the proxy until
 // Release.
 type Lease struct {
-	p     *Pool
-	proxy *Proxy
-	sk    string
-	probe bool // the one connection that tries a proxy set aside again
-	once  sync.Once
-	done  bool // a verdict was given (p.mu)
+	p      *Pool
+	proxy  *Proxy
+	fp     string
+	sk     string
+	target string
+	once   sync.Once
 }
 
 // Proxy is the proxy to go through; nil: directly.
 func (l *Lease) Proxy() *Proxy { return l.proxy }
+
+// state is what the pool knows about the lease's proxy (nil: it has
+// another address or login by now, and what this one does says nothing
+// about it; p.mu held).
+func (l *Lease) state() *state {
+	if st := l.p.states[l.proxy.ID]; st != nil && st.fp == l.fp {
+		return st
+	}
+	return nil
+}
 
 // Answered: an answer came through the proxy. It works; the key's next
 // start prefers it.
@@ -161,16 +226,12 @@ func (l *Lease) Answered() {
 	p := l.p
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	st := p.stateOf(*l.proxy)
-	st.lastOK = p.now()
-	if l.done {
+	st := l.state()
+	if st == nil {
 		return
 	}
-	l.done = true
-	if l.probe {
-		st.trying = false
-	}
-	st.aside, st.why = false, ""
+	st.lastOK, st.aside, st.why = p.now(), false, ""
+	delete(st.refused, l.target)
 	if l.sk != "" {
 		if len(p.sticky) >= maxSticky {
 			p.sticky = map[string]int64{}
@@ -186,22 +247,52 @@ func (l *Lease) Failed(why string) {
 	}
 	p := l.p
 	p.mu.Lock()
-	st := p.stateOf(*l.proxy)
+	st := l.state()
+	if st == nil {
+		p.mu.Unlock()
+		return
+	}
 	now := p.now()
 	fresh := !st.aside
 	if fresh {
 		st.aside, st.since = true, now
 	}
 	st.retryAt, st.why = now.Add(AsideFor), why
-	if l.probe && !l.done {
-		st.trying = false
-	}
-	l.done = true
 	on := p.OnAside
 	p.mu.Unlock()
 	if fresh && on != nil {
 		on(*l.proxy, why)
 	}
+}
+
+// PassOver: the proxy did not reach this source. It is passed over for the
+// source's address and used for everything else.
+func (l *Lease) PassOver() {
+	if l.proxy == nil || l.target == "" {
+		return
+	}
+	p := l.p
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	st := l.state()
+	if st == nil {
+		return
+	}
+	now := p.now()
+	if len(st.refused) >= maxTargets {
+		for t, at := range st.refused {
+			if now.Sub(at) >= AsideFor {
+				delete(st.refused, t)
+			}
+		}
+		if len(st.refused) >= maxTargets {
+			st.refused = nil
+		}
+	}
+	if st.refused == nil {
+		st.refused = map[string]time.Time{}
+	}
+	st.refused[l.target] = now
 }
 
 // Release ends the use.
@@ -212,15 +303,43 @@ func (l *Lease) Release() {
 		}
 		p := l.p
 		p.mu.Lock()
-		defer p.mu.Unlock()
-		st := p.stateOf(*l.proxy)
-		if st.open > 0 {
+		if st := p.states[l.proxy.ID]; st != nil && st.open > 0 { // also of a proxy that was changed meanwhile
 			st.open--
 		}
-		if l.probe && !l.done { // it ended without a verdict: the next one tries
-			st.trying = false
+		_, limited := p.limits[l.proxy.ID]
+		on := p.OnFree
+		p.mu.Unlock()
+		if limited && on != nil {
+			on()
 		}
 	})
+}
+
+// lease counts a use of x (p.mu held).
+func (p *Pool) lease(x Proxy, sk, target string) *Lease {
+	st := p.stateOf(x)
+	st.open++
+	if at, ok := st.refused[target]; ok && p.now().Sub(at) >= AsideFor {
+		st.refused[target] = p.now().Add(30*time.Second - AsideFor) // this start tries it again, the others half a minute later
+	}
+	return &Lease{p: p, proxy: &x, fp: st.fp, sk: sk, target: target}
+}
+
+// Hold counts a source that reads through proxy id already: a session that a
+// worker kept over the agent's restart. The key's next start prefers that
+// proxy. An id the table does not have (any more) is counted too.
+func (p *Pool) Hold(r Route, id int64, key, rawURL string) *Lease {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	x := Proxy{ID: id}
+	for _, k := range p.resolve(Route{Proxies: []int64{id}, Table: r.Table}) {
+		x = k
+	}
+	sk := stickyKey(r, key)
+	if sk != "" {
+		p.sticky[sk] = id
+	}
+	return p.lease(x, sk, Target(rawURL))
 }
 
 func stickyKey(r Route, key string) string {
@@ -234,80 +353,130 @@ func stickyKey(r Route, key string) string {
 	return strconv.FormatInt(g, 10) + "\x00" + key
 }
 
+// recheck looks whether a proxy that was set aside works again. Meanwhile
+// the sources go elsewhere: none of them waits for it.
+func (p *Pool) recheck(x Proxy, fp string) {
+	check := p.Check
+	if check == nil {
+		check = (&Dialer{}).Alive
+	}
+	f, why := check(context.Background(), x)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	st := p.states[x.ID]
+	if st == nil || st.fp != fp {
+		return
+	}
+	st.checked = false
+	if !st.aside {
+		return
+	}
+	if f == FaultProxy {
+		st.retryAt, st.why = p.now().Add(AsideFor), why
+		return
+	}
+	st.aside, st.why = false, ""
+}
+
 // pick leases the proxy the next try of a start goes through. tried: the
-// proxies this start tried already. forced tells that every proxy is set
-// aside and the one set aside the longest was taken.
-func (p *Pool) pick(r Route, key string, tried map[int64]bool) (l *Lease, forced bool, err error) {
+// proxies this start tried already. forced tells that no proxy was left that
+// should work and one of the others was taken. ask, when not empty: these
+// proxies come first and this process has no connection of theirs left;
+// whoever shares them out is asked before another one is taken.
+func (p *Pool) pick(r Route, key, target string, tried map[int64]bool) (l *Lease, forced bool, ask []int64, err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	now := p.now()
 	sk := stickyKey(r, key)
-	var free []Proxy
-	var longest *Proxy
-	var longestSince time.Time
-	full, left := false, 0
-	for _, x := range p.resolve(r) {
+	known := p.resolve(r)
+	type candidate struct {
+		x    Proxy
+		open int
+		room bool
+	}
+	var usable []candidate
+	var over, aside *Proxy // the ones passed over and set aside the longest
+	var overAt, asideAt time.Time
+	full, down := false, 0
+	for _, x := range known {
+		st := p.stateOf(x)
+		if st.aside && !st.checked && !now.Before(st.retryAt) {
+			st.checked = true
+			go p.recheck(x, st.fp)
+		}
+		if st.aside && st.why != WhyPrivate { // one in a private network may well work, only not from here
+			down++
+		}
 		if tried[x.ID] {
 			continue
 		}
-		left++
-		st := p.stateOf(x)
-		if limit, ok := p.limits[x.ID]; ok && st.open >= limit {
-			full = full || !st.aside
-			continue
-		}
-		if st.aside && (now.Before(st.retryAt) || st.trying) {
-			if longest == nil || st.since.Before(longestSince) {
-				x := x
-				longest, longestSince = &x, st.since
+		limit, limited := p.limits[x.ID]
+		room := !limited || st.open < limit
+		switch {
+		case st.aside:
+			if room && (aside == nil || st.since.Before(asideAt)) {
+				aside, asideAt = &x, st.since
 			}
-			continue
+		case st.passedOver(target, now):
+			if at := st.refused[target]; room && (over == nil || at.Before(overAt)) {
+				over, overAt = &x, at
+			}
+		case room || (p.more != nil && now.Sub(st.fullAt) >= fullFor):
+			usable = append(usable, candidate{x, st.open, room})
+		default:
+			full = true
 		}
-		free = append(free, x)
 	}
-	lease := func(x Proxy) *Lease {
-		st := p.stateOf(x)
-		st.open++
-		l := &Lease{p: p, proxy: &x, sk: sk, probe: st.aside && !st.trying}
-		if l.probe {
-			st.trying = true
-		}
-		return l
+	if r.Shared && len(usable) > 1 {
+		// the fewest sources first; equals take turns
+		n := p.turn[r.Group]
+		p.turn[r.Group] = n + 1
+		k := int(n % uint64(len(usable)))
+		usable = append(usable[k:len(usable):len(usable)], usable[:k]...)
+		sort.SliceStable(usable, func(i, j int) bool { return usable[i].open < usable[j].open })
 	}
-	if len(free) > 0 {
-		choice := free[0]
-		if id, ok := p.sticky[sk]; ok && sk != "" {
-			for _, x := range free {
-				if x.ID == id {
-					return lease(x), false, nil
-				}
+	if id, ok := p.sticky[sk]; ok && sk != "" {
+		sort.SliceStable(usable, func(i, j int) bool { return usable[i].x.ID == id && usable[j].x.ID != id })
+	}
+	for _, c := range usable {
+		if c.room {
+			if len(ask) > 0 {
+				return nil, false, ask, nil
 			}
+			return p.lease(c.x, sk, target), false, nil, nil
 		}
-		if r.Shared {
-			// the fewest sources; among equals they take turns
-			n := p.turn[r.Group]
-			p.turn[r.Group] = n + 1
-			best := -1
-			for i := range free {
-				x := free[(int(n%uint64(len(free)))+i)%len(free)]
-				if o := p.stateOf(x).open; best < 0 || o < best {
-					best, choice = o, x
-				}
-			}
-		}
-		return lease(choice), false, nil
+		ask = append(ask, c.x.ID)
 	}
 	switch {
+	case len(ask) > 0:
+		return nil, false, ask, nil
+	case over != nil: // it works for others: better than nothing, and than going past the proxies
+		return p.lease(*over, sk, target), true, nil, nil
 	case full:
-		return nil, false, ErrFull // a limit is never passed, and full is not broken: not directly either
-	case r.Direct:
-		return &Lease{p: p}, false, nil
-	case longest != nil && len(tried) == 0:
-		return lease(*longest), true, nil
-	case left == 0 && len(tried) == 0:
-		return nil, false, ErrNoProxy
+		return nil, false, nil, ErrFull // a limit is never passed, and full is not broken: not directly either
+	case len(known) < len(r.Proxies):
+		return nil, false, nil, ErrNoProxy // the table has not come yet, or the proxy cannot be used: that is not "down"
+	case r.Direct && down == len(known):
+		return &Lease{p: p}, false, nil, nil
+	case aside != nil && len(tried) == 0:
+		return p.lease(*aside, sk, target), true, nil, nil
+	case len(tried) == 0 && len(known) == 0:
+		return nil, false, nil, ErrNoProxy
+	case len(tried) == 0:
+		return nil, false, nil, ErrFull // set aside, and without a connection left
 	}
-	return nil, false, errNoMore
+	return nil, false, nil, errNoMore
+}
+
+// noMore notes that none of ids had a connection to give.
+func (p *Pool) noMore(ids []int64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, id := range ids {
+		if st := p.states[id]; st != nil {
+			st.fullAt = p.now()
+		}
+	}
 }
 
 // errNoMore ends a start: the proxies left are set aside.
@@ -318,6 +487,7 @@ type Walk struct {
 	p       *Pool
 	r       Route
 	key     string
+	target  string
 	began   time.Time
 	tried   map[int64]bool
 	unclear []*Lease // tried without an answer, and nobody knows whose fault it was
@@ -326,37 +496,53 @@ type Walk struct {
 }
 
 // Start begins a start of key (what remembers its proxy: a channel, a
-// title, a provider) through r.
-func (p *Pool) Start(r Route, key string) *Walk {
-	return &Walk{p: p, r: r, key: key, began: p.now(), tried: map[int64]bool{}}
+// title, a provider) through r. rawURL is the source's address.
+func (p *Pool) Start(r Route, key, rawURL string) *Walk {
+	return &Walk{p: p, r: r, key: key, target: Target(rawURL), began: p.now(), tried: map[int64]bool{}}
 }
 
 // Next leases the proxy to try now. An error ends the start: the last
-// try's own error when there was one, else why no proxy can be used.
-func (w *Walk) Next() (*Lease, error) {
-	if len(w.tried) > 0 && (w.forced || len(w.unclear) >= 2 || w.p.now().Sub(w.began) >= w.p.budget()) {
+// try's own error when there was one, else why no proxy can be used. A
+// second proxy is always tried; the ones after it while the budget lasts.
+func (w *Walk) Next(ctx context.Context) (*Lease, error) {
+	if n := len(w.tried); n > 0 && (w.forced || len(w.unclear) >= 2 || (n >= 2 && w.p.now().Sub(w.began) >= w.p.budget())) {
 		return nil, w.last
 	}
-	l, forced, err := w.p.pick(w.r, w.key, w.tried)
-	if err != nil {
-		if w.last != nil {
-			return nil, w.last
+	for n := 1; ; n++ {
+		l, forced, ask, err := w.p.pick(w.r, w.key, w.target, w.tried)
+		if len(ask) > 0 {
+			w.p.mu.Lock()
+			more := w.p.more
+			w.p.mu.Unlock()
+			if !more(ctx, ask) || n >= 3 { // three times another start was quicker to take it
+				w.p.noMore(ask)
+			}
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			continue // one of them has room now, or all are passed over for a moment
 		}
-		return nil, err
+		if err != nil {
+			if w.last != nil {
+				return nil, w.last
+			}
+			return nil, err
+		}
+		w.forced = forced
+		if l.proxy != nil {
+			w.tried[l.proxy.ID] = true
+		}
+		return l, nil
 	}
-	w.forced = forced
-	if l.proxy != nil {
-		w.tried[l.proxy.ID] = true
-	}
-	return l, nil
 }
 
 // Answered: the try through l got an answer. The start is over; a proxy
-// that got none just before is set aside, as another one reached the source.
+// that got none just before is passed over for this source, as another one
+// reached it.
 func (w *Walk) Answered(l *Lease) {
 	l.Answered()
 	for _, u := range w.unclear {
-		u.Failed(WhyNoAnswer)
+		u.PassOver()
 	}
 	w.unclear = nil
 }
@@ -365,25 +551,36 @@ func (w *Walk) Answered(l *Lease) {
 // another proxy may be tried (then l is released here).
 func (w *Walk) Failed(l *Lease, f Fault, why string, err error) bool {
 	w.last = err
-	switch {
-	case l.proxy == nil || f == FaultNone:
+	if l.proxy == nil || f == FaultNone {
 		return false
-	case f == FaultProxy:
-		l.Failed(why)
-	default:
+	}
+	if f == FaultUnclear {
 		w.unclear = append(w.unclear, l)
+	} else {
+		l.Broke(f, why)
 	}
 	l.Release()
 	return true
 }
 
-// Each runs a start whose tries are made elsewhere (a worker process): try
-// reads the source through via (nil: directly) until its session ends,
-// calls answered once an answer came through, and returns how it ended.
-func (p *Pool) Each(ctx context.Context, r Route, key string, try func(via *Proxy, answered func()) (Fault, string, error)) error {
-	w := p.Start(r, key)
+// Broke takes a fault of the proxy, its own or with this source.
+func (l *Lease) Broke(f Fault, why string) {
+	switch f {
+	case FaultProxy:
+		l.Failed(why)
+	case FaultTarget:
+		l.PassOver()
+	}
+}
+
+// Each runs a start whose tries are made elsewhere (a worker process,
+// FFmpeg): try reads the source rawURL through via (nil: directly) until its
+// session ends, calls answered once an answer came through, and returns how
+// it ended.
+func (p *Pool) Each(ctx context.Context, r Route, key, rawURL string, try func(via *Proxy, answered func()) (Fault, string, error)) error {
+	w := p.Start(r, key, rawURL)
 	for {
-		l, err := w.Next()
+		l, err := w.Next(ctx)
 		if err != nil {
 			return err
 		}
@@ -401,9 +598,7 @@ func (p *Pool) Each(ctx context.Context, r Route, key string, try func(via *Prox
 		over = true
 		mu.Unlock()
 		if got || ctx.Err() != nil {
-			if f == FaultProxy {
-				l.Failed(why) // it broke later: the next start goes elsewhere
-			}
+			l.Broke(f, why) // it broke later: the next start goes elsewhere
 			l.Release()
 			return err
 		}
@@ -436,18 +631,26 @@ type State struct {
 	Since  time.Time `json:"since,omitzero"`   // since when
 	Why    string    `json:"why,omitempty"`    // Why… of its last failure
 	LastOK time.Time `json:"last_ok,omitzero"` // the last answer through it
+	// Refused is how many source addresses it is passed over for.
+	Refused int `json:"refused,omitempty"`
 }
 
 // States lists the proxies in use or set aside, by id.
 func (p *Pool) States() []State {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	now := p.now()
 	out := make([]State, 0, len(p.states))
 	for id, st := range p.states {
-		if st.open == 0 && !st.aside && st.lastOK.IsZero() {
+		s := State{ID: id, Open: st.open, Aside: st.aside, LastOK: st.lastOK}
+		for _, at := range st.refused {
+			if now.Sub(at) < AsideFor {
+				s.Refused++
+			}
+		}
+		if st.open == 0 && !st.aside && st.lastOK.IsZero() && s.Refused == 0 {
 			continue
 		}
-		s := State{ID: id, Open: st.open, Aside: st.aside, LastOK: st.lastOK}
 		if st.aside {
 			s.Since, s.Why = st.since, st.why
 		}
@@ -457,12 +660,50 @@ func (p *Pool) States() []State {
 	return out
 }
 
-// Clear forgets that proxy id was set aside (the operator changed or
-// checked it).
+// Kept is a proxy set aside, as one process hands it to the next. FP names
+// the proxy it is about (its address and login, hashed).
+type Kept struct {
+	ID      int64     `json:"id"`
+	FP      string    `json:"fp"`
+	Since   time.Time `json:"since"`
+	RetryAt time.Time `json:"retry_at"`
+	Why     string    `json:"why"`
+}
+
+// Keep lists the proxies set aside, for the next process (Restore).
+func (p *Pool) Keep() []Kept {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []Kept
+	for id, st := range p.states {
+		if st.aside {
+			out = append(out, Kept{id, st.fp, st.since, st.retryAt, st.why})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+// Restore takes what the last process knew, after its table (SetTable).
+func (p *Pool) Restore(list []Kept) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, k := range list {
+		x, ok := p.table[k.ID]
+		if !ok || x.fingerprint() != k.FP {
+			continue
+		}
+		st := p.stateOf(x)
+		st.aside, st.since, st.retryAt, st.why = true, k.Since, k.RetryAt, k.Why
+	}
+}
+
+// Clear forgets that proxy id was set aside or passed over (the operator
+// changed or checked it).
 func (p *Pool) Clear(id int64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if st := p.states[id]; st != nil {
-		st.aside, st.why, st.trying = false, "", false
+		st.aside, st.why, st.refused = false, "", nil
 	}
 }

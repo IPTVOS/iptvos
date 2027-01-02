@@ -7,11 +7,19 @@
 //
 // What counts as the proxy's fault is decided where the bytes are seen
 // (dial.go, Session): no connection to the proxy, its TLS, its login (407,
-// a SOCKS5 refusal) and a refused CONNECT are; whatever happens once the
-// proxy has connected to the source is the source's. In between lies what
-// nobody can tell from here (the proxy says it cannot reach the source, or
-// says nothing in time): then the next proxy is tried once, and only when
-// that one gets an answer the first is set aside.
+// a SOCKS5 refusal), and a proxy that says nothing at all. Such a proxy is
+// set aside for everybody. Whatever happens once the proxy has connected to
+// the source is the source's. A proxy that works and refuses one source (a
+// 403 to CONNECT, SOCKS5 "not allowed") is passed over for that source's
+// address alone. In between lies what nobody can tell from here (the proxy
+// says it cannot reach the source, or works and has no answer in time): the
+// next proxy is tried once, and when that one gets an answer the first is
+// passed over for that address.
+//
+// While a start waits for its first answer, a second connection asks a
+// silent proxy for a sign of life after SilentAfter (Dialer.Alive): a proxy
+// that hangs is found out in three seconds, and a slow source through a
+// healthy proxy keeps the time it has without one.
 //
 // This is for the operator's own sources only. Nothing here finds proxies.
 package srcproxy
@@ -23,6 +31,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/url"
 	"strconv"
 	"strings"
 )
@@ -92,6 +101,30 @@ type Route struct {
 	Table  []Proxy `json:"table,omitempty"`
 }
 
+// Target names the source an address leads to, as the proxies see it:
+// host:port ("": none).
+func Target(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return targetOf(u)
+}
+
+func targetOf(u *url.URL) string {
+	if u.Hostname() == "" {
+		return ""
+	}
+	port := u.Port()
+	if port == "" {
+		port = "80"
+		if strings.EqualFold(u.Scheme, "https") {
+			port = "443"
+		}
+	}
+	return net.JoinHostPort(strings.ToLower(u.Hostname()), port)
+}
+
 // Validate checks a route.
 func (r *Route) Validate() error {
 	if r == nil {
@@ -119,6 +152,7 @@ const (
 	FaultNone    Fault = iota // the proxy did its part
 	FaultProxy                // the proxy's: it is set aside
 	FaultUnclear              // the proxy's or the source's: nobody can tell from here
+	FaultTarget               // the proxy works and refuses this source
 )
 
 func (f Fault) String() string {
@@ -127,6 +161,8 @@ func (f Fault) String() string {
 		return "proxy"
 	case FaultUnclear:
 		return "unclear"
+	case FaultTarget:
+		return "target"
 	}
 	return ""
 }
@@ -138,6 +174,8 @@ func FaultOf(s string) Fault {
 		return FaultProxy
 	case "unclear":
 		return FaultUnclear
+	case "target":
+		return FaultTarget
 	}
 	return FaultNone
 }
@@ -150,7 +188,7 @@ const (
 	WhyLogin       = "login"       // it refuses the login
 	WhyRefused     = "refused"     // it refuses to connect to the source
 	WhyProtocol    = "protocol"    // it does not speak the kind it is entered as
-	WhyNoAnswer    = "no_answer"   // no answer through it, while the next proxy got one
+	WhyPrivate     = "private"     // it is in a private network, which this process may not enter
 )
 
 // Error is a failure on the way through a proxy. Its text never holds the
@@ -172,6 +210,8 @@ func (e *Error) Error() string {
 		return "the proxy failed: " + e.Why + status
 	case FaultUnclear:
 		return "through the proxy: the source could not be reached" + status
+	case FaultTarget:
+		return "the proxy refuses to connect to the source" + status
 	}
 	if e.Err != nil {
 		return e.Err.Error()
@@ -190,8 +230,9 @@ func (e *Error) Timeout() bool {
 // Errors of a route as a whole.
 var (
 	// ErrNoProxy: the route has no proxy this process may use (none
-	// entered, all switched off, or their table has not come yet). The
-	// source is not read directly because of it.
+	// entered, all switched off), or names one it does not know (its table
+	// has not come yet, its password cannot be read). The source is not
+	// read directly because of it.
 	ErrNoProxy = errors.New("no proxy of the source's proxy choice can be used")
 	// ErrFull: every proxy that works has all its connections in use.
 	ErrFull = errors.New("all connections of the source's proxies are in use")

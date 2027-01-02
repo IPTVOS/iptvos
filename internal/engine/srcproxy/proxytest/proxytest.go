@@ -32,6 +32,7 @@ const (
 	NoLogin // refuses every login (407, a SOCKS5 refusal)
 	Refuses // refuses to connect anywhere (403, SOCKS5 "not allowed")
 	Gateway // says it cannot reach the source (502, SOCKS5 "host unreachable")
+	Stuck   // works, and never gets an answer from the source
 )
 
 // Proxy is a running stand-in.
@@ -45,6 +46,7 @@ type Proxy struct {
 	Cert  *x509.Certificate
 
 	mode atomic.Int32
+	only atomic.Value // the one source (host:port) it goes to; refuses the others
 	// breakAfter: the bytes of the source it passes on before it cuts the
 	// connection (0: all).
 	breakAfter atomic.Int64
@@ -78,6 +80,15 @@ func Start(t testing.TB, kind string) *Proxy {
 
 // Set changes how it behaves from the next connection on.
 func (p *Proxy) Set(mode int) { p.mode.Store(int32(mode)) }
+
+// Only makes it refuse every source but target (host:port; "": none).
+func (p *Proxy) Only(target string) { p.only.Store(target) }
+
+// refuses tells whether it does not want to go to target.
+func (p *Proxy) refuses(target string) bool {
+	only, _ := p.only.Load().(string)
+	return only != "" && only != target
+}
 
 // BreakAfter makes it cut every connection after n bytes of the source.
 func (p *Proxy) BreakAfter(n int64) { p.breakAfter.Store(n) }
@@ -181,8 +192,14 @@ func (p *Proxy) http(c net.Conn, mode int) {
 	case mode == NoLogin || !p.loginOK(req):
 		_, _ = io.WriteString(c, "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"stand-in\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 		return
-	case mode == Refuses:
+	case req.Method != http.MethodConnect && !req.URL.IsAbs(): // not a request for a proxy
+		answer(http.StatusBadRequest)
+		return
+	case mode == Refuses || (req.Method == http.MethodConnect && p.refuses(req.Host)):
 		answer(http.StatusForbidden)
+		return
+	case mode == Stuck:
+		_, _ = io.Copy(io.Discard, c)
 		return
 	case mode == Gateway:
 		answer(http.StatusBadGateway)
@@ -196,10 +213,6 @@ func (p *Proxy) http(c net.Conn, mode int) {
 		}
 		_, _ = io.WriteString(c, "HTTP/1.1 200 Connection established\r\n\r\n")
 		p.pipe(c, up, br)
-		return
-	}
-	if !req.URL.IsAbs() {
-		answer(http.StatusBadRequest)
 		return
 	}
 	up, err := net.DialTimeout("tcp", req.URL.Host, 3*time.Second)
@@ -296,11 +309,14 @@ func (p *Proxy) socks(c net.Conn, mode int) {
 	p.Turns.Add(1)
 	port := int(b[0])<<8 | int(b[1])
 	reply := func(code byte) { _, _ = c.Write([]byte{5, code, 0, 1, 0, 0, 0, 0, 0, 0}) }
-	switch mode {
-	case Refuses:
+	switch {
+	case mode == Refuses || p.refuses(net.JoinHostPort(host, strconv.Itoa(port))):
 		reply(2)
 		return
-	case Gateway:
+	case mode == Stuck:
+		_, _ = io.Copy(io.Discard, c)
+		return
+	case mode == Gateway:
 		reply(4)
 		return
 	}

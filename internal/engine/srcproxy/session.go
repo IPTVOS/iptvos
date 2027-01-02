@@ -1,22 +1,29 @@
 package srcproxy
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
 	"sync"
+	"time"
 )
 
 // Session is the way out of one source session: an http.RoundTripper that
 // chooses the proxy with the session's first request (failing over to the
 // next while none has answered) and sends everything that follows through
 // the same one: playlists, segments, keys, renewed addresses. A proxy that
-// fails later is set aside and the session is told (OnFault); it is not
-// moved, its next start goes elsewhere.
+// fails later is set aside (one that no longer reaches the source is passed
+// over for it) and the session is told (OnFault); it is not moved, its next
+// start goes elsewhere.
 type Session struct {
 	Pool  *Pool
 	Route Route
 	Key   string // what remembers its proxy: the channel, the title
+	// Alive asks a proxy for a sign of life (Dialer.Alive) when a request
+	// has no answer after SilentAfter. nil: the request's own time limits
+	// have to do.
+	Alive func(ctx context.Context, p Proxy) (Fault, string)
 	// Make is the transport through via (nil: directly). It is called once
 	// per proxy tried.
 	Make func(via *Proxy) http.RoundTripper
@@ -32,6 +39,7 @@ type Session struct {
 	rt       http.RoundTripper
 	closed   bool
 	answered bool
+	unclear  map[string]int // per host:port: requests in a row without its answer, after the session had begun
 	fault    Fault
 	why      string
 }
@@ -59,7 +67,7 @@ func verdict(p *Proxy, req *http.Request, resp *http.Response, err error) (Fault
 		return FaultNone, "", err // the tunnel stood: the source's own
 	}
 	switch {
-	case resp.StatusCode == http.StatusProxyAuthRequired:
+	case forward(p, req.URL) && resp.StatusCode == http.StatusProxyAuthRequired: // through a tunnel it is the source's
 		return FaultProxy, WhyLogin, &Error{Fault: FaultProxy, Why: WhyLogin, Status: resp.StatusCode}
 	case forward(p, req.URL) && (resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable ||
 		resp.StatusCode == http.StatusGatewayTimeout):
@@ -81,6 +89,57 @@ func drop(resp *http.Response) {
 	}
 }
 
+// ending is an answer's body that ends its request's context with it.
+type ending struct {
+	io.ReadCloser
+	end context.CancelFunc
+}
+
+func (b *ending) Close() error {
+	defer b.end()
+	return b.ReadCloser.Close()
+}
+
+// try sends req through via. A proxy that is silent for SilentAfter is asked
+// for a sign of life beside it: without one the request ends, and the error
+// says that the proxy failed.
+func (s *Session) try(rt http.RoundTripper, via *Proxy, req *http.Request) (*http.Response, error) {
+	if via == nil || s.Alive == nil {
+		return rt.RoundTrip(req)
+	}
+	ctx, cancel := context.WithCancel(req.Context())
+	watch, stop := context.WithCancel(ctx)
+	defer stop()
+	var mu sync.Mutex
+	var ended bool
+	var dead error // the verdict, when it came before the answer
+	t := time.AfterFunc(SilentAfter, func() {
+		f, why := s.Alive(watch, *via)
+		mu.Lock()
+		defer mu.Unlock()
+		if f == FaultProxy && !ended {
+			dead = &Error{Fault: f, Why: why, Err: errors.New("no answer")}
+			cancel()
+		}
+	})
+	defer t.Stop()
+	resp, err := rt.RoundTrip(req.WithContext(ctx))
+	mu.Lock()
+	ended = true
+	gone := dead
+	mu.Unlock()
+	if gone != nil {
+		drop(resp)
+		return nil, gone
+	}
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	resp.Body = &ending{resp.Body, cancel}
+	return resp, nil
+}
+
 // RoundTrip sends req through the session's proxy.
 func (s *Session) RoundTrip(req *http.Request) (*http.Response, error) {
 	s.start.Lock()
@@ -91,23 +150,18 @@ func (s *Session) RoundTrip(req *http.Request) (*http.Response, error) {
 	if s.lease != nil {
 		l, rt := s.lease, s.rt
 		s.start.Unlock()
-		resp, err := rt.RoundTrip(req)
-		if f, why, ferr := verdict(l.proxy, req, resp, err); f == FaultProxy && req.Context().Err() == nil {
-			l.Failed(why)
-			s.start.Lock()
-			s.fault, s.why = f, why
-			s.start.Unlock()
-			if s.OnFault != nil {
-				s.OnFault(ferr)
-			}
+		resp, err := s.try(rt, l.proxy, req)
+		if req.Context().Err() == nil {
+			f, why, ferr := verdict(l.proxy, req, resp, err)
+			s.later(l, req, f, why, ferr)
 		}
 		return resp, err
 	}
 	defer s.start.Unlock()
-	w := s.Pool.Start(s.Route, s.Key)
+	w := s.Pool.Start(s.Route, s.Key, req.URL.String())
 	var last *http.Response // an answer of the proxy itself (407, a gateway error), kept when no other proxy is left
 	for {
-		l, err := w.Next()
+		l, err := w.Next(req.Context())
 		if err != nil {
 			if last != nil {
 				return last, nil
@@ -117,7 +171,7 @@ func (s *Session) RoundTrip(req *http.Request) (*http.Response, error) {
 		drop(last)
 		last = nil
 		rt := s.Make(l.Proxy())
-		resp, err := rt.RoundTrip(req)
+		resp, err := s.try(rt, l.Proxy(), req)
 		if req.Context().Err() != nil { // stopped: nobody's fault
 			l.Release()
 			drop(resp)
@@ -138,6 +192,42 @@ func (s *Session) RoundTrip(req *http.Request) (*http.Response, error) {
 		w.Failed(l, f, why, ferr)
 		closeIdle(rt)
 		last = resp
+	}
+}
+
+// maxUnclear is how many requests to a host in a row may end without its
+// answer before the proxy is passed over for the source.
+const maxUnclear = 3
+
+// later takes what a request after the session's first tells about the
+// proxy: a fault of the proxy, and its refusal to go where the source sends
+// us, end the session; what is unclear only makes the next start go
+// elsewhere when it lasts.
+func (s *Session) later(l *Lease, req *http.Request, f Fault, why string, err error) {
+	host := targetOf(req.URL)
+	s.start.Lock()
+	lasting := false
+	switch f {
+	case FaultNone:
+		delete(s.unclear, host)
+	case FaultUnclear:
+		if s.unclear == nil {
+			s.unclear = map[string]int{}
+		}
+		s.unclear[host]++
+		lasting = s.unclear[host] == maxUnclear
+	default:
+		s.fault, s.why = f, why
+	}
+	s.start.Unlock()
+	switch {
+	case lasting:
+		l.PassOver()
+	case f == FaultProxy || f == FaultTarget:
+		l.Broke(f, why)
+		if s.OnFault != nil {
+			s.OnFault(err)
+		}
 	}
 }
 

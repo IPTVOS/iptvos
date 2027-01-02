@@ -1,12 +1,17 @@
 package source
 
 import (
+	"bufio"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -22,6 +27,7 @@ type rig struct {
 	rd   *Reader
 	pool *srcproxy.Pool
 	all  []*proxytest.Proxy
+	key  string // the channel ("": c1)
 }
 
 func newRig(t *testing.T, source *httptest.Server, kinds ...string) *rig {
@@ -50,6 +56,25 @@ func newRig(t *testing.T, source *httptest.Server, kinds ...string) *rig {
 	return g
 }
 
+// product gives the reader the time limits it has in the agent.
+func (g *rig) product() *rig {
+	d := NewReader()
+	g.rd.ConnectTimeout = d.ConnectTimeout
+	tr, dt := g.rd.Client.Transport.(*http.Transport), d.Client.Transport.(*http.Transport)
+	tr.ResponseHeaderTimeout, tr.TLSHandshakeTimeout = dt.ResponseHeaderTimeout, dt.TLSHandshakeTimeout
+	return g
+}
+
+// refused is for how many source addresses a proxy is passed over.
+func (g *rig) refused(id int64) int {
+	for _, s := range g.pool.States() {
+		if s.ID == id {
+			return s.Refused
+		}
+	}
+	return 0
+}
+
 func (g *rig) route(ids ...int64) *srcproxy.Route { return &srcproxy.Route{Group: 1, Proxies: ids} }
 
 // read runs one session for at most d and returns its bytes and its end.
@@ -58,7 +83,7 @@ func (g *rig) read(url string, route *srcproxy.Route, d time.Duration) (int, err
 	ctx, cancel := context.WithTimeout(context.Background(), d)
 	defer cancel()
 	began := time.Now()
-	err := g.rd.Run(ctx, Spec{URL: url, Route: route, RouteKey: "c1"}, func() time.Duration { return 2 * time.Second }, func(b []byte) {
+	err := g.rd.Run(ctx, Spec{URL: url, Route: route, RouteKey: cmp.Or(g.key, "c1")}, func() time.Duration { return 2 * time.Second }, func(b []byte) {
 		n.Add(int64(len(b)))
 		if n.Load() > 40_000 {
 			cancel() // enough to know it plays
@@ -133,7 +158,8 @@ func TestSourceThroughEveryKindOfProxy(t *testing.T) {
 
 // A proxy that refuses the login (407), one that refuses to connect, and
 // one that is gone are passed over at once: the next one of the group
-// carries the start, and the failed one is set aside.
+// carries the start, and the failed one is set aside (the one that refuses
+// this source is passed over for it).
 func TestProxyFaultFailsOverAtOnce(t *testing.T) {
 	for _, kind := range []string{"http", "https", "socks5"} {
 		for _, secure := range []bool{false, true} {
@@ -155,7 +181,11 @@ func TestProxyFaultFailsOverAtOnce(t *testing.T) {
 				if took > time.Second {
 					t.Fatalf("%s mode %d: the next proxy was not used at once: %v", kind, mode, took)
 				}
-				if aside, got := g.aside(1); !aside || got != why {
+				if mode == proxytest.Refuses {
+					if aside, _ := g.aside(1); aside || g.refused(1) != 1 {
+						t.Fatalf("%s secure=%v: a proxy that refuses one source: aside %v, %+v", kind, secure, aside, g.pool.States())
+					}
+				} else if aside, got := g.aside(1); !aside || got != why {
 					t.Fatalf("%s secure=%v mode %d: set aside %v for %q, want %q", kind, secure, mode, aside, got, why)
 				}
 				if aside, _ := g.aside(2); aside || g.all[1].Through.Load() != 1 {
@@ -215,33 +245,159 @@ func TestSourceStatusIsNotTheProxysFault(t *testing.T) {
 	}
 }
 
-// A proxy that accepts and never answers costs the start its connect time
-// at most: the next one carries it, and as that one got an answer the
-// silent one is set aside.
+// A proxy that accepts and never answers, with the product's own time limits:
+// the first start goes through the next proxy after three seconds, and the
+// silent one is set aside, so the second start is as quick as ever.
 func TestSilentProxy(t *testing.T) {
 	for _, kind := range []string{"http", "https", "socks5"} {
 		for _, secure := range []bool{false, true} {
-			src := tsSource(t, secure)
-			g := newRig(t, src, kind, kind)
-			g.all[0].Set(proxytest.Silent)
-			n, err, took := g.read(src.URL, g.route(1, 2), 6*time.Second)
-			if n == 0 || KindOf(err) != KindStopped {
-				t.Fatalf("%s secure=%v: %d bytes, %v after %v", kind, secure, n, err, took)
+			t.Run(fmt.Sprintf("%s secure=%v", kind, secure), func(t *testing.T) {
+				t.Parallel()
+				src := tsSource(t, secure)
+				g := newRig(t, src, kind, kind).product()
+				g.all[0].Set(proxytest.Silent)
+				n, err, took := g.read(src.URL, g.route(1, 2), 12*time.Second)
+				if n == 0 || KindOf(err) != KindStopped || took > 4500*time.Millisecond {
+					t.Fatalf("%d bytes, %v after %v", n, err, took)
+				}
+				if aside, why := g.aside(1); !aside || why != srcproxy.WhySilent {
+					t.Fatalf("the silent proxy: aside %v, %q", aside, why)
+				}
+				n, _, again := g.read(src.URL, g.route(1, 2), 12*time.Second)
+				if n == 0 || again > time.Second {
+					t.Fatalf("the second start: %d bytes after %v", n, again)
+				}
+				t.Logf("first start %v, second %v", took.Round(10*time.Millisecond), again.Round(10*time.Millisecond))
+			})
+		}
+	}
+	t.Run("alone", func(t *testing.T) { // without another one it is found out all the same
+		t.Parallel()
+		src := tsSource(t, false)
+		g := newRig(t, src, "http").product()
+		g.all[0].Set(proxytest.Silent)
+		if _, err, took := g.read(src.URL, g.route(1), 12*time.Second); KindOf(err) != KindTransient || took > 4*time.Second {
+			t.Fatalf("%v after %v", err, took)
+		}
+	})
+}
+
+// A source that takes its time through a healthy proxy is waited for as long
+// as without one, and the proxy is neither set aside nor passed over.
+func TestSlowSourceThroughAHealthyProxy(t *testing.T) {
+	inner := tstest.Serve(&tstest.Gen{}, -1, 2*time.Millisecond)
+	src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(4 * time.Second)
+		inner(w, r)
+	}))
+	t.Cleanup(src.Close)
+	for _, kind := range []string{"http", "https", "socks5"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			g := newRig(t, src, kind, kind).product()
+			n, err, took := g.read(src.URL, g.route(1, 2), 12*time.Second)
+			if n == 0 || KindOf(err) != KindStopped || took > 5500*time.Millisecond {
+				t.Fatalf("%d bytes, %v after %v", n, err, took)
 			}
-			if took > 4*time.Second {
-				t.Fatalf("%s secure=%v: the start took %v", kind, secure, took)
+			if aside, _ := g.aside(1); aside || g.refused(1) != 0 || g.all[1].Conns.Load() != 0 {
+				t.Fatalf("the proxy was blamed for a slow source: %+v", g.pool.States())
 			}
-			if aside, why := g.aside(1); !aside || (why != srcproxy.WhyNoAnswer && why != srcproxy.WhySilent) {
-				t.Fatalf("%s secure=%v: the silent proxy: aside %v, %q", kind, secure, aside, why)
+		})
+	}
+}
+
+// A proxy that works but never gets an answer from this source: the first
+// start moves on after the source's own time, the next ones at once, and the
+// proxy goes on carrying everybody else.
+func TestProxyThatDoesNotReachTheSource(t *testing.T) {
+	for _, kind := range []string{"http", "socks5"} {
+		for _, secure := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s secure=%v", kind, secure), func(t *testing.T) {
+				t.Parallel()
+				src := tsSource(t, secure)
+				g := newRig(t, src, kind, kind).product()
+				g.all[0].Set(proxytest.Stuck)
+				n, err, took := g.read(src.URL, g.route(1, 2), 14*time.Second)
+				if n == 0 || KindOf(err) != KindStopped || took > 6500*time.Millisecond {
+					t.Fatalf("%d bytes, %v after %v", n, err, took)
+				}
+				if aside, _ := g.aside(1); aside || g.refused(1) != 1 {
+					t.Fatalf("states %+v", g.pool.States())
+				}
+				if n, _, took := g.read(src.URL, g.route(1, 2), 12*time.Second); n == 0 || took > time.Second {
+					t.Fatalf("the next start: %d bytes after %v", n, took)
+				}
+				g.all[0].Set(proxytest.Works)
+				other := tsSource(t, false)
+				g.key = "c2"
+				before := g.all[0].Through.Load()
+				if n, _, _ := g.read(other.URL, g.route(1, 2), 3*time.Second); n == 0 || g.all[0].Through.Load() != before+1 {
+					t.Fatal("another source does not go through the first proxy any more")
+				}
+			})
+		}
+	}
+}
+
+// One channel at an address the proxies refuse: the others go on through
+// them, and nothing is read directly although the group allows it.
+func TestRefusedChannelHarmsNoOther(t *testing.T) {
+	for _, kind := range []string{"http", "socks5"} {
+		src := tsSource(t, true)
+		u, _ := url.Parse(src.URL)
+		g := newRig(t, src, kind, kind)
+		g.all[0].Only(u.Host)
+		g.all[1].Only(u.Host)
+		r := g.route(1, 2)
+		r.Direct = true
+		other := tsSource(t, true)
+		g.rd.Client.Transport.(*http.Transport).TLSClientConfig.RootCAs.AddCert(other.Certificate())
+		if n, err, _ := g.read(other.URL, r, 3*time.Second); n != 0 || KindOf(err) != KindTransient {
+			t.Fatalf("%s: the refused channel: %d bytes, %v", kind, n, err)
+		}
+		for i := 0; i < 3; i++ {
+			if n, _, _ := g.read(src.URL, r, 3*time.Second); n == 0 || g.all[0].Through.Load() != int32(i+1) {
+				t.Fatalf("%s: another channel went past the first proxy: %d bytes, %d through it", kind, n, g.all[0].Through.Load())
 			}
 		}
 	}
-	// alone it is not set aside by a silence that the source may have caused
-	src := tsSource(t, false)
-	g := newRig(t, src, "http")
-	g.all[0].Set(proxytest.Silent)
-	if _, err, took := g.read(src.URL, g.route(1), 6*time.Second); KindOf(err) != KindTransient || took > 3*time.Second {
-		t.Fatalf("a single silent proxy: %v after %v", err, took)
+}
+
+// A station that answers "ICY 200 OK" plays through every kind of proxy.
+func TestOlderRadioServerThroughProxies(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	frame := make([]byte, 417) // MPEG-1 layer III, 128 kbit/s, 44.1 kHz
+	copy(frame, []byte{0xFF, 0xFB, 0x90, 0x00})
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				if _, err := http.ReadRequest(bufio.NewReader(c)); err != nil {
+					return
+				}
+				_, _ = c.Write([]byte("ICY 200 OK\r\nContent-Type: audio/mpeg\r\n\r\n"))
+				for i := 0; i < 1500; i++ {
+					if _, err := c.Write(frame); err != nil {
+						return
+					}
+					time.Sleep(time.Millisecond)
+				}
+			}()
+		}
+	}()
+	for _, kind := range []string{"http", "https", "socks5"} {
+		g := newRig(t, nil, kind)
+		if n, err, _ := g.read("http://"+ln.Addr().String()+"/one", g.route(1), 5*time.Second); n == 0 {
+			t.Fatalf("through %s: %v", kind, err)
+		}
 	}
 }
 

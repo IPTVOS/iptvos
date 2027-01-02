@@ -379,6 +379,23 @@ type way struct {
 	keep atomic.Bool // keep-alive connections (HLS: many requests to the same hosts)
 }
 
+// proxyDialer reaches the proxies as t reaches a source.
+func (r *Reader) proxyDialer(t *http.Transport) *srcproxy.Dialer {
+	return &srcproxy.Dialer{Dial: t.DialContext, TLS: r.ProxyTLS, ConnectTimeout: r.ConnectTimeout}
+}
+
+// AliveProxy looks whether a proxy answers at all (srcproxy.Pool.Check).
+func (r *Reader) AliveProxy(ctx context.Context, p srcproxy.Proxy) (srcproxy.Fault, string) {
+	t, ok := http.DefaultTransport.(*http.Transport)
+	if r.Client != nil && r.Client.Transport != nil {
+		t, ok = r.Client.Transport.(*http.Transport)
+	}
+	if !ok {
+		return srcproxy.FaultNone, ""
+	}
+	return r.proxyDialer(t).Alive(ctx, p)
+}
+
 // proxySession is the way out of a session of spec through pool's proxies.
 func (r *Reader) proxySession(spec Spec, pool *srcproxy.Pool) (*way, error) {
 	base := http.DefaultTransport
@@ -389,14 +406,15 @@ func (r *Reader) proxySession(spec Spec, pool *srcproxy.Pool) (*way, error) {
 	if !ok || pool == nil {
 		return nil, errors.New("this reader cannot use a proxy")
 	}
-	d := &srcproxy.Dialer{Dial: t.DialContext, TLS: r.ProxyTLS, ConnectTimeout: r.ConnectTimeout}
+	d := r.proxyDialer(t)
 	w := &way{}
-	w.Session = &srcproxy.Session{Pool: pool, Route: *spec.Route, Key: spec.RouteKey, Make: func(via *srcproxy.Proxy) http.RoundTripper {
+	w.Session = &srcproxy.Session{Pool: pool, Route: *spec.Route, Key: spec.RouteKey, Alive: d.Alive, Make: func(via *srcproxy.Proxy) http.RoundTripper {
 		var c *http.Transport
 		if via == nil {
 			c = t.Clone()
 		} else {
 			c = d.Transport(t, *via)
+			c.DialContext = icyDial(c.DialContext) // the base's saw a SOCKS5 or TLS answer of the proxy first, not the station's
 		}
 		if w.keep.Load() {
 			c.DisableKeepAlives = false

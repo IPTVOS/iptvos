@@ -86,6 +86,11 @@ type Relay struct {
 	// Without it a source with a route is not read.
 	Proxies *srcproxy.Pool
 
+	// DialProxy opens the connection to a route's proxy. nil: as to a title's
+	// address, so not in a private network unless the title may be in one. A
+	// stream server's channels use the same proxies without that rule.
+	DialProxy srcproxy.DialFunc
+
 	// ProxyTLS is the TLS configuration for HTTPS proxies; nil uses the
 	// system roots.
 	ProxyTLS *tls.Config
@@ -157,7 +162,8 @@ func (rl *Relay) Serve(w http.ResponseWriter, r *http.Request, q Request) error 
 			return srcproxy.ErrNoProxy
 		}
 		sess := &srcproxy.Session{Pool: rl.Proxies, Route: *q.Source.Route, Key: "title/" + q.ID,
-			Make: func(via *srcproxy.Proxy) http.RoundTripper { return rl.via(via, q.Source.Private) }}
+			Alive: rl.proxyDialer(transport(q.Source.Private)).Alive,
+			Make:  func(via *srcproxy.Proxy) http.RoundTripper { return rl.via(via, q.Source.Private) }}
 		defer sess.Close()
 		client = &http.Client{Transport: sess, CheckRedirect: client.CheckRedirect}
 	}
@@ -526,8 +532,7 @@ func (rl *Relay) via(p *srcproxy.Proxy, private bool) http.RoundTripper {
 	}
 	t := transport(private)
 	if p != nil {
-		d := &srcproxy.Dialer{ProxyTimeout: 5 * time.Second, ConnectTimeout: 10 * time.Second, TLS: rl.ProxyTLS}
-		t = d.Transport(t, *p)
+		t = rl.proxyDialer(t).Transport(t, *p)
 	}
 	if rl.routed == nil || len(rl.routed) >= 256 { // proxies that were changed long ago
 		for _, old := range rl.routed {
@@ -537,6 +542,21 @@ func (rl *Relay) via(p *srcproxy.Proxy, private bool) http.RoundTripper {
 	}
 	rl.routed[k] = t
 	return kept{t}
+}
+
+// proxyDialer reaches the proxies as t reaches a source.
+func (rl *Relay) proxyDialer(t *http.Transport) *srcproxy.Dialer {
+	dial := rl.DialProxy
+	if dial == nil {
+		dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			c, err := t.DialContext(ctx, network, addr)
+			if errors.Is(err, errPrivate) { // that says nothing about the proxy
+				return nil, &srcproxy.Error{Fault: srcproxy.FaultProxy, Why: srcproxy.WhyPrivate, Err: err}
+			}
+			return c, err
+		}
+	}
+	return &srcproxy.Dialer{Dial: dial, ConnectTimeout: 10 * time.Second, TLS: rl.ProxyTLS}
 }
 
 func (rl *Relay) client(src Source) (*http.Client, error) {
