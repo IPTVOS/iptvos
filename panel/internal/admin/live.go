@@ -101,12 +101,28 @@ func (h *Handler) updateStream(w http.ResponseWriter, r *http.Request) {
 		in.SourceURL = nil // 24/7 channels are edited in their own editor
 	}
 	if in.SourceURL != nil {
-		check := store.ChannelSourceError
-		if in.StreamType != nil && *in.StreamType != "live" {
-			check = store.SourceURLError
-		}
-		if err := check(*in.SourceURL); err != nil {
+		if err := store.ChannelSourceError(*in.SourceURL); err != nil {
 			h.badRequest(w, r, err.Error())
+			return
+		}
+	}
+	// an own encoder is a live channel's source: not a movie's, whichever of
+	// the two this change names
+	if in.SourceURL != nil && strings.HasPrefix(*in.SourceURL, "ingest:") || in.StreamType != nil && *in.StreamType != "live" {
+		cur, err := h.st.StreamByID(r.Context(), id)
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		typ, src := cur.StreamType, cur.SourceURL
+		if in.StreamType != nil {
+			typ = *in.StreamType
+		}
+		if in.SourceURL != nil {
+			src = *in.SourceURL
+		}
+		if typ != "live" && strings.HasPrefix(src, "ingest:") {
+			h.badRequest(w, r, store.SourceURLError(src).Error())
 			return
 		}
 	}
