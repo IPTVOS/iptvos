@@ -336,6 +336,90 @@ func TestPlannedRulesAPI(t *testing.T) {
 	if count("state = 'planned'") != 2 || count("state = 'cancelled'") != 1 {
 		t.Fatalf("after the change: %d planned, %d cancelled", count("state = 'planned'"), count("state = 'cancelled'"))
 	}
+	// an episode whose time was set by hand: it no longer follows the guide, and a change of the rule leaves it as it is
+	var last plannedRec
+	if err := pool.QueryRow(r.ctx, `SELECT id FROM planned_recordings WHERE rule_id = $1 AND state = 'planned' ORDER BY starts_at DESC LIMIT 1`, saved.ID).Scan(&last.ID); err != nil {
+		t.Fatal(err)
+	}
+	if c := r.call("GET", url, nil, nil); c != http.StatusOK {
+		t.Fatalf("list: %d", c)
+	}
+	last, err := r.e.d.plan(r.ctx, last.ID)
+	if err != nil || !last.follows() {
+		t.Fatalf("a rule's plan follows the guide: %+v %v", last, err)
+	}
+	edit := map[string]any{"stream_id": ch, "library_id": shows, "title": last.Title, "season": last.Season, "episode": last.Episode, "guide_title": last.GuideTitle,
+		"starts_at": last.Start.Add(-15 * time.Minute), "ends_at": last.End, "pre_min": 0, "post_min": 30, "viewers_first": true, "version": last.Version}
+	if c := r.call("PUT", fmt.Sprintf("%s/%d", url, last.ID), edit, nil); c != http.StatusOK {
+		t.Fatalf("edit a plan: %d", c)
+	}
+	if c := r.call("PUT", fmt.Sprintf("%s/%d", url, last.ID), edit, nil); c != http.StatusConflict { // as somebody else read it before
+		t.Fatalf("an edit of what was changed meanwhile: %d", c)
+	}
+	rule["post_min"] = 20
+	if c := r.call("PUT", fmt.Sprintf("%s/rules/%d", url, saved.ID), rule, nil); c != http.StatusOK {
+		t.Fatalf("change the rule again: %d", c)
+	}
+	if got, err := r.e.d.plan(r.ctx, last.ID); err != nil || !got.Fixed || !got.Edited || got.follows() || got.Post != 30 || !got.Start.Equal(last.Start.Add(-15*time.Minute)) {
+		t.Fatalf("the plan changed by hand: %+v %v", got, err)
+	}
+	if count("state = 'planned'") != 2 || count("state = 'planned' AND post_min = 20") != 1 {
+		t.Fatalf("after the second change: %d planned, %d anew", count("state = 'planned'"), count("state = 'planned' AND post_min = 20"))
+	}
+	stale := map[string]any{"version": 999}
+	for k, v := range rule {
+		stale[k] = v
+	}
+	if c := r.call("PUT", fmt.Sprintf("%s/rules/%d", url, saved.ID), stale, nil); c != http.StatusConflict {
+		t.Fatalf("a rule somebody else changed: %d", c)
+	}
+
+	// "keep" is changed: what the rule recorded before is deleted only when the operator says so, with the number he was shown
+	for i := 1; i <= 3; i++ {
+		name, _ := keepName("The Show", 0, 1, i, true)
+		f, err := r.e.d.addVOD(r.ctx, VODFile{State: vodReady, Source: "record", SourceRef: "{}", Name: name, Kind: "series", LibraryID: &shows})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _, _ = pool.Exec(context.Background(), `DELETE FROM engine_vod_files WHERE id = $1`, f.ID) })
+		at := time.Now().Add(-time.Duration(10-i) * 24 * time.Hour)
+		if _, err := pool.Exec(r.ctx, `INSERT INTO planned_recordings (stream_id, channel_name, rule_id, library_id, title, season, episode, starts_at, ends_at, state, file_id, finished_at)
+			VALUES ($1, 'x', $2, $3, 'The Show', 1, $4, $5, $5::timestamptz + interval '1 hour', 'done', $6, $5::timestamptz + interval '1 hour')`, ch, saved.ID, shows, i, at, f.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rule["keep_n"] = 1
+	var older struct {
+		KeepOlder int `json:"keep_older"`
+	}
+	rule["id"] = saved.ID
+	if c := r.call("POST", url+"/rules/preview", rule, &older); c != http.StatusOK || older.KeepOlder != 2 {
+		t.Fatalf("preview of a changed keep: %d %+v", c, older)
+	}
+	if c := r.call("PUT", fmt.Sprintf("%s/rules/%d", url, saved.ID), rule, nil); c != http.StatusConflict {
+		t.Fatalf("keep changed without an answer: %d", c)
+	}
+	rule["older"], rule["older_n"] = "delete", 5
+	if c := r.call("PUT", fmt.Sprintf("%s/rules/%d", url, saved.ID), rule, nil); c != http.StatusConflict {
+		t.Fatalf("keep changed with another number than shown: %d", c)
+	}
+	rule["older"], rule["older_n"] = "keep", 0
+	if c := r.call("PUT", fmt.Sprintf("%s/rules/%d", url, saved.ID), rule, nil); c != http.StatusOK || count("expires") != 0 {
+		t.Fatalf("keep them: %d, %d may go", c, count("expires"))
+	}
+	rule["keep_n"], rule["older"], rule["older_n"] = 2, "delete", 1
+	if c := r.call("PUT", fmt.Sprintf("%s/rules/%d", url, saved.ID), rule, nil); c != http.StatusOK || count("expires") != 1 || count("expires AND episode = 1") != 1 {
+		t.Fatalf("delete the one named: %d, %d may go", c, count("expires"))
+	}
+	delete(rule, "older")
+	delete(rule, "older_n")
+	delete(rule, "id")
+	if _, err := pool.Exec(r.ctx, `DELETE FROM planned_recordings WHERE rule_id = $1 AND state = 'done'`, saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(r.ctx, `DELETE FROM planned_recordings WHERE id = $1`, last.ID); err != nil {
+		t.Fatal(err)
+	}
 	if c := r.call("DELETE", fmt.Sprintf("%s/rules/%d", url, saved.ID), nil, nil); c != http.StatusNoContent {
 		t.Fatalf("delete the rule: %d", c)
 	}

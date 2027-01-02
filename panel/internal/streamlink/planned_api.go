@@ -87,6 +87,7 @@ func (a api) planList(w http.ResponseWriter, r *http.Request) {
 	for i := range open {
 		if open[i].State == planPlanned {
 			open[i].Warnings = check.warnings(open[i])
+			open[i].ServerName = check.server(open[i]) // where it will record
 		}
 	}
 	rules, err := a.e.d.rules(ctx)
@@ -183,6 +184,7 @@ type planInput struct {
 	Pre          int       `json:"pre_min"`
 	Post         int       `json:"post_min"`
 	ViewersFirst bool      `json:"viewers_first"`
+	Version      int       `json:"version"` // as the editor read it (0: not checked)
 }
 
 const (
@@ -190,8 +192,10 @@ const (
 	planMaxPost = 180
 )
 
-// apply puts the input into p, checked; series: its library is one of series.
-func (in planInput) apply(p *plannedRec, lib vodLibrary, now time.Time) error {
+// apply puts the input into p, checked. guide is the channel's guide around
+// the plan's time: a plan follows the guide while its times are those of
+// its programme there; times set by hand are fixed and stay.
+func (in planInput) apply(p *plannedRec, lib vodLibrary, guide []store.EPGProgramme, now time.Time) error {
 	if _, ok := keepName(in.Title, in.Year, in.Season, in.Episode, lib.Kind == "series"); !ok {
 		return errBadVOD
 	}
@@ -210,13 +214,18 @@ func (in planInput) apply(p *plannedRec, lib vodLibrary, now time.Time) error {
 	if lib.Kind == "series" {
 		p.Season, p.Episode = in.Season, in.Episode
 	}
-	guide := strings.TrimSpace(in.GuideTitle)
-	if guide != p.GuideTitle || !in.Start.Equal(p.Start) { // a time entered by hand is where the guide is looked for again
-		p.GuideTitle, p.GuideStart = guide, nil
-		if guide != "" {
-			at := in.Start
-			p.GuideStart = &at
-		}
+	title := strings.TrimSpace(in.GuideTitle)
+	listed := title != "" && slices.ContainsFunc(guide, func(g store.EPGProgramme) bool {
+		return guideKey(g.Title) == guideKey(title) && g.Start.Equal(in.Start) && g.Stop.Equal(in.End)
+	})
+	switch {
+	case listed: // the programme as the guide has it: the plan follows it
+		at := in.Start
+		p.GuideTitle, p.GuideStart, p.Fixed = title, &at, false
+	case p.RuleID != nil: // a rule's plan stays the plan of its programme
+		p.Fixed = true
+	default:
+		p.GuideTitle, p.GuideStart, p.Fixed = title, nil, title != ""
 	}
 	p.Start, p.End, p.Pre, p.Post, p.ViewersFirst = in.Start, in.End, in.Pre, in.Post, in.ViewersFirst
 	return nil
@@ -231,7 +240,9 @@ func (a api) planSave(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, now := r.Context(), time.Now()
 	p := plannedRec{State: planPlanned, CreatedBy: actor(ctx), StreamID: &in.StreamID}
+	adminauth.AuditAs(r, "engine.recording_create")
 	if r.Method == http.MethodPut {
+		adminauth.AuditAs(r, "engine.recording_update")
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil {
 			a.fail(w, r, errNotFound)
@@ -241,6 +252,11 @@ func (a api) planSave(w http.ResponseWriter, r *http.Request) {
 			a.fail(w, r, err)
 			return
 		}
+		if in.Version != 0 && in.Version != p.Version {
+			a.vodFail(w, r, errPlanChanged)
+			return
+		}
+		p.Edited = true
 		switch p.State {
 		case planPlanned:
 		case planRecording: // only its end
@@ -249,11 +265,11 @@ func (a api) planSave(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if !in.End.Equal(p.End) {
-				p.GuideTitle, p.GuideStart = "", nil // an end set by hand stays
+				p.Fixed = true // an end set by hand stays
 			}
 			p.End, p.Post = in.End, in.Post
 			if err := a.e.d.savePlan(ctx, p); err != nil {
-				a.fail(w, r, err)
+				a.vodFail(w, r, err)
 				return
 			}
 			a.e.planChanged()
@@ -283,7 +299,14 @@ func (a api) planSave(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	if err := in.apply(&p, lib, now); err != nil {
+	var guide []store.EPGProgramme
+	if strings.TrimSpace(in.GuideTitle) != "" {
+		if guide, err = a.e.d.guideOf(ctx, in.StreamID, in.Start.Add(-time.Minute), in.Start.Add(time.Minute)); err != nil {
+			a.fail(w, r, err)
+			return
+		}
+	}
+	if err := in.apply(&p, lib, guide, now); err != nil {
 		a.vodFail(w, r, err)
 		return
 	}
@@ -294,6 +317,7 @@ func (a api) planSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.Warnings = check.warnings(p)
+	p.ServerName = check.server(p)
 	switch {
 	case strings.HasSuffix(r.URL.Path, "/check"):
 		httpx.JSON(w, http.StatusOK, p)
@@ -305,8 +329,9 @@ func (a api) planSave(w http.ResponseWriter, r *http.Request) {
 		}
 		httpx.JSON(w, http.StatusCreated, p)
 	default:
+		p.Error, p.ErrorArg = "", "" // what kept it from beginning is looked at anew
 		if err := a.e.d.savePlan(ctx, p); err != nil {
-			a.fail(w, r, err)
+			a.vodFail(w, r, err)
 			return
 		}
 		httpx.JSON(w, http.StatusOK, p)
@@ -334,6 +359,7 @@ func (a api) planCancel(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	adminauth.AuditAs(r, "engine.recording_cancel")
 	if p.State != planPlanned && p.State != planRecording {
 		a.vodFail(w, r, planError(http.StatusConflict, "error.engine_plan_state"))
 		return
@@ -341,7 +367,7 @@ func (a api) planCancel(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	p.State, p.FinishedAt, p.Error, p.ErrorArg = planCancelled, &now, "", ""
 	if err := a.e.d.savePlan(r.Context(), p); err != nil {
-		a.fail(w, r, err)
+		a.vodFail(w, r, err)
 		return
 	}
 	a.e.planChanged()
@@ -356,16 +382,16 @@ func (a api) planRetry(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	adminauth.AuditAs(r, "engine.recording_retry")
 	if p.State != planFailed {
 		a.vodFail(w, r, planError(http.StatusConflict, "error.engine_plan_state"))
 		return
 	}
-	p.Error, p.ErrorArg, p.FinishedAt, p.FileID, p.Missing = "", "", nil, nil, 0
-	if p.State = planRecording; time.Now().Before(p.to()) {
-		p.State, p.BeganAt = planPlanned, nil
-	}
+	// planned again: while its time runs it begins, afterwards the engine
+	// takes what a server has of it (planFinish)
+	p.State, p.BeganAt, p.Error, p.ErrorArg, p.FinishedAt, p.FileID, p.Missing = planPlanned, nil, "", "", nil, nil, 0
 	if err := a.e.d.savePlan(r.Context(), p); err != nil {
-		a.fail(w, r, err)
+		a.vodFail(w, r, err)
 		return
 	}
 	a.e.planChanged()
@@ -377,6 +403,7 @@ func (a api) planDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	adminauth.AuditAs(r, "engine.recording_delete")
 	if p.open() {
 		a.vodFail(w, r, planError(http.StatusConflict, "error.engine_plan_state"))
 		return
@@ -425,9 +452,43 @@ func (r *recRule) check(lib vodLibrary) bool {
 	return r.Pre >= 0 && r.Pre <= planMaxPre && r.Post >= 0 && r.Post <= planMaxPost
 }
 
+// ruleOlder is the recordings rule r made before its "keep" was set as it
+// is now and that this setting would delete: they stay unless the operator
+// says otherwise when he changes the setting.
+func (e *Engine) ruleOlder(ctx context.Context, r recRule, now time.Time) ([]plannedRec, error) {
+	if r.ID == 0 || r.Keep == "all" {
+		return nil, nil
+	}
+	done, err := e.d.ruleDone(ctx, r.ID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range done {
+		done[i].Expires = true
+	}
+	var out []plannedRec
+	for _, p := range ruleExpired(r, done, now) {
+		if p.FileID == nil {
+			continue
+		}
+		f, err := e.d.vodFile(ctx, *p.FileID)
+		if err != nil || f.State != vodReady {
+			continue
+		}
+		if same, err := e.d.planUntouched(ctx, r, p, f); err != nil {
+			return nil, err
+		} else if same {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
 // ruleSave previews a rule (…/preview), adds it or changes it. A changed
 // rule plans anew: its plans that have not begun go and come as it takes
-// them now; one that was cancelled stays cancelled.
+// them now; one that was cancelled stays cancelled, one that was changed by
+// hand stays as it is. A changed "keep" deletes nothing that was recorded
+// before, unless the editor says so with the number it was shown.
 func (a api) ruleSave(w http.ResponseWriter, r *http.Request) {
 	var in recRule
 	if err := decode(r, &in); err != nil {
@@ -437,7 +498,10 @@ func (a api) ruleSave(w http.ResponseWriter, r *http.Request) {
 	ctx, now := r.Context(), time.Now()
 	preview := strings.HasSuffix(r.URL.Path, "/preview")
 	in.CreatedBy = actor(ctx)
+	adminauth.AuditAs(r, "engine.recording_rule_create")
+	var old recRule
 	if r.Method == http.MethodPut || preview && in.ID != 0 {
+		adminauth.AuditAs(r, "engine.recording_rule_update")
 		if r.Method == http.MethodPut {
 			id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 			if err != nil {
@@ -446,12 +510,18 @@ func (a api) ruleSave(w http.ResponseWriter, r *http.Request) {
 			}
 			in.ID = id
 		}
-		old, err := a.e.d.rule(ctx, in.ID)
-		if err != nil {
+		var err error
+		if old, err = a.e.d.rule(ctx, in.ID); err != nil {
 			a.fail(w, r, err)
 			return
 		}
-		in.StreamID, in.CreatedBy = old.StreamID, old.CreatedBy // a rule stays with its channel
+		if in.Version == 0 {
+			in.Version = old.Version
+		} else if in.Version != old.Version && !preview {
+			a.vodFail(w, r, errPlanChanged)
+			return
+		}
+		in.StreamID, in.CreatedBy, in.KeepSince = old.StreamID, old.CreatedBy, old.KeepSince // a rule stays with its channel
 	} else {
 		in.ID = 0
 	}
@@ -475,29 +545,61 @@ func (a api) ruleSave(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, errBadVOD)
 		return
 	}
+	var older []plannedRec // what the new "keep" would delete of what was recorded before it
+	if in.ID != 0 && (in.Keep != old.Keep || in.KeepN != old.KeepN) {
+		if older, err = a.e.ruleOlder(ctx, in, now); err != nil {
+			a.fail(w, r, err)
+			return
+		}
+	}
 	if preview {
 		hits, err := a.e.rulePreview(ctx, in, lib, now)
 		if err != nil {
 			a.fail(w, r, err)
 			return
 		}
-		httpx.JSON(w, http.StatusOK, map[string]any{"hits": hits})
+		httpx.JSON(w, http.StatusOK, map[string]any{"hits": hits, "keep_older": len(older)})
+		return
+	}
+	if len(older) > 0 && in.Older != "keep" && (in.Older != "delete" || in.OlderN != len(older)) {
+		a.vodFail(w, r, errPlanChanged) // not asked, or another number than the editor was shown
 		return
 	}
 	status := http.StatusOK
 	if in.ID == 0 {
 		status = http.StatusCreated
-	} else if _, err := a.e.o.Pool.Exec(ctx, `DELETE FROM planned_recordings WHERE rule_id = $1 AND state = 'planned' AND starts_at - make_interval(mins => pre_min + 1) > $2`, in.ID, now); err != nil {
-		a.fail(w, r, err)
-		return
 	}
+	a.e.plan.rules.Lock() // not while the rules run: its plans are made of what it is now
+	defer a.e.plan.rules.Unlock()
 	if in.ID, err = a.e.d.saveRule(ctx, in); err != nil {
-		a.fail(w, r, err)
+		a.vodFail(w, r, err)
 		return
 	}
-	if err := a.e.planRules(ctx, now); err != nil { // its plans are in the list at once
+	if status == http.StatusOK {
+		ids := []int64{}
+		if in.Older == "delete" {
+			for _, p := range older {
+				ids = append(ids, p.ID)
+			}
+		}
+		if in.Keep != old.Keep || in.KeepN != old.KeepN { // of what was recorded before, only the recordings named now may go
+			if _, err := a.e.o.Pool.Exec(ctx, `UPDATE planned_recordings SET expires = (id = ANY($2)), version = version + 1
+				WHERE rule_id = $1 AND expires <> (id = ANY($2))`, in.ID, ids); err != nil {
+				a.fail(w, r, err)
+				return
+			}
+		}
+		// its plans that have not begun and nobody changed are made anew
+		if _, err := a.e.o.Pool.Exec(ctx, `DELETE FROM planned_recordings WHERE rule_id = $1 AND state = 'planned' AND NOT edited
+			AND starts_at - make_interval(mins => pre_min + 1) > $2`, in.ID, now); err != nil {
+			a.fail(w, r, err)
+			return
+		}
+	}
+	if err := a.e.planRulesLocked(ctx, now); err != nil { // its plans are in the list at once
 		a.e.log.Warn("planned recordings: the rules were not applied", "err", err)
 	}
+	in.Older, in.OlderN = "", 0
 	httpx.JSON(w, status, in)
 }
 
@@ -516,7 +618,7 @@ func (e *Engine) rulePreview(ctx context.Context, r recRule, lib vodLibrary, now
 			return nil, err
 		}
 		for _, p := range all {
-			if p.State != planPlanned {
+			if p.State != planPlanned || p.Edited {
 				had = append(had, p)
 			}
 		}
@@ -533,7 +635,10 @@ func (e *Engine) rulePreview(ctx context.Context, r recRule, lib vodLibrary, now
 		return nil, err
 	}
 	if r.ID != 0 { // not against its own plans, which it replaces
-		check.open = slices.DeleteFunc(check.open, func(p plannedRec) bool { return p.RuleID != nil && *p.RuleID == r.ID && p.State == planPlanned })
+		check.open = slices.DeleteFunc(check.open, func(p plannedRec) bool {
+			return p.RuleID != nil && *p.RuleID == r.ID && p.State == planPlanned && !p.Edited
+		})
+		check.index()
 	}
 	for i := range hits {
 		if hits[i].Skip == "" {
@@ -544,6 +649,7 @@ func (e *Engine) rulePreview(ctx context.Context, r recRule, lib vodLibrary, now
 }
 
 func (a api) ruleDelete(w http.ResponseWriter, r *http.Request) {
+	adminauth.AuditAs(r, "engine.recording_rule_delete")
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		a.fail(w, r, errNotFound)
@@ -560,6 +666,7 @@ func (a api) planSettings(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Max int `json:"max_per_server"`
 	}
+	adminauth.AuditAs(r, "engine.recording_settings")
 	if err := decode(r, &in); err != nil || in.Max < 1 || in.Max > 500 {
 		a.fail(w, r, errBadVOD)
 		return

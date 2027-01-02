@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
@@ -31,14 +33,21 @@ import (
 // what there is of it), the channel list goes without the recording again
 // and the channel is what it was before.
 //
-// Towards viewers a planned recording is a recorded channel: it keeps its
-// provider connection. A plan with viewers_first lets a viewer's channel
-// take it (Channel.RecordYields; zap.go asks as for a channel nobody
-// watches); the time the recording paused is missing in the title.
+// Towards viewers a planned recording gives way: a viewer's channel may take
+// its provider connection (viewers_first, the default; Channel.RecordYields;
+// zap.go asks as for a channel nobody watches), and the time the recording
+// paused is missing in the title. A plan without viewers_first keeps its
+// connection like any recorded channel.
 //
 // Every state is in the database, so a panel that restarts goes on where it
 // was; what a server did not record (it restarted, the source failed, it
-// gave its connection away) is missing in the title and counted.
+// gave its connection away) is missing in the title and counted. A plan
+// whose server does not report when its time ends waits for it (planWait):
+// the server has the recording, only Main cannot ask for it yet.
+//
+// The engine's loop looks only at the plans that are due (planTick); the
+// guide's work (plans follow the guide, rules plan, "keep" deletes) runs
+// beside it, once a minute (planGuideRun, planned_guide.go).
 
 const (
 	planProtocol = 28 // Channel.RecordMinutes, VODRecord.Partial
@@ -49,6 +58,12 @@ const (
 	// channel without catch-up after the plan's end: the time the copy to
 	// the library may wait for.
 	planSpare = 2 * time.Hour
+	// planWait: how long a plan whose time is over waits for a server that
+	// does not report (the panel restarted, the link is down) before it
+	// fails: as long as the server surely still has the recording.
+	planWait = planSpare - 10*time.Minute
+	// planNotifyGap: failures within this time are told in one notification.
+	planNotifyGap = 10 * time.Minute
 	// planAhead: how far a rule looks into the guide.
 	planAhead = 7 * 24 * time.Hour
 	// planFollow: how often the guide is read for the plans and the rules.
@@ -98,6 +113,7 @@ const (
 	planErrNothing     = "nothing"      // nothing of its time was recorded
 	planErrImport      = "import"       // arg: the import's error
 	planErrFileGone    = "file_gone"    // the file was deleted before it was ready
+	planErrWaiting     = "waiting"      // arg: the server; its time is over and Main waits for the server's report (no failure)
 )
 
 // plannedRec is one planned recording.
@@ -131,6 +147,10 @@ type plannedRec struct {
 	RemovedAt    *time.Time `json:"removed_at"`
 	CreatedBy    string     `json:"created_by"`
 	CreatedAt    time.Time  `json:"created_at"`
+	Fixed        bool       `json:"fixed"`   // its times were set by hand: it does not follow the guide
+	Edited       bool       `json:"edited"`  // changed by hand: a change of its rule leaves it alone
+	Expires      bool       `json:"expires"` // its rule's "keep" may delete it though it is older than the setting
+	Version      int        `json:"version"`
 	// Warnings: what may go wrong with a plan that has not begun (the list
 	// and the check before it is saved); ItemID: the title it became.
 	Warnings []planWarning `json:"warnings"`
@@ -140,6 +160,9 @@ type plannedRec struct {
 // from and to are the time the plan records: the programme with its margins.
 func (p plannedRec) from() time.Time { return p.Start.Add(-time.Duration(p.Pre) * time.Minute) }
 func (p plannedRec) to() time.Time   { return p.End.Add(time.Duration(p.Post) * time.Minute) }
+
+// follows tells whether the plan moves with its programme in the guide.
+func (p plannedRec) follows() bool { return !p.Fixed && p.GuideTitle != "" && p.GuideStart != nil }
 
 // overlaps tells whether two plans record at the same time.
 func (p plannedRec) overlaps(o plannedRec) bool {
@@ -176,53 +199,76 @@ type recRule struct {
 	KeepN        int       `json:"keep_n"`
 	CreatedBy    string    `json:"created_by"`
 	CreatedAt    time.Time `json:"created_at"`
+	KeepSince    time.Time `json:"keep_since"` // when keep was last changed: what it finished before stays
+	Version      int       `json:"version"`
+	// Older, OlderN: the editor's answer when a changed "keep" would delete
+	// recordings made before the change ("delete" with their number, or "keep").
+	Older  string `json:"older,omitempty"`
+	OlderN int    `json:"older_n,omitempty"`
 }
 
 // takes tells whether the rule is for programme p: its title, its day and
 // the time it starts at, both by the panel's clock. So a rule for "20:00 to
-// 21:00" holds on the day the clocks change as on every other.
+// 21:00" holds on the day the clocks change as on every other. A window
+// over midnight belongs to the evening it begins: "Monday, 23:00 to 01:00"
+// takes what starts at 00:30 in the night from Monday to Tuesday.
 func (r recRule) takes(p store.EPGProgramme, loc *time.Location) bool {
 	if !strings.EqualFold(strings.TrimSpace(p.Title), strings.TrimSpace(r.GuideTitle)) {
 		return false
 	}
 	at := p.Start.In(loc)
-	if len(r.Weekdays) > 0 && !slices.Contains(r.Weekdays, int16(at.Weekday())) {
-		return false
+	m, day := at.Hour()*60+at.Minute(), at.Weekday()
+	if r.FromMinute != nil && r.ToMinute != nil {
+		from, to := *r.FromMinute, *r.ToMinute
+		switch {
+		case from <= to:
+			if m < from || m > to {
+				return false
+			}
+		case m >= from:
+		case m <= to: // after midnight: the evening before
+			day = (day + 6) % 7
+		default:
+			return false
+		}
 	}
-	if r.FromMinute == nil || r.ToMinute == nil {
-		return true
-	}
-	m, from, to := at.Hour()*60+at.Minute(), *r.FromMinute, *r.ToMinute
-	if from <= to {
-		return m >= from && m <= to
-	}
-	return m >= from || m <= to // over midnight
+	return len(r.Weekdays) == 0 || slices.Contains(r.Weekdays, int16(day))
 }
 
-// plannedNow is what the plans that record a channel now ask of the engine
-// (liveChannel.Plan); the zero value: none.
+// plannedNow is what the plans of a channel ask of the engine now
+// (liveChannel.Plan); the zero value: nothing.
 type plannedNow struct {
+	On      bool // a plan records it now
 	Minutes int  // how long the server keeps what it records (Channel.RecordMinutes)
-	Yields  bool // every one of them lets a viewer's channel go first
+	Yields  bool // every plan that records lets a viewer's channel go first
+	from    time.Time
+	to      time.Time
 }
 
-func (p plannedNow) on() bool { return p.Minutes > 0 }
+func (p plannedNow) on() bool { return p.On && p.Minutes > 0 }
 
-// plannedOf is what the recording plans ask per channel.
+// plannedOf is what the plans ask per channel: plans are those that record
+// and those whose part is not a file yet. The server keeps the recording
+// long enough for the first of them to be copied after the last has ended,
+// so a short plan never cuts what a longer one before it still needs.
 func plannedOf(plans []plannedRec) map[int64]plannedNow {
 	out := map[int64]plannedNow{}
 	for _, p := range plans {
-		if p.State != planRecording || p.StreamID == nil {
+		if p.StreamID == nil || p.State != planRecording && p.State != planSaving {
 			continue
 		}
 		n, ok := out[*p.StreamID]
-		if !ok {
-			n.Yields = true
+		if !ok || p.from().Before(n.from) {
+			n.from = p.from()
 		}
-		// from the moment it began: it may have begun before its time
-		length := p.to().Sub(p.from()) + planLead + planSpare
-		n.Minutes = max(n.Minutes, int(length/time.Minute)+1)
-		n.Yields = n.Yields && p.ViewersFirst
+		if p.to().After(n.to) {
+			n.to = p.to()
+		}
+		if p.State == planRecording && p.Error != planErrWaiting {
+			n.Yields = (!n.On || n.Yields) && p.ViewersFirst
+			n.On = true
+		}
+		n.Minutes = int((n.to.Sub(n.from)+planLead+planSpare)/time.Minute) + 1
 		out[*p.StreamID] = n
 	}
 	return out
@@ -244,7 +290,12 @@ func (c liveChannel) yieldsPlan() bool { return c.Rec.Days <= 0 && c.Plan.on() &
 
 // planState is what the engine remembers between two ticks.
 type planState struct {
-	followed time.Time
+	followed time.Time    // the guide's work last ran (e.mu)
+	failed   []plannedRec // failures not told yet (e.mu)
+	notified time.Time    // the last notification of a failure (e.mu)
+	busy     atomic.Bool  // the guide's work runs
+	rules    sync.Mutex   // one run of the rules at a time
+	inline   bool         // tests: the guide's work runs inside the tick
 }
 
 func (e *Engine) loc() *time.Location {
@@ -256,16 +307,9 @@ func (e *Engine) loc() *time.Location {
 	return time.UTC
 }
 
-// planTick moves the plans on: they follow the guide, begin, end and become
-// files (the main loop, every tick).
+// planTick moves the plans that are due on: they begin, end and become
+// files (the main loop, every tick). The guide's work is started beside it.
 func (e *Engine) planTick(ctx context.Context, now time.Time) {
-	open, err := e.d.openPlans(ctx)
-	if err != nil {
-		if ctx.Err() == nil {
-			e.log.Warn("planned recordings not loaded", "err", err)
-		}
-		return
-	}
 	e.mu.Lock()
 	follow := now.Sub(e.plan.followed) >= planFollow || now.Before(e.plan.followed)
 	if follow {
@@ -273,37 +317,46 @@ func (e *Engine) planTick(ctx context.Context, now time.Time) {
 	}
 	e.mu.Unlock()
 	if follow {
-		if err := e.planGuide(ctx, open, now); err != nil && ctx.Err() == nil {
-			e.log.Warn("planned recordings: the guide was not read", "err", err)
-		}
-		if err := e.planRetention(ctx, now); err != nil && ctx.Err() == nil {
-			e.log.Warn("planned recordings: retention", "err", err)
-		}
-		if open, err = e.d.openPlans(ctx); err != nil {
-			return
+		if e.plan.inline {
+			e.planGuideRun(ctx, now)
+		} else if e.plan.busy.CompareAndSwap(false, true) {
+			go func() {
+				defer e.plan.busy.Store(false)
+				e.planGuideRun(ctx, now)
+			}()
 		}
 	}
-	if len(open) == 0 {
+	due, err := e.d.duePlans(ctx, now)
+	if err != nil {
+		if ctx.Err() == nil {
+			e.log.Warn("planned recordings not loaded", "err", err)
+		}
 		return
 	}
+	var failed []plannedRec
 	changed := false
-	for i := range open {
-		p := &open[i]
+	for i := range due {
+		p := &due[i]
 		before := *p
 		switch p.State {
 		case planPlanned:
 			if now.Before(p.from().Add(-planLead)) {
 				continue
 			}
-			if !now.Before(p.to()) {
-				e.planFail(p, planErrMissed, "", now)
-			} else if why, arg := e.planBlocked(ctx, *p, open); why != "" {
+			if !now.Before(p.to()) { // its time passed (the panel did not run, it could not begin): what a server has of it
+				e.planFinish(ctx, p, now)
+			} else if why, arg, fatal := e.planBlocked(ctx, *p, due); fatal {
 				e.planFail(p, why, arg, now)
+			} else if why != "" { // tried again with every tick until its end: it records what is left
+				p.Error, p.ErrorArg = why, arg
 			} else {
 				p.State, p.BeganAt, p.Error, p.ErrorArg = planRecording, &now, "", ""
 			}
 		case planRecording:
 			if now.Before(p.to()) {
+				if p.Error == planErrWaiting { // its end was moved
+					p.Error, p.ErrorArg = "", ""
+				}
 				e.planWatch(p, now)
 			} else {
 				e.planFinish(ctx, p, now)
@@ -315,24 +368,49 @@ func (e *Engine) planTick(ctx context.Context, now time.Time) {
 			continue
 		}
 		if err := e.d.savePlan(ctx, *p); err != nil {
-			e.log.Warn("planned recording not saved", "id", p.ID, "err", err)
+			if !errors.Is(err, errPlanChanged) { // somebody edited it just now: the next tick has it
+				e.log.Warn("planned recording not saved", "id", p.ID, "err", err)
+			}
 			*p = before
 			continue
 		}
-		if before.State != p.State {
+		p.Version++
+		if before.State != p.State || (before.Error == planErrWaiting) != (p.Error == planErrWaiting) {
 			changed = true
 			e.log.Info("planned recording", "id", p.ID, "channel", p.Channel, "title", p.Title, "state", p.State, "error", p.Error)
 			if p.State == planFailed {
-				alert.Send(e.o.Notify, alert.Event{Type: alert.TypeHealth, Level: alert.LevelWarning, Key: "notify.planned_failed",
-					Args: map[string]string{"title": p.Title, "channel": p.Channel}, Link: "/recordings",
-					Dedupe: "planned/" + strconv.FormatInt(p.ID, 10), ResolveAfter: time.Hour})
+				failed = append(failed, *p)
 			}
 		}
 	}
+	e.planNotify(failed, now)
 	if changed { // the channel list follows at once
 		e.mu.Lock()
 		e.dirty = true
 		e.mu.Unlock()
+	}
+}
+
+// planNotify tells the operator about failed recordings: one notification
+// for one, one for many, and no more than one every planNotifyGap.
+func (e *Engine) planNotify(failed []plannedRec, now time.Time) {
+	e.mu.Lock()
+	e.plan.failed = append(e.plan.failed, failed...)
+	var send []plannedRec
+	if since := now.Sub(e.plan.notified); len(e.plan.failed) > 0 && (e.plan.notified.IsZero() || since >= planNotifyGap || since < 0) {
+		send, e.plan.failed, e.plan.notified = e.plan.failed, nil, now
+	}
+	e.mu.Unlock()
+	switch len(send) {
+	case 0:
+	case 1:
+		alert.Send(e.o.Notify, alert.Event{Type: alert.TypeHealth, Level: alert.LevelWarning, Key: "notify.planned_failed",
+			Args: map[string]string{"title": send[0].Title, "channel": send[0].Channel}, Link: "/recordings",
+			Dedupe: "planned/" + strconv.FormatInt(send[0].ID, 10), ResolveAfter: time.Hour})
+	default:
+		alert.Send(e.o.Notify, alert.Event{Type: alert.TypeHealth, Level: alert.LevelWarning, Key: "notify.planned_failed_many",
+			Args: map[string]string{"n": strconv.Itoa(len(send))}, Link: "/recordings",
+			Dedupe: "planned/many/" + strconv.FormatInt(send[0].ID, 10), ResolveAfter: time.Hour})
 	}
 }
 
@@ -363,43 +441,44 @@ func (c planChannel) why() string {
 	return ""
 }
 
-// planBlocked tells why plan p cannot begin ("": it can): its channel or
-// library is gone or off, or its server records as many as the limit allows.
-func (e *Engine) planBlocked(ctx context.Context, p plannedRec, open []plannedRec) (code, arg string) {
+// planBlocked tells why plan p cannot begin now ("": it can): its channel
+// or library is gone or off, or its server records as many as the limit
+// allows. fatal: it never can (the channel was deleted).
+func (e *Engine) planBlocked(ctx context.Context, p plannedRec, open []plannedRec) (code, arg string, fatal bool) {
 	if p.StreamID == nil {
-		return planErrChannelGone, ""
+		return planErrChannelGone, "", true
 	}
 	if p.LibraryID == nil {
-		return planErrLibraryGone, ""
+		return planErrLibraryGone, "", false
 	}
 	chans, err := e.d.planChannels(ctx, []int64{*p.StreamID})
 	if err != nil {
-		return "", "" // tried again with the next tick
+		return p.Error, p.ErrorArg, false // tried again with the next tick
 	}
 	c, ok := chans[*p.StreamID]
 	if !ok {
-		return planErrChannelGone, ""
+		return planErrChannelGone, "", true
 	}
 	if why := c.why(); why != "" {
-		return why, ""
+		return why, "", false
 	}
 	limit := e.planLimit(ctx)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	srv := e.planServer(*p.StreamID)
 	if srv == 0 {
-		return "", "" // it begins; what is wrong shows while it runs
+		return "", "", false // it begins; what is wrong shows while it runs
 	}
 	busy := map[int64]bool{}
 	for _, o := range open {
-		if o.State == planRecording && o.StreamID != nil && *o.StreamID != *p.StreamID && e.planServer(*o.StreamID) == srv {
+		if o.State == planRecording && o.Error != planErrWaiting && o.StreamID != nil && *o.StreamID != *p.StreamID && e.planServer(*o.StreamID) == srv {
 			busy[*o.StreamID] = true
 		}
 	}
 	if len(busy) >= limit {
-		return planErrLimit, strconv.Itoa(limit)
+		return planErrLimit, strconv.Itoa(limit), false
 	}
-	return "", ""
+	return "", "", false
 }
 
 func (e *Engine) planLimit(ctx context.Context) int {
@@ -480,9 +559,16 @@ func (e *Engine) planWatch(p *plannedRec, now time.Time) {
 	p.Error, p.ErrorArg = code, arg
 }
 
-// planFinish ends plan p's recording: what its server recorded of the time
-// becomes a file of the library.
+// planFinish ends plan p: what its server recorded of the time becomes a
+// file of the library. A plan that never began (the panel did not run, it
+// could not begin) is taken from what a server has of its time all the
+// same, whole or in part. While no server reports the time, and the plan's
+// server does not report at all, the plan waits for it (planWait).
 func (e *Engine) planFinish(ctx context.Context, p *plannedRec, now time.Time) {
+	last, lastArg := p.Error, p.ErrorArg // what was wrong until now
+	if last == planErrWaiting {
+		last, lastArg = "", ""
+	}
 	if p.StreamID == nil {
 		e.planFail(p, planErrChannelGone, "", now)
 		return
@@ -508,7 +594,7 @@ func (e *Engine) planFinish(ctx context.Context, p *plannedRec, now time.Time) {
 	spans := e.keptSpans(chanID(*p.StreamID), now)
 	var home uint32
 	best := time.Duration(-1)
-	why, arg := p.Error, p.ErrorArg
+	why, arg := "", ""
 	for _, s := range spans {
 		gap, _ := s.missing(from, to)
 		if gap >= to.Sub(from) { // nothing of the time
@@ -525,16 +611,29 @@ func (e *Engine) planFinish(ctx context.Context, p *plannedRec, now time.Time) {
 			home, best = s.Server, gap
 		}
 	}
-	if home == 0 && why == "" {
-		why, arg = e.planServerWhy(e.planServer(*p.StreamID), now)
+	srv := e.planServer(*p.StreamID)
+	if p.Server != nil {
+		srv = *p.Server
 	}
+	away, awayName := e.planServerWhy(srv, now)
 	srvName := e.servers[home].Name
 	e.mu.Unlock()
 	if home == 0 {
-		if why == "" {
-			why, arg = planErrNothing, ""
+		silent := away == planErrServerAway // it has the recording, Main cannot ask for it yet
+		switch {
+		case why != "":
+			e.planFail(p, why, arg, now)
+		case silent && now.Before(to.Add(planWait)):
+			p.State, p.Error, p.ErrorArg = planRecording, planErrWaiting, awayName
+		case silent:
+			e.planFail(p, away, awayName, now)
+		case last != "":
+			e.planFail(p, last, lastArg, now)
+		case p.BeganAt == nil:
+			e.planFail(p, planErrMissed, "", now)
+		default:
+			e.planFail(p, planErrNothing, "", now)
 		}
-		e.planFail(p, why, arg, now)
 		return
 	}
 	kept := keptRef{VODRecord: uplink.VODRecord{Channel: chanID(*p.StreamID), Num: uint64(*p.StreamID), From: from.UnixMilli(), To: to.UnixMilli(), Partial: true},

@@ -159,8 +159,24 @@ func TestRuleHits(t *testing.T) {
 	}
 	// films: each a title of its own
 	hits = ruleHits(recRule{GuideTitle: "Show", Title: "Film Night"}, []store.EPGProgramme{prog(day, "One", 0, 0, 0), prog(2*day, "", 0, 0, 0)}, nil, false, time.UTC, now)
-	if hits[0].Plan.Title != "Film Night · One" || hits[1].Plan.Title != "Film Night · 2027-01-12" || hits[0].Plan.Episode != 0 {
+	if hits[0].Plan.Title != "Film Night · One" || hits[1].Plan.Title != "Film Night · 2027-01-12 12.00" || hits[0].Plan.Episode != 0 {
 		t.Errorf("films: %q, %q", hits[0].Plan.Title, hits[1].Plan.Title)
+	}
+	// a repeat is a title of its own too: the second of a name gets its day and time
+	hits = ruleHits(recRule{GuideTitle: "Show", Title: "Film Night"}, []store.EPGProgramme{prog(day, "One", 0, 0, 0), prog(day+6*time.Hour, "One", 0, 0, 0),
+		prog(2*day, "", 0, 0, 0), prog(2*day+6*time.Hour, "", 0, 0, 0)}, nil, false, time.UTC, now)
+	names := map[string]bool{}
+	for _, h := range hits {
+		names[h.Plan.Title] = h.Skip == ""
+	}
+	if len(names) != 4 || !names["Film Night · One · 2027-01-11 18.00"] {
+		t.Errorf("repeats of a film: %v", names)
+	}
+	// a series has an episode once: the guide's number again is left out, also without "only new"
+	hits = ruleHits(recRule{GuideTitle: "Show", Title: "The Show", Season: 2}, []store.EPGProgramme{prog(day, "", 2, 5, 0), prog(day+6*time.Hour, "", 2, 5, 0),
+		prog(2*day, "", 0, 0, 0)}, nil, true, time.UTC, now)
+	if hits[0].Skip != "" || hits[1].Skip != "recorded" || hits[2].Skip != "" || hits[2].Plan.Episode != 6 {
+		t.Errorf("the same episode twice: %+v", hits)
 	}
 }
 
@@ -187,6 +203,15 @@ func TestRuleExpired(t *testing.T) {
 	if got := ruleExpired(recRule{Keep: "all"}, done, now); got != nil {
 		t.Errorf("keep all: %v", got)
 	}
+	// what was recorded before the setting was made stays, unless the operator named it
+	since := now.Add(-50 * time.Hour) // 0, 1 and 2 are newer
+	if got := ids(ruleExpired(recRule{Keep: "last", KeepN: 1, KeepSince: since}, done, now)); len(got) != 2 || got[0] != 1 || got[1] != 2 {
+		t.Errorf("last 1 since two days: %v", got)
+	}
+	done[4].Expires = true
+	if got := ids(ruleExpired(recRule{Keep: "days", KeepN: 1, KeepSince: now}, done, now)); len(got) != 1 || got[0] != 4 {
+		t.Errorf("named in the confirmation: %v", got)
+	}
 }
 
 // What the recording plans ask of a channel: the data stays for the longest
@@ -200,8 +225,20 @@ func TestPlannedOf(t *testing.T) {
 	got := plannedOf([]plannedRec{plan(1, planRecording, 60, true), plan(1, planRecording, 90, false), plan(2, planRecording, 30, true),
 		plan(3, planPlanned, 30, false), plan(4, planSaving, 30, false)})
 	spare := int((planLead + planSpare) / time.Minute)
-	if len(got) != 2 || got[1].Minutes != 90+12+spare+1 || got[1].Yields || got[2].Minutes != 30+12+spare+1 || !got[2].Yields {
+	if len(got) != 3 || got[1].Minutes != 90+12+spare+1 || got[1].Yields || got[2].Minutes != 30+12+spare+1 || !got[2].Yields || !got[1].on() || got[4].on() {
 		t.Fatalf("%+v", got)
+	}
+	// a long plan whose part is not a file yet and a short one that records: the server keeps the long one's start
+	long, short := plan(5, planSaving, 180, true), plan(5, planRecording, 30, true)
+	short.Start, short.End = t0.Add(185*time.Minute), t0.Add(215*time.Minute)
+	if n := plannedOf([]plannedRec{long, short})[5]; !n.on() || n.Minutes != 215+12+spare+1 {
+		t.Fatalf("a short plan after a long one: %+v", n)
+	}
+	// a plan that waits for its server after its end does not keep the channel running
+	waits := plan(6, planRecording, 30, true)
+	waits.Error = planErrWaiting
+	if n := plannedOf([]plannedRec{waits})[6]; n.on() || n.Minutes == 0 {
+		t.Fatalf("a waiting plan: %+v", n)
 	}
 	// a channel with catch-up is recorded anyway: the plan changes nothing
 	lc := withRecording(uplink.Channel{ID: "c1"}, recSettings{Days: 3})

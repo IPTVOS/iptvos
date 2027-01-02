@@ -21,7 +21,9 @@ import (
 
 type planAlerts struct{ keys []string }
 
-func (n *planAlerts) Notify(ev alert.Event) { n.keys = append(n.keys, ev.Key+" "+ev.Args["title"]) }
+func (n *planAlerts) Notify(ev alert.Event) {
+	n.keys = append(n.keys, ev.Key+" "+ev.Args["title"]+ev.Args["n"])
+}
 
 // planRig is a panel's engine that nobody drives but the test: the clock is
 // the time each tick is given, the servers are what the test says they report.
@@ -78,6 +80,7 @@ func (r *planRig) restart() {
 	r.e = &Engine{log: slog.New(slog.NewTextHandler(io.Discard, nil)), o: Options{Pool: r.pool, Notify: r.alerts, Location: func() *time.Location { return r.loc }},
 		d: db{r.pool}, servers: map[uint32]Server{r.srv: {ID: r.srv, Name: "rec-1", Status: StatusActive}},
 		live: map[uint32]*lbLive{}, chanInfo: map[string]liveChannel{}, planView: map[string]*seed.Plan{}}
+	r.e.plan.inline = true
 }
 
 func (r *planRig) exec(sql string, args ...any) {
@@ -269,16 +272,17 @@ func TestPlannedRecordingFails(t *testing.T) {
 	nothing := plan(ch, "Nothing", 1, 30)
 	r.records(ch, r.srv, m(0), goodReport(1<<40, &uplink.RecordReport{Disk: "ok", Channels: []uplink.RecordChannel{{Channel: chanID(ch), State: "waiting: no source"}}}))
 	r.tick(m(0))
-	if got := []string{state(missed), state(disabled), state(nothing)}; got[0] != "failed missed " || got[1] != "failed channel_off " || got[2] != "recording  " {
+	// a plan that cannot begin is not given up: it tries again until its end
+	if got := []string{state(missed), state(disabled), state(nothing)}; got[0] != "failed missed " || got[1] != "planned channel_off " || got[2] != "recording  " {
 		t.Fatalf("%q", got)
 	}
 	r.tick(m(5))
 	r.tick(m(30))
-	if got := state(nothing); got != "failed source " {
+	if got := []string{state(nothing), state(disabled)}; got[0] != "failed source " || got[1] != "failed channel_off " {
 		t.Fatalf("nothing recorded: %q", got)
 	}
-	slices.Sort(r.alerts.keys)
-	if got := strings.Join(r.alerts.keys, ","); got != "notify.planned_failed Missed,notify.planned_failed Nothing,notify.planned_failed Off" {
+	// one notice for the one that failed alone, one for the two that failed together
+	if got := strings.Join(r.alerts.keys, ","); got != "notify.planned_failed Missed,notify.planned_failed_many 2" {
 		t.Fatalf("alerts: %s", got)
 	}
 
@@ -296,26 +300,36 @@ func TestPlannedRecordingFails(t *testing.T) {
 	}
 	r.tick(m(40))
 	r.tick(m(41))
-	if got := []string{state(first), state(second)}; got[0] != "recording  " || got[1] != "failed limit 1" {
+	if got := []string{state(first), state(second)}; got[0] != "recording  " || got[1] != "planned limit 1" {
 		t.Fatalf("limit: %q", got)
 	}
 
-	// the server is gone at the end, and what it recorded with it
+	// the server does not report at the end (the link is down, the panel restarted): the plans wait for it,
+	// the channels are no longer asked to record, and nothing is told yet
 	delete(r.e.live, r.srv)
+	told := len(r.alerts.keys)
 	r.tick(m(60))
-	if got := state(first); got != "failed server_away rec-1" {
+	if got := []string{state(first), state(second)}; got[0] != "recording waiting rec-1" || got[1] != "recording waiting rec-1" {
 		t.Fatalf("server away at the end: %q", got)
 	}
-
-	// again: a server that still holds the time (a channel with catch-up) gives the title after all
-	var out plannedRec
-	p := r.plan(first.ID)
-	p.Error, p.ErrorArg, p.FinishedAt, p.State = "", "", nil, planRecording // what Retry does after the time
-	if err := r.e.d.savePlan(r.ctx, p); err != nil {
-		t.Fatal(err)
+	rec, err := r.e.d.recordingPlans(r.ctx)
+	if now := plannedOf(rec); err != nil || now[ch].on() || now[other].on() || now[ch].Minutes == 0 {
+		t.Fatalf("waiting plans: %+v %v", now, err)
 	}
-	r.records(ch, r.srv, m(61), goodReport(1<<40, &uplink.RecordReport{Disk: "ok", Archives: []uplink.RecordArchive{{Channel: chanID(ch), First: m(0).UnixMilli(), Last: m(61).UnixMilli()}}}))
-	r.tick(m(61))
+	r.tick(m(60).Add(planWait - time.Minute))
+	if got := state(second); got != "recording waiting rec-1" || len(r.alerts.keys) != told {
+		t.Fatalf("gave up too early: %q %v", got, r.alerts.keys)
+	}
+
+	// the server is back and has the first one's time: the title after all; the second it never recorded
+	var out plannedRec
+	at := m(60).Add(planWait - time.Minute)
+	r.records(ch, r.srv, at, goodReport(1<<40, &uplink.RecordReport{Disk: "ok", Archives: []uplink.RecordArchive{{Channel: chanID(ch), First: m(0).UnixMilli(), Last: m(61).UnixMilli()}}}))
+	r.e.planView[chanID(other)] = &seed.Plan{Timeshift: lbID(r.srv)}
+	r.tick(at)
+	if got := state(second); got != "failed missed " {
+		t.Fatalf("the plan that never began: %q", got)
+	}
 	if out = r.plan(first.ID); out.State != planSaving || out.Missing != 0 {
 		t.Fatalf("tried again: %+v", out)
 	}
@@ -390,8 +404,9 @@ func TestPlannedRules(t *testing.T) {
 	}
 
 	// the first two are recorded; the rule keeps the last one
-	for i, p := range plans()[:2] {
-		f, err := r.e.d.addVOD(r.ctx, VODFile{State: vodReady, Source: "record", SourceRef: "{}", Name: fmt.Sprintf("e%d.ts", i), Kind: "series", LibraryID: &r.shows})
+	for _, p := range plans()[:2] {
+		name, _ := keepName(p.Title, p.Year, p.Season, p.Episode, true)
+		f, err := r.e.d.addVOD(r.ctx, VODFile{State: vodReady, Source: "record", SourceRef: "{}", Name: name, Kind: "series", LibraryID: &r.shows})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -411,6 +426,11 @@ func TestPlannedRules(t *testing.T) {
 	}
 	if f, err := r.e.d.vodFile(r.ctx, *list[1].FileID); err != nil || f.State != vodReady {
 		t.Fatalf("the last episode's file: %s %v", f.State, err)
+	}
+	var logged string
+	if err := r.pool.QueryRow(r.ctx, `SELECT target_name FROM audit_log WHERE action = 'engine.recording_keep_delete' AND target_id = $1`,
+		fmt.Sprint(list[0].ID)).Scan(&logged); err != nil || !strings.Contains(logged, "Evening Show") {
+		t.Fatalf("the deletion is not in the audit log: %q %v", logged, err)
 	}
 
 	// the rule goes: its plans that have not begun go with it, what it recorded stays

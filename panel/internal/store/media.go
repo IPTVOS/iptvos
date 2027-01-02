@@ -730,6 +730,20 @@ func (s *Store) SearchEPGChannels(ctx context.Context, q string, limit int) ([]E
 // to, each channel taken from its best (lowest priority) enabled source and,
 // after that one's last programme, from the next.
 func (s *Store) Programmes(ctx context.Context, channelIDs []string, from, to time.Time, perChannel int) ([]EPGProgramme, error) {
+	return s.programmes(ctx, channelIDs, from, to, perChannel, nil)
+}
+
+// ProgrammesTitled is Programmes for the programmes with one of the given
+// titles only (lower case, trimmed): what planned recordings look for in
+// the guides of many channels at once.
+func (s *Store) ProgrammesTitled(ctx context.Context, channelIDs, titles []string, from, to time.Time) ([]EPGProgramme, error) {
+	if len(titles) == 0 {
+		return nil, nil
+	}
+	return s.programmes(ctx, channelIDs, from, to, 0, titles)
+}
+
+func (s *Store) programmes(ctx context.Context, channelIDs []string, from, to time.Time, perChannel int, titles []string) ([]EPGProgramme, error) {
 	if len(channelIDs) == 0 {
 		return nil, nil
 	}
@@ -746,10 +760,10 @@ func (s *Store) Programmes(ctx context.Context, channelIDs []string, from, to ti
 			       p.season, p.episode, p.shown,
 			       row_number() OVER (PARTITION BY p.channel_id ORDER BY greatest(p.start + b.shift, b.from_)) AS n
 			FROM epg_programmes p JOIN best b ON b.source_id = p.source_id AND b.channel_id = p.channel_id
-			WHERE p.stop + b.shift > greatest($2, b.from_) AND p.start + b.shift < $3
+			WHERE p.stop + b.shift > greatest($2, b.from_) AND p.start + b.shift < $3 AND ($5::text[] IS NULL OR lower(btrim(p.title)) = ANY($5))
 		)
 		SELECT channel_id, start, stop, title, sub_title, description, category, season, episode, shown FROM ranked
-		WHERE $4 = 0 OR n <= $4 ORDER BY channel_id, start`, channelIDs, from, to, perChannel)
+		WHERE $4 = 0 OR n <= $4 ORDER BY channel_id, start`, channelIDs, from, to, perChannel, titles)
 	if err != nil {
 		return nil, err
 	}
