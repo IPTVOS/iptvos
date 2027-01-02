@@ -466,9 +466,9 @@ func TestTranscodeArgs(t *testing.T) {
 	a = p.transcodeArgs(EncNVENC, "", nil, picture{3840, 2160, true}, "/run/logo.png")
 	for _, want := range [][]string{
 		{"-hwaccel", "cuda", "-protocol_whitelist", "pipe"},
-		{"-i", "/run/logo.png", "-filter_complex", "[0:v:0]fps=30,scale=w=-2:h='2*trunc(min(1080,ih)/2)'[m];[1:v]format=rgba,colorchannelmixer=aa=0.80,scale=192:-1[l];[m][l]overlay=x=main_w-overlay_w-38:y=main_h-overlay_h-38,format=yuv420p[v]", "-map", "[v]"},
+		{"-f", "image2", "-c:v", "png", "-i", "/run/logo.png", "-filter_complex", "[0:v:0]bwdif=mode=send_frame:deint=interlaced,fps=30,scale=w=-2:h='2*trunc(min(1080,ih)/2)'[m];[1:v]format=rgba,colorchannelmixer=aa=0.80,scale=192:-1[l];[m][l]overlay=x=main_w-overlay_w-38:y=main_h-overlay_h-38,format=yuv420p[v]", "-map", "[v]"},
 		{"-c:v", "hevc_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "20", "-b:v", "0", "-maxrate", "8000k", "-bufsize", "16000k", "-forced-idr", "1", "-force_key_frames", "expr:gte(t,n_forced*4)"},
-		{"-c:a", "ac3", "-b:a", "384k", "-ac", "6", "-ar", "48000", "-af", "aresample=async=1000,dynaudnorm=f=200:g=11"},
+		{"-c:a", "ac3", "-b:a", "384k", "-ac", "6", "-ar", "48000", "-af", "aresample=async=1000,dynaudnorm=f=100:g=5"},
 	} {
 		if !has(a, want...) {
 			t.Errorf("own profile: no %v in\n%v", want, a)
@@ -482,6 +482,17 @@ func TestTranscodeArgs(t *testing.T) {
 	if a := p.transcodeArgs(EncCPU, "", nil, picture{video: true}, "/run/logo.png"); !has(a, "-map", "[v]") || !strings.Contains(strings.Join(a, " "), "scale=192:-1[l]") {
 		t.Errorf("%v", a)
 	}
+	// a picture that gets another size is made progressive first, whatever the profile says
+	if a := strings.Join((Profile{Height: 480, MaxKbps: 2000}).transcodeArgs(EncCPU, "", nil, picture{}, ""), " "); !strings.Contains(a, "-vf bwdif=mode=send_frame:deint=interlaced,scale=") {
+		t.Errorf("%v", a)
+	}
+	if a := (Profile{FPS: 25, MaxKbps: 2000}).transcodeArgs(EncCPU, "", nil, picture{}, ""); !has(a, "-vf", "fps=25,format=yuv420p") {
+		t.Errorf("%v", a)
+	}
+	// AC-3 5.1 below what its encoder takes is made with the lowest rate it takes
+	if a := (Profile{MaxKbps: 2000, AudioCodec: "ac3", AudioChannels: 6, AudioKbps: 64}).transcodeArgs(EncCPU, "", nil, picture{}, ""); !has(a, "-c:a", "ac3", "-b:a", "192k", "-ac", "6") {
+		t.Errorf("%v", a)
+	}
 	if a := (Profile{MaxKbps: 2000}).transcodeArgs(EncVAAPI, "/dev/dri/renderD128", nil, picture{}, ""); !has(a, "-vaapi_device", "/dev/dri/renderD128") || !has(a, "-vf", "format=nv12,hwupload") || !has(a, "-c:v", "h264_vaapi", "-b:v", "1500k", "-maxrate", "2000k") {
 		t.Errorf("%v", a)
 	}
@@ -493,11 +504,12 @@ func TestTranscodeArgs(t *testing.T) {
 // TestAudioKbps: MP2 has its own bit rates, FFmpeg refuses others.
 func TestAudioKbps(t *testing.T) {
 	for _, c := range []struct {
-		codec    string
-		in, want int
-	}{{"aac", 100, 100}, {"ac3", 640, 640}, {"mp2", 32, 32}, {"mp2", 100, 96}, {"mp2", 192, 192}, {"mp2", 640, 384}} {
-		if got := audioKbps(c.codec, c.in); got != c.want {
-			t.Errorf("%s at %d: %d, want %d", c.codec, c.in, got, c.want)
+		codec        string
+		ch, in, want int
+	}{{"aac", 2, 100, 100}, {"aac", 2, 640, 320}, {"aac", 1, 640, 192}, {"aac", 6, 640, 640}, {"ac3", 2, 640, 640}, {"ac3", 2, 32, 32}, {"ac3", 6, 32, 192}, {"ac3", 6, 448, 448},
+		{"mp2", 2, 32, 32}, {"mp2", 2, 100, 96}, {"mp2", 2, 192, 192}, {"mp2", 2, 640, 384}, {"mp2", 1, 640, 192}} {
+		if got := audioKbps(c.codec, c.ch, c.in); got != c.want {
+			t.Errorf("%s, %d channels, at %d: %d, want %d", c.codec, c.ch, c.in, got, c.want)
 		}
 	}
 }
@@ -852,4 +864,27 @@ exec cat`)
 		keepRunning(t, r, "b", p)
 		jobIs(t, r, "b", 3*time.Second, failed)
 	})
+}
+
+// KeepLogos removes the logo files no profile has any more; a conversion
+// that starts writes its own again.
+func TestKeepLogos(t *testing.T) {
+	r := testRunner(t)
+	a, b := r.logoFile([]byte("one")), r.logoFile([]byte("two"))
+	r.KeepLogos([][]byte{[]byte("two")})
+	if _, err := os.Stat(a); err == nil {
+		t.Error("the logo of no profile is still there")
+	}
+	if _, err := os.Stat(b); err != nil {
+		t.Error(err)
+	}
+	if again := r.logoFile([]byte("one")); again != a {
+		t.Errorf("%s, was %s", again, a)
+	} else if _, err := os.Stat(a); err != nil {
+		t.Error(err)
+	}
+	r.KeepLogos(nil)
+	if left, _ := filepath.Glob(filepath.Join(r.Dir, "logo-*")); len(left) != 0 {
+		t.Errorf("left: %v", left)
+	}
 }

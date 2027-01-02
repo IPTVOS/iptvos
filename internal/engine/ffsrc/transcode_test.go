@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -523,5 +524,87 @@ func TestTranscodeProfileReal(t *testing.T) {
 				t.Errorf("%d FFmpeg left", r.Procs())
 			}
 		})
+	}
+}
+
+// TestAudioPairs: every sound a profile may ask for is one FFmpeg's encoder
+// makes, of noise in every channel (the hardest there is for it): each codec
+// with each number of channels at each bit rate between its limits.
+func TestAudioPairs(t *testing.T) {
+	needFFmpeg(t)
+	noise := filepath.Join(t.TempDir(), "noise.wav")
+	if out, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "anoisesrc=color=pink:sample_rate=48000:duration=1", "-ac", "6", noise).CombinedOutput(); err != nil {
+		t.Fatalf("noise: %v: %s", err, out)
+	}
+	n := 0
+	for _, codec := range []string{"aac", "mp2", "ac3"} {
+		for _, ch := range []int{1, 2, 6} {
+			p := Profile{MaxKbps: 2000, AudioCodec: codec, AudioChannels: ch}
+			if p.Check() != nil {
+				continue // MP2 has no 5.1
+			}
+			for _, k := range []int{32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512, 576, 640} {
+				if k < MinAudioKbps(codec, ch) || k > MaxAudioKbps(codec, ch) {
+					continue
+				}
+				n++
+				rate := strconv.Itoa(audioKbps(codec, ch, k)) + "k"
+				if out, err := exec.Command("ffmpeg", "-v", "error", "-i", noise, "-c:a", codec, "-b:a", rate, "-ac", strconv.Itoa(ch), "-ar", "48000", "-f", "mpegts", "-y", os.DevNull).CombinedOutput(); err != nil {
+					t.Errorf("%s, %d channels, %d kbit/s (as %s): %v: %s", codec, ch, k, rate, err, out)
+				}
+			}
+		}
+	}
+	t.Logf("%d pairs", n)
+}
+
+// realTime sends a clip of d as fast as it plays, then waits for the end.
+func realTime(b []byte, d time.Duration) func(context.Context, func([]byte)) error {
+	return func(ctx context.Context, sink func([]byte)) error {
+		began := time.Now()
+		for sent := 0; sent < len(b) && ctx.Err() == nil; time.Sleep(10 * time.Millisecond) {
+			for want := int(float64(len(b)) * float64(time.Since(began)) / float64(d)); sent < min(want, len(b)); {
+				k := min(len(b)-sent, batchPackets*ts.PacketSize)
+				sink(append(source.GetBatch(batchPackets), b[sent:sent+k]...))
+				sent += k
+			}
+		}
+		<-ctx.Done()
+		return &source.Error{Kind: source.KindStopped, Err: ctx.Err()}
+	}
+}
+
+// TestLoudnessStart: evening out the loudness does not make a viewer wait
+// longer for the first picture.
+func TestLoudnessStart(t *testing.T) {
+	needFFmpeg(t)
+	src := clip(t, "640x360", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "25", "-c:a", "mp2")
+	first := func(normalize bool) time.Duration {
+		var all []time.Duration
+		for range 3 {
+			r := testRunner(t)
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			began := time.Now()
+			var took time.Duration
+			_ = r.Transcode(ctx, Job{Channel: "ch", Profile: Profile{Height: 360, MaxKbps: 1500, Normalize: normalize}}, func(b []byte) {
+				if len(b) > 2*ts.PacketSize && took == 0 {
+					took = time.Since(began)
+					cancel()
+				}
+				source.PutBatch(b)
+			}, realTime(src, 6*time.Second))
+			cancel()
+			if took == 0 {
+				t.Fatal("no picture")
+			}
+			all = append(all, took)
+		}
+		slices.Sort(all)
+		return all[1]
+	}
+	plain, even := first(false), first(true)
+	t.Logf("first picture: %v as the source is, %v with the loudness evened out", plain.Round(time.Millisecond), even.Round(time.Millisecond))
+	if even > plain+200*time.Millisecond {
+		t.Errorf("evening out the loudness holds the first picture back: %v against %v", even, plain)
 	}
 }

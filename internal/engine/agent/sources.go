@@ -172,6 +172,13 @@ func (a *Agent) ApplyTranscoding(t *uplink.Transcoding) {
 		}
 	}
 	a.ff.SetLimits(limits)
+	var logos [][]byte
+	for _, p := range next {
+		if p.Logo != nil {
+			logos = append(logos, p.Logo.PNG)
+		}
+	}
+	a.ff.KeepLogos(logos)
 	var changed []string
 	old := map[string]ffsrc.Profile{}
 	if o := a.profiles.Load(); o != nil {

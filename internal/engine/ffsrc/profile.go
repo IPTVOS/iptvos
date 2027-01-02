@@ -14,7 +14,7 @@ import (
 // text, so a profile cannot name a file or an option of its own.
 type Profile struct {
 	Codec    string // of the picture: "h264" ("" too) or "hevc"
-	Height   int    // at most; a smaller picture keeps its size. 0: the source's
+	Height   int    // at most; a smaller picture keeps its size. 0: the source's. With a height, interlaced pictures become progressive
 	FPS      int    // frames a second; 0: the source's
 	Quality  int    // the constant quality the encoder aims at, 16 (best) to 35; 0: 23
 	MaxKbps  int    // the highest bit rate of the picture, kbit/s
@@ -136,9 +136,33 @@ func orDefault(v, d int) int {
 // mp2Rates are the bit rates MPEG audio layer II has; FFmpeg refuses others.
 var mp2Rates = []int{32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384}
 
-// audioKbps is the sound's bit rate as the codec can make it: for MP2 the
-// highest of its rates that is not above kbps.
-func audioKbps(codec string, kbps int) int {
+// MinAudioKbps is the lowest bit rate a codec makes of so many channels:
+// AC-3's encoder refuses 5.1 sound it has too few bits for.
+func MinAudioKbps(codec string, channels int) int {
+	if codec == "ac3" && channels == 6 {
+		return 192
+	}
+	return MinAudio
+}
+
+// MaxAudioKbps is the highest bit rate a codec makes of so many channels.
+func MaxAudioKbps(codec string, channels int) int {
+	switch {
+	case codec == "ac3" || channels == 6:
+		return 640
+	case channels == 1:
+		return 192
+	case codec == "mp2":
+		return 384
+	}
+	return 320
+}
+
+// audioKbps is the sound's bit rate as the codec can make it of so many
+// channels: within its limits, and for MP2 the highest of its rates that is
+// not above kbps.
+func audioKbps(codec string, channels, kbps int) int {
+	kbps = min(max(kbps, MinAudioKbps(codec, channels)), MaxAudioKbps(codec, channels))
 	if codec != "mp2" {
 		return kbps
 	}
@@ -233,6 +257,11 @@ func pixFmt(enc string) string {
 	return "format=yuv420p"
 }
 
+// loudness evens the sound out over half a second. It holds the sound back
+// by about half of that, which is less than the muxer waits for a stream
+// (max_interleave_delta below): the first picture comes as soon as without.
+const loudness = "dynaudnorm=f=100:g=5"
+
 // transcodeArgs are FFmpeg's arguments. A viewer waits for the first picture:
 // the input is looked at for half a second, not five. audio are the PIDs of
 // the sound it takes, device the card's (VA-API), logo the logo's file ("":
@@ -249,7 +278,9 @@ func (p Profile) transcodeArgs(enc, device string, audio []uint16, pic picture, 
 	}
 	args = append(args, "-protocol_whitelist", "pipe", "-analyzeduration", "500000", "-threads", "4", "-f", "mpegts", "-i", "pipe:0")
 	var vf []string
-	if p.Deinterlace {
+	// a picture that gets another size is made progressive first, whatever
+	// the profile says: scaled as it is, its two fields would run into each other
+	if p.Deinterlace || p.Height > 0 {
 		vf = append(vf, "bwdif=mode=send_frame:deint=interlaced")
 	}
 	if p.FPS > 0 {
@@ -273,7 +304,8 @@ func (p Profile) transcodeArgs(enc, device string, audio []uint16, pic picture, 
 		if len(vf) > 0 {
 			main = strings.Join(vf, ",")
 		}
-		args = append(args, "-i", logo, "-filter_complex",
+		// the format is said, not guessed from what the file holds
+		args = append(args, "-f", "image2", "-c:v", "png", "-i", logo, "-filter_complex",
 			"[0:v:0]"+main+"[m];[1:v]format=rgba,colorchannelmixer=aa="+alpha+",scale="+lw+":-1[l];[m][l]overlay=x="+x+":y="+y+","+pixFmt(enc)+"[v]",
 			"-map", "[v]")
 	} else {
@@ -286,15 +318,14 @@ func (p Profile) transcodeArgs(enc, device string, audio []uint16, pic picture, 
 	args = append(args, p.videoArgs(enc)...)
 	af := "aresample=async=1000"
 	if p.Normalize {
-		// a short window: the sound is not held back for more than a second
-		af += ",dynaudnorm=f=200:g=11"
+		af += "," + loudness
 	}
-	acodec := p.AudioCodec
+	acodec, ch := p.AudioCodec, orDefault(p.AudioChannels, 2)
 	if acodec == "" {
 		acodec = "aac"
 	}
 	return append(args,
-		"-c:a", acodec, "-b:a", strconv.Itoa(audioKbps(acodec, orDefault(p.AudioKbps, 160)))+"k", "-ac", strconv.Itoa(orDefault(p.AudioChannels, 2)), "-ar", "48000", "-af", af,
+		"-c:a", acodec, "-b:a", strconv.Itoa(audioKbps(acodec, ch, orDefault(p.AudioKbps, 160)))+"k", "-ac", strconv.Itoa(ch), "-ar", "48000", "-af", af,
 		"-max_interleave_delta", "500000", // a sound that stops does not hold up the picture
 		"-max_muxing_queue_size", "4096", "-flush_packets", "1", "-f", "mpegts", "pipe:1")
 }

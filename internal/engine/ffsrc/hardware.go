@@ -917,8 +917,7 @@ func (r *Runner) logoFile(png []byte) string {
 	if dir == "" {
 		dir = os.TempDir()
 	}
-	sum := sha256.Sum256(png)
-	path := filepath.Join(dir, "logo-"+hex.EncodeToString(sum[:8])+".png")
+	path := filepath.Join(dir, logoName(png))
 	if st, err := os.Stat(path); err == nil && st.Size() == int64(len(png)) {
 		return path
 	}
@@ -928,4 +927,28 @@ func (r *Runner) logoFile(png []byte) string {
 		return ""
 	}
 	return path
+}
+
+func logoName(png []byte) string {
+	sum := sha256.Sum256(png)
+	return "logo-" + hex.EncodeToString(sum[:8]) + ".png"
+}
+
+// KeepLogos removes the logo files of the runtime directory that are none of
+// logos: those of profiles that changed or are gone. An FFmpeg that runs has
+// read its file; one that starts writes it again.
+func (r *Runner) KeepLogos(logos [][]byte) {
+	if r.Dir == "" {
+		return
+	}
+	keep := map[string]bool{}
+	for _, png := range logos {
+		keep[logoName(png)] = true
+	}
+	files, _ := filepath.Glob(filepath.Join(r.Dir, "logo-*.png*"))
+	for _, f := range files {
+		if !keep[filepath.Base(f)] {
+			_ = os.Remove(f)
+		}
+	}
 }
