@@ -25,6 +25,7 @@ const (
 	clipAgain    = 15 * time.Minute // a clip that could not be made is tried again after this
 	clipTimeout  = time.Minute
 	clipMaxBytes = 8 << 20
+	clipLook     = 8 * time.Second
 	clipHead     = 4 << 20 // of the channel's output is looked at for its format
 )
 
@@ -90,8 +91,19 @@ func (m *cardMgr) makeClip(num uint64, pic []byte, w, h int) (*card.Clip, error)
 	if ch == nil {
 		return nil, errUnknown
 	}
+	ctx, cancel := context.WithTimeout(a.ctx, clipTimeout)
+	defer cancel()
 	head := ch.Peek(clipHead)
 	pr := probe.Probe(head)
+	for until := time.Now().Add(clipLook); !pr.Complete && time.Now().Before(until); {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(clipLook / 16):
+		}
+		head = ch.Peek(clipHead) // right after a keyframe there is too little of the channel to know its format
+		pr = probe.Probe(head)
+	}
 	var sound *probe.Audio
 	if len(pr.Audio) > 0 {
 		sound = &pr.Audio[0]
@@ -104,8 +116,6 @@ func (m *cardMgr) makeClip(num uint64, pic []byte, w, h int) (*card.Clip, error)
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(a.ctx, clipTimeout)
-	defer cancel()
 	raw, err := a.ff.Convert(ctx, args, nil, clipMaxBytes) // once, and everything else on the server goes first
 	if err != nil {
 		return nil, err
