@@ -437,6 +437,9 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
       title: t('admin.adv_restart_confirm_title', { name: stream!.name }), description: t('admin.adv_restart_confirm_desc', { n: watching }),
       confirmLabel: t('admin.adv_restart_confirm'), cancelLabel: t('admin.cancel'), danger: true }))) return;
 
+    if (edit && f.stopped && !initial.stopped && viewers > 0 && !(await confirm({ title: t('admin.ctl_stop_title', { name: stream!.name }), description: t('admin.ctl_stop_desc', { n: viewers }),
+      confirmLabel: t('admin.ctl_stop'), cancelLabel: t('admin.cancel'), danger: true }))) return;
+
     // an own encoder sends to the channel's source server: another one is another address for it
     if (edit && isIngest && ingestProtocol(initial.source) && serversRef.current?.homeChanged() && !(await confirm({
       title: t('admin.ingest_move_title'), description: t('admin.ingest_move_desc'), confirmLabel: t('admin.save'), cancelLabel: t('admin.cancel') }))) return;
