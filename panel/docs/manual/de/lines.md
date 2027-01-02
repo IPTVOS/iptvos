@@ -534,8 +534,9 @@ Regel nicht sehen kann:
   NAT), und alle hinter demselben VPN-Server.
 - **Ein Handy im Mobilfunk** ist ein anderes Zuhause als das WLAN, das es
   verlassen hat. Ein Zuschauer, der vom WLAN in den Mobilfunk wechselt, kommt
-  hinein, sobald seine letzte Verbindung als still erkannt ist (einige Sekunden
-  bei HLS).
+  hinein, sobald seine letzte Verbindung als still erkannt ist: bei HLS nach
+  etwa 12 bis 25 Sekunden (längere Stücke brauchen länger), bei MPEG-TS nach
+  wenigen Sekunden.
 - **Ein VPN** gibt einem Gerät eine andere Adresse: Es ist ein anderes Zuhause,
   solange es an ist.
 

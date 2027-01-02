@@ -513,7 +513,8 @@ the doubt. What this rule cannot see:
   behind the same VPN server.
 - **A phone on mobile data** is another home than the Wi-Fi it left. A viewer
   who goes from Wi-Fi to mobile data gets in as soon as his last connection is
-  seen to be quiet (a few seconds with HLS).
+  seen to be quiet: with HLS after about 12 to 25 seconds (longer pieces take
+  longer), with MPEG-TS within a few seconds.
 - **A VPN** gives a device another address: it is another home while it is on.
 
 Good to know:
