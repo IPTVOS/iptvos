@@ -101,6 +101,38 @@ func TestTitleThroughProxyGroup(t *testing.T) {
 	}
 }
 
+// Of a proxy with a connection limit a title leaves no idle connection behind:
+// the next source would be one too many for the proxy.
+func TestTitleLeavesALimitedProxy(t *testing.T) {
+	data := film(300_000)
+	src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeContent(w, r, "f.mp4", time.Time{}, bytes.NewReader(data))
+	}))
+	defer src.Close()
+	for _, kind := range []string{"http", "socks5"} {
+		p := proxytest.Start(t, kind)
+		rl := New([]byte("a key"))
+		rl.Proxies = srcproxy.NewPool()
+		rl.Proxies.SetTable([]srcproxy.Proxy{{ID: 1, Kind: kind, Addr: p.Addr}}, map[int64]int{1: 1})
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if err := rl.Serve(w, r, Request{Source: Source{URL: src.URL + "/f.mp4", Private: true, Route: &srcproxy.Route{Proxies: []int64{1}}}, ID: "m1"}); err != nil {
+				http.Error(w, err.Error(), http.StatusBadGateway)
+			}
+		}))
+		for i := range 3 {
+			if resp, got := get(t, s.URL+"/m1", "bytes=100-199"); resp.StatusCode != 206 || !bytes.Equal(got, data[100:200]) {
+				t.Fatalf("%s, request %d: %d", kind, i, resp.StatusCode)
+			}
+			for end := time.Now().Add(3 * time.Second); p.Open() > 0; time.Sleep(5 * time.Millisecond) {
+				if time.Now().After(end) {
+					t.Fatalf("%s: %d connections to the proxy stay open", kind, p.Open())
+				}
+			}
+		}
+		s.Close()
+	}
+}
+
 // A title's first proxy is silent: with the product's own time limits the
 // film comes through the next one after three seconds, and from then on at
 // once.

@@ -519,7 +519,8 @@ func transport(private bool) *http.Transport {
 type kept struct{ http.RoundTripper }
 
 // via is the transport through a route's proxy (nil: directly), kept per
-// proxy so that a title's requests reuse their connections.
+// proxy so that a title's requests reuse their connections. Of a proxy with a
+// connection limit none stays open behind a session: nobody counts it there.
 func (rl *Relay) via(p *srcproxy.Proxy, private bool) http.RoundTripper {
 	k := clientKey{private: private}
 	if p != nil {
@@ -527,8 +528,14 @@ func (rl *Relay) via(p *srcproxy.Proxy, private bool) http.RoundTripper {
 	}
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
-	if t := rl.routed[k]; t != nil {
+	share := func(t *http.Transport) http.RoundTripper {
+		if p != nil && rl.Proxies.Limited(p.ID) {
+			return t
+		}
 		return kept{t}
+	}
+	if t := rl.routed[k]; t != nil {
+		return share(t)
 	}
 	t := transport(private)
 	if p != nil {
@@ -541,7 +548,7 @@ func (rl *Relay) via(p *srcproxy.Proxy, private bool) http.RoundTripper {
 		rl.routed = map[clientKey]*http.Transport{}
 	}
 	rl.routed[k] = t
-	return kept{t}
+	return share(t)
 }
 
 // proxyDialer reaches the proxies as t reaches a source.

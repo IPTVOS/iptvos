@@ -276,11 +276,11 @@ func (s *Session) Close() {
 	s.start.Lock()
 	defer s.start.Unlock()
 	s.closed = true
-	if s.lease != nil {
-		s.lease.Release()
-	}
 	if s.rt != nil {
 		closeIdle(s.rt)
+	}
+	if s.lease != nil {
+		s.lease.Release() // last: the next one may come at once
 	}
 }
 
