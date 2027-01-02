@@ -24,7 +24,7 @@ import (
 //	GET    /api/admin/engine                     settings and servers
 //	PUT    /api/admin/engine/settings            {mode, distribution}
 //	PUT    /api/admin/engine/certificate         {domains, ca}: the play certificate (playcert.go)
-//	GET    /api/admin/engine/reach               the reach watch's settings (reach.go, #193); PUT saves them
+//	…      /api/admin/engine/reach…              the reach watch (reachapi.go, #193)
 //	POST   /api/admin/engine/servers             {name, play_url, capacity} → server, code, command
 //	PUT    /api/admin/engine/servers/{id}        {name, play_url, relay_addr, capacity, max_mbps?, nic_mbps?}
 //	POST   /api/admin/engine/servers/{id}/code   a new enrollment code (also to enroll again)
@@ -54,7 +54,7 @@ func (e *Engine) Register(mux *http.ServeMux, protect, view func(http.HandlerFun
 	mux.HandleFunc("PUT /api/admin/engine/certificate", protect(a.certificate))
 	a.registerSelfUpdate(mux, protect)
 	a.registerNoServer(mux, protect)
-	a.registerReach(mux, protect) // the reach watch's settings (reach.go, #193)
+	a.registerReach(mux, protect, view) // the reach watch: its settings and Monitor › Reach (reachapi.go, #193)
 	mux.HandleFunc("POST /api/admin/engine/servers", protect(a.unlessMoving(a.create)))
 	mux.HandleFunc("PUT /api/admin/engine/servers/{id}", protect(a.update))
 	mux.HandleFunc("POST /api/admin/engine/servers/{id}/code", protect(a.unlessMoving(a.code)))

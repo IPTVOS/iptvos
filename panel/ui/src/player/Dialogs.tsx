@@ -29,15 +29,16 @@ export function ReportDialog({ xc, target, onClose }: { xc: XC; target: ReportTa
   );
 }
 
-/** Closes the adult categories again: there while they are open, in Live, the guide, movies and series. */
-export function RelockButton({ adult, onLock, className }: { adult: AdultLock; onLock: () => void; className?: string }) {
+/** Closes what the PIN opened again: there while they are open, in Live, the guide, movies and series. */
+export function RelockButton({ adult, titles, onLock, className }: { adult: AdultLock; /** in movies and series, where the age lock counts too */ titles?: boolean; onLock: () => void; className?: string }) {
   const { t } = useI18n();
-  if (!adult.on || adult.locked) return null;
-  return <Button variant="ghost" className={className} icon={<LockOpen />} onClick={onLock}>{t('ui.adult_relock')}</Button>;
+  const age = titles && adult.age;
+  if (!(adult.on && !adult.locked) && !(age && !adult.ageLocked)) return null;
+  return <Button variant="ghost" className={className} icon={<LockOpen />} onClick={onLock}>{t(age ? 'ui.age_relock' : 'ui.adult_relock')}</Button>;
 }
 
 /** Asks for the adult PIN; with no PIN yet the line chooses one first. */
-export function PinDialog({ xc, pinSet, onUnlock, onClose }: { xc: XC; pinSet: boolean; onUnlock: () => void; onClose: () => void }) {
+export function PinDialog({ xc, pinSet, age, onUnlock, onClose }: { xc: XC; pinSet: boolean; /** asked for titles the age lock holds, not for adult content */ age?: boolean; onUnlock: () => void; onClose: () => void }) {
   const { t } = useI18n();
   const [pin, setPin] = useState('');
   const [again, setAgain] = useState('');
@@ -56,7 +57,7 @@ export function PinDialog({ xc, pinSet, onUnlock, onClose }: { xc: XC; pinSet: b
   const digits = (v: string) => v.replace(/[^0-9]/g, '').slice(0, 8);
   const input = 'h-12 w-full rounded-md border border-border-strong bg-surface-2 text-center font-mono text-2xl tracking-[0.5em] text-text outline-none focus:border-primary';
   return (
-    <Modal open onClose={onClose} width={380} title={t(create ? 'ui.pin_create_title' : 'ui.pin_title')} description={t(create ? 'ui.pin_create_desc' : 'ui.pin_desc')}
+    <Modal open onClose={onClose} width={380} title={t(create ? 'ui.pin_create_title' : 'ui.pin_title')} description={t(create ? 'ui.pin_create_desc' : age ? 'ui.pin_desc_age' : 'ui.pin_desc')}
       onSubmit={() => { setError(''); send.mutateAsync().then(() => { onUnlock(); onClose(); }, (e: Error) => { setError(e.message); setPin(''); setAgain(''); }); }}
       footer={<><Button onClick={onClose}>{t('admin.cancel')}</Button><Button type="submit" variant="primary" icon={<Lock />} loading={send.isPending} disabled={pin.length < 4}>{t('ui.pin_unlock')}</Button></>}>
       {error && <Alert tone="danger">{error}</Alert>}

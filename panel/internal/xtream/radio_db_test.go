@@ -21,7 +21,7 @@ func TestRadioChannel(t *testing.T) {
 		t.Fatalf("created: radio %v, television %v", radio.Radio, tv.Radio)
 	}
 	// apps without a radio section would drop it: it stays "live" until the panel's owner says otherwise
-	if e := r.h.streamEntry("", 1, *radio, "0"); e["stream_type"] != "live" || e["radio"] != 1 {
+	if e := r.h.streamEntry("", 1, *radio, "0", ageLock{}); e["stream_type"] != "live" || e["radio"] != 1 {
 		t.Errorf("stream_type %v radio %v, want live and 1", e["stream_type"], e["radio"])
 	}
 	on, off := true, false
@@ -29,10 +29,10 @@ func TestRadioChannel(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _, _ = r.h.set.Update(r.ctx, map[string]any{"radio_type": false}) })
-	if e := r.h.streamEntry("", 1, *radio, "0"); e["stream_type"] != "radio_streams" {
+	if e := r.h.streamEntry("", 1, *radio, "0", ageLock{}); e["stream_type"] != "radio_streams" {
 		t.Errorf("announced: stream_type %v, want radio_streams", e["stream_type"])
 	}
-	if e := r.h.streamEntry("", 1, *tv, "0"); e["stream_type"] != "live" || e["radio"] != nil {
+	if e := r.h.streamEntry("", 1, *tv, "0", ageLock{}); e["stream_type"] != "live" || e["radio"] != nil {
 		t.Errorf("a television channel: stream_type %v", e["stream_type"])
 	}
 	if a := m3uCatchup(*radio); a != ` radio="true"` {

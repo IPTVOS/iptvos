@@ -17,8 +17,9 @@ import (
 
 // Alert thresholds (Streams › Events › Alert thresholds): when something that
 // lasts becomes an alert, and which of the panel's notification channels
-// gets it. Every threshold is off until the operator switches it on: what
-// the panel sent before stays as it was.
+// gets it. Every threshold but one is off until the operator switches it on:
+// what the panel sent before stays as it was. Reach is on, because the panel
+// sent a message of failed starts before there was a threshold for it.
 
 // Rule is one threshold.
 type Rule struct {
@@ -38,6 +39,7 @@ type Rules struct {
 	ServerTraffic Rule `json:"server_traffic"` // its network card, percent of its speed
 	ProviderConns Rule `json:"provider_conns"` // Value percent of a provider's connections in use for Minutes
 	CertExpiry    Rule `json:"cert_expiry"`    // a certificate a server serves runs out within Value days
+	Reach         Rule `json:"reach"`          // a viewer network that does not arrive at a server (Monitor › Reach; its limits are there)
 
 	// Quiet hours, in the panel's time zone ("HH:MM"; both empty: none): no
 	// alert of these rules is sent. What is still wrong when they end is
@@ -51,7 +53,8 @@ type Rules struct {
 	AgainMinutes int `json:"again_minutes"`
 }
 
-// DefaultRules: everything off, with numbers that make sense once it is on.
+// DefaultRules: everything off but Reach, with numbers that make sense once
+// it is on.
 func DefaultRules() Rules {
 	return Rules{
 		ChannelDown:  Rule{Value: 5},
@@ -60,6 +63,7 @@ func DefaultRules() Rules {
 		ServerDisk: Rule{Value: 90, Minutes: 5}, ServerTraffic: Rule{Value: 90, Minutes: 10},
 		ProviderConns: Rule{Value: 90, Minutes: 5},
 		CertExpiry:    Rule{Value: 14},
+		Reach:         Rule{On: true},
 		Resolved:      true, AgainMinutes: 60,
 	}
 }
@@ -98,7 +102,7 @@ func (r Rules) Check() error {
 		}
 		return in(name+".minutes", x.Minutes, 1, 1440)
 	}
-	for _, x := range []Rule{r.ChannelDown, r.ProviderDown, r.ServerCPU, r.ServerMemory, r.ServerDisk, r.ServerTraffic, r.ProviderConns, r.CertExpiry} {
+	for _, x := range []Rule{r.ChannelDown, r.ProviderDown, r.ServerCPU, r.ServerMemory, r.ServerDisk, r.ServerTraffic, r.ProviderConns, r.CertExpiry, r.Reach} {
 		if len(x.Only) > 50 || slices.ContainsFunc(x.Only, func(id int) bool { return id <= 0 }) {
 			return fmt.Errorf("channels: at most 50 notification channels")
 		}
@@ -147,6 +151,8 @@ func (r Rules) of(msg string) Rule {
 		return r.ProviderConns
 	case "cert":
 		return r.CertExpiry
+	case "reach":
+		return r.Reach
 	}
 	return Rule{}
 }
@@ -200,9 +206,16 @@ func (r Rules) quietSince(now time.Time, level string) time.Time {
 		return time.Time{}
 	}
 	from, _ := clock(r.QuietFrom)
-	at := time.Date(now.Year(), now.Month(), now.Day(), from/60, from%60, 0, 0, now.Location())
-	if at.After(now) {
-		at = at.AddDate(0, 0, -1)
+	day := now.Day()
+	if now.Hour()*60+now.Minute() < from { // over midnight: yesterday evening
+		day--
+	}
+	at := time.Date(now.Year(), now.Month(), day, from/60, from%60, 0, 0, now.Location())
+	if e := at.Add(-time.Hour); e.Hour() == at.Hour() { // the clock shows that hour twice: the first
+		at = e
+	}
+	if at.After(now) { // the clock skipped the time they begin at
+		return now
 	}
 	return at
 }
@@ -218,6 +231,20 @@ type Facts struct {
 	Servers   []ServerLoad   // every server that should report
 	Providers []ProviderUse  // every provider with a limit
 	Certs     []Cert
+	Reach     []ReachFinding    // the networks that do not arrive at a server now
+	ReachEnds map[string]string // those it ended for lately: ReachFinding.Whose → "recovered", "quiet" (nobody came there any more) or another reason
+	ReachRead bool              // the findings are known (not yet after a start)
+}
+
+// ReachFinding is a viewer network that does not arrive at a server
+// (streamlink, reachfinding.go: what becomes one, and when it ends).
+type ReachFinding struct {
+	Whose   string // server and network, for the alert's key
+	Server  string
+	Network string
+	Gone    bool // nearly nobody of it arrives; else: clearly fewer than usual
+	Since   time.Time
+	Lines   int
 }
 
 // DownChannel is a channel that plays on no server.
@@ -274,6 +301,7 @@ type cond struct {
 	since time.Time     // zero: since the watcher first saw it
 	wait  time.Duration // how long it must last
 	mute  bool          // there, but another alert says it: no message of its own
+	text  string        // its message, when the rule has more than one
 }
 
 type condState struct {
@@ -484,7 +512,27 @@ func (w *Watcher) conds(r Rules, f Facts, names map[int64]string) []cond {
 				args: map[string]string{"server": c.Server, "name": c.Name, "days": strconv.Itoa(max(0, int(left.Hours()/24)))}, link: "/servers"})
 		}
 	}
+	if r.Reach.On {
+		for _, x := range f.Reach {
+			c := cond{key: condKey("reach", x.Whose), typ: alert.TypeHealth, level: alert.LevelWarning, link: "/reach",
+				args: map[string]string{"server": x.Server, "network": x.Network, "since": clockTime(x.Since, f.Now), "lines": strconv.Itoa(x.Lines)}}
+			if !x.Gone {
+				c.text = "notify.rule_reach_worse"
+			}
+			out = append(out, c)
+		}
+	}
 	return out
+}
+
+// clockTime writes when something began, in the time zone of now: the time
+// of day, and the day when it was another one.
+func clockTime(at, now time.Time) string {
+	at = at.In(now.Location())
+	if at.Format(time.DateOnly) == now.Format(time.DateOnly) {
+		return at.Format("15:04")
+	}
+	return at.Format("2006-01-02 15:04")
 }
 
 func (c Cert) key() string { return condKey("cert", num(int64(c.ServerID))+"/"+c.Name) }
@@ -555,6 +603,17 @@ func (w *Watcher) end(c cond, f Facts) (how int, text string) {
 			return endOver, ok
 		}
 		return endSilent, ""
+	case "reach":
+		if !f.ReachRead {
+			return endUnknown, ""
+		}
+		switch f.ReachEnds[whose] {
+		case "recovered":
+			return endOver, ok
+		case "quiet":
+			return endOver, "notify.rule_reach_quiet"
+		}
+		return endSilent, "" // the watch was switched off, or the server removed
 	}
 	for _, s := range f.Servers { // the load of a server
 		if int64(s.ID) == id {
@@ -609,7 +668,11 @@ func (w *Watcher) Step(r Rules, f Facts, names map[int64]string) []alert.Event {
 		}
 		st.alerted = true
 		w.sent[c.key] = now
-		out = append(out, alert.Event{Type: c.typ, Level: c.level, Key: "notify.rule_" + msgOf(c.key), Args: c.args, Link: c.link,
+		text := c.text
+		if text == "" {
+			text = "notify.rule_" + msgOf(c.key)
+		}
+		out = append(out, alert.Event{Type: c.typ, Level: c.level, Key: text, Args: c.args, Link: c.link,
 			Incident: IncidentPrefix + c.key, ResolveAfter: -1, Only: r.of(msgOf(c.key)).Only})
 	}
 	for key, st := range w.state {

@@ -763,18 +763,118 @@ Is a restart waiting? `ls /var/run/reboot-required` (Ubuntu / Debian) or
 
 ---
 
-## 11. Who may do what?
+## 11. Which network does not arrive
+
+"Customers of one provider say nothing plays since eight. Is it my server, the
+name, the certificate, or only their network?" **Monitor › Reach** answers that.
+
+When a viewer starts a channel, the panel sends the player to a stream server,
+and the server reports which viewers came. The page counts both by the viewers'
+network (its AS number and name, and the country). Counted are lines, not
+attempts: a player that tries ten times is one line. Viewers' addresses are not
+kept. Servers with an agent from before 2.1.0 are not counted until their
+update; the page names them.
+
+### 11.1 Findings now
+
+A network is listed here when many of its lines do not arrive at a server. The
+panel checks once a minute. All of this must be true:
+
+- at least 10 lines of the network were sent to the server within ten minutes;
+- at least half of them did not arrive, and at least 5 lines. With few lines more
+  must be missing, so that chance is no finding: of ten lines, six;
+- in the network's own last seven days far fewer were missing. For that the
+  network needs a past at this server;
+- other networks arrive at the server meanwhile, at least 10 lines of them. The
+  panel waits until it has seen that several times, minutes apart.
+
+In the evening that takes five to ten minutes, in a small network longer.
+Several networks that stop at once, such as all of one country, are each a
+finding.
+
+So none of these is a finding: a server that is down or being updated (nobody
+arrives there), a night with three viewers, playlist downloads, apps that only
+try an address and leave. **Smaller networks are never judged**: their customers
+can still have a problem that this page does not show.
+
+Each finding says since when, how many lines, whether the same network still
+arrives at your other servers, and one of these states:
+
+| State | Meaning |
+|---|---|
+| **Does not arrive** | At most one in ten lines arrives. |
+| **Arrives worse** | Some arrive, clearly fewer than usual. |
+
+Below it stands where the trouble is. The panel and up to ten of your other
+stream servers look at the server's play addresses: the name (IPv4 and IPv6),
+the port, the certificate and the answer.
+
+| Text | What to do |
+|---|---|
+| **The server is down: no place gets a connection to …** | Look at the server and its firewall (sections 2.2 and 6). It is said only when none of its addresses takes a connection. |
+| **No place gets a connection to …; another address of the server takes connections.** | The server works. Look at this one address: its port in the firewall, its proxy, its DNS record. |
+| **The name does not resolve: …** | Check the DNS record of the play domain. |
+| **The name leads to an address the panel does not know as this server's: …** | Check the DNS record, or add the address to the server. |
+| **The certificate has expired: …**, **… is for another name: …**, **… is not trusted: …** | Renew it (section 2.3). |
+| **… is fine from 2 of 3 places and not from the others.** | Something between some networks and the server. Ask the server's provider. |
+| **Everything is fine from 3 other places; … does not arrive.** | Server, name and certificate work. The trouble is between this network and the server. |
+
+Looked at are the addresses viewers are sent to now. One whose own check failed
+(such as **Port not reachable** in the server's list) is listed as "Not looked at". To an address inside a network (such as
+`10.…` or `192.168.…`) a connection is made only when the panel knows it as the
+server's own.
+
+The page says that viewers do not arrive, never why. It changes nothing: nobody
+is moved to another server because of a finding.
+
+- **Show lines** opens **Lines** with only the lines concerned (with the right
+  to see lines).
+- **History** draws the arrivals of this network at this server.
+- **Check addresses** has the addresses looked at again now.
+- **Write a note** tells the customers of this network on the status page (chapter
+  [Status page and maintenance](./status-page.md), section 3.3).
+
+A finding ends when the network arrives again for five minutes, or when nobody
+of it was sent there for an hour. While the server itself is away, it waits up
+to a day for it. It is then under **Earlier findings** for 30
+days.
+
+You are told by the alert threshold **A network does not arrive** (**Streams ›
+Events › Alert thresholds**), which is on from the start: one message per finding, such as "Network Example Telecom
+(ES) has not reached LB Frankfurt since 20:05 (41 lines).", and one when it is
+over.
+
+### 11.2 Servers and networks
+
+**Servers** compares the last hour of each server with its last seven days, all
+networks together. **Networks** lists every network at every server: lines sent,
+share that arrived, the usual share and the time until the viewer was there. Each
+line counts once per quarter of an hour. Filter by network or AS number, server,
+country and time. Networks with fewer than three lines in a quarter of an hour
+are together in **Other networks**. The numbers are kept for 30 days,
+but at most 3 million rows, one per network, server and quarter of an hour: 15
+servers with 200 networks each fill that in about ten days, and the oldest go
+first.
+
+The limits are under **Settings › Streaming › Reach watch** (chapter
+[Settings](./settings.md), section 6.7).
+
+---
+
+## 12. Who may do what?
 
 | | Owner | Admin | Staff | Viewer |
 |---|---|---|---|---|
 | View the **Servers** page | yes | yes | with the **Servers** right (read) | yes, without the addresses |
 | Open a server's page | yes | yes | with the **Servers** right (read) | no |
 | **Add load balancer**, **Server actions**, a server's **Settings** tab | yes | yes | with the **Servers** right (write) | no |
+| View **Reach** | yes | yes | with the **Servers** right (read) | yes, without the addresses |
+| **Check addresses**, notes on the status page | yes | yes | with the **Servers** right (write) | no |
 | **Watch Folders** of a server (on the **Libraries** page) | yes | yes | with the **Movies & series** right | no |
 
 ---
 
-## 12. Frequently asked questions
+## 13. Frequently asked questions
 
 **Do I need load balancers at all?**
 No. Main delivers by itself. Load balancers pay off when the bandwidth or CPU

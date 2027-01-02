@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -42,10 +43,11 @@ type Service struct {
 	tmRate int
 	// limits: TMDB requests per second and the periodic refresh in days
 	// (Settings; nil: 10 per second, no refresh)
-	limits atomic.Pointer[func() (rate, refreshDays int)]
-	wake   chan struct{}
-	uses   *lastuse.Tracker // nil: not kept
-	meta   atomic.Int64     // items processed by the current metadata run
+	limits  atomic.Pointer[func() (rate, refreshDays int)]
+	country atomic.Pointer[func() string] // whose age ratings count (Settings; nil: none asked for)
+	wake    chan struct{}
+	uses    *lastuse.Tracker // nil: not kept
+	meta    atomic.Int64     // items processed by the current metadata run
 
 	*catalog.Catalog // what the player API reads: catalogs and play links
 }
@@ -83,6 +85,37 @@ func (s *Service) client(ctx context.Context) *tmdb.Client {
 		}
 	}
 	return s.tm
+}
+
+// SetRatingCountry gives the country whose age ratings the titles get (Settings).
+func (s *Service) SetRatingCountry(f func() string) { s.country.Store(&f) }
+
+// RatingCountry: that country ("" before it is set: the next best one of each title).
+func (s *Service) RatingCountry() string {
+	if f := s.country.Load(); f != nil {
+		return (*f)()
+	}
+	return ""
+}
+
+// RatingCountryOf is the rating country of a panel that has not chosen one:
+// the country of its default content language ("de-DE"), else the one its
+// interface language is mostly spoken in.
+func RatingCountryOf(contentLanguage, panelLanguage string) string {
+	if _, c, ok := strings.Cut(contentLanguage, "-"); ok && len(c) == 2 {
+		return strings.ToUpper(c)
+	}
+	switch panelLanguage {
+	case "de":
+		return "DE"
+	case "tr":
+		return "TR"
+	case "fr":
+		return "FR"
+	case "es":
+		return "ES"
+	}
+	return "US"
 }
 
 // SetLimits gives the TMDB rate and the periodic refresh (Settings).
@@ -250,7 +283,7 @@ func (s *Service) fill(ctx context.Context, c *tmdb.Client, it store.PendingItem
 	if id == 0 && it.IMDB != "" {
 		id, err = c.Find(ctx, it.IMDB, "imdb_id", tv)
 	}
-	if id == 0 && tv && it.TVDB > 0 {
+	if id == 0 && tv && it.TVDB > 0 { // TMDB knows the TVDB ids of series only
 		id, err = c.Find(ctx, fmt.Sprint(it.TVDB), "tvdb_id", true)
 	}
 	if id == 0 {
@@ -290,15 +323,26 @@ func (s *Service) fill(ctx context.Context, c *tmdb.Client, it store.PendingItem
 		m.ReleaseDate = &t
 		m.Year = t.Year()
 	}
+	if c, ok := tmdb.PickCertification(d.Certifications, s.RatingCountry()); ok {
+		m.Age, m.AgeText = &c.Age, c.Label()
+	}
 	if err := s.st.SaveItemMetadata(ctx, it.ID, m); err != nil {
 		return err
 	}
 	if tv {
-		seasons, err := s.st.ItemSeasons(ctx, it.ID)
+		numbers, err := s.st.ItemEpisodeNumbers(ctx, it.ID)
 		if err != nil {
 			return s.again(ctx, it.ID, err)
 		}
+		seasons := slices.Sorted(maps.Keys(numbers))
 		var missed error // a season that did not come: the series is tried again
+		if through, ok := numberedThrough(numbers, d.SeasonEpisodes); ok {
+			// files numbered 1, 2, 3 … over all seasons: each gets the episode TMDB has at that place
+			if err := s.fillThrough(ctx, c, it, d, through, numbers[through]); err != nil {
+				missed = err
+			}
+			seasons = slices.DeleteFunc(seasons, func(n int) bool { return n == through })
+		}
 		for _, n := range seasons {
 			eps, err := c.Season(ctx, d.ID, n, it.Language)
 			if err != nil {

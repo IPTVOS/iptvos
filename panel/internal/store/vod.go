@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -728,12 +729,12 @@ type PendingItem struct {
 }
 
 func (s *Store) PendingMetadata(ctx context.Context, limit int) ([]PendingItem, error) {
-	// the language: the title's category's (#516; "DE Movies" → de-DE), else
+	// the language: the title's main category's (#516; "DE Movies" → de-DE), else
 	// the one it was imported in, else the library's; an adult library always fetches in its own (en-US)
 	rows, err := s.pool.Query(ctx, `SELECT i.id, i.kind, i.title, COALESCE(i.year, 0), COALESCE(i.tmdb_id, 0), i.imdb_id, COALESCE(i.tvdb_id, 0),
 			CASE WHEN l.adult THEN l.language ELSE COALESCE(NULLIF(c.content_language, ''), NULLIF(i.language, ''), l.language) END
 		FROM vod_items i JOIN vod_libraries l ON l.id = i.library_id
-		LEFT JOIN vod_item_categories ic ON ic.item_id = i.id LEFT JOIN categories c ON c.id = ic.category_id
+		LEFT JOIN vod_item_categories ic ON ic.item_id = i.id AND ic.main LEFT JOIN categories c ON c.id = ic.category_id
 		WHERE i.metadata_at IS NULL AND (NOT l.adult OR i.tmdb_id > 0) AND (i.metadata_error = '' OR i.updated_at < now() - interval '15 minutes')
 		ORDER BY i.metadata_queued, i.id LIMIT $1`, limit) // new titles before a scan started by hand
 	if err != nil {
@@ -769,6 +770,10 @@ type ItemMetadata struct {
 	Actors        string
 	Director      string
 	Trailer       string
+	// Age: the age the title is released from, and the rating it was read
+	// from ("PG-13 (US)"); nil: TMDB has none, what the title had stays.
+	Age     *int
+	AgeText string
 }
 
 func (s *Store) SaveItemMetadata(ctx context.Context, id int64, m ItemMetadata) error {
@@ -787,6 +792,9 @@ func (s *Store) SaveItemMetadata(ctx context.Context, id int64, m ItemMetadata) 
 	}
 	if m.ReleaseDate != nil {
 		found["release_date"] = m.ReleaseDate.Format(time.DateOnly)
+	}
+	if m.Age != nil {
+		found["age"], found["age_text"] = strconv.Itoa(*m.Age), m.AgeText
 	}
 	for k, v := range found {
 		if v == "" || v == 0 || v == float32(0) {
@@ -811,10 +819,12 @@ func (s *Store) SaveItemMetadata(ctx context.Context, id int64, m ItemMetadata) 
 		actors = `+own("vod_items", "actors", `COALESCE(NULLIF($15, ''), actors)`)+`,
 		director = `+own("vod_items", "director", `COALESCE(NULLIF($16, ''), director)`)+`,
 		trailer = `+own("vod_items", "trailer", `COALESCE(NULLIF($17, ''), trailer)`)+`,
+		age = `+own("vod_items", "age", `COALESCE($20::smallint, age)`)+`,
+		age_text = `+own("vod_items", "age", `CASE WHEN $20::smallint IS NULL THEN age_text ELSE $21 END`, "age_text")+`,
 		found = `+foundOf("$19")+`,
 		metadata_at = now(), metadata_error = '', metadata_queued = false, updated_at = now() WHERE id = $1`,
 		id, m.TMDB, m.IMDB, m.TVDB, m.Title, m.OriginalTitle, m.Year, m.Overview, m.Poster, m.Backdrop,
-		m.Genres, m.Rating, m.Runtime, m.ReleaseDate, m.Actors, m.Director, m.Trailer, genreIDs, string(js))
+		m.Genres, m.Rating, m.Runtime, m.ReleaseDate, m.Actors, m.Director, m.Trailer, genreIDs, string(js), m.Age, m.AgeText)
 	return err
 }
 
@@ -898,6 +908,14 @@ func (s *Store) QueueStaleMetadata(ctx context.Context, days int) (int64, error)
 	return tag.RowsAffected(), err
 }
 
+// UnratedTitles counts the movies and series of the library without an age
+// rating, which an age lock holds only with users.age_unrated. Not those of
+// adult libraries: a lock always holds them.
+func (s *Store) UnratedTitles(ctx context.Context) (n int, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT count(*) FROM vod_items i JOIN vod_libraries l ON l.id = i.library_id WHERE i.age IS NULL AND NOT l.adult`).Scan(&n)
+	return n, err
+}
+
 // MetadataQueue is what is waiting for TMDB among the movies or series:
 // queued by a scan, and new titles fetched for the first time.
 type MetadataQueue struct {
@@ -938,6 +956,21 @@ func (s *Store) ItemSeasons(ctx context.Context, itemID int64) ([]int, error) {
 		out = append(out, n)
 	}
 	return out, rows.Err()
+}
+
+// ItemEpisodeNumbers are the episode numbers a series has in each season.
+func (s *Store) ItemEpisodeNumbers(ctx context.Context, itemID int64) (map[int][]int, error) {
+	rows, err := s.pool.Query(ctx, `SELECT season, episode FROM vod_episodes WHERE item_id = $1 ORDER BY season, episode`, itemID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int][]int{}
+	var season, episode int
+	_, err = pgx.ForEachRow(rows, []any{&season, &episode}, func() error {
+		out[season] = append(out[season], episode)
+		return nil
+	})
+	return out, err
 }
 
 // SeasonsWithFiles lists the season numbers of these series that have
@@ -1028,6 +1061,8 @@ type VODItem struct {
 	Director      string     `json:"director"`
 	Trailer       string     `json:"trailer"`
 	Country       string     `json:"country"`
+	Age           *int       `json:"age"`        // the age it is released from (nil: not known)
+	AgeText       string     `json:"age_text"`   // the rating that is from: "PG-13 (US)"; "": typed by hand
 	OwnFields     []string   `json:"own_fields"` // typed by hand: kept by every reload (titleedit.go)
 	MetadataAt    *time.Time `json:"metadata_at"`
 	MetadataError string     `json:"metadata_error"`
@@ -1054,7 +1089,7 @@ type VODItem struct {
 const contentAt = `GREATEST(i.added_at, i.content_at)`
 
 const itemCols = `SELECT i.id, i.library_id, i.kind, i.folder, i.title, i.original_title, i.year, i.tmdb_id, i.imdb_id, i.tvdb_id,
-	i.overview, i.poster, i.backdrop, i.genres, i.genre_ids, i.rating, i.runtime, i.release_date, i.actors, i.director, i.trailer, i.country, i.own_fields,
+	i.overview, i.poster, i.backdrop, i.genres, i.genre_ids, i.rating, i.runtime, i.release_date, i.actors, i.director, i.trailer, i.country, i.age, i.age_text, i.own_fields,
 	i.metadata_at, i.metadata_error, i.added_at, ` + contentAt + `,
 	(SELECT count(*) FROM vod_files f WHERE f.item_id = i.id),
 	(SELECT count(*) FROM vod_episodes e WHERE e.item_id = i.id),
@@ -1074,7 +1109,7 @@ func scanItemCols(row pgx.Row, work bool) (*VODItem, error) {
 	var it VODItem
 	var audio, subs *string
 	dest := []any{&it.ID, &it.LibraryID, &it.Kind, &it.Folder, &it.Title, &it.OriginalTitle, &it.Year, &it.TMDB, &it.IMDB, &it.TVDB,
-		&it.Overview, &it.Poster, &it.Backdrop, &it.Genres, &it.GenreIDs, &it.Rating, &it.Runtime, &it.ReleaseDate, &it.Actors, &it.Director, &it.Trailer, &it.Country, &it.OwnFields,
+		&it.Overview, &it.Poster, &it.Backdrop, &it.Genres, &it.GenreIDs, &it.Rating, &it.Runtime, &it.ReleaseDate, &it.Actors, &it.Director, &it.Trailer, &it.Country, &it.Age, &it.AgeText, &it.OwnFields,
 		&it.MetadataAt, &it.MetadataError, &it.AddedAt, &it.ContentAt, &it.Files, &it.Episodes, &it.Seasons, &it.MaxResolution, &it.Container}
 	if work {
 		dest = append(dest, &it.WorkID, &it.WorkHand, &it.Language, &audio, &subs, &it.HDR)
@@ -1294,7 +1329,7 @@ func catalogSelect(lean bool) string {
 	}
 	return `
 		SELECT i.id, i.library_id, i.kind, i.folder, i.title, i.original_title, i.year, i.tmdb_id, i.imdb_id, i.tvdb_id,
-		       i.overview, i.poster, i.backdrop, i.genres, i.genre_ids, i.rating, i.runtime, i.release_date, i.actors, i.director, i.trailer, i.country, i.own_fields,
+		       i.overview, i.poster, i.backdrop, i.genres, i.genre_ids, i.rating, i.runtime, i.release_date, i.actors, i.director, i.trailer, i.country, i.age, i.age_text, i.own_fields,
 		       i.metadata_at, i.metadata_error, i.added_at, ` + contentAt + `, b.files, 0, 0, b.res, ` + best + `
 		FROM vod_items i
 		JOIN LATERAL (SELECT count(*) AS files, max(f.resolution) AS res,
@@ -1324,14 +1359,14 @@ func (s *Store) CatalogItems(ctx context.Context, libraryID int) ([]VODItem, err
 }
 
 // LineTitle is one title as a line's lists see it: the title, its library,
-// its manual category (0 = none) and whether the line has the whole library
+// its manual categories (the main one first) and whether the line has the whole library
 // in its bouquets. ErrNotFound: no such title, one without a file, or one of
 // a library that is switched off.
 type LineTitle struct {
-	Item     *VODItem
-	Library  Library // without its counters
-	Category int
-	Whole    bool
+	Item       *VODItem
+	Library    Library // without its counters
+	Categories []int
+	Whole      bool
 }
 
 // LineTitle finds a film or series (itemID), or the series of an episode.
@@ -1353,8 +1388,8 @@ func (s *Store) LineTitle(ctx context.Context, userID, itemID, episodeID int64) 
 		return nil, err
 	}
 	t.Library = *l
-	err = s.pool.QueryRow(ctx, `SELECT COALESCE((SELECT category_id FROM vod_item_categories WHERE item_id = $2), 0),
-		EXISTS (SELECT 1 FROM vod_libraries l WHERE l.id = $3 AND `+wholeLibrary+`)`, userID, itemID, it.LibraryID).Scan(&t.Category, &t.Whole)
+	err = s.pool.QueryRow(ctx, `SELECT ARRAY(`+itemCategoriesOf+`),
+		EXISTS (SELECT 1 FROM vod_libraries l WHERE l.id = $3 AND `+wholeLibrary+`)`, userID, itemID, it.LibraryID).Scan(&t.Categories, &t.Whole)
 	return t, err
 }
 

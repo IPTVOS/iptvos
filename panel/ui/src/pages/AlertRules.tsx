@@ -9,16 +9,17 @@ import { Alert, Card, CardBody, CardGrid, CardHeader, Field, FormBar, Input, Mul
 
 // Streams › Events › Alert thresholds (internal/events/rules.go): when
 // something that lasts becomes an alert, and which notification channels get
-// it. Everything is off until it is switched on here.
+// it. Off until it is switched on here, but for the networks that do not
+// arrive: the panel told of these before there was a threshold.
 
 interface Rule { on: boolean; value: number; minutes: number; channels: number[] | null }
-type RuleKey = 'channel_down' | 'provider_down' | 'server_cpu' | 'server_memory' | 'server_disk' | 'server_traffic' | 'provider_conns' | 'cert_expiry';
+type RuleKey = 'channel_down' | 'provider_down' | 'server_cpu' | 'server_memory' | 'server_disk' | 'server_traffic' | 'provider_conns' | 'cert_expiry' | 'reach';
 type Rules = Record<RuleKey, Rule> & { quiet_from: string; quiet_to: string; quiet_critical: boolean; resolved: boolean; again_minutes: number };
 interface Channel { id: number; name: string; kind: string; enabled: boolean; events: string[] | null }
 interface Data { rules: Rules; defaults: Rules; channels: Channel[]; timezone: string }
 
 /** What each rule counts, and the notification kind its alerts belong to. */
-const RULES: Record<RuleKey, { unit: 'min' | 'n' | 'pct' | 'days'; min: number; max: number; lasts: boolean; type: 'stream' | 'health' }> = {
+const RULES: Record<RuleKey, { unit?: 'min' | 'n' | 'pct' | 'days'; min: number; max: number; lasts: boolean; type: 'stream' | 'health' }> = {
   channel_down: { unit: 'min', min: 1, max: 1440, lasts: false, type: 'stream' },
   provider_down: { unit: 'n', min: 2, max: 100000, lasts: true, type: 'stream' },
   server_cpu: { unit: 'pct', min: 50, max: 100, lasts: true, type: 'health' },
@@ -27,6 +28,7 @@ const RULES: Record<RuleKey, { unit: 'min' | 'n' | 'pct' | 'days'; min: number; 
   server_traffic: { unit: 'pct', min: 50, max: 100, lasts: true, type: 'health' },
   provider_conns: { unit: 'pct', min: 50, max: 100, lasts: true, type: 'health' },
   cert_expiry: { unit: 'days', min: 1, max: 90, lasts: false, type: 'health' },
+  reach: { min: 0, max: 0, lasts: false, type: 'health' }, // its limits: Settings › Streaming › Reach watch
 };
 
 export function AlertRules() {
@@ -59,7 +61,7 @@ export function AlertRules() {
         <Switch checked={r.on} onChange={(v) => put({ on: v })} disabled={ro} label={t(`admin.at_${k}`)} description={t(`admin.at_${k}_hint`)} />
         {r.on && (
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={t(`admin.at_unit_${spec.unit}`)}>{(id) => <NumberInput id={id} integer min={spec.min} max={spec.max} value={r.value} disabled={ro} onChange={(v) => put({ value: v })} />}</Field>
+            {spec.unit && <Field label={t(`admin.at_unit_${spec.unit}`)}>{(id) => <NumberInput id={id} integer min={spec.min} max={spec.max} value={r.value} disabled={ro} onChange={(v) => put({ value: v })} />}</Field>}
             {spec.lasts && <Field label={t('admin.at_lasts')}>{(id) => <NumberInput id={id} integer min={1} max={1440} value={r.minutes} disabled={ro} onChange={(v) => put({ minutes: v })} />}</Field>}
             <Field className="sm:col-span-2" label={t('admin.at_to')} hint={options.length === 0 ? t(`admin.at_to_none_${spec.type}`) : t('admin.at_to_hint')}>
               {() => <MultiSelect options={options} value={(r.channels ?? []).filter((id) => options.some((o) => o.id === id))} disabled={ro || options.length === 0}
@@ -85,7 +87,7 @@ export function AlertRules() {
         </Card>
         <Card>
           <CardHeader icon={<HardDrive />} title={t('admin.at_card_servers')} description={t('admin.at_card_servers_sub')} />
-          <CardBody className="space-y-5">{rule('server_cpu')}{rule('server_memory')}{rule('server_disk')}{rule('server_traffic')}</CardBody>
+          <CardBody className="space-y-5">{rule('server_cpu')}{rule('server_memory')}{rule('server_disk')}{rule('server_traffic')}{rule('reach')}</CardBody>
         </Card>
         <Card>
           <CardHeader icon={<Server />} title={t('admin.at_card_certs')} description={t('admin.at_card_certs_sub')} />

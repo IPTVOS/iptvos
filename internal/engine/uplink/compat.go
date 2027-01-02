@@ -126,6 +126,9 @@ import "time"
 // a source whose proxies it cannot use is not sent to it). POST
 // /lb/v1/source-proxy: such an agent asks for one more connection of a proxy
 // with a limit.
+// MsgReachCheck and Report.ReachCheck: this server looks at the other servers'
+// play addresses when Main asks. Report.TellsArrivals and Arrivals: which
+// viewer tokens came to it (of an older agent Main does not say who arrives).
 // MsgLogs and Report.Logs: the panel shows
 // the last lines of an agent's log (an agent that does not say Logs is not
 // asked). ReportSession.LagMS, StartMS, NeedBytes, Late and Missed: how well

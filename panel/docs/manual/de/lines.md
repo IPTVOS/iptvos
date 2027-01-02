@@ -147,6 +147,37 @@ Im Bereich **Abonnement**:
 
   Bei **Mit PIN sperren** kannst du eine **PIN** mit 4–8 Ziffern vorgeben.
   Leer = der Kunde wählt eine im Web-Player.
+- **PIN abfragen ab Alter**: die Alterssperre für Filme und Serien mit
+  Altersfreigabe. **Aus** oder **Ab 6**, **Ab 12**, **Ab 16**, **Ab 18**. Sie
+  nutzt dieselbe **PIN** wie **Mit PIN sperren** und braucht eine: Ohne PIN
+  speichert das Formular die Sperre nicht. Wo die PIN abgefragt wird, hängt vom
+  Player ab:
+
+  | Player | Was passiert |
+  |---|---|
+  | Web-Player, das Portal des Panels für Set-Top-Boxen | Titel ab diesem Alter werden nicht gelistet, nicht gefunden und nicht als andere Version angeboten, bis die **PIN** der Line eingegeben wird: **Titel entsperren** über **Filme** und **Serien** im Web-Player (mit der Anzahl der Titel), die gelbe Taste im Portal. **Titel sperren** im Web-Player blendet sie wieder aus, das Schließen des Players auch. |
+  | Boxen und Apps mit dem Portal-Protokoll | Sie fragen vor einem solchen Titel nach der Jugendschutz-PIN der Box (**Jugendschutz-PIN der Box**, Abschnitt 5). Sie ist **0000**, bis du eine andere einträgst; trage also mit der Sperre auch eine ein. |
+  | Playlists und Apps, die sich mit den Zugangsdaten anmelden | Sie können nicht fragen. Sie listen und spielen diese Titel ohne PIN, außer **Diese Titel weglassen, wo keine PIN abgefragt werden kann** ist an. Eine App, die selbst nach der PIN fragt, sagt das mit `locks=1` in ihren Anfragen: Sie bekommt diese Titel stattdessen markiert (`age_lock`). |
+
+  **Auch Titel ohne Altersfreigabe** behandelt Titel, deren Freigabe nicht
+  bekannt ist, wie freigegebene ab diesem Alter. Das ist nach dem Update auf
+  diese Version wichtig: Ein Titel, der vorher schon in deiner Bibliothek war,
+  hat keine Freigabe, bis seine Details neu geladen werden. Öffne dafür unter
+  **Filme** und **Serien** das Menü **TMDB** und wähle **Alle Metadaten neu
+  holen**, oder wähle Titel aus und klicke **Metadaten aktualisieren**. Solange eine Sperre
+  eingestellt ist, sagt das Formular, wie viele Filme und Serien keine Freigabe
+  haben. Filme, die VOD-Streams sind, gehören nicht zur Bibliothek und haben nie
+  eine. **Diese Titel weglassen, wo
+  keine PIN abgefragt werden kann** nimmt die Titel aus der Playlist und den
+  Listen dieser Apps; ein Link zu einem solchen Titel, den eine App zuvor
+  gespeichert hat, spielt weiterhin. Die Sperre gilt für Filme und Serien;
+  Kanäle folgen wie bisher **Erwachsenenkanäle**. Ein Film oder eine Serie aus
+  einer Kategorie oder Bibliothek für Erwachsene zählt wie eine Freigabe über
+  jedem Alter: Die Sperre hält auch sie zurück, auch wenn **Erwachsenenkanäle**
+  auf **Anzeigen** steht.
+  Der Kunde kann die Alterssperre im Kundenbereich ändern (**Alterssperre** auf
+  der Seite der Line); sobald die Line eine PIN hat, braucht jede Änderung dort
+  die PIN.
 
 ### Schritt 5 – Erstellen
 
@@ -354,10 +385,13 @@ Unter **Geräte** siehst du, ob die Box schon **gebunden** ist oder noch
 Kunde eine neue Box hat.
 
 Manche Boxen und Portal-Apps fragen selbst nach einer Jugendschutz-PIN. Sie ist
-**0000**, bis du unter **Jugendschutz-PIN der Box** (Abschnitt **Inhalte für Erwachsene**
+**0000**, bis du unter **Jugendschutz-PIN der Box** (Abschnitt **Inhalte für Erwachsene und Alterssperre**
 im Formular) 4 Ziffern einträgst. An einer Box, die das anbietet, kann auch der
 Kunde die PIN ändern. Eine im Panel geänderte PIN bekommt die Box beim nächsten
-Start. Diese PIN ist unabhängig von der **PIN** für **Mit PIN sperren**.
+Start. Diese PIN ist unabhängig von der **PIN** für **Mit PIN sperren**. Die
+Alterssperre fragt an diesen Boxen und Apps nach ihr: Ist **PIN abfragen ab
+Alter** eingestellt und hier keine eigene PIN eingetragen, öffnet jeder die
+Titel, der 0000 kennt, und das Formular sagt das.
 
 Emulatoren (Stb Emulator for Windows, StbEmu) und Apps mit Stalker-Portal
 (TiviMate, Formuler / MYTVOnline und andere) nutzen dieselbe Portal-URL und MAC.

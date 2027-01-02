@@ -78,7 +78,7 @@ func TestWatchFoldersPanel(t *testing.T) {
 		}
 	}
 	tag := time.Now().UnixNano() % 1e9
-	var first, lib, shows, cat, showCat, bouquet int
+	var first, lib, shows, cat, showCat, second, bouquet int
 	for _, q := range []struct {
 		sql string
 		id  *int
@@ -90,6 +90,7 @@ func TestWatchFoldersPanel(t *testing.T) {
 		{fmt.Sprintf(`INSERT INTO vod_libraries (name, kind, source, sort_order) VALUES ('WF shows %d', 'series', 'remote', 9001) RETURNING id`, tag), &shows},
 		{fmt.Sprintf(`INSERT INTO categories (name, category_type) VALUES ('WF kids %d', 'vod') RETURNING id`, tag), &cat},
 		{fmt.Sprintf(`INSERT INTO categories (name, category_type) VALUES ('WF shows %d', 'series') RETURNING id`, tag), &showCat},
+		{fmt.Sprintf(`INSERT INTO categories (name, category_type) VALUES ('WF family %d', 'vod') RETURNING id`, tag), &second},
 		{fmt.Sprintf(`INSERT INTO bouquets (name) VALUES ('WF bouquet %d') RETURNING id`, tag), &bouquet},
 	} {
 		if err := pool.QueryRow(r.ctx, q.sql).Scan(q.id); err != nil {
@@ -241,8 +242,8 @@ func TestWatchFoldersPanel(t *testing.T) {
 
 	// the folder: library, category, bouquets, language
 	var wf WatchFolder
-	if c := r.call("POST", "/api/admin/vod/watch-folders", folder(kids, map[string]any{"category_id": cat, "bouquet_ids": []int{bouquet},
-		"language": "de-DE"}), &wf); c != http.StatusCreated || !wf.Enabled {
+	if c := r.call("POST", "/api/admin/vod/watch-folders", folder(kids, map[string]any{"category_ids": []int{cat, second, cat}, "bouquet_ids": []int{bouquet},
+		"language": "de-DE"}), &wf); c != http.StatusCreated || !wf.Enabled || wf.CategoryID == nil || *wf.CategoryID != cat || !slices.Equal(wf.CategoryIDs, []int{cat, second}) {
 		t.Fatalf("add: %d %+v", c, wf)
 	}
 	if c, key := r.callCode("POST", "/api/admin/vod/watch-folders", folder(kids, nil)); c != http.StatusConflict || key != "error.watch_overlap" {
@@ -311,6 +312,16 @@ func TestWatchFoldersPanel(t *testing.T) {
 	}
 	if fmt.Sprintf("%s (%d)", title, year) != "Kids Film (2019)" || lang != "de-DE" || inCat != 1 || inBouquet != 1 {
 		t.Fatalf("the title: %q %d language %q, in the category %d, the category in the bouquet %d", title, year, lang, inCat, inBouquet)
+	}
+	// both categories, the first one the main one, both in the bouquet
+	var main, others, inBouquets int
+	if err := pool.QueryRow(r.ctx, `SELECT (SELECT category_id FROM vod_item_categories WHERE item_id = $1 AND main),
+		(SELECT count(*) FROM vod_item_categories WHERE item_id = $1 AND NOT main AND category_id = $2),
+		(SELECT count(*) FROM bouquet_categories WHERE category_id = $2 AND bouquet_id = $3)`, *got.ItemID, second, bouquet).Scan(&main, &others, &inBouquets); err != nil {
+		t.Fatal(err)
+	}
+	if main != cat || others != 1 || inBouquets != 1 {
+		t.Fatalf("the categories: main %d (want %d), in the second %d, the second in the bouquet %d", main, cat, others, inBouquets)
 	}
 	if last := r.watchRow(wf.ID, "").Last; last == nil || last.Error != "" || last.Found != 1 {
 		t.Fatalf("last result: %+v", last)

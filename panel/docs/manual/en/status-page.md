@@ -114,6 +114,27 @@ language. Your notes on the left stay with your team. What you write, here or
 with **Edit** under **Tickets › Status page**, stays until the incident ends:
 the panel then only changes the severity, its own title and the channels.
 
+### 3.3 A note for the customers of one network
+
+When only one network does not arrive, the page's components are fine, and its
+customers find nothing there. You can tell them: **Write a note** on a finding
+or a row under **Monitor › Reach** (chapter [Servers](./servers.md), section 11).
+
+The text is filled in for you in the panel's languages ("Customers of {network}:
+we know that playback does not start for some of you at the moment. We are
+looking into it."). Change it as you like, one **Language** after the other. Then
+choose:
+
+| Field | What it does |
+|---|---|
+| **Shown to** | **Everybody**, or **Visitors of this network**. Who opens the page over another network, for example a mobile one, does not see the second kind. |
+| **Shown until** | At most 30 days ahead. Then the note goes by itself. |
+
+**Publish** puts it on the status page at once, above the incidents. The panel
+never publishes one by itself, and a finding that ends does not take it off:
+use **Take off the page** under **Notes on the status page**. Notes are not in
+the feeds (section 2).
+
 ---
 
 ## 4. Maintenance

@@ -138,9 +138,14 @@ type lineView struct {
 	PlayScheme        string     `json:"play_scheme"`  // #192: auto | https | http
 	VODLanguage       string     `json:"vod_language"` // content language ("" = its bouquets', then the player's)
 	VODListing        string     `json:"vod_listing"`  // "" (the panel's setting) | each | work
-	ParentPin         *string    `json:"parent_pin"`   // MAG lines: the box's parental PIN ("" = 0000); null for who may not change it (seesPins)
-	ParentPinSet      bool       `json:"parent_pin_set"`
-	ExternalRef       string     `json:"external_ref"` // the billing system's id (WHMCS service id)
+	// The age lock: the PIN is asked from this age (0 = off), also for titles
+	// without a rating, and players that cannot ask do not list those titles.
+	AgePin       int     `json:"age_pin"`
+	AgeUnrated   bool    `json:"age_unrated"`
+	AgeLeaveOut  bool    `json:"age_leave_out"`
+	ParentPin    *string `json:"parent_pin"` // MAG lines: the box's parental PIN ("" = 0000); null for who may not change it (seesPins)
+	ParentPinSet bool    `json:"parent_pin_set"`
+	ExternalRef  string  `json:"external_ref"` // the billing system's id (WHMCS service id)
 	// Paused: the line does not play because an account above paused its
 	// lines or its unlimited plan is suspended (auth.SuspendedOwner).
 	Paused bool `json:"paused,omitempty"`
@@ -175,7 +180,7 @@ func (h *Handler) view(u *store.User, ids []int, active int) lineView {
 		AllowedIPs: nonNil(u.AllowedIPs), AllowedCountries: nonNil(u.AllowedCountries), AllowedUAs: nonNil(u.AllowedUAs),
 		Kind: u.Kind, MACs: []string{}, CustomerID: u.CustomerID,
 		ISPLock: u.ISPLock, ISPASN: u.ISPASN, ISPName: u.ISPName, AllowVPN: u.AllowVPN, PlayScheme: u.PlayScheme, ParentPinSet: u.ParentPin != "",
-		VODLanguage: u.VODLanguage, VODListing: u.VODListing,
+		VODLanguage: u.VODLanguage, VODListing: u.VODListing, AgePin: u.AgePin, AgeUnrated: u.AgeUnrated, AgeLeaveOut: u.AgeLeaveOut,
 		ExternalRef: u.ExternalRef, StartHours: u.StartHours, PackageRules: nonNil(u.PackageRules), AddonIDs: []int{},
 		PreferServer: &u.PreferServer, OutFormats: new(nonNil(u.OutFormats)), ConnRule: &u.ConnRule,
 		Paused: u.OwnerID != nil && auth.SuspendedOwner != nil && auth.SuspendedOwner(*u.OwnerID),
@@ -572,7 +577,8 @@ func (h *Handler) createLine(w http.ResponseWriter, r *http.Request) {
 		AdultMode      string   `json:"adult_mode"` // "" = panel default
 		ParentPin      string   `json:"parent_pin"` // MAG line: four digits
 		AdultPin       string   `json:"adult_pin"`
-		VODMode        string   `json:"vod_mode"` // "" = auto (staff only)
+		AgeLock
+		VODMode string `json:"vod_mode"` // "" = auto (staff only)
 		Restrictions
 		// Staff only (resellers get these from the package):
 		Status         string     `json:"status"`
@@ -800,9 +806,13 @@ func (h *Handler) createLine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nu.PasswordHash = hash
-	if in.AdultPin != "" || in.ISPLock != nil || in.AllowVPN != nil || in.VODMode != "" || in.PlayScheme != nil || in.ParentPin != "" || in.VODLanguage != nil || in.VODListing != nil || in.Restrictions.delivery() {
+	if !h.ageLockOK(w, r, &in.AgeLock, nil, in.AdultPin != "") {
+		return
+	}
+	if in.AgePin != nil || in.AdultPin != "" || in.ISPLock != nil || in.AllowVPN != nil || in.VODMode != "" || in.PlayScheme != nil || in.ParentPin != "" || in.VODLanguage != nil || in.VODListing != nil || in.Restrictions.delivery() {
 		also := store.UserPatch{ISPLock: in.ISPLock, AllowVPN: in.AllowVPN, PlayScheme: in.PlayScheme, VODLanguage: in.VODLanguage, VODListing: in.VODListing,
-			PreferServer: in.PreferServer, OutFormats: in.OutFormats, ConnRule: in.ConnRule}
+			PreferServer: in.PreferServer, OutFormats: in.OutFormats, ConnRule: in.ConnRule,
+			AgePin: in.AgePin, AgeUnrated: in.AgeUnrated, AgeLeaveOut: in.AgeLeaveOut}
 		if in.AdultPin != "" {
 			ph, err := auth.HashPassword(in.AdultPin)
 			if err != nil {
@@ -871,7 +881,8 @@ func (h *Handler) updateLine(w http.ResponseWriter, r *http.Request) {
 		AdultMode      *string    `json:"adult_mode"`
 		ParentPin      *string    `json:"parent_pin"` // MAG line: four digits, "" = 0000
 		AdultPin       *string    `json:"adult_pin"`  // "" removes the PIN
-		VODMode        *string    `json:"vod_mode"`   // staff only
+		AgeLock
+		VODMode *string `json:"vod_mode"` // staff only
 		Restrictions
 	}
 	b, _ := json.Marshal(raw)
@@ -1030,6 +1041,14 @@ func (h *Handler) updateLine(w http.ResponseWriter, r *http.Request) {
 		}
 		patch.AdultPinHash = &ph
 	}
+	pinSet := u0.AdultPinHash != ""
+	if in.AdultPin != nil {
+		pinSet = *in.AdultPin != ""
+	}
+	if !h.ageLockOK(w, r, &in.AgeLock, u0, pinSet) {
+		return
+	}
+	patch.AgePin, patch.AgeUnrated, patch.AgeLeaveOut = in.AgePin, in.AgeUnrated, in.AgeLeaveOut
 	if msg := in.Restrictions.normalize(); msg != "" {
 		h.badRequest(w, r, msg)
 		return
@@ -2103,4 +2122,33 @@ func (h *Handler) setLineWhitelist(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = h.c.DropUser(r.Context(), nu)
 	h.lineWhitelist(w, r)
+}
+
+// AgeLock: a line's age lock in a request (nil: as it is).
+type AgeLock struct {
+	AgePin      *int  `json:"age_pin"` // the PIN is asked from this age; 0 = off
+	AgeUnrated  *bool `json:"age_unrated"`
+	AgeLeaveOut *bool `json:"age_leave_out"`
+}
+
+// ageLockOK checks the age lock of a request for line u (nil: a new one):
+// an age from 0 to 21, and a PIN for a lock that is on (pinSet: the line has
+// one after this request). Without a PIN whoever opens a locked title first
+// would be asked to choose it. It writes the answer when it says no.
+func (h *Handler) ageLockOK(w http.ResponseWriter, r *http.Request, in *AgeLock, u *store.User, pinSet bool) bool {
+	age := 0
+	if u != nil {
+		age = u.AgePin
+	}
+	if in.AgePin != nil {
+		if age = *in.AgePin; age < 0 || age > 21 {
+			h.badRequest(w, r, "age_pin: 0 (off) to 21")
+			return false
+		}
+	}
+	if age > 0 && !pinSet {
+		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.age_lock_needs_pin")
+		return false
+	}
+	return true
 }

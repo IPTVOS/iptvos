@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,12 +32,12 @@ func own(tbl, field, expr string, col ...string) string {
 // parameter arg) of the fields that are the operator's own.
 func foundOf(arg string) string {
 	return `found || COALESCE((SELECT jsonb_object_agg(x.key, x.value) FROM jsonb_each(` + arg + `::jsonb) x
-		WHERE x.key = ANY(own_fields) OR (x.key = 'genre_ids' AND 'genres' = ANY(own_fields))), '{}')`
+		WHERE x.key = ANY(own_fields) OR (x.key = 'genre_ids' AND 'genres' = ANY(own_fields)) OR (x.key = 'age_text' AND 'age' = ANY(own_fields))), '{}')`
 }
 
 // ItemFields and EpisodeFields: what can be edited by hand.
 var (
-	ItemFields    = []string{"title", "year", "release_date", "overview", "genres", "actors", "director", "runtime", "rating", "country", "trailer", "poster", "backdrop"}
+	ItemFields    = []string{"title", "year", "release_date", "overview", "genres", "actors", "director", "runtime", "rating", "country", "age", "trailer", "poster", "backdrop"}
 	EpisodeFields = []string{"title", "overview", "air_date", "still"}
 )
 
@@ -53,6 +54,7 @@ type ItemEdit struct {
 	Runtime     *int      `json:"runtime"`
 	Rating      *float32  `json:"rating"`
 	Country     *string   `json:"country"`
+	Age         *string   `json:"age"` // the age it is released from, "0" to "21"; "": not known
 	Trailer     *string   `json:"trailer"`
 	Poster      *string   `json:"poster"`
 	Backdrop    *string   `json:"backdrop"`
@@ -99,7 +101,7 @@ func (s *Store) ItemOwn(ctx context.Context, id int64) (ItemOwn, error) {
 func (s *Store) ItemLanguage(ctx context.Context, id int64) string {
 	var l string
 	_ = s.pool.QueryRow(ctx, `SELECT COALESCE(NULLIF((SELECT c.content_language FROM vod_item_categories ic JOIN categories c ON c.id = ic.category_id
-			WHERE ic.item_id = i.id AND c.content_language <> '' LIMIT 1), ''), NULLIF(i.language, ''), l.language)
+			WHERE ic.item_id = i.id AND ic.main AND c.content_language <> ''), ''), NULLIF(i.language, ''), l.language)
 		FROM vod_items i JOIN vod_libraries l ON l.id = i.library_id WHERE i.id = $1`, id).Scan(&l)
 	return l
 }
@@ -123,10 +125,16 @@ func (e *edits) set(field string, v any) {
 		if field == "genres" {
 			e.keep("genre_ids")
 		}
+		if field == "age" {
+			e.keep("age_text")
+		}
 	}
 	e.cur[field] = v
 	if field == "genres" { // other genres: the ids were the old ones'
 		e.cur["genre_ids"] = []int{}
+	}
+	if field == "age" { // an age typed by hand comes from no country's rating
+		e.cur["age_text"] = ""
 	}
 }
 
@@ -162,6 +170,9 @@ func (e *edits) fold(o *edits) {
 func ownKeys(field string) []string {
 	if field == "genres" {
 		return []string{"genres", "genre_ids"}
+	}
+	if field == "age" {
+		return []string{"age", "age_text"}
 	}
 	return []string{field}
 }
@@ -260,6 +271,8 @@ func dayOf(t *time.Time) string {
 func itemEdits(ctx context.Context, tx pgx.Tx, id int64) (*edits, error) {
 	var (
 		title, overview, actors, director, country, trailer, poster, backdrop string
+		age                                                                   *int
+		ageText                                                               string
 		year                                                                  *int
 		released                                                              *time.Time
 		genres                                                                []string
@@ -269,9 +282,9 @@ func itemEdits(ctx context.Context, tx pgx.Tx, id int64) (*edits, error) {
 		js                                                                    []byte
 	)
 	e := &edits{found: map[string]any{}}
-	if err := tx.QueryRow(ctx, `SELECT title, year, release_date, overview, genres, genre_ids, actors, director, runtime, rating, country, trailer, poster, backdrop, own_fields, found
+	if err := tx.QueryRow(ctx, `SELECT title, year, release_date, overview, genres, genre_ids, actors, director, runtime, rating, country, trailer, poster, backdrop, age, age_text, own_fields, found
 		FROM vod_items WHERE id = $1 FOR UPDATE`, id).Scan(&title, &year, &released, &overview, &genres, &genreIDs, &actors, &director, &runtime, &rating,
-		&country, &trailer, &poster, &backdrop, &e.own, &js); err != nil {
+		&country, &trailer, &poster, &backdrop, &age, &ageText, &e.own, &js); err != nil {
 		return nil, mapErr(err)
 	}
 	_ = json.Unmarshal(js, &e.found)
@@ -286,7 +299,10 @@ func itemEdits(ctx context.Context, tx pgx.Tx, id int64) (*edits, error) {
 		genreIDs = []int{}
 	}
 	e.cur = map[string]any{"title": title, "year": y, "release_date": dayOf(released), "overview": overview, "genres": genres, "genre_ids": genreIDs, "actors": actors,
-		"director": director, "runtime": runtime, "rating": rating, "country": country, "trailer": trailer, "poster": poster, "backdrop": backdrop}
+		"director": director, "runtime": runtime, "rating": rating, "country": country, "trailer": trailer, "poster": poster, "backdrop": backdrop, "age": "", "age_text": ageText}
+	if age != nil { // as a text: 0 is a rating, none is none
+		e.cur["age"] = strconv.Itoa(*age)
+	}
 	return e, nil
 }
 
@@ -300,9 +316,10 @@ func (e *edits) saveItem(ctx context.Context, tx pgx.Tx, id int64) error {
 		e.own = []string{}
 	}
 	_, err = tx.Exec(ctx, `UPDATE vod_items SET title = $2, year = NULLIF($3::int, 0), release_date = $4, overview = $5, genres = $6, genre_ids = $7, actors = $8, director = $9,
-		runtime = $10, rating = $11, country = $12, trailer = $13, poster = $14, backdrop = $15, own_fields = $16, found = $17::jsonb, updated_at = now() WHERE id = $1`,
+		runtime = $10, rating = $11, country = $12, trailer = $13, poster = $14, backdrop = $15, own_fields = $16, found = $17::jsonb,
+		age = NULLIF($18, '')::smallint, age_text = $19, updated_at = now() WHERE id = $1`,
 		id, e.text("title"), int(e.number("year")), e.date("release_date"), e.text("overview"), e.list("genres"), e.ints("genre_ids"), e.text("actors"), e.text("director"),
-		int(e.number("runtime")), float32(e.number("rating")), e.text("country"), e.text("trailer"), e.text("poster"), e.text("backdrop"), e.own, string(found))
+		int(e.number("runtime")), float32(e.number("rating")), e.text("country"), e.text("trailer"), e.text("poster"), e.text("backdrop"), e.own, string(found), e.text("age"), e.text("age_text"))
 	return mapErr(err)
 }
 
@@ -333,7 +350,7 @@ func (s *Store) EditItem(ctx context.Context, id int64, in ItemEdit) error {
 		{"title", in.Title, in.Title != nil}, {"year", in.Year, in.Year != nil}, {"release_date", in.ReleaseDate, in.ReleaseDate != nil},
 		{"overview", in.Overview, in.Overview != nil}, {"genres", in.Genres, in.Genres != nil}, {"actors", in.Actors, in.Actors != nil},
 		{"director", in.Director, in.Director != nil}, {"runtime", in.Runtime, in.Runtime != nil}, {"rating", in.Rating, in.Rating != nil},
-		{"country", in.Country, in.Country != nil}, {"trailer", in.Trailer, in.Trailer != nil}, {"poster", in.Poster, in.Poster != nil},
+		{"country", in.Country, in.Country != nil}, {"age", in.Age, in.Age != nil}, {"trailer", in.Trailer, in.Trailer != nil}, {"poster", in.Poster, in.Poster != nil},
 		{"backdrop", in.Backdrop, in.Backdrop != nil},
 	} {
 		if f.set {

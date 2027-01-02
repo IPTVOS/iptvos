@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/credit"
@@ -81,6 +82,13 @@ type User struct {
 	// ("" = the panel's setting, VODListings).
 	VODLanguage string `json:"vod_language"`
 	VODListing  string `json:"vod_listing"`
+	// The age lock (0340): players that can ask for the line's PIN hide
+	// the titles rated AgePin or above until then (0 = off), with AgeUnrated also
+	// those without a rating; with AgeLeaveOut the players that cannot ask do
+	// not list those titles.
+	AgePin      int  `json:"age_pin"`
+	AgeUnrated  bool `json:"age_unrated"`
+	AgeLeaveOut bool `json:"age_leave_out"`
 	// PackageRules: the access rules the line has no value of its own for
 	// (RuleKeys); they follow its package (linerules.go).
 	PackageRules []string `json:"package_rules"`
@@ -182,11 +190,12 @@ func (st *Stream) EPGKey() string {
 }
 
 type Store struct {
-	pool  *pgxpool.Pool
-	lists *listCache
-	cats  *categoryCache
-	order *orderCache
-	views *guideViews
+	placedTitles atomic.Int64 // titles with a manual category at the last read (ItemCategoryAssignments)
+	pool         *pgxpool.Pool
+	lists        *listCache
+	cats         *categoryCache
+	order        *orderCache
+	views        *guideViews
 }
 
 // Pool: the connection pool (for services that keep their own tables).
@@ -230,7 +239,7 @@ const userCols = `id, username, password, status, exp_date, max_connections,
 	adult_mode, adult_pin_hash, allowed_ips, allowed_countries, allowed_uas, kind, customer_id,
 	isp_lock, isp_asn, isp_name, allow_vpn, restream_package_id, extra_connections, COALESCE(portal_token, ''), external_ref, COALESCE(updated_at, created_at),
 	play_scheme, parent_pin, start_hours, started_at, vod_language, vod_listing, package_rules || package_delivery,
-	COALESCE(prefer_server, 0), out_formats, conn_rule`
+	COALESCE(prefer_server, 0), out_formats, conn_rule, age_pin, age_unrated, age_leave_out`
 
 func scanUser(row pgx.Row) (*User, error) {
 	var u User
@@ -239,7 +248,7 @@ func scanUser(row pgx.Row) (*User, error) {
 		&u.OwnerID, &u.PasswordEnc, &u.PackageID, &u.Notes, &u.AdultMode, &u.AdultPinHash, &u.AllowedIPs, &u.AllowedCountries, &u.AllowedUAs, &u.Kind, &u.CustomerID,
 		&u.ISPLock, &u.ISPASN, &u.ISPName, &u.AllowVPN, &u.RestreamPackageID, &u.ExtraConnections, &u.PortalToken, &u.ExternalRef, &u.UpdatedAt,
 		&u.PlayScheme, &u.ParentPin, &u.StartHours, &u.StartedAt, &u.VODLanguage, &u.VODListing, &u.PackageRules,
-		&u.PreferServer, &u.OutFormats, &u.ConnRule)
+		&u.PreferServer, &u.OutFormats, &u.ConnRule, &u.AgePin, &u.AgeUnrated, &u.AgeLeaveOut)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -1033,7 +1042,10 @@ type UserPatch struct {
 	ParentPin        *string // MAG lines: the box's parental PIN ("" = 0000)
 	VODLanguage      *string // the content language ("" = its bouquets', then the player's)
 	VODListing       *string // "" | each | work (VODListings)
-	BouquetIDs       *[]int  // the line's bouquets, saved together with the rest
+	AgePin           *int    // the age lock: 0 = off
+	AgeUnrated       *bool
+	AgeLeaveOut      *bool
+	BouquetIDs       *[]int // the line's bouquets, saved together with the rest
 	// How the line is served (linedelivery.go).
 	PreferServer *int      // a stream server (0 = none)
 	OutFormats   *[]string // empty = all
@@ -1096,6 +1108,9 @@ func updateUser(ctx context.Context, q interface {
 			prefer_server   = CASE WHEN $31::int IS NULL THEN prefer_server ELSE NULLIF($31, 0) END,
 			out_formats     = COALESCE($32::text[], out_formats),
 			conn_rule       = COALESCE($33, conn_rule),
+			age_pin         = COALESCE($34, age_pin),
+			age_unrated     = COALESCE($35, age_unrated),
+			age_leave_out   = COALESCE($36, age_leave_out),
 			-- a rule given another value is the line's own from now on (linerules.go)
 			package_rules   = ARRAY(SELECT x FROM unnest(package_rules) x WHERE NOT (
 				(x = 'countries' AND $15::text[] IS NOT NULL AND NOT ($15::text[] <@ allowed_countries AND $15::text[] @> allowed_countries))
@@ -1112,7 +1127,8 @@ func updateUser(ctx context.Context, q interface {
 		id, p.PasswordHash, p.Status, p.SetExpDate, p.ExpDate, p.MaxConnections, p.LangPreference, p.IsTrial,
 		p.PasswordEnc, p.Notes, p.OwnerID, p.AdultMode, p.AdultPinHash, p.AllowedIPs, p.AllowedCountries, p.AllowedUAs,
 		p.ISPLock, p.ResetISP, p.AllowVPN, p.SetOwner, p.SetCustomer, p.CustomerID, p.Username, p.ExternalRef, p.AdminNotes, p.VODMode,
-		p.PlayScheme, p.ParentPin, p.VODLanguage, p.VODListing, p.PreferServer, p.OutFormats, p.ConnRule))
+		p.PlayScheme, p.ParentPin, p.VODLanguage, p.VODListing, p.PreferServer, p.OutFormats, p.ConnRule,
+		p.AgePin, p.AgeUnrated, p.AgeLeaveOut))
 }
 
 // VODModes: how a line's devices get movies and series on the 2.0 stream
@@ -1420,4 +1436,12 @@ func (s *Store) LinesDue(ctx context.Context, d time.Duration, paused func(owner
 		}
 	}
 	return n, rows.Err()
+}
+
+// Clock is the database's time, by which rows are dated. A list "as of now"
+// takes it, so that no row is newer than the list only because the clocks of
+// the panel and the database differ.
+func (s *Store) Clock(ctx context.Context) (t time.Time, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&t)
+	return t, err
 }

@@ -2,13 +2,13 @@ import { track } from '../lib/track';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Gift, KeyRound, Languages, MonitorPlay, PlugZap, RotateCcw, Settings2, Smartphone, Wand2 } from 'lucide-react';
+import { Gift, KeyRound, Languages, Lock, MonitorPlay, PlugZap, RotateCcw, Settings2, Smartphone, Wand2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { LANGUAGES } from '../lib/languages';
-import { Alert, Button, Card, CardBody, CardHeader, Field, Input, Segmented, Select, buttonClass, useConfirm, useToast } from '../components/ui';
+import { Alert, Button, Card, CardBody, CardHeader, Field, Input, Segmented, Select, Switch, buttonClass, useConfirm, useToast } from '../components/ui';
 import { AccessView } from './AccountPage';
-import type { Access, LineDetail } from './types';
+import type { Access, AgeLockInfo, LineDetail } from './types';
 
 // SelfService: what customers change on their line without a ticket.
 export function SelfService({ base, me }: { base: string; me: LineDetail }) {
@@ -121,6 +121,7 @@ export function SelfService({ base, me }: { base: string; me: LineDetail }) {
             </div>
           </form>
         )}
+        {me.age_lock && <AgeLock key={JSON.stringify(me.age_lock)} base={base} lock={me.age_lock} onDone={() => done()} />}
         <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
           <Button variant="ghost" size="sm" icon={<PlugZap />} loading={kick.isPending}
             onClick={async () => { if (await ask(t('account.self_kick_confirm'), t('account.self_kick'))) kick.mutate(); }}>{t('account.self_kick')}</Button>
@@ -128,6 +129,60 @@ export function SelfService({ base, me }: { base: string; me: LineDetail }) {
         </div>
       </CardBody>
     </Card>
+  );
+}
+
+/** The age lock of the line: from which age its players ask for the PIN, and the PIN itself. */
+function AgeLock({ base, lock, onDone }: { base: string; lock: AgeLockInfo; onDone: () => void }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [age, setAge] = useState(lock.age_pin);
+  const [unrated, setUnrated] = useState(lock.age_unrated);
+  const [leaveOut, setLeaveOut] = useState(lock.age_leave_out);
+  const [pin, setPin] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const digits = (v: string) => v.replace(/[^0-9]/g, '').slice(0, 8);
+  const save = useMutation({
+    mutationFn: () => api('PUT', `${base}/age-lock`, { age_pin: age, age_unrated: age > 0 && unrated, age_leave_out: age > 0 && leaveOut, pin, new_pin: newPin }),
+    onSuccess: () => { setPin(''); setNewPin(''); onDone(); toast(t('account.age_saved')); },
+  });
+  const changed = age !== lock.age_pin || (age > 0 && (unrated !== lock.age_unrated || leaveOut !== lock.age_leave_out)) || newPin !== '';
+  const ready = changed && (lock.pin_set ? pin.length >= 4 : age === 0 || newPin.length >= 4) && (newPin === '' || newPin.length >= 4);
+  return (
+    <form className="space-y-3 border-t border-border pt-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+      <div className="text-sm font-medium text-text">{t('account.age_title')}</div>
+      <p className="text-[13px] text-muted">{t('account.age_desc')}</p>
+      {save.error && <Alert tone="danger">{(save.error as Error).message}</Alert>}
+      <Field label={t('account.age_from')}>
+        {(id) => (
+          <Select id={id} value={age} onChange={(e) => setAge(Number(e.target.value))}>
+            <option value={0}>{t('account.age_off')}</option>
+            {[...new Set([6, 12, 16, 18, age])].filter((n) => n > 0).sort((a, b) => a - b).map((n) => <option key={n} value={n}>{t('account.age_from_n', { n })}</option>)}
+          </Select>
+        )}
+      </Field>
+      {age > 0 && <>
+        <Switch checked={unrated} onChange={setUnrated} label={t('account.age_unrated')} description={t('account.age_unrated_desc')} />
+        <Switch checked={leaveOut} onChange={setLeaveOut} label={t('account.age_leave_out')} description={t('account.age_leave_out_desc')} />
+        {lock.box_pin_default && <Alert tone="warning">{t('account.age_box_pin')}</Alert>}
+      </>}
+      <div className="flex flex-wrap items-end gap-2">
+        {lock.pin_set && (
+          <div className="min-w-32 flex-1">
+            <Field label={t('account.age_pin_current')}>
+              {(id) => <Input id={id} type="password" inputMode="numeric" autoComplete="off" className="font-mono tracking-widest" value={pin} onChange={(e) => setPin(digits(e.target.value))} />}
+            </Field>
+          </div>
+        )}
+        <div className="min-w-32 flex-1">
+          <Field label={t(lock.pin_set ? 'account.age_pin_new' : 'account.age_pin_choose')}>
+            {(id) => <Input id={id} type="password" inputMode="numeric" autoComplete="off" className="font-mono tracking-widest" value={newPin} onChange={(e) => setNewPin(digits(e.target.value))} />}
+          </Field>
+        </div>
+        <Button type="submit" icon={<Lock />} loading={save.isPending} disabled={!ready}>{t('account.age_save')}</Button>
+      </div>
+      <p className="text-xs text-muted">{t('account.age_pin_hint')}</p>
+    </form>
   );
 }
 

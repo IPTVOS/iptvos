@@ -29,8 +29,9 @@ import (
 // most limit (1–20, default 8) of each; "num" is 0, a search does not number
 // the list. Upper and lower case and accents make no difference; names with
 // a word that begins with the text come first. Adult entries are only found
-// by a line that shows them without a PIN. A line may ask searchPerMinute
-// times a minute.
+// by a line that shows them without a PIN, titles the line's age lock holds
+// (agelock.go) only with unlocked=1: the player was given the PIN. A line may
+// ask searchPerMinute times a minute.
 //
 // The names are made comparable once per list, not per request: the lists a
 // line sees are shared and replaced as a whole when something changes
@@ -223,9 +224,10 @@ func (h *Handler) lineSearch(w http.ResponseWriter, r *http.Request, u *store.Us
 		limit = searchDefault
 	}
 	limit = min(limit, searchLimit)
-	adult := adultMode(u) == "allow"
+	adult, unlocked := adultMode(u) == "allow", r.Form.Get("unlocked") == "1"
 
 	channels, movies, series := &searchHits{limit: limit}, &searchHits{limit: limit}, &searchHits{limit: limit}
+	lock := lineAgeLock(ctx, u)
 	cats, _ := h.st.CachedCategories(ctx)
 	adultCat := map[int]bool{}
 	for _, c := range cats {
@@ -237,7 +239,7 @@ func (h *Handler) lineSearch(w http.ResponseWriter, r *http.Request, u *store.Us
 		typ  string
 		hits *searchHits
 	}{{"live", channels}, {"vod", movies}} {
-		streams, err := h.st.StreamsForUser(ctx, u.ID, l.typ)
+		streams, err := h.st.StreamsForUser(ctx, u.ID, l.typ) // the shared list: its names are folded once
 		if err != nil {
 			h.authError(w, r, err)
 			return
@@ -250,10 +252,10 @@ func (h *Handler) lineSearch(w http.ResponseWriter, r *http.Request, u *store.Us
 			if len(s.CategoryIDs) > 0 {
 				cat = s.CategoryIDs[0]
 			}
-			if !adult && (s.IsAdult || slicesAny(s.CategoryIDs, adultCat)) {
+			if !adult && (s.IsAdult || slicesAny(s.CategoryIDs, adultCat)) || !unlocked && lock.holdsStream(s) {
 				return true
 			}
-			return l.hits.add(wordStart, h.streamEntry(base, 0, *s, strconv.Itoa(cat)))
+			return l.hits.add(wordStart, h.streamEntry(base, 0, *s, strconv.Itoa(cat), lock))
 		})
 	}
 	for _, l := range []struct {
@@ -267,15 +269,17 @@ func (h *Handler) lineSearch(w http.ResponseWriter, r *http.Request, u *store.Us
 			all := v.cat.Items()
 			namesOf(all, displayName).find(q, func(i int, wordStart bool) bool {
 				it := &all[i]
-				if !l.hits.wants(wordStart) || !v.visible(it) || !adult && v.adult(it) {
+				if !l.hits.wants(wordStart) || !v.visible(it) || !adult && v.adult(it) || !unlocked && v.ageLocked(it) {
 					return true
 				}
 				if l.kind == "series" {
 					return l.hits.add(wordStart, h.seriesEntry(base, 0, v, it, v.itemCat(it)))
 				}
-				return l.hits.add(wordStart, map[string]any{"name": displayName(it), "title": it.Title, "year": yearStr(it), "stream_type": "movie",
+				e := map[string]any{"name": displayName(it), "title": it.Title, "year": yearStr(it), "stream_type": "movie",
 					"stream_id": it.ID + movieOffset, "stream_icon": logo(base, it.Poster), "rating": ratingStr(it.Rating), "is_adult": adultFlag(v.adult(it)),
-					"category_id": strconv.Itoa(v.itemCat(it)), "container_extension": containerExt(it.Container)})
+					"category_id": strconv.Itoa(v.itemCat(it)), "container_extension": containerExt(it.Container)}
+				v.ageFields(e, it)
+				return l.hits.add(wordStart, e)
 			})
 		}
 	}

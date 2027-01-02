@@ -14,7 +14,7 @@ func TestPlaylistLibraryEntries(t *testing.T) {
 		{ID: 3, Name: "Movies DE", Type: "vod"},
 		{ID: 8, Name: "Adult", Type: "vod", IsAdult: true},
 	}
-	lc := &libCats{assign: map[int64]int{1: 3, 3: 8}, cats: map[int]store.Category{}, ordered: cats, granted: map[int]bool{}, hideAdult: true, now: time.Now()}
+	lc := &libCats{assign: map[int64][]int{1: {3}, 3: {8}}, cats: map[int]store.Category{}, ordered: cats, granted: map[int]bool{}, hideAdult: true, now: time.Now()}
 	for _, c := range cats {
 		lc.cats[c.ID] = c
 	}

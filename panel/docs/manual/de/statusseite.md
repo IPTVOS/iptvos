@@ -122,6 +122,28 @@ Was du hier oder mit **Bearbeiten** unter **Tickets › Statusseite** schreibst,
 bleibt bis zum Ende der Störung: Das Panel ändert dann nur noch den
 Schweregrad, seinen eigenen Titel und die Kanäle.
 
+### 3.3 Ein Hinweis für die Kunden eines Netzes
+
+Kommt nur ein einzelnes Netz nicht an, sind die Komponenten der Seite in
+Ordnung, und seine Kunden finden dort nichts. Du kannst es ihnen sagen:
+**Hinweis schreiben** an einem Befund oder einer Zeile unter **Überwachung ›
+Erreichbarkeit** (Kapitel [Server](./server.md), Abschnitt 11).
+
+Der Text ist in den Sprachen des Panels schon ausgefüllt („Kunden von {network}:
+Wir wissen, dass die Wiedergabe bei einigen von Ihnen zurzeit nicht startet. Wir
+gehen der Sache nach.“). Ändere ihn nach Wunsch, eine **Sprache** nach der
+anderen. Dann wählst du:
+
+| Feld | Was es bewirkt |
+|---|---|
+| **Sichtbar für** | **Alle** oder **Besucher aus diesem Netz**. Wer die Seite über ein anderes Netz öffnet, etwa das Mobilfunknetz, sieht die zweite Art nicht. |
+| **Sichtbar bis** | Höchstens 30 Tage im Voraus. Danach verschwindet der Hinweis von selbst. |
+
+**Veröffentlichen** stellt ihn sofort auf die Statusseite, über die Störungen. Das
+Panel veröffentlicht nie von selbst einen, und ein Befund, der endet, nimmt ihn
+nicht weg: Dafür gibt es **Von der Seite nehmen** unter **Hinweise auf der
+Statusseite**. In den Feeds (Abschnitt 2) stehen Hinweise nicht.
+
 ---
 
 ## 4. Wartung

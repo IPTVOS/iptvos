@@ -1552,7 +1552,8 @@ func (h *Handler) importSeries(ctx context.Context, libraryID int, series []seri
 	if err != nil {
 		return stored, err
 	}
-	res.Series, res.Episodes = rr.Titles, rr.Episodes
+	res.Series, res.SeriesCreated, res.Episodes = rr.Titles, rr.Created, rr.Episodes
+	res.SeriesIDs = slices.Collect(maps.Values(rr.ItemIDs))
 	for _, t := range titles {
 		for _, e := range t.Episodes {
 			stored[e.URL] = true

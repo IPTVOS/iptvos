@@ -25,7 +25,7 @@ import { MatchBar } from '../components/MatchBar';
 import {
   useAccounts, useBouquets, useBulk, useDeleteUser, useMyPlan, useExtendLine, useLineAccess, useLine, useLineQuote, usePackages, useSaveUser, type UserInput, useLineIPs, useLineHistory, useLineDevices, useSetLineDevices, useRotatePortalToken
 } from '../lib/queries';
-import { dateTime, fmtDate, fmtRelative, isExpired } from '../lib/format';
+import { dateTime, fmtDate, fmtRelative, formatLocale, isExpired } from '../lib/format';
 import { countryName, flag } from '../lib/countries';
 import { LANGUAGES } from '../lib/languages';
 import { StbDevicesSection, StbDeviceList } from './StbDevices';
@@ -45,7 +45,7 @@ import { bouquetHint } from '../lib/bouquets';
 type Filter = 'all' | 'due' | 'unused' | 'active' | 'expired' | 'disabled';
 type KindFilter = 'all' | 'line' | 'mag';
 const FILTERS = ['all', 'due', 'unused', 'active', 'expired', 'disabled'] as const;
-const LIST_KEYS = ['type', 'owner'] as const;
+const LIST_KEYS = ['type', 'owner', 'reach'] as const; // reach: the lines of a finding (Monitor › Reach)
 
 function lineState(u: User): { key: Filter; tone: Tone; label: string } {
   if (u.status === 'banned') return { key: 'disabled', tone: 'danger', label: 'admin.status_banned' };
@@ -309,6 +309,7 @@ export function LinesPage() {
           <SavedViews area="lines" />
           <ColumnsMenu columns={columns} state={cols} />
         </Toolbar>
+        {list.filters.reach && <Alert tone="info" className="m-4" action={<Button size="sm" onClick={() => list.set('reach', 'all')}>{t('admin.re_lines_all')}</Button>}>{t('admin.re_lines_filter')}</Alert>}
         {lines.isError && <Alert tone="danger" className="m-4">{(lines.error as Error).message}</Alert>}
         {canWrite && selectedCount > 0 && lines.total > (lines.rows?.length ?? 0) && <MatchBar n={lines.total} selected={selectedCount} onAll={selectAll} onNone={clearSelection} />}
         <DataTable
@@ -544,6 +545,21 @@ const searchCustomers = (q: string) =>
 /** A line's password as the page shows it once after saving, to an account that cannot read passwords later. */
 interface PasswordOnce { username: string; password: string; done: () => void }
 
+/** How many titles the age lock knows no age of, and where they get one. */
+function UnratedTitles({ held }: { held: boolean }) {
+  const { t } = useI18n();
+  const q = useQuery({ queryKey: ['titles-unrated'], queryFn: () => api<{ titles: number }>('GET', '/api/admin/titles/unrated'), staleTime: 60_000 });
+  if (!q.data?.titles) return null;
+  return (
+    <Alert tone={held ? 'info' : 'warning'}>
+      {t(held ? 'admin.age_none_held' : 'admin.age_none_open', { n: q.data.titles.toLocaleString(formatLocale()) })}
+      {' '}{t('admin.age_none_how')}{' '}
+      <Link to="/movies" className="font-medium text-primary hover:underline">{t('admin.nav_movies')}</Link>,{' '}
+      <Link to="/series" className="font-medium text-primary hover:underline">{t('admin.nav_series')}</Link>.
+    </Alert>
+  );
+}
+
 function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPackage, onConvert, onPassword }: { line?: User; kind: 'line' | 'mag'; onClose: () => void; onCreated: (id: number) => void; onAccess?: () => void; onMessage?: () => void; onPackage?: () => void; onConvert?: () => void; onPassword?: (p: PasswordOnce) => void }) {
   const [addonsOpen, setAddonsOpen] = useState(false);
   const { t, lang, supported, languageName } = useI18n();
@@ -624,8 +640,13 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
   const [customer, setCustomer] = useState<OwnerCustomer | null>(line?.customer_id ? { id: line.customer_id, email: line.customer_email, name: '' } : null);
   const [adultMode, setAdultMode] = useState<string>(line?.adult_mode ?? '');
   const [adultPin, setAdultPin] = useState('');
+  const [agePin, setAgePin] = useState(line?.age_pin ?? 0);
+  const [ageUnrated, setAgeUnrated] = useState(line?.age_unrated ?? false);
+  const [ageLeaveOut, setAgeLeaveOut] = useState(line?.age_leave_out ?? false);
   const [pinRemoved, setPinRemoved] = useState(false);
   const [parentPin, setParentPin] = useState(line?.parent_pin ?? '');
+  const boxPinHidden = !!line?.parent_pin_set && line.parent_pin == null; // one is set, but not for this account to see
+  const boxPinOpen = parentPin === '0000' || (!parentPin && !boxPinHidden);
   const [ips, setIps] = useState((line?.allowed_ips ?? []).join('\n'));
   const [countries, setCountries] = useState<string[]>(line?.allowed_countries ?? []);
   const [uas, setUas] = useState((line?.allowed_uas ?? []).join('\n'));
@@ -700,6 +721,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
     Object.assign(patch, linePatch(line, {
       ...lineFields(line), username: mag ? line.username : typedName, notes, status, lang_preference: userLang, adult_mode: adultMode, vod_language: vodLang, vod_listing: vodListing,
       allowed_ips: listOf(ips), allowed_countries: countries, allowed_uas: mag ? line.allowed_uas ?? [] : listOf(uas), isp_lock: ispLock, allow_vpn: isStaff ? allowVpn : line.allow_vpn, play_scheme: playScheme, parent_pin: parentPin,
+      age_pin: agePin, age_unrated: agePin > 0 && ageUnrated, age_leave_out: agePin > 0 && ageLeaveOut,
       ...(isStaff ? { admin_notes: adminNotes.trim(), vod_mode: vodMode, max_connections: mag ? line.max_connections : maxConn, exp, is_trial: trial, bouquet_ids: bouquetIds, owner: ownerKey } : {}),
     }));
     if (isStaff) Object.assign(patch, deliveryPatch(line, delivery));
@@ -724,6 +746,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
     if (!mag && nameError) { setError(nameError); return; }
     if (adultPin && !/^[0-9]{4,8}$/.test(adultPin)) { setError(t('error.adult_pin_format')); return; }
     if (parentPin && !/^[0-9]{4}$/.test(parentPin)) { setError(t('admin.parent_pin_format')); return; }
+    if (agePin > 0 && !adultPin && !(line?.adult_pin_set && !pinRemoved)) { setError(t('error.age_lock_needs_pin')); return; }
     if (!isStaff && pkgBq.length > 0 && resellerBq.length === 0) { setError(t('error.line_bouquet_required')); return; }
     if (isStaff && ownerKey === 'c:') { setError(t('admin.owner_customer_need')); return; }
     const body: UserInput = edit ? patch : { notes, lang_preference: userLang };
@@ -743,6 +766,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
       if (vodLang) body.vod_language = vodLang;
       if (vodListing) body.vod_listing = vodListing;
       if (adultPin) body.adult_pin = adultPin;
+      if (agePin > 0) Object.assign(body, { age_pin: agePin, age_unrated: ageUnrated, age_leave_out: ageLeaveOut });
       if (mag && parentPin) body.parent_pin = parentPin;
       // Unlimited plan: any expiry (without a change the package's duration).
       if (unlimited && expTouched && exp) body.exp_date = endOfDay(exp);
@@ -941,8 +965,21 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
             </Select>
           )}
         </Field>
-        {adultMode !== 'hide' && adultMode !== 'allow' && (
-          <Field label={t('admin.adult_pin')} hint={line?.adult_pin_set && !pinRemoved ? t('admin.adult_pin_keep') : t('admin.adult_pin_hint')}>
+        <Field label={t('admin.age_lock')} hint={t('admin.age_lock_hint')}>
+          {(id) => (
+            <Select id={id} value={agePin} onChange={(e) => setAgePin(Number(e.target.value))}>
+              <option value={0}>{t('admin.age_lock_off')}</option>
+              {[...new Set([6, 12, 16, 18, agePin])].filter((n) => n > 0).sort((a, b) => a - b).map((n) => <option key={n} value={n}>{t('admin.age_lock_from', { n })}</option>)}
+            </Select>
+          )}
+        </Field>
+        {agePin > 0 && <>
+          <Switch checked={ageUnrated} onChange={setAgeUnrated} label={t('admin.age_unrated')} description={t('admin.age_unrated_desc')} />
+          <Switch checked={ageLeaveOut} onChange={setAgeLeaveOut} label={t('admin.age_leave_out')} description={t('admin.age_leave_out_desc')} />
+          {isStaff && <UnratedTitles held={ageUnrated} />}
+        </>}
+        {((adultMode !== 'hide' && adultMode !== 'allow') || agePin > 0) && (
+          <Field label={t('admin.adult_pin')} hint={line?.adult_pin_set && !pinRemoved ? t('admin.adult_pin_keep') : t(agePin > 0 ? 'admin.age_lock_pin_hint' : 'admin.adult_pin_hint')}>
             {(id) => (
               <div className="flex gap-2">
                 <div className="flex-1">
@@ -958,7 +995,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
           </Field>
         )}
         {mag && (
-          <Field label={t('admin.parent_pin')} hint={t('admin.parent_pin_hint')}>
+          <Field label={t('admin.parent_pin')} hint={t(agePin > 0 && boxPinOpen ? 'admin.parent_pin_age' : 'admin.parent_pin_hint')}>
             {(id) => <Input id={id} value={parentPin} inputMode="numeric" maxLength={4} autoComplete="off" placeholder="0000" className="font-mono tracking-widest"
               onChange={(e) => setParentPin(e.target.value.replace(/[^0-9]/g, ''))} />}
           </Field>

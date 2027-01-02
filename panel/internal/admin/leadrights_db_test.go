@@ -20,7 +20,8 @@ import (
 
 // TestRightsFollowThePage: notification channels and the tickets' settings are
 // the owner's and the admins', the tickets' numbers the owner's, e-mail
-// protection asks for Payments and Settings – as on their pages.
+// protection asks for Payments and Settings, picking titles from a provider
+// for Live and VOD (the playlists belong to the providers) – as on their pages.
 func TestRightsFollowThePage(t *testing.T) {
 	h := newsHandler(t)
 	ctx := context.Background()
@@ -39,6 +40,8 @@ func TestRightsFollowThePage(t *testing.T) {
 	h.registerNotify(mux)
 	h.registerTickets(mux)
 	h.registerEmailGuard(mux)
+	h.registerProviderPick(mux)
+	h.registerLibraryCategories(mux)
 	mux.HandleFunc("PATCH /api/admin/settings", h.guard.Protect("admin", h.patchSettings))
 
 	sfx := words.Digits(8)
@@ -66,6 +69,10 @@ func TestRightsFollowThePage(t *testing.T) {
 		"staff":    session("rstaff", "staff", all),
 		"settings": session("rset", "staff", map[string]string{"settings": "write"}),
 		"support":  session("rsup", "staff", map[string]string{"support": "write"}),
+		"titles":   session("rvod", "staff", map[string]string{"vod": "write"}),
+		"reading":  session("rvodr", "staff", map[string]string{"vod": "read", "channels": "read"}),
+		"both":     session("rvodch", "staff", map[string]string{"vod": "write", "channels": "write"}),
+		"reseller": session("rres", "reseller", nil),
 	}
 	allowed := func(as, method, path, body string) bool {
 		t.Helper()
@@ -93,8 +100,11 @@ func TestRightsFollowThePage(t *testing.T) {
 		{"PUT", "/api/admin/email-guard/config", "{", "owner admin staff"},
 		{"PATCH", "/api/admin/settings", `{"tickets_per_day":7}`, "owner"},
 		{"PATCH", "/api/admin/settings", `{"tickets_per_day":7,"timezone":"UTC"}`, "owner admin staff settings"}, // unchanged by then
+		{"GET", "/api/admin/titles/pick", "", "owner admin staff viewer reading both"},
+		{"POST", "/api/admin/titles/pick", "{", "owner admin staff both"},
+		{"PUT", "/api/admin/vod/items/1/categories", "{", "owner admin staff titles both"},
 	} {
-		for _, as := range []string{"admin", "staff", "settings", "support", "viewer", "owner"} {
+		for _, as := range []string{"admin", "staff", "settings", "support", "viewer", "titles", "reading", "both", "reseller", "owner"} {
 			want := strings.Contains(" "+c.may+" ", " "+as+" ")
 			if got := allowed(as, c.method, c.path, c.body); got != want {
 				t.Errorf("%s %s %s as %s: allowed %v, want %v", c.method, c.path, c.body, as, got, want)

@@ -108,7 +108,7 @@ func (s *Store) ProviderPlacements(ctx context.Context, providerID int64) ([]Pro
 		 WHERE s.provider_id = $1 AND s.stream_type = 'live' AND s.category_id IS NOT NULL
 		UNION ALL
 		SELECT 0, f.source_url, CASE WHEN f.episode_id IS NULL THEN 'vod' ELSE 'series' END, ic.category_id, f.server_ids, 0, 0, false, i.library_id, i.language
-		  FROM vod_files f JOIN vod_items i ON i.id = f.item_id JOIN vod_item_categories ic ON ic.item_id = i.id
+		  FROM vod_files f JOIN vod_items i ON i.id = f.item_id JOIN vod_item_categories ic ON ic.item_id = i.id AND ic.main
 		 WHERE f.provider_id = $1 AND f.source_url <> ''`, providerID)
 	if err != nil {
 		return nil, err

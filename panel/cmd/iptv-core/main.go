@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -285,9 +286,13 @@ func run() error {
 	library := vod.New(st, box, log)
 	library.SetUses(uses)
 	library.SetLimits(func() (int, int) { v := set.Get(); return v.TMDBRate, v.MetadataRefreshDays }) // TMDB rate, periodic refresh
-	workers.Go("auto categories", library.RunAutoCategories)                                          // the libraries' automatic categories
-	workers.Go("metadata", library.RunMetadata)                                                       // TMDB metadata for new titles
-	workers.Go("title works", library.RunWorks)                                                       // versions of one film: open runs of the tool, languages of the files' tracks
+	library.SetRatingCountry(func() string {                                                          // whose age ratings the titles get
+		v := set.Get()
+		return cmp.Or(v.RatingCountry, vod.RatingCountryOf(v.DefaultContentLanguage, bundle.Default()))
+	})
+	workers.Go("auto categories", library.RunAutoCategories) // the libraries' automatic categories
+	workers.Go("metadata", library.RunMetadata)              // TMDB metadata for new titles
+	workers.Go("title works", library.RunWorks)              // versions of one film: open runs of the tool, languages of the files' tracks
 	cleanup := retention.New(st, set, log)
 	cleanup.SetSweep(logoLib.SweepTitlePictures) // uploaded title pictures nothing shows any more
 	workers.Go("retention", cleanup.Run)         // keeps audit and credit history within the retention
@@ -340,6 +345,7 @@ func run() error {
 	xc := xtream.New(cfg, bundle, log, authSvc, st, c, set, library.Catalog, play)
 	acc := account.New(xc, cfg, bundle, log, authSvc, st, c, set) // customer area and shop
 	acc.SetRequests(reqs)
+	acc.SetNetworks(func(ip string) (int64, string) { asn, _ := geo.ASN(ip); return int64(asn), geo.Country(ip) }) // whose notes on the status page a visitor sees
 	xc.SetNotifier(alerts)
 	xc.SetTitleSources(providers)
 	xc.SetSourceProxies(providers.Pool())
@@ -611,7 +617,11 @@ func run() error {
 		ASN:              geoASN(geo), // the reach watch's networks (#193)
 		GeoReady:         func() (bool, bool) { return geo.Ready(), geo.ASNReady() },
 		Events:           eventLog, // Streams › Events
-		Suspended:        func(owner int64) bool { return auth.SuspendedOwner != nil && auth.SuspendedOwner(owner) },
+		ReachAlerts: func() bool {
+			rules, err := adm.AlertRules(ctx)
+			return err == nil && rules.Reach.On
+		},
+		Suspended: func(owner int64) bool { return auth.SuspendedOwner != nil && auth.SuspendedOwner(owner) },
 		// the operator's source proxies: the same set and pool as the panel's own requests to a provider
 		SourceProxies: providers.ProxySet, OwnProxies: providers.Pool()}, cfg.PublicURL)
 	engineOff := "" // why its API answers 404: Servers says what is missing (#170)
@@ -627,7 +637,7 @@ func run() error {
 		// tracks, start / stop / restart, start history, stream health,
 		// statistics and the lines' connection counts from the servers' reports
 		adm.SetStreamEngine(engine2)
-		// The alert thresholds (Streams › Events): all off until the operator switches one on.
+		// The alert thresholds (Streams › Events): off until the operator switches one on, but for the networks that do not arrive.
 		thresholds := &events.Watcher{Notify: alerts, Rules: func() (events.Rules, error) { return adm.AlertRules(ctx) },
 			Past: func(ctx context.Context) ([]store.OpsIncident, error) {
 				return st.OpsIncidentsWith(ctx, events.IncidentPrefix, events.PastSince(time.Now()))

@@ -21,7 +21,7 @@ import (
 //	GET /api/admin/vod/preview?kind=&bouquet_ids=1,2&user_id=   the categories a line sees (with titles)
 //	GET /api/admin/vod/items/{id}/play?episode_id=              watch the title (vodplay.go)
 //
-// and per title in the list and on its page: its categories (manual first,
+// and per title in the list and on its page: its categories (manual first, the main one before the others,
 // then the automatic ones it matches, in panel order) and bouquets.
 
 func (h *Handler) registerTitlePlaces(mux *http.ServeMux) {
@@ -32,7 +32,7 @@ func (h *Handler) registerTitlePlaces(mux *http.ServeMux) {
 
 // placer works out titles' categories and bouquets (one per request).
 type placer struct {
-	assign  map[int64]int
+	assign  map[int64][]int // manual categories, the main one first
 	ordered []store.Category
 	cats    map[int]store.Category
 	byLib   map[int][]int
@@ -84,9 +84,11 @@ func (p *placer) place(it *store.VODItem, kind string) (cats, bouquets []store.T
 	}
 	cats = []store.TitlePlace{}
 	var ids []int
-	if cid, ok := p.assign[it.ID]; ok && p.cats[cid].Type == typ {
-		ids = append(ids, cid)
-		cats = append(cats, store.TitlePlace{ID: cid, Name: p.cats[cid].Name})
+	for _, cid := range p.assign[it.ID] {
+		if p.cats[cid].Type == typ {
+			ids = append(ids, cid)
+			cats = append(cats, store.TitlePlace{ID: cid, Name: p.cats[cid].Name, Main: len(ids) == 1})
+		}
 	}
 	for _, c := range p.ordered {
 		if c.Auto != nil && c.Type == typ && c.Auto.Match(it, p.now) && !slices.Contains(ids, c.ID) {
@@ -187,8 +189,10 @@ func (h *Handler) countAutoTitles(ctx context.Context, bqs ...*store.Bouquet) {
 			for x := range items {
 				it := &items[x]
 				in = append(in[:0], p.byLib[l.ID]...)
-				if cid, ok := p.assign[it.ID]; ok && p.cats[cid].Type == typ {
-					in = append(in, p.byCat[cid]...)
+				for _, cid := range p.assign[it.ID] {
+					if p.cats[cid].Type == typ {
+						in = append(in, p.byCat[cid]...)
+					}
 				}
 				for _, r := range of {
 					if r.Auto.Match(it, p.now) {
