@@ -46,8 +46,13 @@ export interface User {
   macs: string[]; // set-top boxes of a MAG line
   customer_id: number | null; // customer account (customer area)
   customer_email: string;
-  /** the access rules the line has from its package, not set on the line itself: countries | apps | isp_lock | vpn */
+  /** the rules the line has from its package, not set on the line itself: countries | apps | isp_lock | vpn | server | formats | conn_rule */
   package_rules?: string[];
+  /** How the line is served (pages/LineDelivery.tsx): the stream server its viewers go to first (0 = none), the output
+   *  formats its players may ask for (ts | hls | player; empty = all) and the rule when all connections are in use. */
+  prefer_server?: number;
+  out_formats?: string[];
+  conn_rule?: string;
 }
 
 export interface LineIP { ip: string; country: string; user_agent: string; first_seen: string; last_seen: string; hits: number }
@@ -168,6 +173,7 @@ export interface Connection {
   fingerprint?: boolean; // watching the marked copy
   isp?: string; // network of the IP
   server?: string; // load balancer the viewer is on (empty = main)
+  not_preferred?: 'away' | 'channel' | 'room' | 'other'; // the line prefers another stream server: why the viewer is not on it
   preview?: boolean; // admin preview, not a line connection
   /** live: a channel (stream = its slug); movie | episode: a library title (stream = its name, server = the load balancer). */
   kind?: 'live' | 'movie' | 'episode';
@@ -461,6 +467,8 @@ export interface Package {
   allowed_countries?: string[]; allowed_uas?: string[]; isp_lock?: boolean; allow_vpn?: boolean;
   /** the kinds of line the package is for */
   line_kinds?: 'all' | 'line' | 'mag';
+  /** … and how they are served (pages/LineDelivery.tsx) */
+  prefer_server?: number; out_formats?: string[]; conn_rule?: string;
 }
 
 /** Texts in the additional languages: lang -> field -> text (English is the main text). */
@@ -626,6 +634,7 @@ export interface LineAccess {
   playlist_enabled?: boolean; // false: M3U download is off, no list is answered
   links_plain?: boolean; // the addresses inside a list carry the login (playlist links "legacy")
   devices?: DeviceLink[]; // "More devices": the lists of receivers
+  text?: string; // the access text to pass on (Settings › Playlist); absent for who may not read the password
 }
 
 /** A receiver's list format with a line's address of it (hint: how it gets onto the device). */

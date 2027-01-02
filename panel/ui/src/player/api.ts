@@ -7,6 +7,8 @@ export interface UserInfo {
   auth: number; status: string; exp_date: string | null; max_connections: string; active_cons: string | number; message?: string; is_trial?: string;
   adult_mode?: 'allow' | 'pin' | 'hide'; adult_pin_set?: boolean;
   broadcast?: string; expiry_warning?: boolean;
+  /** false: the line may not be played in the web player (its output formats); absent on older panels. */
+  web_player?: boolean;
   /** From server_info: the playlist link form of the panel (xui /playlist/… or legacy get.php). */
   playlist_url_style?: 'xui' | 'legacy';
 }
@@ -73,13 +75,14 @@ export class XC {
   }
   /** Catch-up of a past programme (start/stop in unix seconds) as HLS: browsers do not play MPEG-TS files. */
   timeshiftURL = (id: number, start: number, stop: number) =>
-    `${this.acc.server}/timeshift/${enc(this.acc.username)}/${enc(this.acc.password)}/${Math.max(1, Math.ceil((stop - start) / 60))}/${start}/${id}.m3u8`;
+    `${this.acc.server}/timeshift/${enc(this.acc.username)}/${enc(this.acc.password)}/${Math.max(1, Math.ceil((stop - start) / 60))}/${start}/${id}.m3u8?player=web`;
   async shortEPG(id: number, limit = 4): Promise<EPGEntry[]> {
     const r = await this.call<{ epg_listings: EPGEntry[] }>('get_short_epg', `&stream_id=${id}&limit=${limit}`);
     return (r.epg_listings ?? []).map((e) => ({ ...e, title: b64(e.title), description: b64(e.description) }));
   }
 
-  liveURL = (id: number) => `${this.acc.server}/live/${enc(this.acc.username)}/${enc(this.acc.password)}/${id}.m3u8`;
+  /** player=web: the panel knows the web player asks (a line's output formats allow it or not). */
+  liveURL = (id: number) => `${this.acc.server}/live/${enc(this.acc.username)}/${enc(this.acc.password)}/${id}.m3u8?player=web`;
   movieURL = (id: number, ext: string) => `${this.acc.server}/movie/${enc(this.acc.username)}/${enc(this.acc.password)}/${id}.${ext || 'mp4'}`;
   episodeURL = (id: string | number, ext: string) => `${this.acc.server}/series/${enc(this.acc.username)}/${enc(this.acc.password)}/${id}.${ext || 'mp4'}`;
   m3uURL = (style?: 'xui' | 'legacy') => style === 'legacy'
