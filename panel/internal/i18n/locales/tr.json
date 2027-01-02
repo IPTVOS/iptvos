@@ -5401,7 +5401,7 @@
   "admin.cq_good": "İyi",
   "admin.cq_fair": "Orta",
   "admin.cq_poor": "Kötü",
-  "admin.cq_none_hint": "Değerlendirilmedi: ilk yarım dakika, duraklatılmış oynatıcı, film ya da kayıt.",
+  "admin.cq_none_hint": "Değerlendirilmedi: ilk yarım dakika, duraklatılmış oynatıcı, “Doğrudan yayın” açık bir kanal, film ya da kayıt.",
   "admin.cq_reason_good": "Kanala yetişiyor",
   "admin.cq_reason_skips": "Çok yavaş: sunucu son bir dakikada {n} kez ileri atladı",
   "admin.cq_reason_skips_one": "Çok yavaş: sunucu son bir dakikada bir kez ileri atladı",
