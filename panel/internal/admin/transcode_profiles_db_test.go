@@ -258,16 +258,36 @@ func TestTranscodeProfiles(t *testing.T) {
 	if code := <-deleted; code != http.StatusConflict {
 		t.Errorf("the delete after the channel's save: %d", code)
 	}
-	// and a save that comes after the delete finds no profile
+	// and a save that comes beside the delete waits for it and finds no profile
 	if code := call("PATCH", chPath, opts(p.Key), nil); code != http.StatusOK {
 		t.Fatal(code)
 	}
-	if code := call("DELETE", "/api/admin/transcode-profiles/"+strconv.FormatInt(held.ID, 10), nil, nil); code != http.StatusOK {
-		t.Fatalf("delete: %d", code)
-	}
 	gone := store.DefaultChannelOptions()
 	gone.Transcode = held.Key
-	if _, err := st.UpdateStream(ctx, s.ID, store.StreamPatch{EngineOptions: &gone}); !errors.Is(err, store.ErrInvalidRef) {
+	del1, err := pool.Begin(ctx) // what a delete does, held open
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer del1.Rollback(ctx) //nolint:errcheck // committed below
+	for _, q := range []string{`SELECT 1 FROM transcode_profiles WHERE id = $1 FOR UPDATE`, `DELETE FROM transcode_profiles WHERE id = $1`} {
+		if _, err := del1.Exec(ctx, q, held.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved := make(chan error, 1)
+	go func() {
+		_, err := st.UpdateStream(ctx, s.ID, store.StreamPatch{EngineOptions: &gone})
+		saved <- err
+	}()
+	select {
+	case err := <-saved:
+		t.Fatalf("saved beside a delete: %v", err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if err := del1.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-saved; !errors.Is(err, store.ErrInvalidRef) {
 		t.Errorf("a channel took a profile that is gone: %v", err)
 	}
 
