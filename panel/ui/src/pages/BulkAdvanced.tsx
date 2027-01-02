@@ -4,6 +4,7 @@ import { useI18n } from '../lib/i18n';
 import type { ChannelOptions } from '../lib/types';
 import { KeepTimes } from './ChannelAdvanced';
 import { TranscodeChoices } from './TranscodeProfiles';
+import { StartBufferOptions } from './EngineSettings';
 import { Alert, Button, Field, Input, Modal, NumberInput, Select, errorMessage } from '../components/ui';
 
 // The advanced options of many channels at once (the channel list and Mass
@@ -111,6 +112,16 @@ export function BulkAdvancedDialog({ ids, busy, onClose, onApply }: {
                 <option value={LEAVE}>{t('admin.bulk_adv_leave')}</option>
                 <option value="off">{t('admin.off')}</option>
                 <TranscodeChoices />
+              </Select>
+            )}
+          </Field>
+          <Field label={t('admin.adv_start_buffer')} hint={t('admin.adv_start_buffer_hint')}>
+            {(id) => (
+              <Select id={id} value={!('start_buffer' in ch) ? LEAVE : ch.start_buffer || 'panel'}
+                onChange={(e) => (e.target.value === LEAVE ? drop('start_buffer') : put({ start_buffer: (e.target.value === 'panel' ? '' : e.target.value) as ChannelOptions['start_buffer'] }))}>
+                <option value={LEAVE}>{t('admin.bulk_adv_leave')}</option>
+                <option value="panel">{t('admin.cs_dist_default')}</option>
+                <StartBufferOptions />
               </Select>
             )}
           </Field>

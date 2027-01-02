@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/source"
 )
@@ -51,6 +52,37 @@ type Options struct {
 	// channel gets them, by this profile (ffsrc.Profiles; "": passed as they
 	// are). Not with DirectSource and DirectStream.
 	Transcode string `json:"transcode,omitempty"`
+	// StartBuffer: a new viewer of the running channel begins at a keyframe
+	// this many seconds behind live and gets them at once, so a player that
+	// buffers before it plays shows the picture without waiting
+	// (buffer.NewReaderBehind). StartAuto: AutoStartBuffer, and more or
+	// nothing for the players of the agent's table. 0: as before it.
+	StartBuffer int `json:"start_buffer,omitempty"`
+}
+
+// Start buffers.
+const (
+	StartAuto       = -1
+	MaxStartBuffer  = 30 // seconds
+	AutoStartBuffer = 3 * time.Second
+	LongStartBuffer = 5 * time.Second // on StartAuto, for players that read five seconds before they play
+)
+
+// StartBehind is the channel's start buffer as a time.
+func (o Options) StartBehind() time.Duration {
+	if o.StartBuffer == StartAuto {
+		return AutoStartBuffer
+	}
+	return time.Duration(o.StartBuffer) * time.Second
+}
+
+// StartKeep is what the channel keeps for its next viewers: the longest start
+// buffer one of them gets.
+func (o Options) StartKeep() time.Duration {
+	if o.StartBuffer == StartAuto {
+		return LongStartBuffer
+	}
+	return o.StartBehind()
 }
 
 // LLOD modes.
@@ -73,6 +105,8 @@ func (o Options) Check() error {
 		return fmt.Errorf("probesize %d: 0 to %d", o.Probesize, source.MaxProbesize)
 	case o.DirectSource && o.DirectStream:
 		return errors.New("direct_source and direct_stream exclude each other")
+	case o.StartBuffer < StartAuto || o.StartBuffer > MaxStartBuffer:
+		return fmt.Errorf("start_buffer %d: %d (automatic) to %d seconds", o.StartBuffer, StartAuto, MaxStartBuffer)
 	}
 	if o.Transcode != "" && o.Direct() {
 		return errors.New("transcode and direct_source or direct_stream exclude each other")

@@ -806,6 +806,55 @@ wer ihn umwandelt und warum:
 | **Nicht umgewandelt**: „Das Transcoding-Limit des Servers ist erreicht. Der Kanal wird so weitergegeben, wie die Quelle ihn sendet.“ | Der Server wandelt so viele Kanäle um, wie seine Limits erlauben (Kapitel [Server](./server.md), Abschnitt 6.1). Erhöhe das Limit, nutze eine Grafikkarte oder einen anderen Quellserver. Ein Kanal, der startet, zählt mit einer Schätzung, bis der Server ihn gemessen hat. Brauchen die Umwandlungen eine halbe Minute lang mehr als den Anteil des Servers, wird der zuletzt gestartete Kanal weitergegeben, einer nach dem anderen. Er wird wieder umgewandelt, wenn er das nächste Mal startet und Platz ist. |
 | **Nicht umgewandelt**: „Die Umwandlung ist fehlgeschlagen. Der Kanal wird so weitergegeben, wie die Quelle ihn sendet.“ | Weder Karte noch Prozessor konnten ihn umwandeln, mit der letzten Zeile des Encoders. Der Server versucht es wieder, wenn der Kanal das nächste Mal startet. |
 
+#### Startpuffer
+
+Viele Player auf Fernsehern, Boxen und Handys zeigen erst ein Bild, wenn sie
+zwei oder drei Sekunden des Kanals haben. Schickt der Server nur, was gerade
+live ist, brauchen diese Sekunden zwei oder drei Sekunden, bis sie da sind. Mit
+einem **Startpuffer** beginnt ein neuer Zuschauer eines laufenden Kanals bei
+einem Keyframe einige Sekunden zurück und bekommt alles ab dort in einem Stück:
+Der Player hat seine Sekunden sofort, zeigt das Bild und behält sie als Reserve
+für kleine Aussetzer der Verbindung.
+
+Die Einstellung für alle Kanäle steht unter **Einstellungen › Streaming**
+(**Startpuffer**), die eigene eines Kanals in der Karte **Erweitert**,
+**Ausgabe**:
+
+| Auswahl | Wirkung |
+|---|---|
+| **Wie unter Einstellungen › Streaming** | Der Kanal folgt der Einstellung des Panels. Nur im Kanal-Editor. |
+| **Automatisch** | Die Vorgabe: 3 Sekunden. Player auf FFmpeg-Basis lesen bis zu fünf Sekunden, bevor sie ein Bild zeigen, und bekommen 5 (der User-Agent nennt Lavf oder mpv). VLC hält eine Sekunde vor und startet wie bei **Aus**. |
+| **Aus** | Ein Zuschauer startet beim neuesten Keyframe, oder bei dem davor, solange der neueste jünger als eine Sekunde ist. |
+| **2**, **3**, **5**, **8 Sekunden** | So viele Sekunden für jeden Player. |
+
+Gut zu wissen:
+
+- Der Zuschauer startet beim neuesten Keyframe, der mindestens so alt ist. Bei
+  Keyframes alle 2 Sekunden und **3 Sekunden** bekommt er also 3 bis 5
+  Sekunden. Das Bild bleibt danach so weit hinter dem Live-Bild. Liegen die
+  Keyframes eines Kanals weit auseinander, startet niemand weiter zurück als
+  das Doppelte der Einstellung (mindestens 5 Sekunden); der Zuschauer startet
+  dann beim neuesten Keyframe.
+- **Ein Kanal, der nicht läuft,** startet wie immer: Die Quelle wird geöffnet,
+  das Backup daneben, wenn die Hauptquelle nichts sendet, und der erste
+  Keyframe geht hinaus, sobald er da ist. Nichts wartet darauf, dass sich der
+  Puffer füllt; die ersten Zuschauer eines Kanals bekommen einfach weniger.
+  Mit **Dauerhaft laufen lassen** bekommt auch der erste Zuschauer die
+  Sekunden.
+- Der Server hält diese Sekunden jedes laufenden Kanals im Speicher, innerhalb
+  der üblichen Grenze des Kanals. Was nicht hineinpasst, ist weniger.
+- **HLS:** Wer einen laufenden Kanal als Erster über HLS abruft, findet die
+  ersten Segmente fertig vor und wartet nicht, bis eines geschrieben ist.
+- Der Startpuffer ist nur für Player da. Die Line eines Restreamers, ein Load
+  Balancer, der den Kanal von einem anderen Server holt, Aufnahmen, **Minute
+  Delay** und eine Line mit sichtbarem Fingerprint starten wie bisher. Wer sich
+  zweimal verbindet, ist beim zweiten Mal so weit zurück wie beim ersten.
+- Eine Änderung gilt ab dem nächsten Zuschauer; der Kanal wird nicht neu
+  gestartet. Nicht mit **Direkter Stream**: Dort hält der Server nichts vom
+  Kanal vor.
+- Aktualisiere dafür deine Stream-Server (**Server → Agent aktualisieren**);
+  ein älterer Agent startet Zuschauer beim neuesten Keyframe.
+
 #### Dauerhaft laufen lassen
 
 Ein Kanal startet normalerweise, wenn sein erster Zuschauer kommt, und stoppt

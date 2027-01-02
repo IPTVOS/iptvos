@@ -773,6 +773,50 @@ and why:
 | **Not converted**: "The server's transcoding limit is reached. The channel is passed on as its source sends it." | The server converts as many channels as its limits allow (chapter [Servers](./servers.md), section 6.1). Raise the limit, use a graphics card or another source server. A channel that starts is counted with an estimate until the server has measured it. When the conversions take more than the server's share for half a minute, the channel that started last is passed on, one at a time. It is converted again when it next starts and there is room. |
 | **Not converted**: "The conversion failed. The channel is passed on as its source sends it." | Neither the card nor the processor could convert it, with the last line of the encoder. The server tries again when the channel next starts. |
 
+#### Start buffer
+
+Many players on TVs, boxes and phones do not show a picture until they hold two
+or three seconds of the channel. If the server only sends what is live, those
+seconds take two or three seconds to arrive. With a **Start buffer** a new
+viewer of a running channel begins at a keyframe some seconds back and gets
+everything from there in one piece: the player has its seconds at once, shows
+the picture and keeps them as a reserve for small hiccups of the connection.
+
+The setting for all channels is under **Settings › Streaming** (**Start
+buffer**); a channel's own is in the card **Advanced**, **Output**:
+
+| Choice | Effect |
+|---|---|
+| **As in Settings › Streaming** | The channel follows the panel's setting. Only in the channel editor. |
+| **Automatic** | The default: 3 seconds. Players built on FFmpeg read up to five seconds before they show a picture and get 5 (the user agent names Lavf or mpv). VLC holds one second and starts as with **Off**. |
+| **Off** | A viewer starts at the newest keyframe, or at the one before it while the newest is younger than a second. |
+| **2**, **3**, **5**, **8 seconds** | This many seconds for every player. |
+
+Good to know:
+
+- The viewer starts at the newest keyframe that is at least that old, so with
+  keyframes every 2 seconds and **3 seconds** a viewer gets 3 to 5 seconds. The
+  picture then stays that far behind live. A channel whose keyframes are far
+  apart is never started more than twice the setting back (5 seconds at
+  least); the viewer then starts at the newest keyframe.
+- **A channel that is not running** starts as always: the source is opened,
+  the backup beside it if the main source sends nothing, and the first
+  keyframe goes out as soon as it is there. Nothing waits for the buffer to
+  fill; the first viewers of a channel simply get less. **Keep running** gives
+  the first viewer the seconds too.
+- The server keeps these seconds of every running channel in memory, within
+  the channel's usual limit. What does not fit is less.
+- **HLS:** the first viewer who asks for a running channel as HLS finds the
+  first segments ready instead of waiting for one to be written.
+- It is for players only. A restreamer's line, a load balancer that takes the
+  channel from another server, recordings, **Minute Delay** and a line with a
+  visible fingerprint start as before. A viewer who connects twice is as far
+  behind the second time as the first.
+- A change applies from the next viewer on; the channel is not restarted. Not
+  with **Direct stream**, where the server keeps nothing of the channel.
+- Update your stream servers for this (**Servers → Update agent**); an older
+  agent starts viewers at the newest keyframe.
+
 #### Keep running
 
 A channel normally starts when its first viewer comes and stops a while after

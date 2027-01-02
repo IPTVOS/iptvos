@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -40,7 +41,17 @@ type ChannelOptions struct {
 	KeepRunning bool   `json:"keep_running"`
 	KeepFrom    string `json:"keep_from"`
 	KeepTo      string `json:"keep_to"`
+	// StartBuffer: the seconds a new viewer of the running channel gets at
+	// once, so a player that buffers before it plays shows the picture
+	// without waiting: one of StartBuffers, or "" for the panel's setting
+	// (Settings › Streaming).
+	StartBuffer string `json:"start_buffer"`
 }
+
+// StartBuffers are the start buffers to choose from: automatic (the stream
+// server's value, and none for players that need none), off (a new viewer
+// begins at the newest keyframe) or seconds.
+var StartBuffers = []string{"auto", "off", "2", "3", "5", "8"}
 
 // Defaults of the plan's table (§8).
 const (
@@ -119,6 +130,8 @@ func (o *ChannelOptions) Clean() error {
 		return errors.New("engine_options.keep_from, keep_to: both HH:MM and not the same, or both empty (all day)")
 	case o.Transcode != "" && !BuiltinTranscode(o.Transcode) && !profileKeyRe.MatchString(o.Transcode):
 		return errors.New("engine_options.transcode: \"\", \"1080p\", \"720p\", \"480p\" or an own profile's key")
+	case o.StartBuffer != "" && !slices.Contains(StartBuffers, o.StartBuffer):
+		return errors.New("engine_options.start_buffer: \"\" (the panel's setting), \"auto\", \"off\", \"2\", \"3\", \"5\" or \"8\"")
 	case o.LLOD != "" && o.LLOD != "v2" && o.LLOD != "v3":
 		return errors.New("engine_options.llod: \"\", \"v2\" or \"v3\"")
 	case o.FPSThreshold < 50 || o.FPSThreshold > 100:
