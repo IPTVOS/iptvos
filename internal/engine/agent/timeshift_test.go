@@ -181,8 +181,10 @@ func TestRecordingCatchupAndMinuteDelay(t *testing.T) {
 	if resp.StatusCode != 200 || !strings.Contains(string(body), "rec/delay.m3u8?s=") {
 		t.Fatalf("delayed master: %d %s", resp.StatusCode, body)
 	}
-	if c := status(t, srv.URL+"/live/rec/index.m3u8"); c != http.StatusForbidden {
-		t.Fatalf("live playlist of a delayed channel: %d", c)
+	for _, f := range []string{"index.m3u8", "480p.m3u8"} { // a lower quality is no way around it
+		if c := status(t, srv.URL+"/live/rec/"+f); c != http.StatusForbidden {
+			t.Fatalf("live playlist %s of a delayed channel: %d", f, c)
+		}
 	}
 	resp, body = fetch(t, srv.URL+"/live/rec/delay.m3u8")
 	if resp.StatusCode != 200 || strings.Contains(string(body), "PLAYLIST-TYPE") || !strings.Contains(string(body), "#EXT-X-MEDIA-SEQUENCE:") {

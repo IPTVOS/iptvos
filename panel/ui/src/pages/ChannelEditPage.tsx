@@ -48,6 +48,7 @@ import { ChannelEngineServers, type ServersHandle } from './ChannelEngineServers
 import { ServerPicker, usePickableServers } from './ServerPicker';
 import { foldIn, headersFor, playsOn, type SourceHeaders, type SourceRow } from '../lib/channelForm';
 import { KeepProgramme } from './KeepProgramme';
+import { QualitiesStatus } from './ChannelQualities';
 import { EncoderBadge } from './ServerTranscoding';
 import { MinuteDelayFields, RecordServer2, maxDelay, saveChannelDelay, useChannelDelay, type ChannelDelay } from './ChannelMinuteDelay';
 
@@ -782,6 +783,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
                       {live.transcode.note && <p className="mt-1 text-xs text-text-2">{t(`admin.tc_note_${live.transcode.note}`)}{live.transcode.detail ? ` (${live.transcode.detail})` : ''}</p>}
                     </Row>
                   )}
+                  {live?.online && !!live.qualities?.length && <Row label={t('admin.q_lower')}><QualitiesStatus list={live.qualities} /></Row>}
                   {quality.input && <Row label={t('admin.ed_input')}>{t('admin.ed_input_counts', { ...quality.input })}</Row>}
                   {health.data && (health.data.recent.get(stream!.id) ?? 0) > 0 && (
                     <Row label={t('admin.ed_dropouts')}><Badge tone={(health.data.recent.get(stream!.id) ?? 0) >= health.data.threshold ? 'warning' : 'neutral'}>{t('admin.st_dropouts', { n: health.data.recent.get(stream!.id) ?? 0, h: health.data.hours })}</Badge></Row>

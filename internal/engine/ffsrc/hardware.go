@@ -146,6 +146,9 @@ type conv struct {
 	// measured: cpu is of a time after measuredAfter, not of none or of the
 	// quiet beginning
 	measured bool
+	// extra: a lower quality beside a channel (rung.go). It gives way to the
+	// conversion a channel needs to be as its profile says.
+	extra bool
 }
 
 // JobState is a channel's conversion as the report shows it.
@@ -640,11 +643,12 @@ func (j *conv) load() float64 {
 
 // others is the load of every channel but channel and how many of them are
 // converted (h.mu is held). A channel counts once: the session that ends and
-// the one that takes its place are one conversion.
-func (h *hardware) others(channel string) (load float64, n int) {
+// the one that takes its place are one conversion. A lower quality has a name
+// of its own and counts as another one; not without extras.
+func (h *hardware) others(channel string, extras bool) (load float64, n int) {
 	by := map[string]float64{}
 	for o := range h.jobs {
-		if o.channel == channel || o.enc == "" {
+		if o.channel == channel || o.enc == "" || o.extra && !extras {
 			continue
 		}
 		by[o.channel] = max(by[o.channel], o.load())
@@ -656,10 +660,10 @@ func (h *hardware) others(channel string) (load float64, n int) {
 }
 
 // sessions is how many other channels encode on c (h.mu is held).
-func (h *hardware) sessions(c *card, channel string) int {
+func (h *hardware) sessions(c *card, channel string, extras bool) int {
 	seen := map[string]bool{}
 	for o := range h.jobs {
-		if o.card == c && o.channel != channel {
+		if o.card == c && o.channel != channel && (extras || !o.extra) {
 			seen[o.channel] = true
 		}
 	}
@@ -681,12 +685,32 @@ func (r *Runner) admit(j *conv, p Profile) {
 	h.seq++
 	j.seq, j.codec = h.seq, p.codec()
 	h.jobs[j] = struct{}{}
-	if _, running := h.others(j.channel); h.limits.Channels > 0 && running >= h.limits.Channels {
-		j.enc, j.note = "", NoteLimit
-		return
+	enc, c, note := h.place(j, p, now, cores, true)
+	if !j.extra && note != "" {
+		// lower qualities of other channels make room, but only if that helps
+		if e, k, n := h.place(j, p, now, cores, false); n == "" || enc == "" && e != "" {
+			for (enc != e || c != k || note != n) && (k != nil && h.dropExtra(k) || h.dropExtra(nil)) {
+				enc, c, note = h.place(j, p, now, cores, true)
+			}
+		}
+	}
+	j.enc, j.card, j.note, j.est = enc, c, note, 0
+	if c != nil {
+		c.InUse++
+	}
+	if enc != "" {
+		h.reserve(j, p, cores)
+	}
+}
+
+// place finds where j can run: on a card, on the processor or, with enc "",
+// not at all; note says why it is not what the profile asks for. Without
+// extras the lower qualities that run are left out of the count (h.mu is held).
+func (h *hardware) place(j *conv, p Profile, now time.Time, cores float64, extras bool) (enc string, on *card, note string) {
+	if _, running := h.others(j.channel, extras); h.limits.Channels > 0 && running >= h.limits.Channels {
+		return "", nil, NoteLimit
 	}
 	if p.Hardware != HardwareCPU {
-		note := ""
 		if p.Hardware == HardwareCard {
 			note = NoteNoCard
 		}
@@ -697,33 +721,74 @@ func (r *Runner) admit(j *conv, p Profile) {
 			switch {
 			case now.Sub(c.failedAt) < cardRest || now.Sub(c.fails[j.channel].at) < cardRest:
 				note = NoteCardFailed
-			case c.Max > 0 && h.sessions(c, j.channel) >= c.Max:
+			case c.Max > 0 && h.sessions(c, j.channel, extras) >= c.Max:
 				note = NoteCardFull
 			default:
-				c.InUse++
-				j.enc, j.card, j.note = c.Kind, c, ""
-				h.reserve(j, p, cores)
-				return
+				return c.Kind, c, ""
 			}
 		}
-		j.note = note
 	}
-	h.onCPU(j, p, cores)
+	if !h.fits(j, p, cores, extras) {
+		return "", nil, NoteLimit
+	}
+	return EncCPU, nil, note
 }
 
-// onCPU puts j on the processor if the server has room for it beside the
-// conversions that run (h.mu is held). A conversion that would be alone
-// starts: only measuring shows what it takes.
-func (h *hardware) onCPU(j *conv, p Profile, cores float64) {
-	limit := float64(h.limits.CPU)
-	if limit <= 0 {
-		limit = DefaultCPULimit
-	}
+// fits tells whether the processor has room for j beside the conversions that
+// run (h.mu is held). A conversion that would be alone starts: only measuring
+// shows what it takes.
+func (h *hardware) fits(j *conv, p Profile, cores float64, extras bool) bool {
+	was := j.enc
 	j.enc = EncCPU
 	h.reserve(j, p, cores)
-	if load, _ := h.others(j.channel); load >= limit || load > 0 && load+j.est > limit {
-		j.enc, j.note, j.est = "", NoteLimit, 0
+	j.enc = was
+	load, _ := h.others(j.channel, extras)
+	limit := h.cpuLimit()
+	return load < limit && (load == 0 || load+j.est <= limit)
+}
+
+func (h *hardware) cpuLimit() float64 {
+	if h.limits.CPU <= 0 {
+		return DefaultCPULimit
 	}
+	return float64(h.limits.CPU)
+}
+
+// dropExtra ends the lower quality that started last, on card c if one is
+// given; false: there is none (h.mu is held).
+func (h *hardware) dropExtra(c *card) bool {
+	var last *conv
+	for j := range h.jobs {
+		if j.extra && j.enc != "" && (c == nil || j.card == c) && (last == nil || j.seq > last.seq) {
+			last = j
+		}
+	}
+	if last == nil {
+		return false
+	}
+	h.drop(last)
+	return true
+}
+
+// drop ends the conversion j for the server's limit (h.mu is held).
+func (h *hardware) drop(j *conv) {
+	if j.card != nil {
+		j.card.InUse--
+		j.card = nil
+	}
+	j.enc, j.note, j.detail, j.est = "", NoteLimit, "", 0
+	if j.stop != nil {
+		go j.stop()
+	}
+}
+
+// onCPU puts j on the processor if the server has room for it (h.mu is held).
+func (h *hardware) onCPU(j *conv, p Profile, cores float64) {
+	if !h.fits(j, p, cores, true) {
+		j.enc, j.note, j.est = "", NoteLimit, 0
+		return
+	}
+	j.enc = EncCPU
 }
 
 // failed takes j one step down after its FFmpeg failed with why, having run
@@ -768,7 +833,11 @@ func (r *Runner) failed(j *conv, p Profile, why string, ran time.Duration) {
 	case ran >= triedLong:
 		r.Log.Warn("the conversion failed and starts again", "channel", j.channel, "err", why)
 	default:
-		r.Log.Warn("the conversion failed: the channel is passed on as it is", "channel", j.channel, "err", why)
+		if j.extra {
+			r.Log.Warn("the conversion of a lower quality failed: the channel is offered without it", "quality", j.channel, "err", why)
+		} else {
+			r.Log.Warn("the conversion failed: the channel is passed on as it is", "channel", j.channel, "err", why)
+		}
 		j.enc, j.note, j.detail = "", NoteFailed, why
 	}
 }
@@ -830,6 +899,7 @@ func (r *Runner) runs(j *conv, pid int, stop func()) {
 // than once a second unless force says so. When they take more than the
 // server's limit for overFor, the conversion that started last is passed on
 // as it is: one at a time, and it stays so until its channel starts again.
+// Lower qualities end first.
 func (r *Runner) sample(now time.Time, force bool) {
 	cores := r.coreCount()
 	h := &r.hw
@@ -866,10 +936,7 @@ func (r *Runner) sample(now time.Time, force bool) {
 		total += j.cpu
 	}
 	h.cpu = total
-	limit := float64(h.limits.CPU)
-	if limit <= 0 {
-		limit = DefaultCPULimit
-	}
+	limit := h.cpuLimit()
 	switch {
 	case total <= limit:
 		h.overAt = time.Time{}
@@ -881,22 +948,14 @@ func (r *Runner) sample(now time.Time, force bool) {
 			if j.pid == 0 || j.enc == "" {
 				continue
 			}
-			// one the processor encodes first: a card's frees little
-			if last == nil || j.enc == EncCPU && last.enc != EncCPU || (j.enc == EncCPU) == (last.enc == EncCPU) && j.seq > last.seq {
+			if last == nil || goesBefore(j, last) {
 				last = j
 			}
 		}
 		if last != nil {
 			h.overAt = time.Time{}
-			r.Log.Warn("the conversions take more of the processor than the server's limit: the channel that started last is passed on as it is", "channel", last.channel, "percent", int(total), "limit", int(limit))
-			if last.card != nil {
-				last.card.InUse--
-				last.card = nil
-			}
-			last.enc, last.note, last.detail, last.est = "", NoteLimit, "", 0
-			if last.stop != nil {
-				go last.stop()
-			}
+			r.Log.Warn("the conversions take more of the processor than the server's limit: the one that started last ends", "channel", last.channel, "percent", int(total), "limit", int(limit))
+			h.drop(last)
 		}
 	}
 	for _, c := range h.cards {
@@ -912,6 +971,19 @@ func (r *Runner) sample(now time.Time, force bool) {
 	}
 }
 
+// goesBefore tells whether a ends before b when the conversions take too much:
+// a lower quality first, then one the processor encodes (a card's frees
+// little), then the one that started last.
+func goesBefore(a, b *conv) bool {
+	switch {
+	case a.extra != b.extra:
+		return a.extra
+	case (a.enc == EncCPU) != (b.enc == EncCPU):
+		return a.enc == EncCPU
+	}
+	return a.seq > b.seq
+}
+
 // ticksPerSecond is the unit of /proc/<pid>/stat's times (USER_HZ).
 const ticksPerSecond = 100
 
@@ -920,6 +992,7 @@ type State struct {
 	Cards    []Card
 	Jobs     map[string]JobState // by channel
 	Running  int                 // channels that are converted (not those passed on)
+	Extras   int                 // lower qualities that are made beside channels
 	CPU      float64             // percent of the processor they take
 	Limits   Limits
 	Detected bool   // Detect is done
@@ -950,12 +1023,16 @@ func (r *Runner) State(now time.Time) State {
 		}
 		js.CPU += j.cpu
 		s.Jobs[j.channel] = js
+		if j.extra && j.enc != "" {
+			s.Extras++
+		}
 	}
 	for _, js := range s.Jobs {
 		if js.Encoder != "" {
 			s.Running++
 		}
 	}
+	s.Running -= s.Extras // each has a name of its own
 	return s
 }
 

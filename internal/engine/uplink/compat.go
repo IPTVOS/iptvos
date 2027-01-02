@@ -136,6 +136,9 @@ import "time"
 // MPEG-DASH sources (an address ending in .mpd): an agent of 28 reads them;
 // Main gives such a source to no older agent, which would read it as
 // MPEG-TS, and says in the channel's state that the agent is too old.
+// Channel.Qualities, ChannelState.Qualities and ReportSession.Quality: lower
+// qualities of a channel in its HLS output (an older agent offers the channel
+// as it comes and reports none).
 const ProtocolVersion = 28
 
 // SetLastContact carries the last contact with Main over an agent upgrade,

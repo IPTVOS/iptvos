@@ -181,7 +181,7 @@ func TestImportXUILiveFields(t *testing.T) {
 			t.Fatalf("channel: headers %v restart %+v", st.SourceHeaders, st.RestartSchedule)
 		}
 		// LLOD, restart on FPS drop and the custom SID are the channel's settings (#102)
-		if st.EngineOptions != oneOpts {
+		if !st.EngineOptions.Equal(oneOpts) {
 			t.Fatalf("channel: settings %+v, want %+v", st.EngineOptions, oneOpts)
 		}
 		var plain Stream
@@ -191,7 +191,7 @@ func TestImportXUILiveFields(t *testing.T) {
 		if err := pool.QueryRow(ctx, `SELECT engine_options FROM streams WHERE stream_slug = 'xui-fields-two'`).Scan(&plain.EngineOptions); err != nil {
 			t.Fatal(err)
 		}
-		if plain.EngineOptions != DefaultChannelOptions() {
+		if !plain.EngineOptions.Equal(DefaultChannelOptions()) {
 			t.Fatalf("plain channel: settings %+v, want the defaults", plain.EngineOptions)
 		}
 		if len(plain.SourceHeaders) != 0 || !plain.RestartSchedule.Off() {

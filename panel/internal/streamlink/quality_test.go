@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
 // TestLiveChannelsQuality (#131): the servers' quality of a channel is
@@ -69,5 +70,38 @@ func TestLiveChannelsInput(t *testing.T) {
 	}
 	if live[7].Input != nil || live[8].Input != nil {
 		t.Fatalf("c7 (down) %+v, c8 (clean) %+v", live[7].Input, live[8].Input)
+	}
+}
+
+// TestLowerQualities: a channel shows its lower qualities on every server
+// that runs it, a server whose agent makes none says so, a viewer has the
+// size he gets, and the server page lists the conversions behind them.
+func TestLowerQualities(t *testing.T) {
+	now := time.Now()
+	opts := store.DefaultChannelOptions()
+	opts.Qualities = []string{"480p", "p7"}
+	e := &Engine{servers: map[uint32]Server{1: {ID: 1, Name: "lb1"}, 2: {ID: 2, Name: "lb2"}}, sources: map[string]uint32{"c5": 1},
+		chanInfo: map[string]liveChannel{"c5": {ID: 5, Name: "Five", Opts: opts}, "c6": {ID: 6, Opts: store.DefaultChannelOptions()}},
+		live: map[uint32]*lbLive{
+			1: {connected: true, repAt: now, rep: uplink.Report{Protocol: uplink.ProtocolVersion, ChannelStates: []uplink.ChannelState{{ID: "c5", State: uplink.ChannelRunning, Qualities: []uplink.ChannelRendition{
+				{Key: "480p", On: true, Width: 854, Height: 480, Kbps: 1200, Encoder: "cpu", CPUPct: 3}, {Key: "p7", Note: uplink.TranscodeLimit}}}},
+				Sessions: []uplink.ReportSession{{Session: "a", Line: 1, Channel: 5, Quality: "480p"}, {Session: "b", Line: 1, Channel: 5}, {Session: "c", Line: 1, Channel: 6, Quality: "480p"}}}},
+			2: {connected: true, repAt: now, rep: uplink.Report{Protocol: qualitiesProtocol - 1, ChannelStates: []uplink.ChannelState{
+				{ID: "c5", State: uplink.ChannelRunning}, {ID: "c6", State: uplink.ChannelRunning}}}},
+		}}
+	live := e.LiveChannels()
+	q := live[5].Qualities
+	if len(q) != 3 || q[0].Key != "480p" || q[0].Server != "lb1" || q[1].Note != uplink.TranscodeLimit || q[2].Key != "" || q[2].Note != QualityOldAgent || q[2].Server != "lb2" {
+		t.Errorf("c5: %+v", q)
+	}
+	if q := live[6].Qualities; q != nil {
+		t.Errorf("c6 has none: %+v", q)
+	}
+	got := map[string]string{}
+	for _, s := range e.sessions(now) {
+		got[s.Session] = s.Picture
+	}
+	if len(got) != 3 || got["a"] != "480p" || got["b"] != "" || got["c"] != "" {
+		t.Errorf("what the viewers get: %v", got)
 	}
 }

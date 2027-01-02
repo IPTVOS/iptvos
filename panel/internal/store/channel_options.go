@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -46,7 +47,16 @@ type ChannelOptions struct {
 	// without waiting: one of StartBuffers, or "" for the panel's setting
 	// (Settings › Streaming).
 	StartBuffer string `json:"start_buffer"`
+	// Qualities are the lower qualities an HLS player can go down to on a weak
+	// line, beside the channel as it comes: keys of transcoding profiles, at
+	// most MaxQualities. They run while somebody watches over HLS;
+	// QualitiesReady: as long as the channel does.
+	Qualities      []string `json:"qualities"`
+	QualitiesReady bool     `json:"qualities_ready"`
 }
+
+// MaxQualities is how many lower qualities a channel may have.
+const MaxQualities = 3
 
 // StartBuffers are the start buffers to choose from: automatic (the stream
 // server's value, and none for players that need none), off (a new viewer
@@ -65,7 +75,7 @@ const (
 // DefaultChannelOptions are the plan's defaults.
 func DefaultChannelOptions() ChannelOptions {
 	return ChannelOptions{GenPTS: true, AllowRecording: true, FPSRestart: true, FPSThreshold: DefaultFPSThreshold,
-		Probesize: DefaultProbesize, AutoRestartTime: DefaultRestartTime}
+		Probesize: DefaultProbesize, AutoRestartTime: DefaultRestartTime, Qualities: []string{}}
 }
 
 // UnmarshalJSON starts from the defaults, so a missing field keeps its default.
@@ -76,7 +86,26 @@ func (o *ChannelOptions) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	*o = ChannelOptions(p)
+	if o.Qualities == nil {
+		o.Qualities = []string{}
+	}
 	return nil
+}
+
+// Equal tells whether two channels' options are the same.
+func (o ChannelOptions) Equal(x ChannelOptions) bool {
+	same := slices.Equal(o.Qualities, x.Qualities)
+	o.Qualities, x.Qualities = nil, nil
+	return same && reflect.DeepEqual(o, x)
+}
+
+func hasTwice(keys []string) bool {
+	for i, k := range keys {
+		if slices.Contains(keys[:i], k) {
+			return true
+		}
+	}
+	return false
 }
 
 var clockRe = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
@@ -117,7 +146,10 @@ func (o *ChannelOptions) Clean() error {
 		o.FPSThreshold = DefaultFPSThreshold
 	}
 	if o.Direct() { // the source's bytes pass as they are
-		o.Transcode = ""
+		o.Transcode, o.Qualities = "", nil
+	}
+	if len(o.Qualities) == 0 { // hidden while there is none: never a reason to refuse
+		o.Qualities, o.QualitiesReady = []string{}, false
 	}
 	if o.DirectStream { // every viewer reads the source: there is no channel to keep running
 		o.KeepRunning = false
@@ -130,6 +162,10 @@ func (o *ChannelOptions) Clean() error {
 		return errors.New("engine_options.keep_from, keep_to: both HH:MM and not the same, or both empty (all day)")
 	case o.Transcode != "" && !BuiltinTranscode(o.Transcode) && !profileKeyRe.MatchString(o.Transcode):
 		return errors.New("engine_options.transcode: \"\", \"1080p\", \"720p\", \"480p\" or an own profile's key")
+	case len(o.Qualities) > MaxQualities || slices.ContainsFunc(o.Qualities, func(k string) bool { return !BuiltinTranscode(k) && !profileKeyRe.MatchString(k) }):
+		return errors.New("engine_options.qualities: at most 3 of \"1080p\", \"720p\", \"480p\" and own profiles' keys")
+	case hasTwice(o.Qualities):
+		return errors.New("engine_options.qualities: a profile is named twice")
 	case o.StartBuffer != "" && !slices.Contains(StartBuffers, o.StartBuffer):
 		return errors.New("engine_options.start_buffer: \"\" (the panel's setting), \"auto\", \"off\", \"2\", \"3\", \"5\" or \"8\"")
 	case o.LLOD != "" && o.LLOD != "v2" && o.LLOD != "v3":

@@ -217,8 +217,13 @@ func (p Profile) out(pic picture) (w, h int) {
 // videoArgs are the encoder's arguments: the same ones for the real
 // conversion and for the test encode that finds out what a card can do.
 func (p Profile) videoArgs(enc string) []string {
+	return append(p.encoderArgs(enc), "-force_key_frames", "expr:gte(t,n_forced*"+strconv.Itoa(orDefault(p.Keyframe, 2))+")")
+}
+
+// encoderArgs are videoArgs without the place of the keyframes.
+func (p Profile) encoderArgs(enc string) []string {
 	q, rate := orDefault(p.Quality, 23), p.MaxKbps
-	max, buf, key := strconv.Itoa(rate)+"k", strconv.Itoa(2*rate)+"k", strconv.Itoa(orDefault(p.Keyframe, 2))
+	max, buf := strconv.Itoa(rate)+"k", strconv.Itoa(2*rate)+"k"
 	hevc := p.codec() == "hevc"
 	args := []string{"-c:v", encoderName(enc, p.codec())}
 	switch enc {
@@ -243,7 +248,7 @@ func (p Profile) videoArgs(enc string) []string {
 			args = append(args, "-threads", "6", "-preset", "veryfast", "-x264-params", "rc-lookahead=5:sync-lookahead=0:sliced-threads=1", "-profile:v", "high", "-crf", strconv.Itoa(q), "-maxrate", max, "-bufsize", buf)
 		}
 	}
-	return append(args, "-force_key_frames", "expr:gte(t,n_forced*"+key+")")
+	return args
 }
 
 // pixFmt ends the filters: what the encoder takes.

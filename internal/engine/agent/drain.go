@@ -156,7 +156,7 @@ func (a *Agent) newViewer(r *http.Request) bool {
 	case p[0] == "live" && len(p) == 2: // /live/<ch>.ts, .m3u8: an LB session continues
 		return s == ""
 	case p[0] == "live" && len(p) == 3:
-		if p[2] != "index.m3u8" { // segments, the delayed playlist
+		if _, file := splitQuality(p[2]); file != "index.m3u8" { // segments, the delayed playlist
 			return false
 		}
 		if a.lb != nil {
