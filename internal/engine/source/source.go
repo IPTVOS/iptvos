@@ -26,6 +26,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
 	"github.com/IPTVOS/iptvos/internal/engine/ts"
 )
 
@@ -36,8 +37,14 @@ type Spec struct {
 	Cookie    string `json:"cookie,omitempty"`
 	// Proxy is the HTTP proxy an HTTP(S) source is read through,
 	// http://[user:pass@]host:port ("": none). Other sources ignore it.
-	Proxy   string            `json:"proxy,omitempty"`
-	Headers map[string]string `json:"headers,omitempty"`
+	Proxy string `json:"proxy,omitempty"`
+	// Route is the operator's proxies an HTTP(S) source goes out through
+	// (internal/engine/srcproxy): one, or a group with failover. It takes
+	// the place of Proxy. RouteKey is what remembers the proxy it used:
+	// the channel.
+	Route    *srcproxy.Route   `json:"route,omitempty"`
+	RouteKey string            `json:"route_key,omitempty"`
+	Headers  map[string]string `json:"headers,omitempty"`
 	// Playout is the file list of a "playout:" source (a 24/7 channel made
 	// of files; ffsrc plays it).
 	Playout *Playout `json:"playout,omitempty"`
@@ -86,6 +93,13 @@ type Error struct {
 	Kind   Kind
 	Status int // HTTP or RTSP status, 0 when there was none
 	Err    error
+	// Of a session through a proxy (Spec.Route): whether an answer came
+	// through one, and what the proxy did wrong (srcproxy.Fault; ProxyWhy
+	// names it). A worker's session tells the agent so, which keeps the
+	// proxies' state.
+	ProxyAnswered bool
+	ProxyFault    srcproxy.Fault
+	ProxyWhy      string
 }
 
 func (e *Error) Error() string {
@@ -179,6 +193,9 @@ func (s Spec) Validate() error {
 	if _, err := ProxyURL(s.Proxy); err != nil {
 		return err
 	}
+	if err := s.Route.Validate(); err != nil {
+		return err
+	}
 	u, err := url.Parse(s.URL)
 	if err != nil {
 		return errBadURL
@@ -261,6 +278,13 @@ type Reader struct {
 
 	proxyMu sync.Mutex
 	proxied map[string]*http.Client // per proxy (Spec.Proxy)
+
+	// Proxies knows the proxies of Spec.Route and their state. Without it
+	// a source with a route is not read (never directly instead).
+	Proxies *srcproxy.Pool
+	// ProxyTLS is the TLS configuration for HTTPS proxies; nil uses the
+	// system roots.
+	ProxyTLS *tls.Config
 }
 
 // NewReader returns a reader with its own transport and resolver.
@@ -337,17 +361,98 @@ func GetBatch(n int) []byte {
 // PutBatch returns a batch the sink no longer needs.
 func PutBatch(b []byte) { b = b[:0]; batchPool.Put(&b) }
 
+// Routed tells whether spec goes out through the operator's proxies: it has
+// a route and is of a kind that can (HTTP and HLS; RTSP, UDP, RTMP and SRT
+// cannot and are read directly).
+func Routed(spec Spec) bool {
+	if spec.Route == nil {
+		return false
+	}
+	u, err := url.Parse(spec.URL)
+	return err == nil && (strings.EqualFold(u.Scheme, "http") || strings.EqualFold(u.Scheme, "https"))
+}
+
+// way is the way out of a session with a route.
+type way struct {
+	*srcproxy.Session
+	keep atomic.Bool // keep-alive connections (HLS: many requests to the same hosts)
+}
+
+// proxySession is the way out of a session of spec through pool's proxies.
+func (r *Reader) proxySession(spec Spec, pool *srcproxy.Pool) (*way, error) {
+	base := http.DefaultTransport
+	if r.Client != nil && r.Client.Transport != nil {
+		base = r.Client.Transport
+	}
+	t, ok := base.(*http.Transport)
+	if !ok || pool == nil {
+		return nil, errors.New("this reader cannot use a proxy")
+	}
+	d := &srcproxy.Dialer{Dial: t.DialContext, TLS: r.ProxyTLS, ConnectTimeout: r.ConnectTimeout}
+	w := &way{}
+	w.Session = &srcproxy.Session{Pool: pool, Route: *spec.Route, Key: spec.RouteKey, Make: func(via *srcproxy.Proxy) http.RoundTripper {
+		var c *http.Transport
+		if via == nil {
+			c = t.Clone()
+		} else {
+			c = d.Transport(t, *via)
+		}
+		if w.keep.Load() {
+			c.DisableKeepAlives = false
+			c.MaxIdleConnsPerHost = 8
+			c.IdleConnTimeout = 30 * time.Second
+		}
+		return c
+	}}
+	return w, nil
+}
+
 // Run reads spec until ctx ends or the source fails, handing aligned packet
 // batches to sink (the sink owns a batch and gives it back with PutBatch).
 // stall returns the current stall time (it may change while running: a
 // channel with viewers is stricter). Run always returns an *Error.
 func (r *Reader) Run(ctx context.Context, spec Spec, stall func() time.Duration, sink func([]byte)) error {
+	return r.runRouted(ctx, spec, r.Proxies, nil, stall, sink)
+}
+
+// RunVia is Run for a session whose proxy was chosen elsewhere (a worker
+// process: the agent keeps the proxies' state): through via and no other
+// (nil: directly). answered is called once an answer came through the
+// proxy; the *Error says what the proxy did.
+func (r *Reader) RunVia(ctx context.Context, spec Spec, via *srcproxy.Proxy, answered func(), stall func() time.Duration, sink func([]byte)) error {
+	if via == nil {
+		spec.Route = nil
+		return r.runRouted(ctx, spec, nil, nil, stall, sink)
+	}
+	spec.Route = &srcproxy.Route{Proxies: []int64{via.ID}, Table: []srcproxy.Proxy{*via}}
+	return r.runRouted(ctx, spec, srcproxy.NewPool(), answered, stall, sink)
+}
+
+func (r *Reader) runRouted(ctx context.Context, spec Spec, pool *srcproxy.Pool, answered func(), stall func() time.Duration, sink func([]byte)) error {
+	if err := spec.Validate(); err != nil {
+		return &Error{Kind: KindDead, Err: err}
+	}
+	var w *way
+	if Routed(spec) && !ViaFFmpeg(spec) {
+		var err error
+		if w, err = r.proxySession(spec, pool); err != nil {
+			return &Error{Kind: KindTransient, Err: err} // not dead: the proxies may come
+		}
+		w.OnAnswered = answered
+		defer w.Close()
+	}
+	err := r.run(ctx, spec, stall, sink, w)
+	var e *Error
+	if w != nil && errors.As(err, &e) {
+		e.ProxyAnswered, e.ProxyFault, e.ProxyWhy = w.Outcome()
+	}
+	return err
+}
+
+func (r *Reader) run(ctx context.Context, spec Spec, stall func() time.Duration, sink func([]byte), w *way) error {
 	batchN := r.BatchPackets
 	if batchN <= 0 {
 		batchN = 64
-	}
-	if err := spec.Validate(); err != nil {
-		return &Error{Kind: KindDead, Err: err}
 	}
 	if IsRTSP(spec.URL) {
 		return r.runRTSP(ctx, spec, stall, sink, batchN)
@@ -359,7 +464,7 @@ func (r *Reader) Run(ctx context.Context, spec Spec, stall func() time.Duration,
 		return &Error{Kind: KindDead, Err: errors.New("this source is read by FFmpeg, not here")}
 	}
 	if IsHLS(spec.URL) {
-		return r.runHLS(ctx, spec, stall, sink, batchN, nil)
+		return r.runHLS(ctx, spec, stall, sink, batchN, nil, w)
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -371,6 +476,9 @@ func (r *Reader) Run(ctx context.Context, spec Spec, stall func() time.Duration,
 	client, err := r.client(spec)
 	if err != nil {
 		return &Error{Kind: KindDead, Err: err}
+	}
+	if w != nil {
+		client = &http.Client{Transport: w}
 	}
 	// The session's own cookie jar: a cookie that an answer on the way sets
 	// (a login that redirects to the stream) goes with the requests that
@@ -398,7 +506,7 @@ func (r *Reader) Run(ctx context.Context, spec Spec, stall func() time.Duration,
 		if err != nil || len(body) > maxPlaylist {
 			return &Error{Kind: KindTransient, Err: errors.New("playlist could not be read")}
 		}
-		return r.runHLS(ctx, spec, stall, sink, batchN, &hlsFetched{url: resp.Request.URL, body: body, jar: session.Jar})
+		return r.runHLS(ctx, spec, stall, sink, batchN, &hlsFetched{url: resp.Request.URL, body: body, jar: session.Jar}, w)
 	}
 
 	began := time.Now() // monotonic: a step of the server's clock is no silence

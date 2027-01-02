@@ -28,6 +28,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
 	"github.com/IPTVOS/iptvos/internal/engine/vod/ffx"
 )
 
@@ -59,6 +60,8 @@ type Runner struct {
 	Timeout time.Duration
 	// Library finds a file of this server's VOD library by id (nil: none).
 	Library func(id string) (path string, ok bool)
+	// Proxies knows the proxies of a source's route (source.Spec.Route).
+	Proxies *srcproxy.Pool
 	Log     *slog.Logger
 
 	// slowAfter: packets wait for a transcode all the time for so long: the

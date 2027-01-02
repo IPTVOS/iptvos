@@ -296,7 +296,7 @@ type hlsOpened struct {
 
 // runHLS reads an HLS source; first is the playlist when the TS reader
 // already fetched it.
-func (r *Reader) runHLS(ctx context.Context, spec Spec, stall func() time.Duration, sink func([]byte), batchN int, first *hlsFetched) error {
+func (r *Reader) runHLS(ctx context.Context, spec Spec, stall func() time.Duration, sink func([]byte), batchN int, first *hlsFetched, w *way) error {
 	var jar http.CookieJar
 	if first != nil {
 		jar = first.jar
@@ -306,12 +306,23 @@ func (r *Reader) runHLS(ctx context.Context, spec Spec, stall func() time.Durati
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	s := &hlsSession{r: r, spec: spec, ctx: ctx, end: cancel, stall: stall, batchN: batchN, keys: map[string][]byte{}}
-	tr, err := r.hlsTransport(spec)
-	if err != nil {
-		return &Error{Kind: KindDead, Err: err}
-	}
-	if spec.Proxy != "" {
-		defer tr.(*http.Transport).CloseIdleConnections() // a transport of this session
+	var tr http.RoundTripper
+	if w != nil {
+		// the session's proxy carries all of it: playlists, segments, keys
+		// and renewed addresses. When the proxy fails the session ends at
+		// once, and its next start goes through another one.
+		w.keep.Store(true)
+		w.Remake()
+		w.OnFault = func(err error) { cancel(&Error{Kind: KindTransient, Err: err}) }
+		tr = w
+	} else {
+		var err error
+		if tr, err = r.hlsTransport(spec); err != nil {
+			return &Error{Kind: KindDead, Err: err}
+		}
+		if spec.Proxy != "" {
+			defer tr.(*http.Transport).CloseIdleConnections() // a transport of this session
+		}
 	}
 	s.client = &http.Client{Transport: tr, Jar: jar, CheckRedirect: s.checkRedirect}
 	video, audio, err := s.open(first)

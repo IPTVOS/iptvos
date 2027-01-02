@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/source"
+	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
 )
 
 // Uses tells whether the runner reads spec (source.ViaFFmpeg).
@@ -45,6 +46,11 @@ func isHTTPFile(u *url.URL) bool {
 // only the protocols its scheme needs, every stream copied into MPEG-TS on
 // stdout (the normalizer picks the streams it passes).
 func pullArgs(spec source.Spec, timeout time.Duration) []string {
+	return pullArgsVia(spec, spec.Proxy, timeout)
+}
+
+// pullArgsVia is pullArgs with the HTTP proxy to go through ("": none).
+func pullArgsVia(spec source.Spec, proxy string, timeout time.Duration) []string {
 	u, _ := url.Parse(spec.URL)
 	scheme := strings.ToLower(u.Scheme)
 	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error",
@@ -56,12 +62,12 @@ func pullArgs(spec source.Spec, timeout time.Duration) []string {
 			ua = "Mozilla/5.0"
 		}
 		protocols := "http,https,tls,tcp"
-		if spec.Proxy != "" {
+		if proxy != "" {
 			protocols += ",httpproxy" // FFmpeg's CONNECT, for https
 		}
 		args = append(args, "-protocol_whitelist", protocols, "-user_agent", ua)
-		if spec.Proxy != "" {
-			args = append(args, "-http_proxy", spec.Proxy)
+		if proxy != "" {
+			args = append(args, "-http_proxy", proxy)
 		}
 		var h strings.Builder
 		if spec.Cookie != "" {
@@ -126,7 +132,39 @@ func (r *Runner) runPull(ctx context.Context, spec source.Spec, stall func() tim
 	if ctx.Err() != nil {
 		return &source.Error{Kind: source.KindStopped, Err: ctx.Err()}
 	}
-	p, err := r.start(pullArgs(spec, r.Timeout))
+	proxy := spec.Proxy
+	if source.Routed(spec) {
+		// FFmpeg speaks to HTTP proxies only, and does not say whose fault
+		// a failure was: it takes a proxy of the route that is not set
+		// aside, and sets none aside itself. Never directly.
+		if r.Proxies == nil {
+			return &source.Error{Kind: source.KindTransient, Err: srcproxy.ErrNoProxy}
+		}
+		route := r.Proxies.Only(*spec.Route, srcproxy.KindHTTP)
+		if len(route.Proxies) == 0 {
+			return &source.Error{Kind: source.KindTransient, Err: errors.New("this source is a file FFmpeg reads, which goes through HTTP proxies only: its proxy choice has none")}
+		}
+		l, err := r.Proxies.Start(route, spec.RouteKey).Next()
+		if err != nil {
+			return &source.Error{Kind: source.KindTransient, Err: err}
+		}
+		defer l.Release()
+		via := l.Proxy()
+		pu := url.URL{Scheme: "http", Host: via.Addr}
+		if via.User != "" || via.Pass != "" {
+			pu.User = url.UserPassword(via.User, via.Pass)
+		}
+		proxy = pu.String()
+		inner, told := sink, false
+		sink = func(b []byte) {
+			if !told && len(b) > 0 {
+				told = true
+				l.Answered()
+			}
+			inner(b)
+		}
+	}
+	p, err := r.start(pullArgsVia(spec, proxy, r.Timeout))
 	if err != nil {
 		return &source.Error{Kind: source.KindTransient, Err: fmt.Errorf("ffmpeg: %w", err)}
 	}
