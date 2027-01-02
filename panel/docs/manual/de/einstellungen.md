@@ -232,7 +232,10 @@ Minuten.
 Über **Aktionen** pro Zeile: **Jetzt prüfen**, **Cloudflare prüfen** (was der
 Proxy von Cloudflare vor dieser Domain für Kunden bedeutet;
 [Sicherheit](./sicherheit.md), Abschnitt 4.1), **DNS-Eintrag aktualisieren** (nur
-mit Cloudflare DNS), **Bearbeiten** und **Löschen**.
+mit Cloudflare DNS), **Bearbeiten** und **Löschen**. Bei der Domain eines Streamservers
+und bei einer ausgeschalteten Domain heißt der Eintrag **Prüfen: über
+Cloudflare-Proxy?**: Unter so einem Namen antwortet das Panel nicht, deshalb
+sagt er nur, ob Cloudflare ihn als Proxy bedient.
 
 **Domain hinzufügen** (nur Inhaber):
 

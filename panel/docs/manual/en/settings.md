@@ -224,7 +224,9 @@ minutes.
 Per row under **Actions**: **Check now**, **Check Cloudflare** (what Cloudflare's
 proxy in front of this domain does to customers; [Security](./security.md),
 section 4.1), **Update DNS record** (only with Cloudflare DNS), **Edit** and
-**Delete**.
+**Delete**. For a stream server's domain and for a domain that is switched off
+the entry reads **Check: proxied by Cloudflare?**: the panel does not answer on
+such a name, so it tells only whether Cloudflare proxies it.
 
 **Add domain** (owner only):
 

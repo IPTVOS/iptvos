@@ -212,31 +212,56 @@ switched on. Stream servers never run behind Cloudflare: their records stay
 "DNS only".
 
 **How the panel learns the visitor's address.** Cloudflare reports it in a
-header (CF-Connecting-IP). The panel believes that header only when the request
-really comes from one of Cloudflare's networks, over IPv4 or IPv6, and it does so
-whether the **Cloudflare mode** is on or off. From any other address the header
-counts for nothing, so nobody can fake an address with it. Bans, connection
-limits, country rules and bound playlist links therefore hit one visitor and not
-everyone behind Cloudflare, also on the day you put a domain behind Cloudflare
-and have not switched the mode yet.
+header (CF-Connecting-IP). The header counts only when the request comes from
+one of Cloudflare's networks, over IPv4 or IPv6:
+
+- With the **Cloudflare mode** on, it counts for every request from those
+  networks.
+- With the mode off, it counts only for a request to one of the panel's own
+  names that the panel itself found "Proxied". The panel looks its names up in
+  the background every two minutes and after each change to a domain.
+- A header that names a private, local or Cloudflare address never counts.
+
+In every other case the address is the one that connected. For a request from
+Cloudflare's networks that names no visitor, that is an address of Cloudflare's,
+which many people share: the panel writes no ban for such an address. It holds
+those requests back instead, to 30 a minute per address, and for 15 minutes
+after wrong sign-ins reached the limit.
+
+Cloudflare's networks carry the traffic of all its customers, not only yours.
+What makes it certain that only your zone reaches the server is outside the
+panel: the server's firewall, with ports 80 and 443 open for Cloudflare's
+networks only, together with **Authenticated Origin Pulls** at Cloudflare
+(SSL/TLS › Origin Server), where the server accepts only connections that show
+your zone's certificate. Set both up before you rely on the addresses.
 
 A badge on the card shows whether you are reaching the page through Cloudflare
 or directly.
 
-- **Cloudflare mode** (off by default): "Main runs behind Cloudflare: the list of
-  its networks is renewed daily, and the panel tells you when the mode does not
-  fit the requests it gets." With the mode off the panel uses its built-in list
-  and makes no request to Cloudflare.
+- **Cloudflare mode** (off by default): "Main runs behind Cloudflare: the panel
+  takes the visitor's address from Cloudflare for every request from its
+  networks and renews the list of networks daily. Off: only for your own names
+  that the panel found proxied." With the mode off the panel uses its built-in
+  list and makes no request to Cloudflare.
 - Below it the card shows which address the panel sees for you and how many
   Cloudflare networks it knows.
 
 **The panel notices it by itself.** Two notices appear on this page and among
-the health notices on the dashboard:
+the health notices on the dashboard. They count the requests of the last two
+hours; requests from Cloudflare's networks that ask for another name than one
+of your proxied ones count for neither:
 
 | Notice | What it means | What to do |
 |---|---|---|
-| **Visitors come through Cloudflare, but the Cloudflare mode is off** | Requests arrive from Cloudflare's networks. | **Switch on Cloudflare mode** in the notice: one click. |
-| **The Cloudflare mode is on, but nobody comes through Cloudflare** | None of the last requests came through Cloudflare. | Set the record to "Proxied" at Cloudflare, or **Switch off Cloudflare mode**. |
+| **Visitors come through Cloudflare, but the Cloudflare mode is off** | A name of the panel is "Proxied", or at least 100 requests came through Cloudflare to such a name. | **Switch on Cloudflare mode** in the notice. |
+| **The Cloudflare mode is on, but nobody comes through Cloudflare** | No name of the panel is "Proxied"; at least 300 requests came straight to the server and none through Cloudflare. | Set the record to "Proxied" at Cloudflare, or **Switch off Cloudflare mode**. |
+
+Both buttons open a dialog that says what changes before anything is saved.
+Switching the mode takes no address for viewers away: a name of Main that does
+not run through Cloudflare keeps serving them. Main's own address is its address
+for viewers only while that name is not "Proxied"; when it is, give Main a play
+address that is "DNS only" (**Servers**, Main, **Addresses**) or give the
+channels stream servers.
 
 **Main behind Cloudflare, step by step.** The card lists seven steps. Each shows
 by itself whether it is **Done**, **Open**, **Optional** or has a **Fault**:
@@ -245,7 +270,7 @@ by itself whether it is **Done**, **Open**, **Optional** or has a **Fault**:
 |---|---|
 | **Domain at Cloudflare** | A name of the panel uses Cloudflare's name servers. |
 | **Records** | A name of Main is "Proxied" and no stream server's name is. |
-| **SSL/TLS mode** | The Cloudflare check found the encryption in order. Set "Full (strict)", never "Flexible". |
+| **SSL/TLS mode** | The Cloudflare check found the encryption in order. Set "Full (strict)" when the server has a valid certificate for the name, otherwise "Full"; never "Flexible". |
 | **API token** | A token is connected under **Settings › Domains**. Optional. |
 | **Cloudflare mode** | The mode is on. |
 | **Cloudflare check** | The last check of all domains found no serious fault. |
@@ -255,14 +280,18 @@ by itself whether it is **Done**, **Open**, **Optional** or has a **Fault**:
 
 **Check Cloudflare** asks every domain of the panel through Cloudflare the way
 browsers, apps and boxes do, and reads the zone's settings when the API token may.
-It changes nothing. The same check for one domain is under **Settings › Domains**,
-**Actions**, **Check Cloudflare**. For each fault it says what is wrong, what it
-does to customers (**For customers**) and the place at Cloudflare to change it
-(**Where to change it**):
+It changes nothing. The names are asked side by side; the whole check takes less
+than a minute, and a name that was not done in that time says so. The same check
+for one domain is under **Settings › Domains**, **Actions**, **Check Cloudflare**.
+The full check is for the names the panel answers on. For a stream server's name
+and for a name that is switched off, the entry reads **Check: proxied by
+Cloudflare?** and tells only that. For each fault the check says what is wrong,
+what it does to customers (**For customers**) and the place at Cloudflare to
+change it (**Where to change it**):
 
 | Fault | For customers | Where at Cloudflare |
 |---|---|---|
-| SSL/TLS mode Flexible (or Off) | Redirect loop in the browser, sign-ins refused | SSL/TLS › Overview › Configure: Full (strict) |
+| SSL/TLS mode Flexible (or Off) | Redirect loop in the browser, sign-ins refused | SSL/TLS › Overview › Configure: Full (strict), or Full without a valid certificate on the server |
 | No valid certificate from this server (error 525, 526) | Cloudflare's error page over HTTPS | Record "DNS only" until **Domains** shows the certificate, then "Proxied" again |
 | Cloudflare has no certificate for the name | Connection refused over HTTPS | SSL/TLS › Edge Certificates |
 | Cloudflare does not reach this server (error 520 to 530) | Panel, shop and player API down | The record and the server's firewall, ports 80 and 443 |
@@ -283,25 +312,44 @@ hold a line's data or a sign-in, so Cloudflare's default settings cache none of
 them.
 
 **Fix it…** appears where the API token may change the setting (encryption
-mode, Always Use HTTPS, Rocket Loader, Under Attack Mode, Bot Fight Mode). The
-panel shows the zone, the setting and the old and new value first; only after
-**Change it** it changes that one setting and writes it to the audit log. It
-never changes anything by itself and touches nothing else in the zone. Only the
+mode, Always Use HTTPS, Rocket Loader, Under Attack Mode, Bot Fight Mode), and
+only for a name the panel answers on. A setting at Cloudflare belongs to the
+whole zone. The dialog **Change a setting of the zone … at Cloudflare?** names
+the zone, the old and the new value and what the change means for the other
+names in that zone; only after **Change it** the panel changes that one setting
+and writes it to the audit log. It never changes anything by itself. Only the
 owner can do this. Without the permission the check names it, and you change the
 setting by hand; the permissions are in chapter [Settings](./settings.md),
 section 5.2.
 
+For the encryption mode the panel first makes a TLS handshake with this server
+on port 443 for the name and shows the result under **This server's
+certificate**:
+
+| This server answers with | The panel offers |
+|---|---|
+| a valid certificate for the name | Full (strict) |
+| a certificate a strict check would refuse (self-signed, another name, out of date) | Full |
+| no HTTPS for the name | nothing: let the server get its certificate first |
+
+A Cloudflare Origin certificate counts as the second case: the panel cannot
+tell it from a self-signed one. Set "Full (strict)" by hand then.
+
 Two limits of Cloudflare the check cannot test:
 
-- **Time.** Cloudflare ends a request that gets no answer within about two
-  minutes (error 524). The panel answers long jobs in the background. A guide
-  file that is still being built answers apps with "try again in a minute"
-  instead of letting them wait.
-- **Uploads.** On the Free and Pro plans Cloudflare refuses uploads above
-  100 MB. When you open the panel through Cloudflare, it says so before a larger
-  file is sent (guide file, recording for the fingerprint, backup for an import,
-  film). Open the panel on an address that does not run through Cloudflare for
-  such a file, or give the file as a URL where the page offers that.
+- **Time.** Cloudflare ends a request whose answer has not begun after 125
+  seconds (error 524). The panel answers long jobs in the background. A guide
+  file that is not ready after 90 seconds answers a player behind Cloudflare
+  with "try again in a minute" instead of letting it run into that error; the
+  file goes on being built for the next request.
+- **Uploads.** Cloudflare passes on uploads up to the zone's limit: 100 MB on
+  the Free and Pro plans, 200 MB on Business, more on Enterprise. When you open
+  the panel through Cloudflare and pick a larger file (guide file, playlist,
+  recording for the fingerprint, backup for an import, film), the dialog **This
+  file is larger than Cloudflare passes on** names the limit, which is your
+  zone's own when the API token may read the zone's settings. **Send anyway**
+  sends the file; to be sure, open the panel on an address that does not run
+  through Cloudflare, or give the file as a URL where the page offers that.
 
 > **Caution:** never route the play domain of the stream servers, which carries
 > the video, through Cloudflare (chapter [Settings](./settings.md), section 6.3).
@@ -331,9 +379,10 @@ Good to know before you switch it on:
   already have keep working until their app loads them again.
 - With IPv6, the whole home network (/64) counts as one address. A device with
   IPv4 and IPv6 plays over both.
-- Behind Cloudflare it works by itself (4.1). Only when Cloudflare does not pass
-  on the viewer's address are links not bound; then only the lifetime counts,
-  and the Cloudflare check names the fault.
+- Behind Cloudflare the link is bound to the visitor Cloudflare names (4.1), and
+  it stays bound with the **Cloudflare mode** on. Only a request from
+  Cloudflare's networks that names no visitor while the mode is off is not
+  bound; then only the lifetime counts.
 - Behind another proxy or CDN that is not Cloudflare, leave it off: the panel sees
   the proxy's address there, and when that changes, customers are refused.
 - When a customer changes the connection, for example from home to mobile, the
@@ -644,7 +693,10 @@ or add your IP under **Never block**.
 Run **Check Cloudflare** under **Origin protection**. Either Cloudflare does not
 pass on the visitor's address, or the request came through a network of
 Cloudflare's the panel does not know yet: turn on the **Cloudflare mode**, which
-renews the list every day.
+renews the list every day. With the mode off, customers who use a name the panel
+does not know as one of its own "Proxied" names all count as Cloudflare's
+address and are held back together: add the name under **Settings › Domains**
+or switch the mode on.
 
 **A customer uses a VPN on purpose. How do I let them through?**
 Turn on **Allow VPN** on their line (chapter [Lines](./lines.md)).
