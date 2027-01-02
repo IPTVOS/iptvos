@@ -4308,7 +4308,7 @@
   "admin.ingest_rtt": "gidiş-dönüş {ms} ms",
   "admin.ingest_lost": "{lost} paket yolda kayboldu, {dropped} tanesi geri gelmedi",
   "admin.ingest_where": "Kodlayıcı {server} yayın sunucusuna, {port} numaralı porta ({transport}) gönderir. Bu, kanalın kaynak sunucusudur, yani sunucu listesinin ilk sunucusu: kaynak sunucu başka bir sunucu olursa adres değişir.",
-  "admin.ingest_firewall": "Kodlayıcı bağlanamıyor mu? {server} sunucusunun güvenlik duvarı {port} numaralı porta ({transport}) izin vermelidir. Panel bu portu kendiliğinden açmaz. ufw ile, o sunucuda: {command}",
+  "admin.ingest_firewall": "Kodlayıcı bağlanamıyor mu? {server} sunucusunun güvenlik duvarı {port} numaralı porta ({transport}) izin vermelidir. Panel bu portu kendiliğinden açmaz. ufw ile, o sunucuda:",
   "admin.ingest_address": "Adres",
   "admin.ingest_rtmp_server": "Sunucu",
   "admin.ingest_streamid": "Stream ID",

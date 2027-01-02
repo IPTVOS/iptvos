@@ -4308,7 +4308,7 @@
   "admin.ingest_rtt": "ida y vuelta {ms} ms",
   "admin.ingest_lost": "{lost} paquetes perdidos en el camino, {dropped} de ellos no recuperados",
   "admin.ingest_where": "El codificador envía al servidor de streaming {server}, puerto {port} ({transport}). Es el servidor de origen del canal, el primero de su lista de servidores: si otro servidor pasa a ser el servidor de origen, la dirección cambia.",
-  "admin.ingest_firewall": "¿El codificador no logra conectar? El cortafuegos de {server} debe dejar entrar el puerto {port} ({transport}). El panel no lo abre por sí mismo. Con ufw, en ese servidor: {command}",
+  "admin.ingest_firewall": "¿El codificador no logra conectar? El cortafuegos de {server} debe dejar entrar el puerto {port} ({transport}). El panel no lo abre por sí mismo. Con ufw, en ese servidor:",
   "admin.ingest_address": "Dirección",
   "admin.ingest_rtmp_server": "Servidor",
   "admin.ingest_streamid": "Stream ID",

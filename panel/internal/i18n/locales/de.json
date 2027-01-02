@@ -4308,7 +4308,7 @@
   "admin.ingest_rtt": "Laufzeit hin und zurück {ms} ms",
   "admin.ingest_lost": "{lost} Pakete unterwegs verloren, {dropped} davon nicht nachgeliefert",
   "admin.ingest_where": "Der Encoder sendet an den Stream-Server {server}, Port {port} ({transport}). Das ist der Quellserver des Kanals, der erste in seiner Serverliste: Wird ein anderer Server zum Quellserver, ändert sich die Adresse.",
-  "admin.ingest_firewall": "Der Encoder kommt nicht durch? Die Firewall von {server} muss Port {port} ({transport}) durchlassen. Das Panel öffnet ihn nicht von selbst. Mit ufw, auf diesem Server: {command}",
+  "admin.ingest_firewall": "Der Encoder kommt nicht durch? Die Firewall von {server} muss Port {port} ({transport}) durchlassen. Das Panel öffnet ihn nicht von selbst. Mit ufw, auf diesem Server:",
   "admin.ingest_address": "Adresse",
   "admin.ingest_rtmp_server": "Server",
   "admin.ingest_streamid": "Stream-ID",

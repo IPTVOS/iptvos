@@ -4308,7 +4308,7 @@
   "admin.ingest_rtt": "aller-retour {ms} ms",
   "admin.ingest_lost": "{lost} paquets perdus en route, dont {dropped} non récupérés",
   "admin.ingest_where": "L'encodeur envoie au serveur de diffusion {server}, port {port} ({transport}). C'est le serveur source de la chaîne, le premier de sa liste de serveurs : si un autre serveur devient le serveur source, l'adresse change.",
-  "admin.ingest_firewall": "L'encodeur ne passe pas ? Le pare-feu de {server} doit laisser entrer le port {port} ({transport}). Le panel ne l'ouvre pas de lui-même. Avec ufw, sur ce serveur : {command}",
+  "admin.ingest_firewall": "L'encodeur ne passe pas ? Le pare-feu de {server} doit laisser entrer le port {port} ({transport}). Le panel ne l'ouvre pas de lui-même. Avec ufw, sur ce serveur :",
   "admin.ingest_address": "Adresse",
   "admin.ingest_rtmp_server": "Serveur",
   "admin.ingest_streamid": "Stream ID",

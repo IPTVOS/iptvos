@@ -4308,7 +4308,7 @@
   "admin.ingest_rtt": "round trip {ms} ms",
   "admin.ingest_lost": "{lost} packets lost on the way, {dropped} of them not recovered",
   "admin.ingest_where": "The encoder sends to the stream server {server}, port {port} ({transport}). That is the channel's source server, the first of its server list: when another server becomes the source server, the address changes.",
-  "admin.ingest_firewall": "The encoder does not get through? The firewall of {server} must let port {port} ({transport}) in. The panel does not open it by itself. With ufw, on that server: {command}",
+  "admin.ingest_firewall": "The encoder does not get through? The firewall of {server} must let port {port} ({transport}) in. The panel does not open it by itself. With ufw, on that server:",
   "admin.ingest_address": "Address",
   "admin.ingest_rtmp_server": "Server",
   "admin.ingest_streamid": "Stream ID",
