@@ -108,6 +108,11 @@ ones you run or rent.
    are counted over all servers and the panel together. A server that lost its
    connection to the panel counts with what it last had for two minutes; one
    that was not updated yet is counted, but not held to the limit.
+   A connection that one server no longer uses can take about ten seconds
+   until another server can use it. An HLS source can open more than one
+   connection to the proxy at a time, and a source that stays silent for a
+   second is followed by a short look whether the proxy still answers: leave
+   room for both when the proxy's own limit is strict.
 6. **Enabled**: while it is off nothing goes through it. A provider that uses
    only this proxy is then not read.
 
@@ -160,7 +165,8 @@ them.
   then read without a proxy, and the provider sees your servers' addresses.
   It is off unless you turn it on. It applies only when every proxy of the
   group is down for that server, not when a source is refused, a limit is
-  reached or a proxy is in a network the panel does not enter. A stream that
+  reached or a proxy is in a network the panel does not enter. Before that
+  the proxies are looked at once more, which can take up to two seconds. A stream that
   was started directly stays so until it ends.
 - A proxy whose connections are all in use is skipped; when that is true for
   all of them the source is not opened.

@@ -112,6 +112,11 @@ nirgendwoher: Du trägst die ein, die du betreibst oder mietest.
    ohne Verbindung zum Panel zählt zwei Minuten lang mit dem, was er zuletzt
    hatte; einer, der noch nicht aktualisiert wurde, wird mitgezählt, aber nicht
    an die Grenze gebunden.
+   Eine Verbindung, die ein Server nicht mehr braucht, kann ein anderer erst
+   nach rund zehn Sekunden nutzen. Eine HLS-Quelle kann mehrere Verbindungen
+   zum Proxy gleichzeitig öffnen, und schweigt eine Quelle eine Sekunde lang,
+   wird kurz geprüft, ob der Proxy noch antwortet: Lass für beides Platz, wenn
+   der Proxy selbst streng begrenzt.
 6. **Aktiviert**: Solange er aus ist, läuft nichts über ihn. Ein Provider, der
    nur diesen Proxy nutzt, wird dann nicht gelesen.
 
@@ -165,7 +170,8 @@ und die Proxys in der Reihenfolge, die du ihnen gibst.
   die Adressen deiner Server. Es ist aus, solange du es nicht einschaltest. Es
   gilt nur, wenn für diesen Server alle Proxys der Gruppe ausgefallen sind,
   nicht wenn eine Quelle abgelehnt wird, eine Grenze erreicht ist oder ein Proxy
-  in einem Netz liegt, in das das Panel nicht geht. Ein direkt gestarteter
+  in einem Netz liegt, in das das Panel nicht geht. Vorher werden die Proxys
+  noch einmal geprüft, das kann bis zu zwei Sekunden dauern. Ein direkt gestarteter
   Stream bleibt so, bis er endet.
 - Ein Proxy, dessen Verbindungen alle belegt sind, wird übersprungen; gilt das
   für alle, wird die Quelle nicht geöffnet.
