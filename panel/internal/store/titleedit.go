@@ -99,7 +99,7 @@ func (s *Store) ItemOwn(ctx context.Context, id int64) (ItemOwn, error) {
 func (s *Store) ItemLanguage(ctx context.Context, id int64) string {
 	var l string
 	_ = s.pool.QueryRow(ctx, `SELECT COALESCE(NULLIF((SELECT c.content_language FROM vod_item_categories ic JOIN categories c ON c.id = ic.category_id
-			WHERE ic.item_id = i.id AND c.content_language <> '' LIMIT 1), ''), NULLIF(i.language, ''), l.language)
+			WHERE ic.item_id = i.id AND ic.main AND c.content_language <> ''), ''), NULLIF(i.language, ''), l.language)
 		FROM vod_items i JOIN vod_libraries l ON l.id = i.library_id WHERE i.id = $1`, id).Scan(&l)
 	return l
 }

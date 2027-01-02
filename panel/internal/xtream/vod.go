@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -34,7 +35,7 @@ func libCatID(lib, genre int) int { return libCatBase + lib*1000 + genre }
 // manual ones (vod_item_categories: a title placed by hand) and the
 // automatic ones of the libraries (store.AutoRule: genre, years, smart rows).
 type libCats struct {
-	assign    map[int64]int          // item → manual category
+	assign    map[int64][]int        // item → manual categories, the main one first
 	cats      map[int]store.Category // by id
 	ordered   []store.Category       // panel order
 	granted   map[int]bool           // in the line's bouquets: titles visible even without their library
@@ -59,7 +60,7 @@ func newLibCats(ctx context.Context, st *store.Store, granted map[int]bool, hide
 }
 
 // libCatsOf is newLibCats with the manual categories given.
-func libCatsOf(ctx context.Context, st *store.Store, granted map[int]bool, hideAdult bool, assign map[int64]int) *libCats {
+func libCatsOf(ctx context.Context, st *store.Store, granted map[int]bool, hideAdult bool, assign map[int64][]int) *libCats {
 	lc := &libCats{assign: assign, cats: map[int]store.Category{}, granted: granted, hideAdult: hideAdult, now: time.Now()}
 	if cs, err := st.CachedCategories(ctx); err == nil {
 		lc.ordered = cs
@@ -70,14 +71,21 @@ func libCatsOf(ctx context.Context, st *store.Store, granted map[int]bool, hideA
 	return lc
 }
 
-// manual returns the title's manual category if it has one of type catType.
-func (lc *libCats) manual(id int64, catType string) (int, bool) {
-	cid, ok := lc.assign[id]
-	if !ok {
-		return 0, false
+// manual returns the title's manual categories of type catType, the main one first.
+func (lc *libCats) manual(id int64, catType string) []int {
+	all := lc.assign[id]
+	for i, cid := range all {
+		if c, ok := lc.cats[cid]; !ok || c.Type != catType { // rare: a category the cache does not know yet
+			out := append([]int{}, all[:i]...)
+			for _, cid := range all[i+1:] {
+				if c, ok := lc.cats[cid]; ok && c.Type == catType {
+					out = append(out, cid)
+				}
+			}
+			return out
+		}
 	}
-	c, ok := lc.cats[cid]
-	return cid, ok && c.Type == catType
+	return all
 }
 
 // libraryView is one library with titles the line may see.
@@ -171,20 +179,18 @@ func newLibraryView(l store.Library, c interface {
 	return v
 }
 
-func (v libraryView) manual(it *store.VODItem) (int, bool) { return v.lc.manual(it.ID, v.catType) }
+func (v libraryView) manual(it *store.VODItem) []int { return v.lc.manual(it.ID, v.catType) }
 
-// itemCats: every category the title is in – its manual one first, then the
-// automatic ones it matches in panel order; none: the library's catch-all.
+// itemCats: every category the title is in – its manual ones first (the main
+// one before the others), then the automatic ones it matches in panel order;
+// none: the library's catch-all.
 func (v libraryView) itemCats(it *store.VODItem) []int {
 	if ids, ok := v.memo[it.ID]; ok {
 		return ids
 	}
-	var ids []int
-	if id, ok := v.manual(it); ok {
-		ids = append(ids, id)
-	}
+	ids := slices.Clone(v.manual(it))
 	for _, c := range v.auto {
-		if c.ID != 0 && c.Auto.Match(it, v.lc.now) && (len(ids) == 0 || ids[0] != c.ID) {
+		if c.ID != 0 && c.Auto.Match(it, v.lc.now) && !slices.Contains(ids, c.ID) {
 			ids = append(ids, c.ID)
 		}
 	}
@@ -195,8 +201,9 @@ func (v libraryView) itemCats(it *store.VODItem) []int {
 	return ids
 }
 
-// itemCat: the title's main category – its first one that is not a smart
-// row (rows like "Recently added" change; a genre or a manual one stays).
+// itemCat: the title's main category – its main manual one, else its first
+// automatic one that is not a smart row (rows like "Recently added" change;
+// a genre stays).
 // Unfiltered lists and single-category outputs list it there.
 func (v libraryView) itemCat(it *store.VODItem) int {
 	cats := v.itemCats(it)
@@ -394,9 +401,9 @@ func (h *Handler) lineTitle(ctx context.Context, u *store.User, itemID, episodeI
 	if err != nil {
 		return nil, libraryView{}, false
 	}
-	assign := map[int64]int{}
-	if t.Category > 0 {
-		assign[t.Item.ID] = t.Category
+	assign := map[int64][]int{}
+	if len(t.Categories) > 0 {
+		assign[t.Item.ID] = t.Categories
 	}
 	v := newLibraryView(t.Library, nil, t.Whole, libCatsOf(ctx, h.st, granted, u.AdultMode == "hide", assign))
 	return t.Item, v, v.visible(t.Item)

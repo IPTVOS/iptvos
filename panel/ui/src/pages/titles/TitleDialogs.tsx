@@ -43,17 +43,28 @@ export function LibraryModal({ kind, title, from, onSave, onClose }: { kind: Kin
   );
 }
 
-/** The category the apps list the titles in. */
-export function CategoryModal({ kind, title, onSave, onClose }: { kind: Kind; title: string; onSave: (id: number) => Promise<unknown>; onClose: () => void }) {
+export type CategoryMode = 'replace' | 'add' | 'remove' | 'main';
+const CATEGORY_MODES: CategoryMode[] = ['add', 'remove', 'replace', 'main'];
+
+/** The categories the apps list the titles in: into one more, out of one, into one alone, or another primary one. */
+export function CategoryModal({ kind, title, onSave, onClose }: { kind: Kind; title: string; onSave: (id: number, mode: CategoryMode) => Promise<unknown>; onClose: () => void }) {
   const { t } = useI18n();
   const cats = useCategories();
   const type = kind === 'series' ? 'series' : 'vod';
+  const [mode, setMode] = useState<CategoryMode>('add');
   const [id, setId] = useState(0);
+  // "no category" is only a replacement: the titles go back to their automatic ones alone
+  const none = mode === 'replace';
   return (
-    <FormModal onClose={onClose} title={t('admin.t_bulk_category_title')} description={title} onSubmit={() => onSave(id)} success={false}>
-      <Field label={t('admin.item_category')}>
+    <FormModal onClose={onClose} title={t('admin.t_bulk_category_title')} description={title} onSubmit={() => onSave(id, mode)} success={false} submitDisabled={!id && !none}>
+      <Field label={t('admin.t_bulk_category_mode')} hint={mode === 'main' ? t('admin.t_bulk_category_main_hint') : undefined}>
+        {(fid) => <Select id={fid} value={mode} onChange={(e) => setMode(e.target.value as CategoryMode)}>
+          {CATEGORY_MODES.map((m) => <option key={m} value={m}>{t(`admin.t_bulk_category_${m}`)}</option>)}
+        </Select>}
+      </Field>
+      <Field label={t('admin.col_category')}>
         {(fid) => <Select id={fid} value={id} onChange={(e) => setId(Number(e.target.value))}>
-          <option value={0}>{t('admin.item_category_auto')}</option>
+          {none ? <option value={0}>{t('admin.item_category_auto')}</option> : <option value={0} disabled>{t('admin.select')}</option>}
           {(cats.data ?? []).filter((c) => c.category_type === type && !c.auto).map((c) => <option key={c.id} value={c.id}>{c.name}{c.is_adult ? ' (18+)' : ''}</option>)}
         </Select>}
       </Field>

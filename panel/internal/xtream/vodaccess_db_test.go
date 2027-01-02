@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -168,6 +169,57 @@ func TestListedIsPlayable(t *testing.T) {
 		if r.h.libraryAccess(r.ctx, c.u, offIDs["off"], 0) {
 			t.Errorf("%s: a title of a library that is off is playable", c.name)
 		}
+	}
+}
+
+// TestTitleInSeveralCategories: a film placed in two categories by hand is
+// named once in "all" with its main category, in each of its categories when
+// one is asked for, and a line with either category in a bouquet may play it.
+func TestTitleInSeveralCategories(t *testing.T) {
+	r := newVODRig(t)
+	films := r.library("movie")
+	ids := r.titles(films, store.RemoteTitle{Key: "two", Title: "In Two", URL: "http://src.example/1.mkv"},
+		store.RemoteTitle{Key: "none", Title: "In None", URL: "http://src.example/2.mkv"})
+	first, second := r.category("First", "vod", false, nil), r.category("Second", "vod", false, nil)
+	if err := r.st.SetItemCategories(r.ctx, ids["two"], []int{first, second}, second); err != nil {
+		t.Fatal(err)
+	}
+	bqFirst, bqLib := r.bouquet("first"), r.bouquet("lib")
+	r.exec(`INSERT INTO bouquet_categories (bouquet_id, category_id) VALUES ($1, $2)`, bqFirst, first)
+	r.exec(`INSERT INTO bouquet_libraries (bouquet_id, library_id) VALUES ($1, $2)`, bqLib, films)
+	r.h.vod.Invalidate()
+	whole, part := r.line("whole", bqLib), r.line("part", bqFirst)
+	rows := func(u *store.User, cat string) []map[string]any {
+		var out []map[string]any
+		for _, m := range r.h.libraryVODStreams(r.ctx, "", u, cat, 0) {
+			if m["stream_id"].(int64)-movieOffset == ids["two"] {
+				out = append(out, m)
+			}
+		}
+		return out
+	}
+	all := rows(whole, "")
+	if len(all) != 1 || all[0]["category_id"] != strconv.Itoa(second) || !slices.Equal(all[0]["category_ids"].([]int), []int{second, first}) {
+		t.Fatalf("all: %v", all)
+	}
+	for _, cat := range []int{first, second} {
+		if in := rows(whole, strconv.Itoa(cat)); len(in) != 1 || in[0]["category_id"] != strconv.Itoa(cat) {
+			t.Errorf("category %d: %v", cat, in)
+		}
+	}
+	// the category that is not its main one grants it as well, and only it
+	if in := rows(part, ""); len(in) != 1 || !r.h.libraryAccess(r.ctx, part, ids["two"], 0) {
+		t.Errorf("a line with the second category: listed %d", len(in))
+	}
+	if r.h.libraryAccess(r.ctx, part, ids["none"], 0) {
+		t.Error("a title outside the category is playable")
+	}
+	var names []string
+	for _, c := range libraryCategories(r.h.libraries(r.ctx, whole, "movie"), nil) {
+		names = append(names, c.CategoryID)
+	}
+	if !slices.Contains(names, strconv.Itoa(first)) || !slices.Contains(names, strconv.Itoa(second)) {
+		t.Errorf("categories %v, want both", names)
 	}
 }
 

@@ -138,8 +138,8 @@ func (v libraryView) versionLangs(id int64, language string, audio []string) []s
 	if l := vodparse.ShortLanguage(language); l != "" {
 		return []string{l}
 	}
-	if cat, ok := v.lc.assign[id]; ok {
-		if l := vodparse.ShortLanguage(v.lc.cats[cat].ContentLanguage); l != "" {
+	if cats := v.lc.assign[id]; len(cats) > 0 { // the main one, as the title's texts (store.PendingMetadata)
+		if l := vodparse.ShortLanguage(v.lc.cats[cats[0]].ContentLanguage); l != "" {
 			return []string{l}
 		}
 	}

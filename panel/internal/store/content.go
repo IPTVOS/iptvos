@@ -233,7 +233,7 @@ func (s *Store) PageTitles(ctx context.Context, c ContentScope, f ContentTitleFi
 	}
 	rows, err := s.pool.Query(ctx, `SELECT i.id, l.kind, i.title, COALESCE(i.original_title, ''), i.year, COALESCE(i.tmdb_id, 0), COALESCE(i.rating, 0)::float8, COALESCE(i.genres, '{}'),
 			CASE WHEN l.kind = 'series' THEN (SELECT count(DISTINCT vf.episode_id) FROM vod_files vf WHERE vf.item_id = i.id) ELSE 0 END::int,
-			l.adult, ARRAY(SELECT ic.category_id FROM vod_item_categories ic WHERE ic.item_id = i.id ORDER BY 1),
+			l.adult, ARRAY(SELECT ic.category_id FROM vod_item_categories ic WHERE ic.item_id = i.id ORDER BY ic.main DESC, 1),
 			i.added_at, GREATEST(i.added_at, i.content_at)
 		FROM vod_items i JOIN vod_libraries l ON l.id = i.library_id
 		WHERE EXISTS (SELECT 1 FROM vod_files vf WHERE vf.item_id = i.id) AND `+itemInScope+`

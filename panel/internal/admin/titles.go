@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"slices"
@@ -23,7 +24,7 @@ import (
 //	GET  /api/admin/titles/detail?item_id=  (or library_id=&tmdb_id=)  {details, item_id, library, place}
 //	GET  /api/admin/titles/stats?kind=&library_id=&node_id=           the numbers above the list
 //	POST /api/admin/titles/bulk {kind, keys, action, …}               {done, failed, skipped, errors, failed_keys}
-//	     action: refresh | category {category_id} | library {library_id} | servers {server_ids} | delete
+//	     action: refresh | category {category_id, mode: replace | add | remove | main} | library {library_id} | servers {server_ids} | delete
 //	     check_files | delete_files (the faulty files; also files, titles_removed)
 //	POST /api/admin/titles/bulk/preview {kind, keys, action: delete_files}   the same answer, nothing done
 func (h *Handler) registerTitles(mux *http.ServeMux) {
@@ -178,6 +179,7 @@ func (h *Handler) titleDetail(w http.ResponseWriter, r *http.Request) {
 			place["categories"], place["bouquets"] = p.place(it, lib.Kind)
 		}
 		place["category_id"], _ = h.st.ItemCategory(ctx, itemID)
+		place["category_ids"], _ = h.st.ItemCategories(ctx, itemID)
 		if s, err := h.st.TitleStreams(ctx, []int64{itemID}); err == nil {
 			if st, ok := s[itemID]; ok {
 				place["stream"] = st
@@ -215,6 +217,7 @@ func (h *Handler) bulkTitles(w http.ResponseWriter, r *http.Request, preview boo
 		Keys       []string `json:"keys"`
 		Action     string   `json:"action"`
 		CategoryID int      `json:"category_id"` // category: 0 = the automatic ones
+		Mode       string   `json:"mode"`        // category: replace (default) | add | remove | main
 		LibraryID  int      `json:"library_id"`
 		ServerIDs  []int    `json:"server_ids"` // servers: none = the main server
 	}
@@ -285,12 +288,19 @@ func (h *Handler) bulkTitles(w http.ResponseWriter, r *http.Request, preview boo
 		each(func(item int64) error { _, err := h.st.ResetMetadata(ctx, item, 0, 0); return err })
 		h.vod.Wake()
 	case "category":
-		if !whole(h.st.SetItemsCategory(ctx, items, in.CategoryID)) {
+		mode := cmp.Or(in.Mode, store.CategoryReplace)
+		if !slices.Contains([]string{store.CategoryReplace, store.CategoryAdd, store.CategoryRemove, store.CategoryMain}, mode) ||
+			(in.CategoryID == 0 && mode != store.CategoryReplace) {
+			h.badRequest(w, r, "unknown mode")
+			return
+		}
+		if !whole(h.st.ChangeItemsCategory(ctx, items, in.CategoryID, mode)) {
 			return
 		}
 		if in.CategoryID == 0 {
 			done = len(items) // the ones that were automatic already are, too
 		}
+		skipped += len(items) - done // in it already, not in it, or of the other kind
 	case "servers":
 		if !h.knownServers(w, r, in.ServerIDs) || !whole(h.st.SetTitleServers(ctx, items, in.ServerIDs)) {
 			return

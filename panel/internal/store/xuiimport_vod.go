@@ -7,7 +7,7 @@ import (
 
 // Movies and series of an XUI import go to two remote libraries ("XUI Movies",
 // "XUI Series"): their files are the XUI source URLs. A title keeps the first
-// of its XUI categories here (a library title has one); bouquets take the
+// of its XUI categories here (the import takes one); bouquets take the
 // categories of their titles, so a line sees what it saw in XUI.
 
 func (w *xuiWriter) movies(ctx context.Context) error {
@@ -119,7 +119,8 @@ func (w *xuiWriter) titles(ctx context.Context, sec, mapKind string, libXID int6
 		// the operator's own choice for a title stays
 		if _, err := w.tx.Exec(ctx, `
 			INSERT INTO vod_item_categories (item_id, category_id)
-			SELECT i, c FROM unnest($1::bigint[], $2::bigint[]) AS u(i, c) ON CONFLICT (item_id) DO NOTHING`, catItems, catIDs); err != nil {
+			SELECT i, c FROM unnest($1::bigint[], $2::bigint[]) AS u(i, c)
+			WHERE NOT EXISTS (SELECT 1 FROM vod_item_categories h WHERE h.item_id = u.i) ON CONFLICT DO NOTHING`, catItems, catIDs); err != nil {
 			return mapErr(err)
 		}
 	}

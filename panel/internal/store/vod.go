@@ -728,12 +728,12 @@ type PendingItem struct {
 }
 
 func (s *Store) PendingMetadata(ctx context.Context, limit int) ([]PendingItem, error) {
-	// the language: the title's category's (#516; "DE Movies" → de-DE), else
+	// the language: the title's main category's (#516; "DE Movies" → de-DE), else
 	// the one it was imported in, else the library's; an adult library always fetches in its own (en-US)
 	rows, err := s.pool.Query(ctx, `SELECT i.id, i.kind, i.title, COALESCE(i.year, 0), COALESCE(i.tmdb_id, 0), i.imdb_id, COALESCE(i.tvdb_id, 0),
 			CASE WHEN l.adult THEN l.language ELSE COALESCE(NULLIF(c.content_language, ''), NULLIF(i.language, ''), l.language) END
 		FROM vod_items i JOIN vod_libraries l ON l.id = i.library_id
-		LEFT JOIN vod_item_categories ic ON ic.item_id = i.id LEFT JOIN categories c ON c.id = ic.category_id
+		LEFT JOIN vod_item_categories ic ON ic.item_id = i.id AND ic.main LEFT JOIN categories c ON c.id = ic.category_id
 		WHERE i.metadata_at IS NULL AND (NOT l.adult OR i.tmdb_id > 0) AND (i.metadata_error = '' OR i.updated_at < now() - interval '15 minutes')
 		ORDER BY i.metadata_queued, i.id LIMIT $1`, limit) // new titles before a scan started by hand
 	if err != nil {
@@ -1324,14 +1324,14 @@ func (s *Store) CatalogItems(ctx context.Context, libraryID int) ([]VODItem, err
 }
 
 // LineTitle is one title as a line's lists see it: the title, its library,
-// its manual category (0 = none) and whether the line has the whole library
+// its manual categories (the main one first) and whether the line has the whole library
 // in its bouquets. ErrNotFound: no such title, one without a file, or one of
 // a library that is switched off.
 type LineTitle struct {
-	Item     *VODItem
-	Library  Library // without its counters
-	Category int
-	Whole    bool
+	Item       *VODItem
+	Library    Library // without its counters
+	Categories []int
+	Whole      bool
 }
 
 // LineTitle finds a film or series (itemID), or the series of an episode.
@@ -1353,8 +1353,8 @@ func (s *Store) LineTitle(ctx context.Context, userID, itemID, episodeID int64) 
 		return nil, err
 	}
 	t.Library = *l
-	err = s.pool.QueryRow(ctx, `SELECT COALESCE((SELECT category_id FROM vod_item_categories WHERE item_id = $2), 0),
-		EXISTS (SELECT 1 FROM vod_libraries l WHERE l.id = $3 AND `+wholeLibrary+`)`, userID, itemID, it.LibraryID).Scan(&t.Category, &t.Whole)
+	err = s.pool.QueryRow(ctx, `SELECT ARRAY(`+itemCategoriesOf+`),
+		EXISTS (SELECT 1 FROM vod_libraries l WHERE l.id = $3 AND `+wholeLibrary+`)`, userID, itemID, it.LibraryID).Scan(&t.Categories, &t.Whole)
 	return t, err
 }
 

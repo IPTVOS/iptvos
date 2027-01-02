@@ -239,6 +239,16 @@ export function useSetItemCategory() {
   });
 }
 
+/** A title's manual categories, the first one its primary one. */
+export function useSetItemCategories() {
+  const invalidate = useInvalidate('categories', 'category-titles', 'library-titles', 'vod-item', 'title-detail', 'titles');
+  return useMutation({
+    mutationFn: ({ id, category_ids }: { id: number; category_ids: number[] }) =>
+      api<{ category_ids: number[] }>('PUT', `/api/admin/vod/items/${id}/categories`, { category_ids, main_id: category_ids[0] ?? 0 }),
+    onSuccess: invalidate,
+  });
+}
+
 // ---- bouquets ------------------------------------------------------------------
 
 /** The global bouquet order (the Bouquets list's drag and drop): optimistic, then refetched. */
@@ -968,7 +978,7 @@ export const useVODItemPages = (library: number, q: string) =>
 export const useVODItem = (id: number, poll = true) =>
   useQuery({
     queryKey: ['vod-item', id],
-    queryFn: () => api<{ item: VODItem; files: VODFile[]; episodes: VODEpisode[]; category_id: number | null; found?: Record<string, unknown>; seasons?: VODSeason[]; language?: string }>('GET', `/api/admin/vod/items/${id}`),
+    queryFn: () => api<{ item: VODItem; files: VODFile[]; episodes: VODEpisode[]; category_id: number | null; category_ids?: number[]; found?: Record<string, unknown>; seasons?: VODSeason[]; language?: string }>('GET', `/api/admin/vod/items/${id}`),
     refetchInterval: (q) => (poll && q.state.data && !q.state.data.item.metadata_at ? 5000 : false),
   });
 

@@ -1043,9 +1043,9 @@ func mergeItems(ctx context.Context, tx pgx.Tx, merge []titleMerge, out *SourceS
 		`INSERT INTO vod_seasons (item_id, season, name, overview, poster) SELECT x.t, s.season, s.name, s.overview, s.poster` + pairs + `
 			JOIN vod_seasons s ON s.item_id = x.f ON CONFLICT DO NOTHING`,
 		`UPDATE playout_items p SET item_id = x.t` + pairs + ` WHERE p.item_id = x.f`,
-		`INSERT INTO vod_item_categories (item_id, category_id) SELECT DISTINCT ON (t) t, c.category_id
-			FROM (SELECT x.f, x.t` + pairs + ` UNION SELECT x.t, x.t` + pairs + `) m JOIN vod_item_categories c ON c.item_id = m.f ORDER BY t, m.f
-			ON CONFLICT (item_id) DO UPDATE SET category_id = EXCLUDED.category_id`,
+		// the title that stays is in the categories of both, its own main one first (else the trigger picks)
+		`INSERT INTO vod_item_categories (item_id, category_id) SELECT DISTINCT x.t, c.category_id` + pairs + ` JOIN vod_item_categories c ON c.item_id = x.f
+			ON CONFLICT DO NOTHING`,
 		// the apps' key is the player id (xtream: "movie:<id>"); the newest position counts
 		fmt.Sprintf(`INSERT INTO line_progress (user_id, key, pos, dur, at) SELECT DISTINCT ON (p.user_id, x.t) p.user_id, 'movie:' || (%d + x.t), p.pos, p.dur, p.at`, MovieIDBase) + pairs + fmt.Sprintf(`
 			JOIN line_progress p ON p.key = 'movie:' || (%d + x.f) ORDER BY p.user_id, x.t, p.at DESC

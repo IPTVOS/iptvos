@@ -848,10 +848,15 @@ mit einer älteren Version; aktualisiere ihn (Kapitel [Server](./server.md)),
 dann folgen die Untertitel. Titel aus Erwachsenen-Bibliotheken bekommen hier
 keine Untertitel.
 
-**In den Apps** zeigt die Kategorien und Bouquets. Unter **Kategorie in den
-Apps** ordnest du den Titel von Hand einer Kategorie zu; **Automatisch (Genre)**
-folgt der Einstellung der Bibliothek. Ein späterer Import lässt eine von dir
-gesetzte Kategorie unverändert.
+**In den Apps** zeigt die Kategorien und Bouquets. Unter **Kategorien in den
+Apps** ordnest du den Titel von Hand einer oder mehreren Kategorien zu; in den
+automatischen Kategorien seiner Bibliothek bleibt er ebenfalls. Die Kategorie mit
+dem Stern ist die **Primäre Kategorie**: Apps, die nur eine Kategorie pro Titel
+kennen (und Playlists), zeigen ihn dort; öffnet eine App eine seiner Kategorien,
+steht er in jeder davon, und „Alle“ nennt ihn einmal. Ein Klick auf den Stern
+einer anderen Kategorie macht diese zur primären. Ohne gewählte Kategorie ist der
+Titel nur in seinen automatischen. Ein späterer Import lässt von dir gesetzte
+Kategorien unverändert.
 
 **Titel in zwei Sprachen.** Derselbe Film oder dieselbe Serie aus einer deutschen
 und einer englischen Gruppe sind zwei Titel, jeder mit eigener Kategorie und
@@ -914,7 +919,7 @@ Markierst du Titel in der Liste, erscheint eine Leiste:
 | Knopf | Wirkung |
 |---|---|
 | **Metadaten aktualisieren** | Holt die Angaben neu von TMDB. |
-| **Kategorie…** | Setzt die Kategorie in den Apps, oder zurück auf **Automatisch (Genre)**. |
+| **Kategorie…** | **Zu dieser Kategorie hinzufügen**, **Aus dieser Kategorie entfernen**, **Ihre Kategorien durch diese ersetzen** (oder durch **Automatisch (Genre)**: aus allen von Hand gesetzten Kategorien heraus) oder **Diese zu ihrer primären Kategorie machen**. |
 | **Server…** | Setzt die Server, von denen die Links spielen; keiner = Main. Titel mit nur eigenen Dateien bleiben unverändert, und das Panel nennt ihre Zahl. |
 | **Bibliothek…** | Verschiebt die Titel in eine andere Bibliothek derselben Art. |
 | **Dateien erneut prüfen** | Nur mit fehlerhaften Dateien in der Auswahl; die Zahl sagt, wie viele. Ihre Heimserver prüfen sie sofort. |

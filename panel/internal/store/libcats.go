@@ -3,7 +3,12 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // ---- manual categories of library titles ---------------------------------------------
@@ -12,21 +17,23 @@ import (
 // movie into one of type 'vod' (vod_item_categories, one per title). Titles
 // without one stay in their automatic genre category in the apps.
 
-// ItemCategoryAssignments returns item id → manual category for every assigned title.
-func (s *Store) ItemCategoryAssignments(ctx context.Context) (map[int64]int, error) {
-	rows, err := s.pool.Query(ctx, `SELECT item_id, category_id FROM vod_item_categories`)
+// ItemCategoryAssignments returns item id → its manual categories for every
+// assigned title: the main one first, the others in the panel's order.
+func (s *Store) ItemCategoryAssignments(ctx context.Context) (map[int64][]int, error) {
+	rows, err := s.pool.Query(ctx, `SELECT ic.item_id, ic.category_id FROM vod_item_categories ic JOIN categories c ON c.id = ic.category_id
+		ORDER BY ic.item_id, ic.main DESC, c.sort_order, c.id`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[int64]int{}
+	out := map[int64][]int{}
 	for rows.Next() {
 		var id int64
 		var cat int
 		if err := rows.Scan(&id, &cat); err != nil {
 			return nil, err
 		}
-		out[id] = cat
+		out[id] = append(out[id], cat)
 	}
 	return out, rows.Err()
 }
@@ -34,7 +41,7 @@ func (s *Store) ItemCategoryAssignments(ctx context.Context) (map[int64]int, err
 // ItemCategoryMark changes whenever an assignment does (ItemCategoryAssignments).
 func (s *Store) ItemCategoryMark(ctx context.Context) (string, error) {
 	var mark string
-	err := s.pool.QueryRow(ctx, `SELECT count(*) || ':' || COALESCE(sum(hashint8(item_id * 1000003 + category_id)), 0) FROM vod_item_categories`).Scan(&mark)
+	err := s.pool.QueryRow(ctx, `SELECT count(*) || ':' || COALESCE(sum(hashint8(item_id * 1000003 + category_id * 2 + main::int)), 0) FROM vod_item_categories`).Scan(&mark)
 	return mark, err
 }
 
@@ -88,10 +95,10 @@ func (s *Store) LibrariesOfCategories(ctx context.Context, cats []int) ([]Librar
 	return out, rows.Err()
 }
 
-// ItemCategory returns the manual category of a title (nil: automatic).
+// ItemCategory returns the main manual category of a title (nil: automatic).
 func (s *Store) ItemCategory(ctx context.Context, itemID int64) (*int, error) {
 	var cat *int
-	err := s.pool.QueryRow(ctx, `SELECT category_id FROM vod_item_categories WHERE item_id = $1`, itemID).Scan(&cat)
+	err := s.pool.QueryRow(ctx, `SELECT category_id FROM vod_item_categories WHERE item_id = $1 AND main`, itemID).Scan(&cat)
 	if err != nil {
 		if err = mapErr(err); errors.Is(err, ErrNotFound) {
 			return nil, nil
@@ -101,27 +108,59 @@ func (s *Store) ItemCategory(ctx context.Context, itemID int64) (*int, error) {
 	return cat, nil
 }
 
-// SetItemsCategory puts titles into a manual category (categoryID 0: back to
-// the automatic one). Only titles whose kind fits the category type move
-// (series → 'series', movies → 'vod'); returns how many were changed.
+// ItemCategories returns the manual categories of a title, the main one first.
+func (s *Store) ItemCategories(ctx context.Context, itemID int64) ([]int, error) {
+	rows, err := s.pool.Query(ctx, strings.Replace(itemCategoriesOf, "$2", "$1", 1), itemID)
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowTo[int])
+	if out == nil {
+		out = []int{}
+	}
+	return out, err
+}
+
+// itemCategoriesOf: the manual categories of title $2, the main one first.
+const itemCategoriesOf = `SELECT ic.category_id FROM vod_item_categories ic JOIN categories c ON c.id = ic.category_id
+	WHERE ic.item_id = $2 ORDER BY ic.main DESC, c.sort_order, c.id`
+
+// How titles are put into manual categories.
+const (
+	CategoryReplace = "replace" // these titles are in this category alone (0: in none, the automatic ones stay)
+	CategoryAdd     = "add"     // also in this category; the main one of a title that had none
+	CategoryRemove  = "remove"  // out of this category; another one becomes the main one
+	CategoryMain    = "main"    // in this category, as the main one
+	categoryGive    = "give"    // an import: only titles that are in no category yet
+)
+
+// SetItemsCategory puts titles into one manual category alone (categoryID 0:
+// back to the automatic ones). Only titles whose kind fits the category type
+// move (series → 'series', movies → 'vod'); returns how many were changed.
 func (s *Store) SetItemsCategory(ctx context.Context, itemIDs []int64, categoryID int) (int64, error) {
-	return s.setItemsCategory(ctx, itemIDs, categoryID, true)
+	return s.ChangeItemsCategory(ctx, itemIDs, categoryID, CategoryReplace)
 }
 
 // GiveItemsCategory is SetItemsCategory for an import: a title that is in a
-// category already – by hand or by an earlier import – stays there.
+// category already – by hand or by an earlier import – stays as it is.
 func (s *Store) GiveItemsCategory(ctx context.Context, itemIDs []int64, categoryID int) (int64, error) {
 	if categoryID == 0 {
 		return 0, nil
 	}
-	return s.setItemsCategory(ctx, itemIDs, categoryID, false)
+	return s.ChangeItemsCategory(ctx, itemIDs, categoryID, categoryGive)
 }
 
-func (s *Store) setItemsCategory(ctx context.Context, itemIDs []int64, categoryID int, move bool) (int64, error) {
+// ChangeItemsCategory changes the manual categories of titles (how: one of
+// the Category… ways) and returns how many titles were changed. Titles whose
+// kind does not fit the category type are left alone.
+func (s *Store) ChangeItemsCategory(ctx context.Context, itemIDs []int64, categoryID int, how string) (int64, error) {
 	if len(itemIDs) == 0 {
 		return 0, nil
 	}
 	if categoryID == 0 {
+		if how != CategoryReplace {
+			return 0, ErrInvalid
+		}
 		tag, err := s.pool.Exec(ctx, `DELETE FROM vod_item_categories WHERE item_id = ANY($1)`, itemIDs)
 		if err != nil {
 			return 0, err
@@ -140,14 +179,86 @@ func (s *Store) setItemsCategory(ctx context.Context, itemIDs []int64, categoryI
 	if typ == "vod" {
 		kind = "movie"
 	}
-	tag, err := s.pool.Exec(ctx, `INSERT INTO vod_item_categories (item_id, category_id)
-		SELECT i.id, $2 FROM vod_items i WHERE i.id = ANY($1) AND i.kind = $3
-		ON CONFLICT (item_id) DO UPDATE SET category_id = EXCLUDED.category_id WHERE $4`, itemIDs, categoryID, kind, move)
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	// the titles of the right kind
+	const fit = `(SELECT i.id FROM vod_items i WHERE i.id = ANY($1) AND i.kind = $3)`
+	var tag pgconn.CommandTag
+	switch how {
+	case CategoryRemove:
+		tag, err = tx.Exec(ctx, `DELETE FROM vod_item_categories WHERE category_id = $2 AND item_id = ANY($1)`, itemIDs, categoryID)
+	case CategoryAdd:
+		tag, err = tx.Exec(ctx, `INSERT INTO vod_item_categories (item_id, category_id) SELECT id, $2 FROM `+fit+` f ON CONFLICT DO NOTHING`, itemIDs, categoryID, kind)
+	case categoryGive:
+		tag, err = tx.Exec(ctx, `INSERT INTO vod_item_categories (item_id, category_id) SELECT id, $2 FROM `+fit+` f
+			WHERE NOT EXISTS (SELECT 1 FROM vod_item_categories h WHERE h.item_id = f.id) ON CONFLICT DO NOTHING`, itemIDs, categoryID, kind)
+	case CategoryReplace, CategoryMain: // counted: every title of the right kind
+		first := `UPDATE vod_item_categories SET main = false WHERE main AND category_id <> $2 AND item_id IN ` + fit
+		if how == CategoryReplace {
+			first = `DELETE FROM vod_item_categories WHERE category_id <> $2 AND item_id IN ` + fit
+		}
+		if _, err = tx.Exec(ctx, first, itemIDs, categoryID, kind); err == nil {
+			tag, err = tx.Exec(ctx, `INSERT INTO vod_item_categories (item_id, category_id, main) SELECT id, $2, true FROM `+fit+` f
+				ON CONFLICT (item_id, category_id) DO UPDATE SET main = true`, itemIDs, categoryID, kind)
+		}
+	default:
+		return 0, ErrInvalid
+	}
 	if err != nil {
 		return 0, mapErr(err)
 	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
+	}
 	s.lists.invalidate()
 	return tag.RowsAffected(), nil
+}
+
+// SetItemCategories gives one title exactly these manual categories (all of
+// its kind's type), main being the main one (0: the first).
+func (s *Store) SetItemCategories(ctx context.Context, itemID int64, categoryIDs []int, main int) error {
+	if len(categoryIDs) == 0 {
+		_, err := s.ChangeItemsCategory(ctx, []int64{itemID}, 0, CategoryReplace)
+		return err
+	}
+	if main == 0 {
+		main = categoryIDs[0]
+	}
+	if !slices.Contains(categoryIDs, main) {
+		return ErrInvalid
+	}
+	ids := make([]int32, len(categoryIDs))
+	for i, c := range categoryIDs {
+		ids[i] = int32(c)
+	}
+	want := slices.Compact(slices.Sorted(slices.Values(ids)))
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var fit int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM categories c JOIN vod_items i ON i.id = $1
+		WHERE c.id = ANY($2) AND c.category_type = CASE WHEN i.kind = 'movie' THEN 'vod' ELSE 'series' END`, itemID, want).Scan(&fit); err != nil {
+		return err
+	}
+	if fit != len(want) {
+		return ErrInvalid
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM vod_item_categories WHERE item_id = $1`, itemID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO vod_item_categories (item_id, category_id, main) SELECT $1, c, c = $3 FROM unnest($2::int[]) c`, itemID, want, main); err != nil {
+		return mapErr(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	s.lists.invalidate()
+	return nil
 }
 
 // PutCategoryInBouquets keeps a movie / series category in these bouquets
@@ -172,7 +283,8 @@ func (s *Store) PutCategoryInBouquets(ctx context.Context, categoryID int, bouqu
 	return nil
 }
 
-// RemoveFromCategory sends titles of a category back to their automatic one.
+// RemoveFromCategory takes titles out of a category; a title left without
+// any is back in its automatic ones.
 func (s *Store) RemoveFromCategory(ctx context.Context, categoryID int, itemIDs []int64) (int64, error) {
 	tag, err := s.pool.Exec(ctx, `DELETE FROM vod_item_categories WHERE category_id = $1 AND item_id = ANY($2)`, categoryID, itemIDs)
 	if err != nil {
@@ -192,15 +304,16 @@ type LibraryTitle struct {
 	LibraryID    int       `json:"library_id"`
 	LibraryName  string    `json:"library_name"`
 	Genres       []string  `json:"genres"`
-	CategoryID   *int      `json:"category_id"`
+	CategoryID   *int      `json:"category_id"` // its main manual category
 	CategoryName string    `json:"category_name"`
+	CategoryIDs  []int     `json:"category_ids"` // every manual one
 	AddedAt      time.Time `json:"added_at"`
 }
 
 const titleCols = `SELECT i.id, i.kind, i.title, i.year, i.poster, i.library_id, l.name, i.genres,
-	ic.category_id, COALESCE(c.name, ''), i.added_at
+	ic.category_id, COALESCE(c.name, ''), ARRAY(SELECT a.category_id FROM vod_item_categories a WHERE a.item_id = i.id ORDER BY a.main DESC, 1), i.added_at
 	FROM vod_items i JOIN vod_libraries l ON l.id = i.library_id
-	LEFT JOIN vod_item_categories ic ON ic.item_id = i.id LEFT JOIN categories c ON c.id = ic.category_id`
+	LEFT JOIN vod_item_categories ic ON ic.item_id = i.id AND ic.main LEFT JOIN categories c ON c.id = ic.category_id`
 
 func (s *Store) queryTitles(ctx context.Context, sql string, args ...any) ([]LibraryTitle, error) {
 	rows, err := s.pool.Query(ctx, sql, args...)
@@ -212,7 +325,7 @@ func (s *Store) queryTitles(ctx context.Context, sql string, args ...any) ([]Lib
 	for rows.Next() {
 		var t LibraryTitle
 		if err := rows.Scan(&t.ID, &t.Kind, &t.Title, &t.Year, &t.Poster, &t.LibraryID, &t.LibraryName, &t.Genres,
-			&t.CategoryID, &t.CategoryName, &t.AddedAt); err != nil {
+			&t.CategoryID, &t.CategoryName, &t.CategoryIDs, &t.AddedAt); err != nil {
 			return nil, err
 		}
 		if t.Genres == nil {
@@ -225,7 +338,7 @@ func (s *Store) queryTitles(ctx context.Context, sql string, args ...any) ([]Lib
 
 // CategoryTitles lists the library titles placed in a category.
 func (s *Store) CategoryTitles(ctx context.Context, categoryID int) ([]LibraryTitle, error) {
-	return s.queryTitles(ctx, titleCols+` WHERE ic.category_id = $1 ORDER BY i.title, i.year`, categoryID)
+	return s.queryTitles(ctx, titleCols+` WHERE i.id IN (SELECT a.item_id FROM vod_item_categories a WHERE a.category_id = $1) ORDER BY i.title, i.year`, categoryID)
 }
 
 // SearchTitles finds library titles of a kind (movie | series) in every library by title.

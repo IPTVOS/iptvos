@@ -797,9 +797,14 @@ If the card says **Update this stream server**, that server runs an older
 version; update it (chapter [Servers](./servers.md)) and the subtitles follow.
 Titles of adult libraries get no subtitles here.
 
-**In the apps** shows the categories and bouquets. Under **Category in the apps**
-you place the title in a category by hand; **Automatic (genre)** follows the
-library's setting. A later import leaves a category you set as it is.
+**In the apps** shows the categories and bouquets. Under **Categories in the
+apps** you place the title in one or several categories by hand; it stays in the
+automatic categories of its library as well. The category with the star is the
+**Primary category**: apps that know only one category per title (and playlists)
+show it there, while each of its categories lists it when an app opens that
+category, and "all" names it once. Click the star of another category to make
+that one primary. With no category chosen the title is in its automatic ones
+alone. A later import leaves categories you set as they are.
 
 **Titles in two languages.** The same movie or series from a German and an
 English group are two titles, each with its own category and links. An import of
@@ -855,7 +860,7 @@ When you select titles in the list, a bar appears:
 | Button | Effect |
 |---|---|
 | **Refresh metadata** | Fetches the information from TMDB again. |
-| **Category…** | Sets the category in the apps, or back to **Automatic (genre)**. |
+| **Category…** | **Add to this category**, **Remove from this category**, **Replace their categories with this one** (or with **Automatic (genre)**: out of all categories set by hand) or **Make this their primary category**. |
 | **Servers…** | Sets the servers the links play from; none = Main. Titles with only files of your own are left out, and the panel says how many. |
 | **Library…** | Moves the titles to another library of the same kind. |
 | **Check files again** | Only with faulty files in the selection; the number says how many. Their home servers check them at once. |

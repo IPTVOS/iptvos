@@ -198,11 +198,11 @@ function BulkDialog({ kind, titles, action, onClose, onDone }: { kind: 'movie' |
   const run = async (args: Record<string, unknown> = {}) => {
     const sum = await runTitleBulk((keys) => api<TitleBulkResult>('POST', '/api/admin/titles/bulk', { kind, keys, action, ...args }), titles.map((x) => x.key));
     toast(sum.failed ? t('admin.t_bulk_partial', { done: sum.done, failed: sum.failed, error: sum.errors[0] ?? '' })
-      : sum.skipped ? t('admin.t_bulk_skipped', { done: sum.done, skipped: sum.skipped }) : t('admin.t_bulk_done', { n: sum.done }), sum.failed ? 'error' : 'success');
+      : sum.skipped ? t(action === 'category' ? 'admin.t_bulk_category_skipped' : 'admin.t_bulk_skipped', { done: sum.done, skipped: sum.skipped }) : t('admin.t_bulk_done', { n: sum.done }), sum.failed ? 'error' : 'success');
     onDone(sum.left);
   };
   switch (action) {
-    case 'category': return <CategoryModal kind={kind} title={label} onClose={onClose} onSave={(id) => run({ category_id: id })} />;
+    case 'category': return <CategoryModal kind={kind} title={label} onClose={onClose} onSave={(id, mode) => run({ category_id: id, mode })} />;
     case 'library': return <LibraryModal kind={kind} title={label} onClose={onClose} onSave={(id) => run({ library_id: id })} />;
     case 'servers': return <ServersModal title={label} value={[...new Set(titles.filter((x) => x.source !== 'files').flatMap((x) => x.servers))]} onClose={onClose} onSave={(ids) => run({ server_ids: ids })} />;
     case 'delete': return <DangerModal title={t('admin.t_bulk_delete_title', { n })} confirmLabel={t('admin.delete')} success={false} onClose={onClose} onConfirm={() => run()}>

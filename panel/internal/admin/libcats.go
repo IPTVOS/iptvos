@@ -1,19 +1,23 @@
 package admin
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
 // Manual categories of library titles (series → category type 'series',
-// movies → 'vod'; one per title, the others stay in their genre category):
+// movies → 'vod'; a title can be in several, one of them its main one, and
+// stays in its automatic ones):
 //
 //	GET /api/admin/categories/{id}/titles       titles placed in the category
-//	PUT /api/admin/categories/{id}/titles       {add: [item ids], remove: [item ids]}
-//	PUT /api/admin/vod/items/{id}/category      {category_id} (0 / null: automatic)
+//	PUT /api/admin/categories/{id}/titles       {add: [item ids], remove: [item ids]} (add: also in this one)
+//	PUT /api/admin/vod/items/{id}/category      {category_id} in this one alone (0 / null: automatic)
+//	PUT /api/admin/vod/items/{id}/categories    {category_ids, main_id} exactly these (main_id 0: the first)
 //	GET /api/admin/vod/titles?kind=&q=          titles of every library (picker; max 50)
 
 const maxTitleBatch = 5000
@@ -22,6 +26,7 @@ func (h *Handler) registerLibraryCategories(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/categories/{id}/titles", h.protect(h.categoryTitles))
 	mux.HandleFunc("PUT /api/admin/categories/{id}/titles", h.protect(h.setCategoryTitles))
 	mux.HandleFunc("PUT /api/admin/vod/items/{id}/category", h.protect(h.setItemCategory))
+	mux.HandleFunc("PUT /api/admin/vod/items/{id}/categories", h.protect(h.setItemCategories))
 	mux.HandleFunc("GET /api/admin/vod/titles", h.protect(h.searchTitles))
 	h.registerTitlePlaces(mux)
 }
@@ -68,7 +73,7 @@ func (h *Handler) setCategoryTitles(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(in.Add) > 0 {
-		if added, err = h.st.SetItemsCategory(ctx, in.Add, id); err != nil {
+		if added, err = h.st.ChangeItemsCategory(ctx, in.Add, id, store.CategoryAdd); err != nil {
 			h.fail(w, r, err)
 			return
 		}
@@ -112,6 +117,42 @@ func (h *Handler) setItemCategory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"category_id": cur})
+}
+
+const maxTitleCategories = 50
+
+func (h *Handler) setItemCategories(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		h.badRequest(w, r, "invalid id")
+		return
+	}
+	var in struct {
+		CategoryIDs []int `json:"category_ids"`
+		MainID      int   `json:"main_id"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.badRequest(w, r, err.Error())
+		return
+	}
+	if len(in.CategoryIDs) > maxTitleCategories {
+		h.badRequest(w, r, "too many categories")
+		return
+	}
+	if err := h.st.SetItemCategories(r.Context(), id, in.CategoryIDs, in.MainID); err != nil {
+		if errors.Is(err, store.ErrInvalid) { // no such title or category, a movie into a series category, a main one that is not among them
+			h.badRequest(w, r, "the category type does not fit this title")
+			return
+		}
+		h.fail(w, r, err)
+		return
+	}
+	cats, err := h.st.ItemCategories(r.Context(), id)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"category_ids": cats})
 }
 
 func (h *Handler) searchTitles(w http.ResponseWriter, r *http.Request) {

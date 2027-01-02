@@ -482,9 +482,10 @@ func (s *Store) SplitTitle(ctx context.Context, itemID int64, key func(string) s
 				WHERE m.kind = 'episode' AND m.local_id = e.id AND e.item_id = $1 AND NOT EXISTS (SELECT 1 FROM vod_files f WHERE f.episode_id = e.id)`, []any{itemID, to}},
 			{`UPDATE playout_items p SET item_id = e.item_id FROM vod_episodes e WHERE e.id = p.episode_id AND p.item_id = $1 AND e.item_id = $2`, []any{itemID, to}},
 			{`INSERT INTO vod_item_categories (item_id, category_id) SELECT $1, id FROM categories WHERE name = $2 AND category_type = $3 AND auto_rule IS NULL
-				ON CONFLICT (item_id) DO NOTHING`, []any{to, group, catType}},
+				AND NOT EXISTS (SELECT 1 FROM vod_item_categories h WHERE h.item_id = $1) ORDER BY sort_order, id LIMIT 1`, []any{to, group, catType}},
 			// its group went to a category of another name: the original's
-			{`INSERT INTO vod_item_categories (item_id, category_id) SELECT $1, category_id FROM vod_item_categories WHERE item_id = $2 ON CONFLICT (item_id) DO NOTHING`, []any{to, itemID}},
+			{`INSERT INTO vod_item_categories (item_id, category_id, main) SELECT $1, category_id, main FROM vod_item_categories WHERE item_id = $2
+				AND NOT EXISTS (SELECT 1 FROM vod_item_categories h WHERE h.item_id = $1)`, []any{to, itemID}},
 			// the seasons' own details, for the seasons it got
 			{`INSERT INTO vod_seasons (item_id, season, name, overview, poster) SELECT $1, s.season, s.name, s.overview, s.poster FROM vod_seasons s
 				WHERE s.item_id = $2 AND EXISTS (SELECT 1 FROM vod_episodes e WHERE e.item_id = $1 AND e.season = s.season) ON CONFLICT DO NOTHING`, []any{to, itemID}},

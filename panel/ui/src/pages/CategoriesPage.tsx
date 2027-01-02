@@ -177,7 +177,7 @@ function CategoryTitlesModal({ category, onClose }: { category: Category; onClos
   const [debounced, setDebounced] = useState('');
   useEffect(() => { const h = setTimeout(() => setDebounced(q.trim()), 250); return () => clearTimeout(h); }, [q]);
   const found = useSearchTitles(kind, debounced);
-  const candidates = (found.data ?? []).filter((x) => x.category_id !== category.id);
+  const candidates = (found.data ?? []).filter((x) => !x.category_ids.includes(category.id));
 
   const run = async (body: { add?: number[]; remove?: number[] }) => {
     try {

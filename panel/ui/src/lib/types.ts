@@ -340,8 +340,11 @@ export interface LibraryTitle {
   library_id: number;
   library_name: string;
   genres: string[];
+  /** Its primary manual category. */
   category_id: number | null;
   category_name: string;
+  /** Every manual category, the primary one first. */
+  category_ids: number[];
   added_at: string;
 }
 
@@ -1268,7 +1271,7 @@ export interface Title {
 export interface TitleStream {
   resolution: number; codec: string; hdr: boolean; container: string; bitrate: number; duration_ms: number; audio: string[]; languages: string[]; subs: string[]; servers: string[] | null;
 }
-export interface TitlePlace { id: number; name: string; auto?: boolean }
+export interface TitlePlace { id: number; name: string; auto?: boolean; /** The primary one of the categories placed by hand. */ main?: boolean }
 
 /** Where a title comes from: files on the servers (VOD OS), a remote library's URL, the XUI importer, or a provider's or a playlist's (M3U) VOD stream. */
 export type TitleSource = 'files' | 'remote' | 'xui' | 'provider' | 'm3u';
