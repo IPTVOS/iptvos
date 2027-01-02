@@ -935,6 +935,11 @@ func TestVariantGivesWay(t *testing.T) {
 		case <-f.Done():
 			return true
 		case <-time.After(d):
+		}
+		select { // both at once
+		case <-f.Done():
+			return true
+		default:
 			return false
 		}
 	}

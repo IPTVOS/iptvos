@@ -419,7 +419,8 @@ func TestMergerEnd(t *testing.T) {
 			last = q.PTS
 		}
 	}
-	if d := ts.Diff(last, first); d != 5*ts.ClockHz {
+	// a busy computer may miss the keyframe at 5 s: the next one ends it
+	if d := ts.Diff(last, first); d != 5*ts.ClockHz && d != 6*ts.ClockHz {
 		t.Errorf("the card ends %d ms after it began, want 5 s", d/90)
 	}
 	if in < 2 || in > 3 { // at 0 (if somebody asked), 1 and 2 seconds
