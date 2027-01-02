@@ -520,8 +520,12 @@ func (m *Manager) next() bool {
 	full := false
 	for _, s := range want {
 		m.mu.Lock()
+		if !m.looked[s.id()] { // the disk is being looked at: the next ones would be made before this one
+			m.mu.Unlock()
+			break
+		}
 		old := m.jobs[s.id()]
-		waits := m.looked[s.id()] && (old == nil || old.state == Queued || old.state == NoRoom || old.state == Failed && now.Sub(old.failed) >= m.wait(old.tries))
+		waits := old == nil || old.state == Queued || old.state == NoRoom || old.state == Failed && now.Sub(old.failed) >= m.wait(old.tries)
 		m.mu.Unlock()
 		if !waits {
 			continue

@@ -302,6 +302,31 @@ func TestNothingIsSaidBeforeTheDiskWasLookedAt(t *testing.T) {
 	}
 }
 
+// TestCopiesKeepToTheListsOrder: while the disk is still being looked at, a
+// later title is not made before an earlier one that was not looked at yet.
+func TestCopiesKeepToTheListsOrder(t *testing.T) {
+	lib := library(t, "a", "b")
+	m, made := fake(t, lib)
+	m.init()
+	first, second := Spec{File: "a", Key: "h264-aac-0"}, Spec{File: "b", Key: "h264-aac-0"}
+	m.mu.Lock() // the look came as far as the second one's turn, not yet to the first (a list that changed meanwhile)
+	m.want, m.looked[second.id()] = []Spec{first, second}, true
+	m.mu.Unlock()
+	wake(m.kick)
+	time.Sleep(50 * time.Millisecond)
+	if got := made(); len(got) != 0 {
+		t.Fatalf("made before the disk was looked at: %v", got)
+	}
+	m.mu.Lock()
+	m.looked[first.id()] = true
+	m.mu.Unlock()
+	wake(m.kick)
+	until(t, "both made", func() bool { return len(made()) >= 2 })
+	if got := made(); !slices.Equal(got, []string{first.id(), second.id()}) {
+		t.Fatalf("made %v, want the list's order", got)
+	}
+}
+
 // TestCopiesKeepToTheirRoom: the copies take no more than they may: they are
 // made in the list's order, the rest waits for room, and what no channel needs
 // goes first, the oldest before the others.
