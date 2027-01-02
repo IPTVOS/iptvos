@@ -58,19 +58,21 @@ const (
 )
 
 type cardMgr struct {
-	a      *Agent
-	active atomic.Int32 // variants a viewer may enter now
+	a         *Agent
+	active    atomic.Int32 // variants a viewer may enter now
+	lingering atomic.Int32 // shows that run or whose files HLS viewers may still ask for
 
 	// tests: shorter; set before the agent runs
-	enterWait, leaveWait, minWatch, readyWait time.Duration
-	cores                                     int
+	enterWait, leaveWait, minWatch, readyWait, filesLinger time.Duration
+	cores                                                  int
 
 	mu      sync.Mutex
 	max     int
 	jobs    map[string]*cardJob // by channel id; one variant per channel
 	taken   map[uint64]time.Time
 	results []cardDone
-	dir     string // the cards' pictures ("" until the first)
+	past    []*cardJob // ended shows whose HLS files still lie there
+	dir     string     // the cards' pictures ("" until the first)
 }
 
 type cardDone struct {
@@ -107,7 +109,7 @@ type cardJob struct {
 
 func newCardMgr(a *Agent) *cardMgr {
 	return &cardMgr{a: a, max: cardVariants, jobs: map[string]*cardJob{}, taken: map[uint64]time.Time{},
-		enterWait: cardEnterWait, leaveWait: cardLeaveWait, minWatch: cardMinWatch, readyWait: cardReadyWait, cores: runtime.NumCPU()}
+		enterWait: cardEnterWait, leaveWait: cardLeaveWait, minWatch: cardMinWatch, readyWait: cardReadyWait, filesLinger: cardFilesLinger, cores: runtime.NumCPU()}
 }
 
 // take starts the shows Main asks for, each once.
@@ -237,6 +239,9 @@ func (m *cardMgr) stopAll() {
 	if m.dir != "" {
 		_ = os.RemoveAll(m.dir)
 		m.dir = ""
+	}
+	for _, j := range m.past {
+		_ = os.RemoveAll(j.hls.dir)
 	}
 	m.mu.Unlock()
 }
@@ -387,6 +392,7 @@ func (j *cardJob) run(pw, ph int) {
 	defer unhold()
 	mg := card.NewMerger(mrd, j.vpid, j.out)
 	j.hlsTee(mg)
+	defer j.hlsEnd()
 	var fedMu sync.Mutex
 	fed := map[int64]time.Time{} // when FFmpeg got a start point
 	note := func(seq, pts int64) {
@@ -501,6 +507,9 @@ func (j *cardJob) run(pw, ph int) {
 		return
 	case <-j.ctx.Done():
 		return
+	}
+	if p, ok := mg.Newest(); ok {
+		j.hlsFrom(p.Channel)
 	}
 	j.merger.Store(mg)
 	m.active.Add(1)

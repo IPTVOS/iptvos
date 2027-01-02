@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -82,6 +83,50 @@ func watchCard(ctx context.Context, t *testing.T, r *lbRig, line uint64, first c
 			return out
 		}
 	}
+}
+
+// watchHLS plays a channel's HLS output as line until ctx ends: every
+// segment of its playlist once, in order.
+func watchHLS(ctx context.Context, t *testing.T, r *lbRig, line uint64) (segs map[string][]byte, order []string) {
+	get := func(u string) ([]byte, int) {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return nil, 0
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return b, resp.StatusCode
+	}
+	base := r.srv.URL + "/live/"
+	master, code := get(base + "101.m3u8?t=" + r.m.token(r.id, line, testNum, "127.0.0.1"))
+	if code != 200 {
+		t.Errorf("line %d: master playlist %d", line, code)
+		return nil, nil
+	}
+	lines := strings.Fields(string(master))
+	media := base + lines[len(lines)-1]
+	segs = map[string][]byte{}
+	for ctx.Err() == nil {
+		pl, code := get(media)
+		if code == 200 {
+			for _, l := range strings.Split(string(pl), "\n") {
+				name, _, _ := strings.Cut(l, "?")
+				if l == "" || strings.HasPrefix(l, "#") || segs[name] != nil {
+					continue
+				}
+				if b, code := get(base + "101/" + l); code == 200 {
+					segs[name] = b
+					order = append(order, name)
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+	return segs, order
 }
 
 // unit is one PES packet a viewer got: a picture or a frame of sound.
@@ -194,6 +239,22 @@ func TestCardOverTheChannel(t *testing.T) {
 			gotMu.Unlock()
 		}()
 	}
+	const hlsCarded, hlsPlain = 1003, 1004
+	type hlsGot struct {
+		segs  map[string][]byte
+		order []string
+	}
+	hlsOf := map[uint64]hlsGot{}
+	for _, line := range []uint64{hlsCarded, hlsPlain} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			segs, order := watchHLS(wctx, t, r, line)
+			gotMu.Lock()
+			hlsOf[line] = hlsGot{segs, order}
+			gotMu.Unlock()
+		}()
+	}
 	// a channel start before any card, for comparison
 	startOf := func(line uint64) time.Duration {
 		c, end := context.WithTimeout(ctx, 10*time.Second)
@@ -215,7 +276,7 @@ func TestCardOverTheChannel(t *testing.T) {
 		before = append(before, startOf(uint64(2000+i)))
 	}
 	if !m.hub.Send(r.id, uplink.Message{Type: uplink.MsgCards, Cards: &uplink.Cards{Pictures: map[string][]byte{"p": cardPNG(t)},
-		Shows: []uplink.CardShow{{ID: 1, Channel: testNum, Lines: []uint64{carded, 3000}, Picture: "p", Position: "bottom", Seconds: 5}}}}) {
+		Shows: []uplink.CardShow{{ID: 1, Channel: testNum, Lines: []uint64{carded, 3000, hlsCarded}, Picture: "p", Position: "bottom", Seconds: 5}}}}) {
 		t.Fatal("cards message not sent")
 	}
 	waitUntil(t, "the card shows", 10*time.Second, func() bool { return a.cards.active.Load() == 1 })
@@ -234,7 +295,7 @@ func TestCardOverTheChannel(t *testing.T) {
 		}
 		return false
 	})
-	if res.State != uplink.CardShown || len(res.Lines) != 1 || res.Lines[0] != carded {
+	if res.State != uplink.CardShown || !slices.Equal(res.Lines, []uint64{carded, hlsCarded}) {
 		t.Fatalf("result %+v", res)
 	}
 	time.Sleep(3 * time.Second)
@@ -337,6 +398,55 @@ func TestCardOverTheChannel(t *testing.T) {
 		_ = exec.Command(ff.FFmpeg, "-y", "-v", "error", "-i", rec, "-ss", fmt.Sprintf("%.2f", mid), "-frames:v", "1", filepath.Join(dir, "card-720p.png")).Run()
 		_ = os.WriteFile(filepath.Join(dir, "carded.ts"), cAll, 0o644)
 	}
+	// HLS: the same playlist for both; the segments inside the show carry the card
+	hc, hp := hlsOf[hlsCarded], hlsOf[hlsPlain]
+	var hlsAll []byte
+	hlsCards := 0
+	for _, name := range hc.order {
+		b := hc.segs[name]
+		hlsAll = append(hlsAll, b...)
+		plain, ok := hp.segs[name]
+		if !ok || bytes.Equal(b, plain) {
+			continue
+		}
+		hlsCards++
+		sv, sErr, _ := unitsOf([]timedChunk{{b: b}}, video)
+		ov, _, _ := unitsOf([]timedChunk{{b: plain}}, video)
+		sa, _, _ := unitsOf([]timedChunk{{b: b}}, audio)
+		oa, _, _ := unitsOf([]timedChunk{{b: plain}}, audio)
+		if sErr != 0 {
+			t.Errorf("HLS segment %s with the card: %d continuity errors", name, sErr)
+		}
+		if len(sa) != len(oa) || len(sv) != len(ov) {
+			t.Fatalf("HLS segment %s: %d pictures and %d sound packets with the card, %d and %d without", name, len(sv), len(sa), len(ov), len(oa))
+		}
+		for i := range sa {
+			if sa[i].pts != oa[i].pts || sa[i].sum != oa[i].sum {
+				t.Fatalf("HLS segment %s: sound packet %d differs", name, i)
+			}
+		}
+		pts := map[int64]int{}
+		for _, u := range ov {
+			pts[u.pts]++
+		}
+		for _, u := range sv {
+			pts[u.pts]--
+		}
+		for p, n := range pts {
+			if n != 0 {
+				t.Fatalf("HLS segment %s: picture %d is missing or twice (%d)", name, p, n)
+			}
+		}
+	}
+	if hlsCards < 1 || hlsCards > 4 {
+		t.Errorf("%d HLS segments of %d carry the card", hlsCards, len(hc.order))
+	}
+	hrec := filepath.Join(work, "hls.ts")
+	_ = os.WriteFile(hrec, hlsAll, 0o600)
+	if dec, _ := exec.Command(ff.FFmpeg, "-v", "error", "-i", hrec, "-f", "null", "-").CombinedOutput(); len(bytes.TrimSpace(dec)) > 0 {
+		t.Errorf("decoding what the carded HLS viewer got:\n%s", dec)
+	}
+	t.Logf("HLS: %d of %d segments carry the card", hlsCards, len(hc.order))
 	med := func(d []time.Duration) time.Duration {
 		s := append([]time.Duration(nil), d...)
 		for i := range s {

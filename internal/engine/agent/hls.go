@@ -444,6 +444,9 @@ func (a *Agent) serveHLS(w http.ResponseWriter, r *http.Request) {
 		hlsRejoin(w, r, sid)
 		return
 	}
+	if line != 0 && a.serveCardSegment(w, r, id, sid, line, seq, o.out) { // a card shows for the line (hls_cards.go)
+		return
+	}
 	a.serveSegment(w, r, id, sid, line, seq, o.out)
 }
 
