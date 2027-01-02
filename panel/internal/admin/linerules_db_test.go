@@ -174,7 +174,7 @@ func TestPackageRulesReachNewLines(t *testing.T) {
 	}
 	var n int
 	if err := e.h.st.Pool().QueryRow(e.ctx, `SELECT count(*) FROM users WHERE username LIKE $1 AND isp_lock AND allow_vpn AND allowed_countries @> '{DE,AT}'
-		AND package_rules @> '{countries,apps,isp_lock,vpn}'`, "rl"+e.sfx[:4]+"%").Scan(&n); err != nil || n != 2 {
+		AND cardinality(package_rules) = 4`, "rl"+e.sfx[:4]+"%").Scan(&n); err != nil || n != 2 {
 		t.Errorf("%d of 2 codes took the package's rules (%v)", n, err)
 	}
 

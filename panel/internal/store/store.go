@@ -229,7 +229,7 @@ const userCols = `id, username, password, status, exp_date, max_connections,
 	active_connections, lang_preference, is_trial, created_at, owner_id, password_enc, package_id, notes,
 	adult_mode, adult_pin_hash, allowed_ips, allowed_countries, allowed_uas, kind, customer_id,
 	isp_lock, isp_asn, isp_name, allow_vpn, restream_package_id, extra_connections, COALESCE(portal_token, ''), external_ref, COALESCE(updated_at, created_at),
-	play_scheme, parent_pin, start_hours, started_at, vod_language, vod_listing, package_rules,
+	play_scheme, parent_pin, start_hours, started_at, vod_language, vod_listing, package_rules || package_delivery,
 	COALESCE(prefer_server, 0), out_formats, conn_rule`
 
 func scanUser(row pgx.Row) (*User, error) {
@@ -1059,8 +1059,9 @@ func updateUser(ctx context.Context, q interface {
 				(x = 'countries' AND $15::text[] IS NOT NULL AND NOT ($15::text[] <@ allowed_countries AND $15::text[] @> allowed_countries))
 				OR (x = 'apps' AND $16::text[] IS NOT NULL AND NOT ($16::text[] <@ allowed_uas AND $16::text[] @> allowed_uas))
 				OR (x = 'isp_lock' AND $17::boolean IS NOT NULL AND $17 <> isp_lock)
-				OR (x = 'vpn' AND $19::boolean IS NOT NULL AND $19 <> allow_vpn)
-				OR (x = 'server' AND $31::int IS NOT NULL AND $31 <> COALESCE(prefer_server, 0))
+				OR (x = 'vpn' AND $19::boolean IS NOT NULL AND $19 <> allow_vpn))),
+			package_delivery = ARRAY(SELECT x FROM unnest(package_delivery) x WHERE NOT (
+				(x = 'server' AND $31::int IS NOT NULL AND $31 <> COALESCE(prefer_server, 0))
 				OR (x = 'formats' AND $32::text[] IS NOT NULL AND NOT ($32::text[] <@ out_formats AND $32::text[] @> out_formats))
 				OR (x = 'conn_rule' AND $33::text IS NOT NULL AND $33 <> conn_rule))),
 			updated_at      = now()

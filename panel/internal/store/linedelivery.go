@@ -21,7 +21,7 @@ import "slices"
 const (
 	FormatTS     = "ts"     // MPEG-TS links (apps, players, playlists)
 	FormatHLS    = "hls"    // HLS links
-	FormatPlayer = "player" // the portal of set-top boxes and the web player
+	FormatPlayer = "player" // the web player of the customer area
 )
 
 // OutFormats are the formats a line can be limited to, in the order they

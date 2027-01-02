@@ -26,6 +26,8 @@ import (
 //	                    only the rules a line has none of its own for change
 //
 // users.package_rules holds the rules a line has no value of its own for.
+// (How a line is served, linedelivery.go, is kept the same way in
+// users.package_delivery; User.PackageRules names both.)
 //
 // A MAG line never takes a package's apps: its box signs in with the user
 // agent of the box, which no list of apps names. For a MAG line the
@@ -148,7 +150,8 @@ func startLineRules(ctx context.Context, tx pgx.Tx, u *User, in NewUser) (*User,
 		return u, nil
 	}
 	return scanUser(tx.QueryRow(ctx, `UPDATE users SET allowed_countries = COALESCE($2::text[], '{}'), allowed_uas = COALESCE($3::text[], '{}'),
-		isp_lock = $4, allow_vpn = $5, package_rules = $6, prefer_server = NULLIF($7::int, 0), out_formats = COALESCE($8::text[], '{}'),
+		isp_lock = $4, allow_vpn = $5, package_rules = ARRAY(SELECT x FROM unnest($6::text[]) x WHERE x <> ALL('{server,formats,conn_rule}')),
+		package_delivery = ARRAY(SELECT x FROM unnest($6::text[]) x WHERE x = ANY('{server,formats,conn_rule}')), prefer_server = NULLIF($7::int, 0), out_formats = COALESCE($8::text[], '{}'),
 		conn_rule = $9 WHERE id = $1 RETURNING `+userCols,
 		u.ID, now.AllowedCountries, now.AllowedUAs, now.ISPLock, now.AllowVPN, follows, now.PreferServer, now.OutFormats, now.ConnRule))
 }
@@ -167,9 +170,9 @@ const rulesFromPackage = `
 	isp_asn           = CASE WHEN 'isp_lock' = ANY(u.package_rules) AND NOT p.isp_lock THEN 0 ELSE u.isp_asn END,
 	isp_name          = CASE WHEN 'isp_lock' = ANY(u.package_rules) AND NOT p.isp_lock THEN '' ELSE u.isp_name END,
 	allow_vpn         = CASE WHEN 'vpn' = ANY(u.package_rules) THEN p.allow_vpn ELSE u.allow_vpn END,
-	prefer_server     = CASE WHEN 'server' = ANY(u.package_rules) THEN p.prefer_server ELSE u.prefer_server END,
-	out_formats       = CASE WHEN 'formats' = ANY(u.package_rules) THEN p.out_formats ELSE u.out_formats END,
-	conn_rule         = CASE WHEN 'conn_rule' = ANY(u.package_rules) THEN p.conn_rule ELSE u.conn_rule END,
+	prefer_server     = CASE WHEN 'server' = ANY(u.package_delivery) THEN p.prefer_server ELSE u.prefer_server END,
+	out_formats       = CASE WHEN 'formats' = ANY(u.package_delivery) THEN p.out_formats ELSE u.out_formats END,
+	conn_rule         = CASE WHEN 'conn_rule' = ANY(u.package_delivery) THEN p.conn_rule ELSE u.conn_rule END,
 	updated_at        = now()`
 
 // rulesDiffer: a line u has a rule from its package p that is not the
@@ -179,9 +182,9 @@ const rulesDiffer = `(
 	OR ('apps' = ANY(u.package_rules) AND NOT (u.allowed_uas <@ ` + pkgApps + ` AND u.allowed_uas @> ` + pkgApps + `))
 	OR ('isp_lock' = ANY(u.package_rules) AND u.isp_lock <> p.isp_lock)
 	OR ('vpn' = ANY(u.package_rules) AND u.allow_vpn <> p.allow_vpn)
-	OR ('server' = ANY(u.package_rules) AND u.prefer_server IS DISTINCT FROM p.prefer_server)
-	OR ('formats' = ANY(u.package_rules) AND NOT (u.out_formats <@ p.out_formats AND u.out_formats @> p.out_formats))
-	OR ('conn_rule' = ANY(u.package_rules) AND u.conn_rule <> p.conn_rule))`
+	OR ('server' = ANY(u.package_delivery) AND u.prefer_server IS DISTINCT FROM p.prefer_server)
+	OR ('formats' = ANY(u.package_delivery) AND NOT (u.out_formats <@ p.out_formats AND u.out_formats @> p.out_formats))
+	OR ('conn_rule' = ANY(u.package_delivery) AND u.conn_rule <> p.conn_rule))`
 
 // rulesOwn: a line u has a rule of its own that is not its package p's default.
 const rulesOwn = `(
@@ -189,9 +192,9 @@ const rulesOwn = `(
 	OR (NOT 'apps' = ANY(u.package_rules) AND NOT (u.allowed_uas <@ ` + pkgApps + ` AND u.allowed_uas @> ` + pkgApps + `))
 	OR (NOT 'isp_lock' = ANY(u.package_rules) AND u.isp_lock <> p.isp_lock)
 	OR (NOT 'vpn' = ANY(u.package_rules) AND u.allow_vpn <> p.allow_vpn)
-	OR (NOT 'server' = ANY(u.package_rules) AND u.prefer_server IS DISTINCT FROM p.prefer_server)
-	OR (NOT 'formats' = ANY(u.package_rules) AND NOT (u.out_formats <@ p.out_formats AND u.out_formats @> p.out_formats))
-	OR (NOT 'conn_rule' = ANY(u.package_rules) AND u.conn_rule <> p.conn_rule))`
+	OR (NOT 'server' = ANY(u.package_delivery) AND u.prefer_server IS DISTINCT FROM p.prefer_server)
+	OR (NOT 'formats' = ANY(u.package_delivery) AND NOT (u.out_formats <@ p.out_formats AND u.out_formats @> p.out_formats))
+	OR (NOT 'conn_rule' = ANY(u.package_delivery) AND u.conn_rule <> p.conn_rule))`
 
 // followPackageRules: a line that moves to another package takes that
 // package's defaults for the rules it has none of its own for. With the
