@@ -385,7 +385,7 @@ func TestProxyLimitCountsEveryServer(t *testing.T) {
 	if n := grants(e); n != 2 {
 		t.Fatalf("beside an older agent that reads one source: %d connections", n)
 	}
-	if on := e.SourceProxyStates()[1]; len(on) != 2 || on[1].Server != 3 || on[1].Open != 1 {
+	if on := e.SourceProxyStates()[1]; len(on) != 1 || on[0].Server != 3 || on[0].Open != 1 { // server 1 only holds a part
 		t.Fatalf("what the page shows of it: %+v", on)
 	}
 	if _, err := e.onSourceProxy(3, uplink.SourceProxyRequest{IDs: []int64{1}}); err == nil {
