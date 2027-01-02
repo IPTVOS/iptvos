@@ -288,6 +288,7 @@ func (h *Handler) vodPreview(w http.ResponseWriter, r *http.Request) {
 		bq = all[uid]
 		hideAdult = u.AdultMode == "hide"
 		line = true
+		listing.Line = u
 		if u.VODListing != "" {
 			listing.PerWork = u.VODListing == "work"
 		}

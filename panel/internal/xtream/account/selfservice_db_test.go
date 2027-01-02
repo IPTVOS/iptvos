@@ -324,22 +324,34 @@ func TestSelfLanguage(t *testing.T) {
 		}
 		return u.VODLanguage
 	}
-	if w := p.do("PUT", p.line("/language"), `{"vod_language":"en-US"}`); w.Code != http.StatusOK || lang() != "en-US" {
-		t.Fatalf("set: %d %s, the line has %q", w.Code, w.Body, lang())
-	}
 	var me struct {
 		VODLanguage string `json:"vod_language"`
 		VODListing  string `json:"vod_listing"`
 	}
-	if w := p.do("GET", p.line(""), ""); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &me) != nil || me.VODLanguage != "en-US" || me.VODListing != "each" {
+	set := func(q string, args ...any) {
+		t.Helper()
+		if _, err := p.pool.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+		_ = p.c.DropUser(ctx, p.u)
+	}
+	// a line that lists every language on its own, and a restream line: the language decides nothing there and is not taken
+	if w := p.do("PUT", p.line("/language"), `{"vod_language":"en-US"}`); w.Code != http.StatusConflict || lang() != "" || !strings.Contains(w.Body.String(), "every language") {
+		t.Fatalf("a line with each language: %d %s, the line has %q", w.Code, w.Body, lang())
+	}
+	if w := p.do("GET", p.line(""), ""); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &me) != nil || me.VODListing != "each" {
 		t.Fatalf("the line's page: %d %s", w.Code, w.Body)
 	}
-	// the page offers the language to a line that lists a title once
-	if _, err := p.pool.Exec(ctx, `UPDATE users SET vod_listing = 'work' WHERE id = $1`, p.u.ID); err != nil {
-		t.Fatal(err)
+	set(`UPDATE users SET vod_listing = 'work', kind = 'restream' WHERE id = $1`, p.u.ID)
+	if w := p.do("PUT", p.line("/language"), `{"vod_language":"en-US"}`); w.Code != http.StatusConflict || lang() != "" {
+		t.Fatalf("a restream line: %d %s, the line has %q", w.Code, w.Body, lang())
 	}
-	_ = p.c.DropUser(ctx, p.u)
-	if w := p.do("GET", p.line(""), ""); json.Unmarshal(w.Body.Bytes(), &me) != nil || me.VODListing != "work" {
+	// the page offers the language to a line that lists a title once
+	set(`UPDATE users SET kind = 'line' WHERE id = $1`, p.u.ID)
+	if w := p.do("PUT", p.line("/language"), `{"vod_language":"en-US"}`); w.Code != http.StatusOK || lang() != "en-US" {
+		t.Fatalf("set: %d %s, the line has %q", w.Code, w.Body, lang())
+	}
+	if w := p.do("GET", p.line(""), ""); json.Unmarshal(w.Body.Bytes(), &me) != nil || me.VODListing != "work" || me.VODLanguage != "en-US" {
 		t.Fatalf("a line with one per title: %s", w.Body)
 	}
 	for _, bad := range []string{`{"vod_language":"xx"}`, `{"vod_language":"en"}`, `{}`, `{"vod_listing":"work"}`} {

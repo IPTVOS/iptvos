@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { choiceLabel, episodeVersion, episodeVersions, langCode, languageChoices, newest, pickVersion, qualityName, rememberChoice, shortLang, versionLabels } = await import('../src/player/versions.ts');
+const { carryPosition, END_MARGIN, choiceLabel, episodeVersion, episodeVersions, langCode, languageChoices, newest, pickVersion, qualityName, rememberChoice, shortLang, versionLabels } = await import('../src/player/versions.ts');
 const { begunTitles } = await import('../src/player/titles.ts');
 
 const names = { de: 'Deutsch', en: 'English', fr: 'Français' };
@@ -115,4 +115,23 @@ test('the choices for titles are kept for the last 300', () => {
   assert.equal(all['work:10'], 1);
   assert.equal(all['work:4'], undefined);
   assert.equal(all['work:304'], 304);
+});
+
+test('a position carried to another version stays inside it', () => {
+  assert.equal(carryPosition(600, 5400, 5400), 600, 'the same length: where it was');
+  assert.equal(carryPosition(5350, 5400, 5395), 5350, 'a second more or less is the same film');
+  assert.equal(carryPosition(0, 5400, 3000), 0);
+  assert.equal(carryPosition(600, 5400, 0), 600, 'the new length is not known: as it was');
+  assert.equal(carryPosition(600, 0, 5400), 600, 'the old length is not known: as it was, inside the new one');
+  assert.equal(carryPosition(5000, 0, 3000), 3000 - END_MARGIN);
+  // a shorter cut: not into its last minutes, which would count as watched to the end
+  assert.equal(carryPosition(5000, 5400, 3000), 3000 - END_MARGIN);
+  assert.equal(carryPosition(1000, 5400, 3000), 1000);
+  assert.equal(carryPosition(50, 300, 100), 0, 'shorter than the margin: from its start');
+  // 25 against 24 pictures a second: the same scene is earlier or later by about 4 %
+  assert.ok(Math.abs(carryPosition(3000, 6000, 5754) - 2877) < 0.5);
+  assert.ok(Math.abs(carryPosition(3000, 5754, 6000) - 3128.3) < 0.5);
+  assert.equal(carryPosition(5990, 6000, 5754), 5754 - END_MARGIN);
+  // another cut by more than that: no guess, only the limit
+  assert.equal(carryPosition(3000, 6000, 5000), 3000);
 });

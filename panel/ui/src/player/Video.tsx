@@ -10,11 +10,11 @@ import type { PlayTracks } from './api';
 import { Retries } from './retries';
 import { useExtTracks } from './extSubs';
 import { SPEEDS, stepSpeed } from './titles';
-import { choiceLabel, langCode, languageChoices, shortLang, type LangChoice, type Version } from './versions';
+import { carryPosition, choiceLabel, langCode, languageChoices, shortLang, type LangChoice, type Version } from './versions';
 
 /** hls: the film's HLS address, when url is a plain file (used when tracks.hls says there is one). */
-export interface Source { url: string; hls?: string; live: boolean; title: string; subtitle?: string; startAt?: number; /** another number: asked for again, the same film plays on or from startAt 0 */ play?: number; /** poster or logo, for the lock screen */ image?: string; /** a radio station: its logo stands where the picture would be */ radio?: boolean }
-export interface VideoHandle { toggleFullscreen(): void; toggleMute(): void; togglePlay(): void; seek(delta: number): void; toggleStats(): void; speed(dir: 1 | -1): void; /** where the film is, in seconds */ position(): number }
+export interface Source { url: string; hls?: string; live: boolean; title: string; subtitle?: string; startAt?: number; /** startAt was kept in another version of the film, or may have been: the length of that one in seconds (0 = not known) */ startOf?: number; /** another number: asked for again, the same film plays on or from startAt 0 */ play?: number; /** poster or logo, for the lock screen */ image?: string; /** a radio station: its logo stands where the picture would be */ radio?: boolean }
+export interface VideoHandle { toggleFullscreen(): void; toggleMute(): void; togglePlay(): void; seek(delta: number): void; toggleStats(): void; speed(dir: 1 | -1): void; /** where the film is, in seconds */ position(): number; /** how long it is, 0 = not known */ length(): number }
 
 const fmtTime = (s: number) => {
   if (!isFinite(s)) return '';
@@ -115,6 +115,7 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
       toggleStats: () => setStats((s) => !s),
       speed: (dir) => { if (src && !src.live) { chooseSpeed(stepSpeed(speed, dir)); wake(); } },
       position: () => now() || at.current.pos,
+      length: () => { const d = total(); return isFinite(d) ? d : 0; },
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }), [src?.live, src?.url, tracks, speed]);
 
@@ -182,12 +183,17 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
       setSub(-1);
       setAudio(-1);
       setLists({ audio: [], subs: [] });
-      if (at.current.url !== src.url) at.current = { url: src.url, pos: src.startAt ?? 0 };
+      // a position from another version goes on where that is in this one (its length is known with its tracks, else with the file)
+      const carried = src.startOf !== undefined && !src.live;
+      if (at.current.url !== src.url) at.current = { url: src.url, pos: carried ? carryPosition(src.startAt ?? 0, src.startOf ?? 0, tracks?.duration ?? 0) : src.startAt ?? 0 };
       const hlsURL = src.live || isHLS(src.url) ? src.url : tracks?.hls ? src.hls : undefined;
       /** The browser's own player, from where the film was. */
       const playNative = (url: string) => {
         v.src = url;
-        if (at.current.pos > 0) v.addEventListener('loadedmetadata', () => { v.currentTime = at.current.pos; }, { once: true, signal: gone.signal });
+        if (at.current.pos > 0) v.addEventListener('loadedmetadata', () => {
+          if (carried && !tracks?.duration && isFinite(v.duration)) at.current.pos = carryPosition(at.current.pos, src.startOf ?? 0, v.duration);
+          v.currentTime = at.current.pos;
+        }, { once: true, signal: gone.signal });
         begin(v);
       };
       const start = async () => {

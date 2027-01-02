@@ -38,8 +38,9 @@ type PreviewTitle struct {
 // PreviewListing is how the previewed line lists a title that is there in
 // several languages (versions.go).
 type PreviewListing struct {
-	PerWork   bool     // every title once, in the line's language
-	Languages []string // the line's content language, then its bouquets', in the order they count
+	PerWork   bool        // every title once, in the line's language
+	Languages []string    // the line's content language, then its bouquets', in the order they count
+	Line      *store.User // the previewed line, nil for bouquets: what is behind its PIN is listed apart
 }
 
 const previewSamples = 12
@@ -104,9 +105,9 @@ func previewLanguages(ctx context.Context, vod *catalog.Catalog, views []library
 	if err != nil || works == nil || len(works.Primary) == 0 {
 		return nil
 	}
-	_, by := visibleVersions(views, works)
+	_, by := visibleVersions(views, works, listing.Line)
 	if listing.PerWork {
-		p := &versionPref{chosen: map[int64][]int64{}, works: works}
+		p := &versionPref{line: listing.Line, chosen: map[int64][]int64{}, works: works}
 		for _, l := range listing.Languages {
 			if l = vodparse.ShortLanguage(l); l != "" && !slices.Contains(p.langs, l) {
 				p.langs = append(p.langs, l)
@@ -121,15 +122,21 @@ func previewLanguages(ctx context.Context, vod *catalog.Catalog, views []library
 		}
 		slices.SortFunc(vs, func(a, b version) int { return int(a.it.ID - b.it.ID) })
 		for _, own := range vs {
-			list := slices.Clone(own.langs)
+			list, others := slices.Clone(own.langs), 0
 			for _, o := range vs {
+				if o.it == own.it || (o.pin && !own.pin) {
+					continue // itself; behind the line's PIN: the page offers it after the PIN only
+				}
+				others++
 				for _, l := range o.langs {
 					if !slices.Contains(list, l) {
 						list = append(list, l)
 					}
 				}
 			}
-			out[own.it.ID] = list
+			if others > 0 {
+				out[own.it.ID] = list
+			}
 		}
 	}
 	return out

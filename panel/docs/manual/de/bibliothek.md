@@ -1062,7 +1062,9 @@ Während ein Titel läuft, führt **Ton & Untertitel** unter **Ton** die Tonspur
 der Datei und die anderen Versionen in einer Liste. Eine Sprache, die die Datei
 als Spur hat, steht kein zweites Mal darin, und eine Version mit anderer
 Bildqualität nennt sie („Deutsch (1080p)“), weil sich das Bild mit ändert. Eine
-andere Version läuft an derselben Stelle weiter. Spielt sie nicht, kehrt der
+andere Version läuft an derselben Stelle weiter; ist sie kürzer, höchstens zwei
+Minuten vor ihrem Ende, und läuft sie rund 4 % schneller oder langsamer (25
+statt 24 Bilder pro Sekunde), an der entsprechenden Stelle. Spielt sie nicht, kehrt der
 Player zur Version davor zurück und sagt es: „Français ließ sich nicht
 abspielen. Es geht in Deutsch weiter.“
 
@@ -1105,6 +1107,15 @@ Hintergrund.
 Versionen, die ihre Bouquets enthalten; die Regeln für Erwachseneninhalte gelten
 für jede Version. Eine Line nur mit der englischen Bibliothek sieht die deutsche
 Version nie, auch nicht als Auswahl.
+
+Auf einer Line mit **Mit PIN sperren** bleiben eine Version, die als
+Erwachseneninhalt gilt, und eine, die es nicht tut, zwei Einträge, auch mit
+**Einmal pro Titel**: Keine nennt die andere, die Erwachsenenversion ist nie
+der Standard der anderen, und ihre Position ist nicht die der anderen. Im
+Web-Player steht die Erwachsenenversion nicht zur Auswahl, weder auf der Seite
+noch während der Titel läuft, bis die PIN eingegeben ist. Jede Version in den
+Details eines Titels sagt, ob sie Erwachseneninhalt ist (`is_adult`), für Apps
+mit eigener Kindersicherung.
 
 **Ansehen.** Mit **Jede Sprache** hat jede Version ihre eigene Position, wie
 bisher, und aus **Weiterschauen** entfernen entfernt diese eine. Mit **Einmal

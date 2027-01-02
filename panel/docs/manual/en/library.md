@@ -991,7 +991,9 @@ While a title plays, **Audio & subtitles** holds the audio tracks of the file
 and the other versions in one list, under **Audio**. A language the file has as
 a track is not listed a second time, and a version with another picture names
 it ("Deutsch (1080p)"), as the picture changes with it. Another version goes on
-at the same position. If it does not play, the player returns to the version
+at the same position; in a shorter one at most two minutes before its end, and
+in one that runs about 4 % faster or slower (25 instead of 24 pictures a second)
+at the matching position. If it does not play, the player returns to the version
 before and says so: "Français could not be played. Playback goes on in
 Deutsch."
 
@@ -1033,6 +1035,14 @@ update.
 bouquets contain; the rules for adult content apply to each version. A line
 with only the English library never sees the German version, also not as a
 choice.
+
+On a line with **Lock with PIN**, a version that counts as adult content and
+one that does not stay two entries, also with **One per title**: neither names
+the other, the adult one is never the default of the other, and its watch
+position is not the other's. In the web player the adult version is no language
+to choose, on the page or while the title plays, until the PIN is entered. Every
+version in a title's details says whether it is an adult one (`is_adult`), for
+apps with their own parental lock.
 
 **Watching.** With **Each language** every version has its own watch position,
 as before, and removing one from **Continue watching** removes that one. With

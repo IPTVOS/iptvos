@@ -94,6 +94,7 @@ type versionsAnswer struct {
 			HDR        bool
 		}
 		Default, Current bool
+		Adult            string `json:"is_adult"`
 		Episodes         map[string][]struct {
 			Num int `json:"episode_num"`
 			ID  string
@@ -440,6 +441,78 @@ func TestVersionRights(t *testing.T) {
 	}
 	if a := r.info(full, r.fr, ""); !sameIDs(a.ids(), []int64{r.en, r.fr}) || a.def() != r.en {
 		t.Errorf("after the primary was deleted: %+v", a)
+	}
+}
+
+// TestVersionPIN: on a line that asks for its PIN before adult titles, a
+// version behind the PIN and the others stay apart: two list entries, none
+// naming the other, the adult one never the default of a title that is not,
+// its watch position never the title's. Every version says whether it is an
+// adult one, so a player that knows versions asks for the PIN.
+func TestVersionPIN(t *testing.T) {
+	r := newWorkRig(t)
+	adult := r.category("XX", "vod", true, nil)
+	if _, err := r.st.SetItemsCategory(r.ctx, []int64{r.fr}, adult); err != nil {
+		t.Fatal(err)
+	}
+	r.exec(`UPDATE vod_items SET title = 'Lumières du port' WHERE id = $1`, r.fr)
+	r.fresh()
+	pin := r.perWorkLine("pin", "fr-FR", r.all) // wants French, which is behind the PIN
+	r.exec(`UPDATE users SET adult_mode = 'pin' WHERE id = $1`, pin.ID)
+	pin.AdultMode = "pin"
+	for _, m := range r.h.libraryVODStreams(r.ctx, "", pin, "", 0) {
+		id := m["stream_id"].(int64) - movieOffset
+		others, _ := m["other_versions"].([]int64)
+		switch id {
+		case r.de:
+			if !slices.Equal(others, []int64{movieOffset + r.en}) || m["other_titles"] != nil || m["is_adult"] != "0" {
+				t.Errorf("the entry in front of the PIN: other_versions %v, other_titles %v, is_adult %v", others, m["other_titles"], m["is_adult"])
+			}
+		case r.fr:
+			if others != nil || m["is_adult"] != "1" {
+				t.Errorf("the entry behind the PIN: other_versions %v, is_adult %v", others, m["is_adult"])
+			}
+		case r.alone:
+		default:
+			t.Errorf("listed %d", id)
+		}
+	}
+	if got := r.listed(pin); !sameIDs(got, []int64{r.de, r.fr, r.alone}) {
+		t.Errorf("listed %v, want %v", got, []int64{r.de, r.fr, r.alone})
+	}
+	// the French one was watched last: still not the default of the German title
+	key := func(id int64) string { return "movie:" + strconv.FormatInt(movieOffset+id, 10) }
+	for i, id := range []int64{r.de, r.fr} {
+		if err := r.st.SaveProgress(r.ctx, pin.ID, key(id), 100, 6000); err != nil {
+			t.Fatal(err)
+		}
+		r.exec(`UPDATE line_progress SET at = now() - make_interval(mins => $3) WHERE user_id = $1 AND key = $2`, pin.ID, key(id), 10-5*i)
+	}
+	a := r.info(pin, r.de, "")
+	if !sameIDs(a.ids(), []int64{r.de, r.en, r.fr}) || a.def() != r.de {
+		t.Errorf("versions of the German title: %+v", a)
+	}
+	for _, v := range a.Versions {
+		if want := map[bool]string{true: "1", false: "0"}[v.StreamID == movieOffset+r.fr]; v.Adult != want {
+			t.Errorf("version %d: is_adult %q, want %q", v.StreamID-movieOffset, v.Adult, want)
+		}
+	}
+	if a := r.info(pin, r.fr, ""); a.def() != r.fr {
+		t.Errorf("asked behind the PIN, watched last: default %d", a.def())
+	}
+	rec := httptest.NewRecorder()
+	r.h.lineProgress(rec, httptest.NewRequest("GET", "http://panel.example/api/line/progress", nil), pin)
+	var got map[string]progressEntry
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err, rec.Body.String())
+	}
+	if len(got) != 2 || got[key(r.de)].Pos != 100 || got[key(r.fr)].Latest != "" || got[key(r.fr)].WorkKey != "" {
+		t.Errorf("positions: %+v", got)
+	}
+	// without a PIN on the line they are one title again
+	each := r.perWorkLine("nopin", "fr-FR", r.all)
+	if got := r.listed(each); !sameIDs(got, []int64{r.fr, r.alone}) {
+		t.Errorf("no PIN: listed %v", got)
 	}
 }
 

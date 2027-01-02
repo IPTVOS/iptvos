@@ -9,7 +9,7 @@ import { IconToggle } from './LiveView';
 import { Video, readPrefs, savePrefs, type Source, type VideoHandle } from './Video';
 import { useShortcuts } from './shortcuts';
 import { PinDialog, RelockButton } from './Dialogs';
-import { adultCategories, isAdult, type AdultLock } from './adult';
+import { adultCategories, behindPin, type AdultLock } from './adult';
 import { LoadError } from './LoadError';
 import { PlayerFooter } from './Footer';
 import { NextCard } from './NextCard';
@@ -78,7 +78,7 @@ export function VodView({ xc, kind, perWork, adult, onReport, onRequest }: { xc:
   });
   // Locked: adult titles are in no list, their categories show a lock (as in the channel list).
   const { locked } = adult;
-  const shown = useMemo(() => (locked ? items.data?.filter((c) => !isAdult(c)) : items.data) ?? [], [items.data, locked]);
+  const shown = useMemo(() => items.data?.filter((c) => !behindPin({ locked }, c)) ?? [], [items.data, locked]);
   const lockedCats = useMemo(() => (locked ? adultCategories(items.data ?? [], (c) => c.categories) : new Set<string>()), [items.data, locked]);
   const [askPin, setAskPin] = useState<string | null>(null); // category to open after the PIN
   const [cat, setCat] = useState('all');
@@ -127,7 +127,7 @@ export function VodView({ xc, kind, perWork, adult, onReport, onRequest }: { xc:
 
   const title = open.at(-1);
   if (title) {
-    return <Detail key={title.id} xc={xc} kind={kind} perWork={perWork} card={title} titles={shown} isFav={isFav} onOpen={(c) => setOpen((o) => [...o, c])} onBack={() => setOpen((o) => o.slice(0, -1))}
+    return <Detail key={title.id} xc={xc} kind={kind} perWork={perWork} locked={locked} card={title} titles={shown} isFav={isFav} onOpen={(c) => setOpen((o) => [...o, c])} onBack={() => setOpen((o) => o.slice(0, -1))}
       onFav={() => toggleFav(title)} onReport={onReport} onRequest={onRequest} />;
   }
 
@@ -178,7 +178,7 @@ export function VodView({ xc, kind, perWork, adult, onReport, onRequest }: { xc:
 /** What plays: key is where its position is kept, twins where the title's other versions keep theirs. */
 type Playing = Source & { key: string; twins: string[]; /** the version that plays (a film's stream id, a series' id) */ version: number; ep?: Episode; /** the episode's id in that version */ epId?: string };
 
-function Detail({ xc, kind, perWork, card, titles, isFav, onOpen, onBack, onFav, onReport, onRequest }: { xc: XC; kind: Kind; perWork: boolean; card: Card; /** the titles this viewer may see now */ titles: Card[]; isFav: (c: Card) => boolean; onOpen: (c: Card) => void; onBack: () => void; onFav: () => void; onReport: (t: ReportTarget) => void; onRequest: () => void }) {
+function Detail({ xc, kind, perWork, locked, card, titles, isFav, onOpen, onBack, onFav, onReport, onRequest }: { xc: XC; kind: Kind; perWork: boolean; /** adult titles wait for the PIN */ locked: boolean; card: Card; /** the titles this viewer may see now */ titles: Card[]; isFav: (c: Card) => boolean; onOpen: (c: Card) => void; onBack: () => void; onFav: () => void; onReport: (t: ReportTarget) => void; onRequest: () => void }) {
   const { t, languageName } = useI18n();
   const store = useMemo(() => prefs(xc.acc), [xc]);
   // the language chosen last in this browser: the panel takes it where the line has none of its own
@@ -199,7 +199,7 @@ function Detail({ xc, kind, perWork, card, titles, isFav, onOpen, onBack, onFav,
       ' ': () => player.current?.togglePlay(), k: () => player.current?.togglePlay(), ArrowLeft: () => player.current?.seek(-10), ArrowRight: () => player.current?.seek(10),
       '<': () => player.current?.speed(-1), '>': () => player.current?.speed(1), n: () => playNext(),
     }),
-    Escape: () => (ended ? setEnded(false) : src ? setSrc(null) : onBack()),
+    Escape: () => (ended ? setEnded(false) : src ? close() : onBack()),
   });
 
   const data = kind === 'movie' ? movie.data : series.data;
@@ -207,7 +207,9 @@ function Detail({ xc, kind, perWork, card, titles, isFav, onOpen, onBack, onFav,
   // The title in its languages. A line that lists a title once starts with what the viewer chose for it here,
   // else with the panel's default (what was watched last, the line's language, the one chosen last or the
   // browser's); a line that lists every language starts with the entry that was opened.
-  const versions = useMemo<Version[]>(() => data?.versions ?? [], [data]);
+  // A version behind the PIN is none to choose while the PIN is not given: no language on the page or in the
+  // player, no episode for another version, no position to go on from.
+  const versions = useMemo<Version[]>(() => (data?.versions ?? []).filter((v) => !behindPin({ locked }, v)), [data, locked]);
   const several = versions.length > 1;
   const work = data?.work_key ?? '';
   const labels = useMemo(() => versionLabels(versions, languageName), [versions, languageName]);
@@ -277,15 +279,22 @@ function Detail({ xc, kind, perWork, card, titles, isFav, onOpen, onBack, onFav,
   const episodeResume = (ep: Episode) => newest(resume, episodePlay(ep).keys);
 
   const plays = useRef(0); // a title asked for again is another number (Video)
-  const playMovie = (fromStart = false, v = sel, at?: number) => {
+  // Another language while it plays waits here until it plays: back is the last version that really did.
+  const swap = useRef<{ back: Playing; picked: number; pos: number; len: number; to: string; from: string } | null>(null);
+  const close = () => { swap.current = null; setSrc(null); };
+  /** at: go on at this position of a version that is of seconds long (another language while it plays). */
+  const playMovie = (fromStart = false, v = sel, at?: { pos: number; of: number }) => {
+    swap.current = null; // whatever starts now was asked for: nothing waits to be given back
     const id = v ? versionId(v) : card.id;
     const key = `movie:${id}`;
     const ext = v?.container_extension ?? movie.data?.movie_data?.container_extension ?? 'mkv';
-    setSrc({ key, twins: perWork ? movieKeys.filter((k) => k !== key) : [], version: id, play: ++plays.current, url: xc.movieURL(id, ext), hls: xc.movieURL(id, 'm3u8'), live: false, title: heading, subtitle: card.year, image: card.poster, startAt: at ?? (fromStart ? 0 : movieResume?.pos) });
+    setSrc({ key, twins: perWork ? movieKeys.filter((k) => k !== key) : [], version: id, play: ++plays.current, url: xc.movieURL(id, ext), hls: xc.movieURL(id, 'm3u8'), live: false, title: heading, subtitle: card.year, image: card.poster, startAt: at?.pos ?? (fromStart ? 0 : movieResume?.pos), startOf: at?.of ?? (fromStart ? undefined : movieResume?.dur) });
   };
-  const playEpisode = (ep: Episode, { fromStart = false, at, version = selId, mark = true }: { fromStart?: boolean; at?: number; version?: number; mark?: boolean } = {}) => {
+  const playEpisode = (ep: Episode, { fromStart = false, at, version = selId, mark = true }: { fromStart?: boolean; at?: { pos: number; of: number }; version?: number; mark?: boolean } = {}) => {
+    swap.current = null;
     const p = episodePlay(ep, version);
-    setSrc({ key: p.key, twins: p.keys.filter((k) => k !== p.key), ep, epId: p.id, version: p.version, play: ++plays.current, url: xc.episodeURL(p.id, p.ext), hls: xc.episodeURL(p.id, 'm3u8'), live: false, title: heading, subtitle: `S${String(ep.season).padStart(2, '0')}E${String(ep.episode_num).padStart(2, '0')} · ${ep.title}`, image: card.poster, startAt: at ?? (fromStart ? 0 : newest(resume, p.keys)?.pos) });
+    const left = fromStart || at ? undefined : newest(resume, p.keys);
+    setSrc({ key: p.key, twins: p.keys.filter((k) => k !== p.key), ep, epId: p.id, version: p.version, play: ++plays.current, url: xc.episodeURL(p.id, p.ext), hls: xc.episodeURL(p.id, 'm3u8'), live: false, title: heading, subtitle: `S${String(ep.season).padStart(2, '0')}E${String(ep.episode_num).padStart(2, '0')} · ${ep.title}`, image: card.poster, startAt: at?.pos ?? (fromStart ? 0 : left?.pos), startOf: at?.of ?? left?.dur });
     // the series goes on in its language: an episode it lacks there plays in another one, and says so
     setNotice(several && p.version !== version ? t('ui.episode_other_language', { language: labels.get(version) ?? '', other: labels.get(p.version) ?? '' }) : '');
     // Mark the series as "continue watching", under the version whose language it is watched in.
@@ -308,16 +317,17 @@ function Detail({ xc, kind, perWork, card, titles, isFav, onOpen, onBack, onFav,
   };
 
   // Another language while it plays: the same film or episode in that version, from where it is. One that
-  // does not play gives the picture back to the version before it.
-  const swap = useRef<{ back: Playing; picked: number; pos: number; to: string; from: string } | null>(null);
+  // does not play gives the picture back to the version before it: the last one that really played, also
+  // after several languages chosen one after the other, and at the position that one was left at.
   const switchTo = (id: number, lang = '') => {
     if (!src || id === src.version) { choose(id, lang); return; }
     if (src.ep && !episodeIn(versions.find((v) => versionId(v) === id) ?? { name: '', languages: [] }, src.ep.season, src.ep.episode_num)) { choose(id, lang); return; } // from the next episode on
-    const pos = player.current?.position() ?? 0;
-    swap.current = { back: src, picked: selId, pos, to: labels.get(id) ?? '', from: labels.get(src.version) ?? '' };
+    const way = swap.current ?? { back: src, picked: selId, pos: player.current?.position() ?? 0, len: player.current?.length() ?? 0, from: labels.get(src.version) ?? '' };
+    const at = { pos: way.pos, of: way.len };
     choose(id, lang);
-    if (src.ep) playEpisode(src.ep, { at: pos, version: id, mark: false });
-    else playMovie(false, versions.find((v) => versionId(v) === id), pos);
+    if (src.ep) playEpisode(src.ep, { at, version: id, mark: false });
+    else playMovie(false, versions.find((v) => versionId(v) === id), at);
+    if (id !== way.back.version) swap.current = { ...way, to: labels.get(id) ?? '' }; // (back to the one that played: nothing to return to)
   };
   const onPlaying = () => {
     setEnded(false);
@@ -329,7 +339,7 @@ function Detail({ xc, kind, perWork, card, titles, isFav, onOpen, onBack, onFav,
     if (!s) return;
     swap.current = null;
     choose(s.picked);
-    setSrc({ ...s.back, play: ++plays.current, startAt: s.pos });
+    setSrc({ ...s.back, play: ++plays.current, startAt: s.pos, startOf: undefined });
     setNotice(t('ui.version_failed', { language: s.to, other: s.from }));
   };
   // the languages the player's list offers for what plays
@@ -353,7 +363,7 @@ function Detail({ xc, kind, perWork, card, titles, isFav, onOpen, onBack, onFav,
               </div>
             </>} className="mx-auto max-h-[78vh]" />
           <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-2 px-3 py-2">
-            <Button size="sm" variant="ghost" icon={<ArrowLeft />} onClick={() => setSrc(null)} className="text-white hover:bg-white/10">{t('ui.back')}</Button>
+            <Button size="sm" variant="ghost" icon={<ArrowLeft />} onClick={close} className="text-white hover:bg-white/10">{t('ui.back')}</Button>
             {next && <Button size="sm" variant="ghost" onClick={playNext} className="text-white hover:bg-white/10">{t('ui.next_episode')} →</Button>}
             <span className="ml-auto" />
             <Button size="sm" variant="ghost" icon={<Flag />} className="text-white hover:bg-white/10"

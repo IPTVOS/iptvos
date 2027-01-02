@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
@@ -81,6 +82,18 @@ func (h *Handler) lineProgress(w http.ResponseWriter, r *http.Request, u *store.
 		if len(list) < 2 {
 			continue
 		}
+		// Positions behind the line's PIN stay under their own keys and are
+		// nobody's "latest": a player shows a position with the entry it
+		// finds it under, and that one may need no PIN.
+		if u.AdultMode == "pin" {
+			list = slices.DeleteFunc(list, func(i int) bool {
+				if !h.progressPIN(ctx, u, rows[i]) {
+					return false
+				}
+				out[rows[i].Key] = progressEntry{Progress: rows[i].Progress}
+				return true
+			})
+		}
 		// the newest position of a version the line may (still) see
 		latest := -1
 		for _, i := range list {
@@ -100,6 +113,16 @@ func (h *Handler) lineProgress(w http.ResponseWriter, r *http.Request, u *store.
 		out[rows[latest].Key] = progressEntry{Progress: rows[latest].Progress, WorkKey: key, Latest: rows[latest].Key}
 	}
 	httpx.JSON(w, http.StatusOK, out)
+}
+
+// progressPIN: the position is of a title behind the line's PIN.
+func (h *Handler) progressPIN(ctx context.Context, u *store.User, p store.WorkProgress) bool {
+	item, episode := p.Item, int64(0)
+	if p.Kind == "episode" {
+		item, episode = 0, p.Episode
+	}
+	it, v, ok := h.lineTitle(ctx, u, item, episode)
+	return ok && needsPIN(u, v, it)
 }
 
 func (h *Handler) progressAccess(ctx context.Context, u *store.User, p store.WorkProgress) bool {

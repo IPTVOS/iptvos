@@ -415,6 +415,11 @@ func (h *Handler) selfLanguage(w http.ResponseWriter, r *http.Request, s *sessio
 		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.bad_request")
 		return
 	}
+	// where it decides nothing it is not taken: a value nobody sees would come into force the day the line's lists change
+	if u.Kind == "restream" || h.vodListing(u) != "work" {
+		httpx.Error(w, r, h.b, http.StatusConflict, "error.vod_language_no_effect")
+		return
+	}
 	if *in.VODLanguage != u.VODLanguage {
 		if !h.selfLimit(w, r, "vodlang", u, 20) {
 			return

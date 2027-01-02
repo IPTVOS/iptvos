@@ -4061,6 +4061,7 @@
   "error.password_length": "Şifre 8 ile 64 karakter arasında olmalı; boşluk ve / ? # & içeremez. ü veya ş gibi harfler iki karakter sayılabilir.",
   "error.password_bytes": "Bu şifre çok uzun: ç, ğ, ş gibi harfler ve özel karakterler birden fazla sayılır. Daha kısa bir şifre seçin.",
   "error.mag_no_password": "MAG cihazları şifreyle değil MAC adresiyle bağlanır.",
+  "error.vod_language_no_effect": "Bu hat bir içeriğin her dilini ayrı listeliyor; içerik dili bir şey değiştirmez.",
   "error.first_order_only": "Bu paket yalnızca ilk siparişin için geçerli.",
   "error.trial_used": "Ücretsiz deneme zaten kullanıldı.",
   "error.trials_full": "Şu anda bütün ücretsiz denemeler dolu. Lütfen daha sonra tekrar deneyin.",

@@ -588,7 +588,8 @@ func (h *Handler) seriesInfo(w http.ResponseWriter, r *http.Request, u *store.Us
 			key := strconv.Itoa(e.Season)
 			held[key] = append(held[key], map[string]any{"episode_num": e.Episode, "id": strconv.FormatInt(episodeOffset+e.ID, 10),
 				"container_extension": containerExt(e.Container)})
-			if fill && !have[slot{e.Season, e.Episode}] {
+			// (never an episode from behind the line's PIN into a series that is not)
+			if fill && !have[slot{e.Season, e.Episode}] && (!needsPIN(u, x.v, x.it) || needsPIN(u, v, it)) {
 				add(e, x.it.ID)
 				filled = true
 			}

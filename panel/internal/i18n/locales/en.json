@@ -4061,6 +4061,7 @@
   "error.password_length": "The password needs 8 to 64 characters, without spaces and without / ? # &. Letters such as ü or ş may count as two.",
   "error.password_bytes": "This password is too long: letters with accents and special characters count more than once. Choose a shorter one.",
   "error.mag_no_password": "MAG boxes sign in with their MAC address, not a password.",
+  "error.vod_language_no_effect": "This line lists every language of a title on its own, so a content language would change nothing.",
   "error.first_order_only": "This package is for your first order only.",
   "error.trial_used": "The free trial was used already.",
   "error.trials_full": "All free trials are taken at the moment. Please try again later.",

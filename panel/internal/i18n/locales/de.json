@@ -4061,6 +4061,7 @@
   "error.password_length": "Das Passwort braucht 8 bis 64 Zeichen, ohne Leerzeichen und ohne / ? # &. Buchstaben wie ü oder ş können doppelt zählen.",
   "error.password_bytes": "Dieses Passwort ist zu lang: Umlaute und Sonderzeichen zählen mehrfach. Wählen Sie ein kürzeres.",
   "error.mag_no_password": "MAG-Boxen melden sich mit ihrer MAC-Adresse an, nicht mit einem Passwort.",
+  "error.vod_language_no_effect": "Diese Line listet jede Sprache eines Titels einzeln; eine Inhaltssprache würde nichts ändern.",
   "error.first_order_only": "Dieses Paket gibt es nur für Ihre erste Bestellung.",
   "error.trial_used": "Der kostenlose Test wurde bereits genutzt.",
   "error.trials_full": "Zurzeit sind alle kostenlosen Tests vergeben. Bitte versuchen Sie es später erneut.",
