@@ -621,23 +621,24 @@ Not handed over, by design or as a limit. Nothing here opens a source before the
 - A viewer who changes to a channel right after the update may wait for its next keyframe, as at a channel's start: the
   new process has no earlier one.
 
-Measured (chaos tests, real processes, one channel over plain HTTP from a source that allows one connection, one HLS
-channel, each with a viewer over HTTP and one over HTTPS; the same test against the version before and this one, two
-runs each on the development Mac, one in the Linux CI image):
+Measured (chaos tests with real processes in the Linux CI image; one channel over plain HTTP from a source that allows
+one connection, in chunks or until the connection ends, and one HLS channel, each with a viewer over HTTP and one over
+HTTPS; the version before and this one in turn, four runs each):
 
-| | Before (Mac) | Now (Mac) | Now (Linux) |
-|---|---|---|---|
-| Upgrade call | 237 to 375 ms | 443 to 471 ms | 52 to 93 ms |
-| Longest wait, source over plain HTTP | 0.8 to 1.8 s | 94 to 108 ms | 58 to 205 ms |
-| Longest wait, HLS source | 47 to 63 ms | 83 to 99 ms | 52 to 209 ms |
-| Connections of a viewer over HTTPS | 2 | 1 | 1 |
-| Connections to the source, refused ones | 2, up to 2 | 1, 0 | 1, 0 |
-| HLS segments fetched twice | 2 | 0 | 0 |
-| Memory of the process before, then old and new | 25 to 29 MB, then 27 to 29 MB | 25 to 26 MB, then 23 to 24 and 25 to 27 MB | 22 to 23 MB, then 20 to 22 and 21 to 22 MB |
+| | Before | Now |
+|---|---|---|
+| Upgrade call | 32 to 62 ms | 32 to 49 ms |
+| Longest wait for data, source over plain HTTP | 0.09 to 3.0 s, mostly over 1 s | 45 to 79 ms |
+| Longest wait for data, HLS source | 45 to 300 ms | 42 to 77 ms |
+| Longest wait for data, source read by a worker (`TestChaosAgentUpgrade`) | 304 to 498 ms | 409 to 476 ms |
+| Connections of a viewer over HTTPS | 2 | 1 |
+| Connections to the source; refused ones | 2; up to 2 | 1; 0 |
+| HLS segments fetched twice | 2 or 3 | 0 |
+| Memory before the update, then old and new process | 22 MB, then 22 to 24 MB (one) | 22 to 25 MB, then 21 to 22 and 22 to 25 MB |
 
-A source read by a worker (`TestChaosAgentUpgrade`, six runs each in turn on the Mac): longest wait 159 to 522 ms
-before, 181 to 259 ms now. The evidence run (below) with FFmpeg's H.264/AAC pattern was made before this change: 0
-decode errors in the TS and the HLS recording, both clients on one connection, source served one connection.
+On the development Mac the upgrade call takes 250 to 470 ms, before and now. The evidence run (below) with FFmpeg's
+H.264/AAC pattern was made before this change: 0 decode errors in the TS and the HLS recording, both clients on one
+connection, source served one connection.
 
 A second upgrade call while the first one finishes is refused. A viewer still writing when the handoff was sent is not handed late: its response
 ends and it reconnects. Directories `<id>.p<pid>.<n>.hls` of a pid that a new process got after a reboot are kept
