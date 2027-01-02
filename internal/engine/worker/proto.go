@@ -72,6 +72,10 @@ type Msg struct {
 	// data sockets (source.InputMark). To an agent that does not say so (an
 	// older one, after a rollback) none is sent: it would pass them on.
 	Counts bool `json:"counts,omitempty"`
+	// Memory is what a reader remembers of a DASH source for its next session
+	// (source.Reader.Memory): in ended for the agent to keep, in open from
+	// it, as the next session may be another worker's.
+	Memory []byte `json:"memory,omitempty"`
 }
 
 // SessionInfo describes a running session in a hello answer.

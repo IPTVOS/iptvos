@@ -48,3 +48,35 @@ func TestPoolDASH(t *testing.T) {
 		t.Fatalf("%d pictures and %d audio frames of 5 s", pictures, frames)
 	}
 }
+
+// TestPoolDASHEnded: a live presentation that ended is not played as a
+// recording by the next session, also when that one runs in another worker.
+func TestPoolDASHEnded(t *testing.T) {
+	d := &tstest.DASH{SegDur: time.Second}
+	mux := http.NewServeMux()
+	d.Register(mux)
+	src := newTLSSource(t, mux)
+	p := testPool(t, Config{CAFile: src.caFile})
+	spec := source.Spec{URL: src.URL + "/dash/time/1/manifest.mpd"}
+	session := func() (int, error) {
+		n := 0
+		err := p.Run(context.Background(), "dash", spec, stallOf(2*time.Second), func(b []byte) { n += len(b); source.PutBatch(b) })
+		return n, err
+	}
+	time.AfterFunc(3*time.Second, d.End)
+	if n, err := session(); n == 0 || source.KindOf(err) != source.KindEnded {
+		t.Fatalf("the live session: %d bytes, %v", n, err)
+	}
+	p.mu.Lock()
+	var ws []*proc
+	for _, w := range p.workers {
+		ws = append(ws, w)
+	}
+	p.mu.Unlock()
+	for _, w := range ws {
+		p.stopProc(w)
+	}
+	if n, err := session(); n != 0 || source.KindOf(err) != source.KindEnded {
+		t.Fatalf("the session after it, in a new worker: %d bytes, %v; want none, ended", n, err)
+	}
+}

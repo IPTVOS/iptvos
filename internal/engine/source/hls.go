@@ -310,6 +310,7 @@ type hlsTrack struct {
 	renewAt   time.Time     // when it last asked for new addresses (renewMu)
 	joints    int           // joints of this track so far
 	missed    int           // DASH: segments in a row that were not there
+	begins    hlsChunk      // DASH: the start of the segment being read, not handed on yet
 	starts    *videoStarts  // with an audio rendition (both tracks)
 	wantStart bool          // the video's next first picture goes to starts
 	lead      time.Duration // how far after the video's first segment the audio's first one starts
@@ -526,6 +527,9 @@ func (s *hlsSession) do(ctx context.Context, method string, u *url.URL, rng stri
 		}
 		if s.ctx.Err() != nil {
 			return nil, s.ctx.Err()
+		}
+		if ue := new(url.Error); s.dash != nil && errors.As(err, &ue) {
+			err = ue.Err // the reason without the whole address the manifest made
 		}
 		return nil, &Error{Kind: KindTransient, Err: err}
 	}
@@ -1189,7 +1193,12 @@ func (t *hlsTrack) produce(out chan<- hlsChunk) error {
 			t.joints++
 			t.wantStart = t.starts != nil && !t.audio
 		}
-		if !t.audio && !s.send(out, hlsChunk{start: true, seq: seg.seq, name: seg.name}) {
+		begins := hlsChunk{start: true, seq: seg.seq, name: seg.name}
+		switch {
+		case t.audio:
+		case s.dash != nil: // with its first packets: one that is not there has not played (batch)
+			t.begins = begins
+		case !s.send(out, begins):
 			return nil
 		}
 		_, seen := t.addr()
@@ -1549,6 +1558,13 @@ func (t *hlsTrack) batch(out chan<- hlsChunk, b []byte) bool {
 				break
 			}
 		}
+	}
+	if t.begins.start {
+		if !t.s.send(out, t.begins) {
+			PutBatch(b)
+			return false
+		}
+		t.begins = hlsChunk{}
 	}
 	return t.s.send(out, hlsChunk{b: b})
 }

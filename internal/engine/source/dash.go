@@ -595,7 +595,7 @@ func (d *dashState) sync(v *dashView, base *url.URL) (time.Duration, bool) {
 	}}
 	for _, t := range v.timing[:min(len(v.timing), 3)] {
 		scheme, value := strings.ToLower(t.URI), strings.TrimSpace(t.Value)
-		if value, _, _ = strings.Cut(value, " "); value == "" {
+		if value, _, _ = strings.Cut(value, " "); value == "" || len(value) > mpdMaxAddress {
 			continue
 		}
 		if strings.Contains(scheme, ":utc:direct:") {
