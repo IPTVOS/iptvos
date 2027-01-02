@@ -286,15 +286,18 @@ func (n *Node) LibraryDir() string { return n.cfg.Library }
 // StateDir is the import's state directory ("" without a library).
 func (n *Node) StateDir() string { return n.cfg.StateDir }
 
-// WatchFolders are the node's Watch Folders.
+// WatchFolders are the Watch Folders of the node's config.
 func (n *Node) WatchFolders() []ingest.Folder { return n.cfg.WatchFolders }
 
+// Watch is the node's Watch Folders, the config's and the panel's (nil
+// without a library).
+func (n *Node) Watch() *ingest.Watcher { return n.watch }
+
 // ImportFolders are the folders Main may import files from by path: the
-// Watch Folders.
+// Watch Folders that are scanned.
 func (n *Node) ImportFolders() []string {
-	out := make([]string, 0, len(n.cfg.WatchFolders))
-	for _, f := range n.cfg.WatchFolders {
-		out = append(out, f.Path)
+	if n.watch == nil {
+		return nil
 	}
-	return out
+	return n.watch.ImportFolders()
 }

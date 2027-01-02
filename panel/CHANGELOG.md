@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **Watch Folders in the panel** (**Library › Libraries**, card **Watch Folders**): add, change, switch off and remove the directories a stream server scans for new movies and series, each with its library and, if you like, a category, bouquets and a language for the new titles. **Scan now**, a **Dry run** that lists what would be imported and under which title, and the last result with what was skipped and why. A server accepts only directories below those its own config allows (`watch_roots`), follows no links out of them and only reads; removing a folder deletes no file and no title. A folder whose drive is not mounted is reported as such and changes nothing in the library. A new folder is scanned at once; a large one is taken in passes of 500 files, so viewers keep the disk. Folders from a server's config file go on working and can be taken over. Staff need the **Movies & series** right. **Update your stream servers** for this.
 - **Your own channel logos:** **Choose or upload a logo** in the channel editor and for custom channels takes a PNG or JPEG. The panel makes large pictures smaller and serves them from your server.
 - **Prometheus:** `GET /api/admin/engine/metrics` gives the state and load of all stream servers and the running channels, read with an API key. The stream servers open no port for it.
 - **Renewal reminders in several steps:** besides the first e-mail, **And again** sends further ones 7, 3 or 1 day before the expiry. Reminders sent before the update count, so nobody gets one twice.

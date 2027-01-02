@@ -124,11 +124,21 @@ func (a *Agent) EnableVOD(cfg vod.Config) error {
 		cfg.Writable = st.Writable
 		cfg.CatchupFirst = func() bool { return st.CatchupFirst() && sameDisk(st.Disk().Dir, cfg.Library) }
 	}
+	if a.recr() != nil && a.recr().store != nil {
+		cfg.Own = append(cfg.Own, a.recr().store.Disk().Dir) // no Watch Folder in the recordings
+	}
 	a.vodErr = ""
 	n, err := vod.New(cfg, nil, a.log)
 	if err != nil {
 		a.vodErr = err.Error()
 		return err
+	}
+	if w := n.Watch(); w != nil {
+		w.Changed = func() { // Main waits for a scan's result or a listing
+			if a.lb != nil {
+				a.lb.client.ReportSoon()
+			}
+		}
 	}
 	a.vod = &vodState{node: n, clients: map[uint32]vodClientEntry{}}
 	if p := n.Pipeline(); p != nil {
@@ -532,7 +542,7 @@ func (a *Agent) vodReport(rep *uplink.Report) {
 	}
 	for _, r := range n.Unlisted(maxReady) {
 		rep.VODReady = append(rep.VODReady, uplink.VODReady{ID: r.ID, Kind: r.Kind, Name: r.Name, Size: r.Size, ETag: r.ETag,
-			Duration: r.Duration, NeedsVariant: r.NeedsVariant, HLS: r.HLS})
+			Duration: r.Duration, NeedsVariant: r.NeedsVariant, HLS: r.HLS, Folder: r.Folder, FolderKey: r.FolderKey})
 	}
 }
 
