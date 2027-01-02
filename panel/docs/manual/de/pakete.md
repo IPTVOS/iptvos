@@ -132,7 +132,7 @@ Alles darin ist optional.
 | **VPN erlauben** | Von der VPN-/Proxy-Sperre in den Einstellungen ausgenommen. |
 | **Bevorzugter Stream-Server** | Der Stream-Server, zu dem die Zuschauer einer Line gehen, wenn er sie bedienen kann; am Anfang **Keiner: die normale Auswahl**. |
 | **Ausgabeformate** | **MPEG-TS**, **HLS**, **Webplayer**: was die Player einer Line anfragen dürfen. Am Anfang alle angehakt. |
-| **Wenn alle Verbindungen belegt sind** | Am Anfang **Die neue abweisen**; die anderen Regeln lassen eine andere Adresse hinein oder halten eine Line an einem Zuhause. |
+| **Wenn alle Verbindungen belegt sind** | Am Anfang **Die neue abweisen**; die anderen Regeln lassen einen anderen Zuschauer hinein oder halten eine Line an einem Zuhause. |
 
 Was die Felder an einer Line bewirken: Kapitel [Lines](./lines.md), Abschnitt 7.
 

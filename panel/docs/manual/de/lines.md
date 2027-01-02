@@ -491,7 +491,7 @@ Paket, wie die Zugriffsregeln oben, bis du ihr einen anderen gibst.
 |---|---|
 | **Bevorzugter Stream-Server** | Zuschauer der Line gehen zu diesem Server, wenn er das Gewünschte ausliefern kann und Platz hat. Sonst gilt die normale Auswahl: Ein Server, der weg, voll oder in Wartung ist oder den Kanal nicht führt, lässt nie einen Zuschauer ohne Bild. **Keiner: die normale Auswahl** schaltet das aus. |
 | **Ausgabeformate** | **MPEG-TS**, **HLS** und **Webplayer**, am Anfang alle angehakt; mindestens eines bleibt angehakt. |
-| **Wenn alle Verbindungen belegt sind** | Was passiert, wenn eine andere Adresse spielen will, siehe unten. |
+| **Wenn alle Verbindungen belegt sind** | Was passiert, wenn ein anderer Zuschauer spielen will, siehe unten. |
 
 **Ausgabeformate** gelten für Kanäle und Catch-up. Playlists und die Player-API
 bieten nur an, was angehakt ist. Eine Anfrage ohne Format bekommt eines der
@@ -502,7 +502,14 @@ bevor du etwas aussperrst: Ohne **Webplayer** spielt der Webplayer im
 Kundenbereich für die Line keine Kanäle und kein Catch-up, und ohne **MPEG-TS**
 und **HLS** bekommt keine App ein Bild, und die Line hat keine Playlist.
 MAG-Lines sind nicht betroffen: Eine Box spielt auf ihrem Portal immer.
-Restream-Lines sind ebenfalls nicht betroffen.
+Restream-Lines sind ebenfalls nicht betroffen. Eine eigene App, die das Panel
+nach einem Link fragt, bekommt ihn in einem angehakten Format, egal welches sie
+angefragt hat.
+
+> **Webplayer ist kein Schutz.** Der Webplayer sagt dem Panel, dass er der
+> Webplayer ist; eine App kann dasselbe sagen und bekommt dann HLS, und sonst
+> nichts. Hake **Webplayer** ab, um Kunden aus dem Player im Kundenbereich
+> herauszuhalten, nicht um das Kopieren eines Streams zu verhindern.
 
 **Wenn alle Verbindungen belegt sind:**
 
@@ -511,24 +518,48 @@ Restream-Lines sind ebenfalls nicht betroffen.
 | **Die neue abweisen** | Die Vorgabe. Eine andere Adresse wird abgewiesen, bis eine Verbindung frei ist. |
 | **Die neue spielt, die älteste endet** | Eine andere Adresse kommt hinein, und die zuerst geöffnete Verbindung endet. |
 | **Die neue spielt, die am längsten laufende endet** | Eine andere Adresse kommt hinein, und die Adresse, die am längsten ohne Pause schaut, endet. |
-| **Ein Zuhause: eine andere Adresse wird abgewiesen** | Alle Verbindungen immer nur an einer Adresse (eine IPv4-Adresse oder ein IPv6-/64-Netz). Solange dort gespielt wird, wird jede andere Adresse abgewiesen, auch wenn Verbindungen frei sind. |
-| **Ein Zuhause: eine andere Adresse übernimmt** | Wie zuvor, aber eine andere Adresse kommt hinein und beendet alles, was die erste spielt. |
+| **Ein Zuhause: ein anderes Zuhause wird abgewiesen** | Alle Verbindungen immer nur in einem Zuhause. Solange dort jemand schaut, wird ein anderes Zuhause abgewiesen, auch wenn Verbindungen frei sind. |
+| **Ein Zuhause: ein anderes Zuhause übernimmt** | Wie zuvor, aber ein anderes Zuhause kommt hinein und beendet alles, was das erste spielt. |
+
+**Was ein Zuhause ist.** Eine IPv4-Adresse oder ein IPv6-/64-Netz. Ein Gerät,
+das beides hat, ist ein Zuhause: Das Panel lernt je Line, welche IPv4-Adresse
+und welches IPv6-Netz zusammengehören, vom Gerät selbst, und vergisst es einen
+Tag, nachdem es sie zuletzt zusammen gesehen hat. Bis es das weiß, zählen eine
+IPv4- und eine IPv6-Adresse als ein Zuhause, solange die Line eine Verbindung
+frei hat, und für den Zweifel wird niemand abgewiesen oder beendet. Was diese
+Regel nicht sehen kann:
+
+- **Haushalte, die sich eine Adresse teilen,** zählen als ein Zuhause: Kunden
+  eines Providers, der viele Haushalte hinter eine Adresse legt (Carrier-Grade
+  NAT), und alle hinter demselben VPN-Server.
+- **Ein Handy im Mobilfunk** ist ein anderes Zuhause als das WLAN, das es
+  verlassen hat. Ein Zuschauer, der vom WLAN in den Mobilfunk wechselt, kommt
+  hinein, sobald seine letzte Verbindung als still erkannt ist (einige Sekunden
+  bei HLS).
+- **Ein VPN** gibt einem Gerät eine andere Adresse: Es ist ein anderes Zuhause,
+  solange es an ist.
 
 Gut zu wissen:
 
-- Dieselbe Adresse schaltet um wie immer, bei jeder Regel: Ihr neuer Kanal nimmt
-  den Platz des bisherigen ein, und nichts Eigenes endet.
-- Eine Adresse, die durch eine Regel eine Verbindung verloren hat, kann
-  30 Sekunden lang keine zurückholen, und jeder Versuch in dieser Zeit startet
-  die 30 Sekunden neu. So beenden sich zwei Geräte, die ihren Kanal von selbst
-  wieder öffnen, nicht abwechselnd: Das zweite spielt weiter, das erste liest
-  „Alle Verbindungen dieser Line sind belegt: Ein anderes Gerät hat diese gerade
-  übernommen.“ Eine freie Verbindung bekommt es weiterhin.
+- Ein Zuschauer schaltet um wie immer, bei jeder Regel: Sein neuer Kanal nimmt
+  den Platz des bisherigen ein, wird nie abgewiesen und wartet nie, und nichts
+  von einem anderen Zuschauer endet dafür.
+- Ein Gerät, das durch eine Regel seine Verbindung verloren hat, bekommt keine
+  zurück, solange die anderen schauen, egal wie oft es es versucht. So beenden
+  sich zwei Geräte, die ihren Kanal von selbst wieder öffnen, nicht abwechselnd:
+  Das zweite spielt weiter, das erste liest „Alle Verbindungen dieser Line sind
+  belegt: Ein anderes Gerät hat diese übernommen. Sie läuft hier wieder, sobald
+  das andere Gerät stoppt.“ Stoppt das andere Gerät oder ist eine Verbindung
+  frei, spielt es sofort. Wer zum ersten Gerät zurückgeht, bekommt die Line,
+  wenn dieses Gerät es 15 Minuten lang nicht versucht hat; ein Gerät, das es von
+  selbst immer wieder versucht, bekommt sie nie.
+- Nichts endet, bevor die neue Verbindung ihren Platz hat: Ein Player, der
+  einen Link nur ansieht oder dessen Start scheitert, beendet niemanden.
 - Die Regel gilt auf allen Stream-Servern und für Kanäle, Filme, Serien,
   Catch-up und Aufnahmen. Restream-Lines haben keine Regel.
 - Ein Zuschauer, den die Regel abweist, liest den Grund oder sieht das
   Status-Video **Zu viele Geräte**, wenn es an ist. Unter **Abweisungen** heißen die Gründe
-  **an anderer Adresse in Benutzung (Ein Zuhause)** und **Verbindung von anderem
+  **in einem anderen Zuhause in Benutzung (Ein Zuhause)** und **Verbindung von anderem
   Gerät übernommen**.
 - **Live-Verbindungen** und das Fenster **Verbindungen** einer Line sagen, wenn
   ein Zuschauer nicht auf dem bevorzugten Server der Line ist, und warum: Er ist
@@ -713,8 +744,9 @@ Tiefe. Außerdem:
   der Berechtigung **Line-Einschränkungen ändern**, und ein Reseller ohne
   **Line-Passwörter sehen** liest ein Passwort nur einmal, wenn er es setzt
   (Kapitel [Reseller und Credits](./reseller-und-credits.md), Abschnitt 2).
-- Die Karte **Auslieferung** ist für das Team: Reseller sehen sie nicht und
-  können ihre Werte nicht ändern, auch nicht in einer Massenbearbeitung.
+- Die Karte **Auslieferung** ist für das Team: Reseller sehen sie und ihre
+  Werte nicht, im Panel und in der API, und können sie nicht ändern, auch nicht
+  in einer Massenbearbeitung.
 - **Set-Top-Box** (Nachrichten und Befehle) geht an die eigenen Lines und die der Konten darunter.
 - Das Formular zeigt die Kosten und das Guthaben danach. Reicht das Guthaben
   nicht, lässt sich die Line nicht speichern.

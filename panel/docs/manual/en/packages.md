@@ -128,7 +128,7 @@ with. All of it is optional.
 | **Allow VPN** | Exempt from the VPN / proxy block in the settings. |
 | **Preferred stream server** | The stream server the viewers of a line go to when it can serve them; **None: the normal choice** at first. |
 | **Output formats** | **MPEG-TS**, **HLS**, **Web player**: what the players of a line may ask for. All ticked at first. |
-| **When all connections are in use** | **Refuse the new one** at first; the other rules let another address in or keep a line to one home. |
+| **When all connections are in use** | **Refuse the new one** at first; the other rules let another viewer in or keep a line to one home. |
 
 What the fields do on a line: chapter [Lines](./lines.md), section 7.
 
