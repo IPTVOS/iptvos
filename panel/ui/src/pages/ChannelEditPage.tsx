@@ -47,6 +47,7 @@ import { ChannelEngineServers, type ServersHandle } from './ChannelEngineServers
 import { ServerPicker, usePickableServers } from './ServerPicker';
 import { foldIn, headersFor, playsOn, type SourceHeaders, type SourceRow } from '../lib/channelForm';
 import { KeepProgramme } from './KeepProgramme';
+import { EncoderBadge } from './ServerTranscoding';
 import { MinuteDelayFields, RecordServer2, maxDelay, saveChannelDelay, useChannelDelay, type ChannelDelay } from './ChannelMinuteDelay';
 
 export const slugify = (s: string) =>
@@ -741,6 +742,16 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
                         {quality.slow && <span title={t('admin.st_transcode_slow_hint')}><Badge tone="danger">{t('admin.st_transcode_slow')}</Badge></span>}
                         {quality.lowBitrate && <Badge tone="neutral">{t('admin.st_low_bitrate')}</Badge>}
                       </span>
+                    </Row>
+                  )}
+                  {live?.online && live.transcode && (
+                    <Row label={t('admin.tc_title')}>
+                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <EncoderBadge tc={live.transcode} />
+                        {live.transcode.encoder && <span className="tabular-nums text-text-2">{t('admin.tc_cpu_share', { pct: live.transcode.cpu_pct.toFixed(1) })}</span>}
+                        <span className="text-text-2">{live.transcode.server}</span>
+                      </span>
+                      {live.transcode.note && <p className="mt-1 text-xs text-text-2">{t(`admin.tc_note_${live.transcode.note}`)}{live.transcode.detail ? ` (${live.transcode.detail})` : ''}</p>}
                     </Row>
                   )}
                   {health.data && (health.data.recent.get(stream!.id) ?? 0) > 0 && (

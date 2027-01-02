@@ -22,6 +22,7 @@ import { IPLine } from './ServerParts';
 import { CertificateCard, ServerIssueList } from './ServerIssues';
 import { AddressesTab } from './ServerAddresses';
 import { PreferCard } from './ServerPrefer';
+import { TranscodingCard } from './ServerTranscoding';
 import { MoveChannelsCard } from './ServerMoveChannels';
 import { ServerVitalsRow, stateTone, useStateWord } from './ServerVitals';
 import {
@@ -267,6 +268,7 @@ function Overview({ s }: { s: EngineServer }) {
         </Card>
       </>} />
     <Row main={<CarriedCard s={s} />} side={<LinkCard s={s} />} />
+    {s.role !== 'proxy' && <TranscodingCard s={s} />}
     </div>
   );
 }

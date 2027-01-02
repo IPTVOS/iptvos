@@ -115,6 +115,7 @@ export interface ChannelState {
   loops?: number; // timestamp resets in the last 10 min
   low_bitrate?: boolean;
   transcode_slow?: boolean; // its server converts it more slowly than it plays
+  transcode?: ChannelTranscode; // how its server converts it now
 }
 
 /** A running channel's quality problem (stream_quality; only channels with a problem have one). */
@@ -1285,10 +1286,50 @@ export interface ChannelOptions {
   auto_restart_time: string; // HH:MM, the stream server's local time
   llod: '' | 'v2' | 'v3';
   restart_on_edit: boolean;
-  transcode: '' | '1080p' | '720p' | '480p'; // H.264 and AAC, at most this high
+  transcode: string; // '': off; '1080p', '720p', '480p' (H.264 and AAC, at most this high) or an own profile's key (TranscodeProfile.key)
   keep_running: boolean; // runs without viewers
   keep_from: string; // HH:MM, the panel's time zone; both empty: all day
   keep_to: string;
+}
+
+/** What a transcoding profile converts to (store.TranscodeSpec): numbers and words of short lists only. */
+export interface TranscodeSpec {
+  codec: 'h264' | 'hevc';
+  height: number; // at most; 0: the source's
+  fps: number; // 0: the source's
+  quality: number; // 16 (best) to 35
+  max_kbps: number;
+  keyframe: number; // seconds
+  deinterlace: boolean;
+  audio_codec: 'aac' | 'mp2' | 'ac3';
+  audio_kbps: number;
+  audio_channels: 1 | 2 | 6;
+  normalize: boolean;
+  hardware: 'auto' | 'card' | 'cpu';
+  logo_corner: 'tl' | 'tr' | 'bl' | 'br';
+  logo_size: number; // percent of the picture's width
+  logo_margin: number;
+  logo_opacity: number;
+}
+
+/** An own transcoding profile. */
+export interface TranscodeProfile {
+  id: number;
+  key: string; // what ChannelOptions.transcode names
+  name: string;
+  spec: TranscodeSpec;
+  has_logo: boolean;
+  channels: number; // that use it
+  updated_at: string;
+}
+
+/** How a stream server converts a running channel (ChannelLive.transcode). */
+export interface ChannelTranscode {
+  encoder: '' | 'cpu' | 'nvenc' | 'qsv' | 'vaapi'; // '': passed on as it is
+  note?: 'no_card' | 'card_full' | 'card_failed' | 'limit' | 'failed';
+  detail?: string;
+  cpu_pct: number; // of all the server's cores
+  server: string;
 }
 
 /** The plan's defaults (store.DefaultChannelOptions). */

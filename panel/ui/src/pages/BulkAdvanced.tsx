@@ -3,6 +3,7 @@ import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import type { ChannelOptions } from '../lib/types';
 import { KeepTimes } from './ChannelAdvanced';
+import { TranscodeChoices } from './TranscodeProfiles';
 import { Alert, Button, Field, Input, Modal, NumberInput, Select, errorMessage } from '../components/ui';
 
 // The advanced options of many channels at once (the channel list and Mass
@@ -17,7 +18,6 @@ type Change = Partial<Omit<ChannelOptions, 'custom_sid'>>;
 type Preview = { change: number; unchanged: number; refused_count: number; refused: { id: number; name: string; message: string }[] };
 
 const LEAVE = '';
-const TRANSCODE = ['1080p', '720p', '480p'] as const;
 
 export function BulkAdvancedDialog({ ids, busy, onClose, onApply }: {
   ids: number[]; busy: boolean; onClose: () => void;
@@ -107,10 +107,10 @@ export function BulkAdvancedDialog({ ids, busy, onClose, onApply }: {
           <Field label={t('admin.adv_transcode')} hint={t('admin.adv_transcode_direct')}>
             {(id) => (
               <Select id={id} value={!('transcode' in ch) ? LEAVE : ch.transcode || 'off'}
-                onChange={(e) => (e.target.value === LEAVE ? drop('transcode') : put({ transcode: (e.target.value === 'off' ? '' : e.target.value) as ChannelOptions['transcode'] }))}>
+                onChange={(e) => (e.target.value === LEAVE ? drop('transcode') : put({ transcode: e.target.value === 'off' ? '' : e.target.value }))}>
                 <option value={LEAVE}>{t('admin.bulk_adv_leave')}</option>
                 <option value="off">{t('admin.off')}</option>
-                {TRANSCODE.map((p) => <option key={p} value={p}>{t('admin.adv_transcode_to', { p })}</option>)}
+                <TranscodeChoices />
               </Select>
             )}
           </Field>
