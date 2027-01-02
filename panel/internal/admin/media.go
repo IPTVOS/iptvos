@@ -58,6 +58,11 @@ func (h *Handler) registerMedia(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/epg/channels", h.protect(h.searchEPGChannels))
 	mux.HandleFunc("GET /api/admin/epg/programmes", h.protect(h.epgProgrammes))
 	mux.HandleFunc("POST /api/admin/epg/auto-map", h.protect(h.epgAutoMap))
+	mux.HandleFunc("GET /api/admin/epg/suggestions", h.protect(h.epgSuggestions)) // what the matcher is not sure of (epgreview.go)
+	mux.HandleFunc("POST /api/admin/epg/suggestions/refresh", h.protect(h.epgSuggest))
+	mux.HandleFunc("POST /api/admin/epg/suggestions/decide", h.protect(h.epgDecide))
+	mux.HandleFunc("GET /api/admin/epg/decisions", h.protect(h.epgDecisions))
+	mux.HandleFunc("POST /api/admin/epg/decisions/forget", h.protect(h.epgForget))
 	mux.HandleFunc("GET /api/admin/epg/iptvos", h.protect(h.epgIPTVOS)) // IPTV OS EPG (epgiptvos.go)
 }
 

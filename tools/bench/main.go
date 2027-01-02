@@ -48,6 +48,8 @@ func main() {
 	switch cmd := os.Args[1]; cmd {
 	case "smoke", "ramp", "soak", "chaos", "upgrade":
 		err = runScenario(ctx, cmd, os.Args[2:])
+	case "zap":
+		err = runZap(ctx, os.Args[2:])
 	case "collect":
 		err = runCollect(ctx, os.Args[2:])
 	case "report":
@@ -73,6 +75,7 @@ var errFailed = errors.New("criteria failed")
 
 func usage() {
 	fmt.Fprintln(os.Stderr, `usage: bench smoke|ramp|soak|chaos|upgrade [flags]   load scenarios (bench <scenario> -h)
+       bench zap [flags]                               channel changes as a player that buffers sees them (bench zap -h)
        bench collect [flags]                           sample an agent, its processes and the network
        bench report -out DIR FILE|DIR...               report.md with charts and pass/fail per criterion
        bench event -out FILE NAME [DETAIL]             note a scripted action (upgrade_start, upgrade_done, …) for the report`)

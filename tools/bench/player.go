@@ -1,6 +1,7 @@
 package main
 
 import (
+	"sync/atomic"
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/ts"
@@ -11,9 +12,16 @@ import (
 // playing from that keyframe at real time after a jitter buffer, when it
 // runs out of media (a stall). It also notes gaps in the data. The same model
 // takes HLS segments, fed one after the other.
+//
+// With need set it is a player that starts only when it holds that much
+// media (most players on TVs and phones want two to three seconds): playback
+// begins when the media from the first keyframe on is that long, and the
+// time until then is what the viewer waits after a channel change.
 type player struct {
 	jitter time.Duration
+	need   time.Duration // media held before playback starts (0: at the first keyframe)
 	gapMin time.Duration // data gaps this long are noted (0: none)
+	edge   *atomic.Int64 // not nil: the newest media time is published here (a reader at the live edge)
 
 	buf       []byte
 	pmtPID    int
@@ -26,7 +34,8 @@ type player struct {
 	pendDTS             int64
 
 	started bool
-	t0      time.Time // playback start (the first keyframe's arrival)
+	playing bool      // playback began (with need: the media was long enough)
+	t0      time.Time // playback start (the first keyframe's arrival; with need: when it held enough)
 	p0      int64     // media time at t0 (90 kHz, unwrapped)
 	cur     int64     // media time of the newest frame, unwrapped
 	maxT    int64     // the newest media time
@@ -138,6 +147,7 @@ func (p *player) tryKey(now time.Time) {
 		return
 	}
 	p.started, p.firstKey, p.t0 = true, now, now
+	p.playing = p.need <= 0
 	p.lastRaw, p.cur, p.p0, p.maxT = dts, dts, dts, dts
 }
 
@@ -157,8 +167,16 @@ func (p *player) frame(raw int64, now time.Time) {
 	if p.cur <= p.maxT {
 		return // media the player has already (a reconnect replays the last GOP)
 	}
-	p.stallUntil(now)
+	if p.playing {
+		p.stallUntil(now)
+	}
 	p.maxT = p.cur
+	if p.edge != nil {
+		p.edge.Store(p.maxT)
+	}
+	if !p.playing && time.Duration(p.maxT-p.p0)*time.Second/ts.ClockHz >= p.need {
+		p.playing, p.t0 = true, now
+	}
 }
 
 // playEnd is when the media held so far runs out.
@@ -183,9 +201,19 @@ func (p *player) stallUntil(now time.Time) {
 
 // finish ends the play at now: a stall in progress counts up to now.
 func (p *player) finish(now time.Time) {
-	if p.started {
+	if p.playing {
 		p.stallUntil(now)
 	}
+}
+
+// behind is how far the picture on the screen is behind media time edge at
+// now (call it after finish); ok is false while nothing plays.
+func (p *player) behind(edge int64, now time.Time) (time.Duration, bool) {
+	if !p.playing {
+		return 0, false
+	}
+	pos := p.maxT - int64(p.playEnd().Sub(now)*ts.ClockHz/time.Second)
+	return time.Duration(edge-pos) * time.Second / ts.ClockHz, true
 }
 
 // watch is the time from the first keyframe to now.

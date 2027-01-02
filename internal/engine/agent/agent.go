@@ -507,7 +507,7 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 		}
 		if !master && p.fresh { // the token is spent: reconnects use the session
 			w.Header().Set("Cache-Control", "no-store")
-			http.Redirect(w, r, file+"?s="+p.sid, http.StatusFound)
+			http.Redirect(w, r, file+"?s="+p.sid+edgeQuery(r), http.StatusFound)
 			return
 		}
 		id, sid, pass = cid, p.sid, p
@@ -547,10 +547,11 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	rd, release, err := a.attachViewer(r.Context(), ch, id, pass.line)
+	behind := a.startBehind(id, r)
+	rd, release, err := a.attachViewer(r.Context(), ch, id, pass.line, behind)
 	if errors.Is(err, channel.ErrStopped) { // it went idle just now: start it again
 		if ch, err = a.channel(id); err == nil {
-			rd, release, err = a.attachViewer(r.Context(), ch, id, pass.line)
+			rd, release, err = a.attachViewer(r.Context(), ch, id, pass.line, behind)
 		}
 	}
 	if err != nil {
@@ -573,8 +574,12 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	rc := http.NewResponseController(w)
+	var renew time.Time // the write deadline is set about once a second, not for every piece
 	write := func(b []byte) error {
-		_ = rc.SetWriteDeadline(time.Now().Add(a.WriteTimeout))
+		if now := time.Now(); now.After(renew) {
+			renew = now.Add(time.Second)
+			_ = rc.SetWriteDeadline(renew.Add(a.WriteTimeout)) // WriteTimeout at least, a second more at most
+		}
 		if _, err := w.Write(b); err != nil {
 			return err
 		}
