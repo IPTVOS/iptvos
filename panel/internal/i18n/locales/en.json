@@ -9566,5 +9566,9 @@
   "admin.wt_undo_title": "Undo this run?",
   "admin.wt_undo_desc": "The {n} titles this run grouped are listed on their own again. What was decided by hand since stays. The titles are grouped again only by a new run.",
   "admin.wt_run_desc": "The titles are grouped in the background, in steps. What you decided by hand with Same title as… or Separate is left alone.",
-  "admin.wt_same_language_note": "Two titles of one language are usually copies in another quality. A line gets the main version, else the sharper one."
+  "admin.wt_same_language_note": "Two titles of one language are usually copies in another quality or cut. Apps that list a film once show one of them: the main version, else the older one. To list both, use Separate on one of them.",
+  "log.title_work_auto": "Title {item} is grouped by its TMDB id again (by {by})",
+  "admin.tv_auto": "Group automatically",
+  "admin.tv_auto_title": "Group this title automatically again?",
+  "admin.tv_auto_desc": "What was decided by hand for this title is taken back. It goes with the other titles that have its TMDB id; without a TMDB id it stands alone."
 }

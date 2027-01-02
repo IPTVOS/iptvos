@@ -4,6 +4,8 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"sync"
+	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
@@ -17,6 +19,7 @@ import (
 //	POST   /api/admin/titles/{id}/work          {same_as}: the title is a version of that title's film (Same title as…)
 //	DELETE /api/admin/titles/{id}/work          the title is a film of its own (Separate)
 //	PUT    /api/admin/titles/{id}/work/primary  the title is its work's primary version
+//	POST   /api/admin/titles/{id}/work/auto     a decision by hand is taken back: grouped by its TMDB id again
 //
 // One title per film (Tools):
 //
@@ -28,6 +31,7 @@ func (h *Handler) registerTitleWorks(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/admin/titles/{id}/work", h.protect(h.joinWork))
 	mux.HandleFunc("DELETE /api/admin/titles/{id}/work", h.protect(h.separateTitle))
 	mux.HandleFunc("PUT /api/admin/titles/{id}/work/primary", h.protect(h.setWorkPrimary))
+	mux.HandleFunc("POST /api/admin/titles/{id}/work/auto", h.protect(h.autoWork))
 	p := func(next http.HandlerFunc) http.HandlerFunc { return h.guard.Protect("admin", next) }
 	mux.HandleFunc("GET /api/admin/tools/works", p(h.worksTool))
 	mux.HandleFunc("POST /api/admin/tools/works", p(h.startWorks))
@@ -100,18 +104,48 @@ func (h *Handler) setWorkPrimary(w http.ResponseWriter, r *http.Request) {
 	h.workChanged(w, r, id, h.st.SetWorkPrimary(r.Context(), id), "log.title_work_primary")
 }
 
-func (h *Handler) worksTool(w http.ResponseWriter, r *http.Request) {
-	p, err := h.st.WorkPreview(r.Context())
-	if err != nil {
-		h.fail(w, r, err)
+func (h *Handler) autoWork(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		h.fail(w, r, store.ErrNotFound)
 		return
 	}
+	h.workChanged(w, r, id, h.st.AutoWork(r.Context(), id), "log.title_work_auto")
+}
+
+// worksPreview keeps what a run would do: counting it reads every title, so
+// it is counted once a minute at most, and not at all while a run goes on
+// (the page then asks every two seconds, for the run's progress).
+type worksPreview struct {
+	mu   sync.Mutex
+	at   time.Time
+	p    store.WorkPreview
+	busy bool // a run was going on when it was last asked for
+}
+
+func (h *Handler) worksTool(w http.ResponseWriter, r *http.Request) {
 	b, err := h.st.WorkBatches(r.Context(), 10)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"preview": p, "batches": b})
+	busy := false
+	for _, x := range b {
+		busy = busy || x.State == "running" || x.State == "undoing"
+	}
+	c := &h.worksSeen
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.at.IsZero() || !busy && (c.busy || time.Since(c.at) >= time.Minute) {
+		p, err := h.st.WorkPreview(r.Context())
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		c.p, c.at = p, time.Now()
+	}
+	c.busy = busy
+	httpx.JSON(w, http.StatusOK, map[string]any{"preview": c.p, "batches": b})
 }
 
 func (h *Handler) startWorks(w http.ResponseWriter, r *http.Request) {

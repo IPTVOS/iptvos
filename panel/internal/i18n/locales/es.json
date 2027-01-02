@@ -9566,5 +9566,9 @@
   "admin.wt_undo_title": "¿Deshacer esta ejecución?",
   "admin.wt_undo_desc": "Los {n} títulos que agrupó esta ejecución vuelven a listarse por separado. Lo decidido a mano desde entonces se mantiene. Solo una nueva ejecución vuelve a agrupar los títulos.",
   "admin.wt_run_desc": "Los títulos se agrupan en segundo plano, por pasos. Lo que decidió a mano con Mismo título que… o Separar no se toca.",
-  "admin.wt_same_language_note": "Dos títulos del mismo idioma suelen ser copias en otra calidad. Una línea recibe la versión principal y, si no, la más nítida."
+  "admin.wt_same_language_note": "Dos títulos del mismo idioma suelen ser copias en otra calidad o en otro montaje. Las aplicaciones que listan una película una sola vez muestran una de ellas: la versión principal y, si no, la más antigua. Para listar las dos, use Separar en una de ellas.",
+  "log.title_work_auto": "El título {item} vuelve a agruparse por su ID de TMDB (por {by})",
+  "admin.tv_auto": "Agrupar automáticamente",
+  "admin.tv_auto_title": "¿Volver a agrupar este título automáticamente?",
+  "admin.tv_auto_desc": "Se deshace lo que se decidió a mano para este título. Pasa a ir con los demás títulos que tienen su ID de TMDB; sin ID de TMDB queda solo."
 }

@@ -9566,5 +9566,9 @@
   "admin.wt_undo_title": "Bu çalıştırma geri alınsın mı?",
   "admin.wt_undo_desc": "Bu çalıştırmanın grupladığı {n} içerik yeniden ayrı ayrı listelenir. O zamandan beri elle verilen kararlar kalır. İçerikler yalnızca yeni bir çalıştırmayla yeniden gruplanır.",
   "admin.wt_run_desc": "İçerikler arka planda adım adım gruplanır. Şununla aynı içerik… ya da Ayır ile elle verdiğiniz kararlara dokunulmaz.",
-  "admin.wt_same_language_note": "Aynı dildeki iki içerik genellikle başka kalitede kopyalardır. Hat ana sürümü, yoksa daha keskin olanı alır."
+  "admin.wt_same_language_note": "Aynı dildeki iki içerik genellikle başka kalitede veya başka kurguda kopyalardır. Bir filmi bir kez listeleyen uygulamalar bunlardan birini gösterir: ana sürümü, yoksa daha eski olanı. İkisini de listelemek için birinde Ayır seçeneğini kullanın.",
+  "log.title_work_auto": "{item} numaralı içerik yeniden TMDB kimliğine göre gruplanıyor ({by})",
+  "admin.tv_auto": "Otomatik grupla",
+  "admin.tv_auto_title": "Bu içerik yeniden otomatik gruplansın mı?",
+  "admin.tv_auto_desc": "Bu içerik için elle verilen karar geri alınır. İçerik, aynı TMDB kimliğine sahip diğer içeriklerle bir araya gelir; TMDB kimliği yoksa tek başına kalır."
 }

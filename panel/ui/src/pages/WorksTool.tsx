@@ -20,7 +20,8 @@ export function WorksTool() {
   const [open, setOpen] = useState(false);
   const q = useQuery({
     queryKey: ['tools-works'], queryFn: () => api<{ preview: WorkPreview; batches: WorkBatch[] }>('GET', '/api/admin/tools/works'),
-    refetchInterval: (s) => (s.state.data?.batches.some((b) => b.state === 'running' || b.state === 'undoing') ? 2_000 : 30_000),
+    // only while a run goes on, for its progress: the preview is counted over every title
+    refetchInterval: (s) => (s.state.data?.batches.some((b) => b.state === 'running' || b.state === 'undoing') ? 2_000 : false),
   });
   const again = () => { void qc.invalidateQueries({ queryKey: ['tools-works'] }); void qc.invalidateQueries({ queryKey: ['title-work'] }); };
   const run = useMutation({

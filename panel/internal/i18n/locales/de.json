@@ -9566,5 +9566,9 @@
   "admin.wt_undo_title": "Diesen Lauf rückgängig machen?",
   "admin.wt_undo_desc": "Die {n} Titel, die dieser Lauf gruppiert hat, werden wieder einzeln gelistet. Was seitdem von Hand entschieden wurde, bleibt. Erst ein neuer Lauf gruppiert die Titel wieder.",
   "admin.wt_run_desc": "Die Titel werden im Hintergrund schrittweise gruppiert. Was du mit Gleicher Titel wie… oder Trennen von Hand entschieden hast, bleibt unberührt.",
-  "admin.wt_same_language_note": "Zwei Titel derselben Sprache sind meist Kopien in anderer Qualität. Eine Line bekommt die Hauptversion, sonst die schärfere."
+  "admin.wt_same_language_note": "Zwei Titel derselben Sprache sind meist Kopien in anderer Qualität oder Schnittfassung. Apps, die einen Film einmal listen, zeigen eine davon: die Hauptversion, sonst die ältere. Um beide zu listen, nutze bei einer davon Trennen.",
+  "log.title_work_auto": "Titel {item} wird wieder nach seiner TMDB-ID gruppiert (von {by})",
+  "admin.tv_auto": "Automatisch gruppieren",
+  "admin.tv_auto_title": "Diesen Titel wieder automatisch gruppieren?",
+  "admin.tv_auto_desc": "Was für diesen Titel von Hand entschieden wurde, wird zurückgenommen. Er gehört zu den anderen Titeln mit seiner TMDB-ID; ohne TMDB-ID steht er allein."
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Languages as LanguagesIcon, Link2, Star, Unlink } from 'lucide-react';
+import { Languages as LanguagesIcon, Link2, RotateCcw, Star, Unlink } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import type { Title, TitleVersion, TitleWork, VODItem } from '../../lib/types';
@@ -31,6 +31,8 @@ export function TitleVersions({ item, canWrite, onChanged }: { item: VODItem; ca
   const others = (q.data?.versions ?? []).filter((v) => v.id !== item.id);
   const separate = () => void confirm({ title: t('admin.tv_separate_title'), description: t('admin.tv_separate_desc'), confirmLabel: t('admin.tv_separate'), success: t('admin.saved'),
     action: async () => done(await api<TitleWork>('DELETE', `/api/admin/titles/${item.id}/work`)) });
+  const auto = () => void confirm({ title: t('admin.tv_auto_title'), description: t('admin.tv_auto_desc'), confirmLabel: t('admin.tv_auto'), success: t('admin.saved'),
+    action: async () => done(await api<TitleWork>('POST', `/api/admin/titles/${item.id}/work/auto`)) });
   const main = (v: TitleVersion) => void api<TitleWork>('PUT', `/api/admin/titles/${v.id}/work/primary`)
     .then((w) => { toast(t('admin.saved')); done(w); void qc.invalidateQueries({ queryKey: ['title-work', item.id] }); }, (e) => toast((e as Error).message, 'error'));
   return (
@@ -68,6 +70,7 @@ export function TitleVersions({ item, canWrite, onChanged }: { item: VODItem; ca
           <div className="flex flex-wrap gap-2">
             <Button icon={<Link2 />} onClick={() => setPick(true)}>{t('admin.tv_same_as')}</Button>
             {others.length > 0 && <Button icon={<Unlink />} onClick={separate}>{t('admin.tv_separate')}</Button>}
+            {q.data.hand !== '' && <Button icon={<RotateCcw />} onClick={auto}>{t('admin.tv_auto')}</Button>}
           </div>
         )}
       </CardBody>

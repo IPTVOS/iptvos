@@ -9566,5 +9566,9 @@
   "admin.wt_undo_title": "Annuler cette exécution ?",
   "admin.wt_undo_desc": "Les {n} titres regroupés par cette exécution sont de nouveau listés séparément. Ce qui a été décidé à la main depuis est conservé. Seule une nouvelle exécution regroupe de nouveau ces titres.",
   "admin.wt_run_desc": "Les titres sont regroupés en arrière-plan, par étapes. Ce que vous avez décidé à la main avec Même titre que… ou Séparer n'est pas touché.",
-  "admin.wt_same_language_note": "Deux titres d'une même langue sont en général des copies d'une autre qualité. Une ligne reçoit la version principale, sinon la plus nette."
+  "admin.wt_same_language_note": "Deux titres d'une même langue sont en général des copies d'une autre qualité ou d'un autre montage. Les applications qui listent un film une seule fois en affichent une : la version principale, sinon la plus ancienne. Pour lister les deux, utilisez Séparer sur l'une d'elles.",
+  "log.title_work_auto": "Le titre {item} est de nouveau regroupé selon son identifiant TMDB (par {by})",
+  "admin.tv_auto": "Regrouper automatiquement",
+  "admin.tv_auto_title": "Regrouper de nouveau ce titre automatiquement ?",
+  "admin.tv_auto_desc": "Ce qui a été décidé à la main pour ce titre est annulé. Il rejoint les autres titres qui ont son identifiant TMDB ; sans identifiant TMDB, il reste seul."
 }
