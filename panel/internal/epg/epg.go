@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -622,10 +623,10 @@ func (s *Service) autoMap(ctx context.Context, apply, onlyNew, suggest bool) (*M
 	if err != nil {
 		return nil, err
 	}
-	elsewhere := map[string]string{} // by name without country: a guide chosen by hand
-	for k, m := range decided {
-		if m.chosen != "" {
-			elsewhere[bareKey(k)] = m.chosen
+	elsewhere := map[string]string{}                      // by name without country: a guide chosen by hand
+	for _, k := range slices.Sorted(maps.Keys(decided)) { // of several countries' the first, every time
+		if _, has := elsewhere[bareKey(k)]; !has && decided[k].chosen != "" {
+			elsewhere[bareKey(k)] = decided[k].chosen
 		}
 	}
 	rules := newMatcher(chans)
