@@ -43,6 +43,12 @@ type config struct {
 	lineCooldown time.Duration
 	tick         time.Duration
 	cmdline      string
+
+	// bench zap (zap.go)
+	need      time.Duration            // the player model starts with this much media in hand
+	userAgent string                   // "": the bench's own
+	edges     map[string]*atomic.Int64 // per channel: the newest media time a reader at the live edge got
+	kept      func(report.Play)        // every finished play
 }
 
 type gen struct {
@@ -228,6 +234,7 @@ func (g *gen) play(ctx context.Context, ch string, isHLS, steady bool, watch tim
 	rec.Start = start.UnixMilli()
 	g.started.Add(1)
 	pl := newPlayer(g.cfg.jitter, gapMin)
+	pl.need = g.cfg.need
 	s := &session{g: g, rec: &rec, pl: pl, ch: ch}
 	if isHLS {
 		s.hls(pctx, u)
@@ -254,7 +261,21 @@ func (g *gen) play(ctx context.Context, ch string, isHLS, steady bool, watch tim
 	rec.Watch = pl.watch(now).Milliseconds()
 	rec.StallMS, rec.StallN, rec.Stalls = pl.stallSum.Milliseconds(), pl.stallN, pl.stalls
 	rec.Gaps, rec.Bytes, rec.Jumps = pl.gaps, pl.bytes, pl.jumps
+	if g.cfg.need > 0 {
+		rec.Plays = -1
+		if pl.playing {
+			rec.Plays = ms(pl.t0.Sub(start))
+		}
+		if e := g.cfg.edges[ch]; e != nil {
+			if d, ok := pl.behind(e.Load(), now); ok {
+				rec.Behind = ms(d)
+			}
+		}
+	}
 	g.out.write(rec)
+	if g.cfg.kept != nil {
+		g.cfg.kept(rec)
+	}
 	return pl.started
 }
 
@@ -314,7 +335,11 @@ func (s *session) get(ctx context.Context, u string) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "iptvos-bench/1")
+	ua := "iptvos-bench/1"
+	if s.g.cfg.userAgent != "" {
+		ua = s.g.cfg.userAgent
+	}
+	req.Header.Set("User-Agent", ua)
 	return s.g.client.Do(req)
 }
 

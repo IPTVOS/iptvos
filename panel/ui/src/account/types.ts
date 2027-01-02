@@ -63,6 +63,10 @@ export interface LineDetail extends LineSummary {
   currency: string;
   /** How a renewal is paid: the methods and coupons of the line's seller, and whether the reward balance counts there. */
   pay?: { pay11: boolean; manual: boolean; coupons: boolean; rewards: boolean };
+  /** The content language of the line ('' = from the provider). */
+  vod_language?: string;
+  /** How the line's players list a title that is there in several languages: once ('work') or every language ('each'). */
+  vod_listing?: 'work' | 'each';
   allowed_countries: string[];
   ip_restricted: boolean;
   allowed_ips?: string[]; // restream lines: the customer's servers

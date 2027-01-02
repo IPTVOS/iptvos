@@ -57,20 +57,26 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:9100", "address")
 	channels := flag.Int("channels", 50, "number of channels")
 	kbps := flag.Int("kbps", 4000, "approximate bit rate per channel")
+	gop := flag.Int("gop", 25, "frames between keyframes (25 frames a second)")
+	pieces := flag.Int("pieces", 1, "each frame is sent in this many pieces over its 40 ms (a source that arrives evenly, as over a long line)")
 	every := flag.Duration("chaos-every", 45*time.Second, "mean time between faults on the chaos routes")
 	tlsListen := flag.String("tls-listen", "", "also serve over HTTPS on this address")
 	tlsDir := flag.String("tls-dir", "", "with -tls-listen: directory for the generated cert.pem")
 	tlsHosts := flag.String("tls-hosts", "127.0.0.1,localhost", "with -tls-listen: names and addresses of the certificate")
 	tokenTTL := flag.Duration("token-ttl", 20*time.Second, "how long an address of the /token routes is good")
 	flag.Parse()
+	if *gop < 4 {
+		log.Fatal("-gop: at least 4 frames")
+	}
 
 	frame := *kbps * 1000 / 8 / 25 // bytes per frame at 25 fps
 	s := &server{
 		channels: *channels,
+		pieces:   *pieces,
 		every:    *every,
 		events:   newEventLog(100_000),
 		gen: func(n int) *tstest.Gen {
-			return &tstest.Gen{Base: int64(n) * 1_000_000, KeySize: frame * 3, FrameSize: frame * 22 / 24}
+			return &tstest.Gen{Base: int64(n) * 1_000_000, GOP: *gop, KeySize: frame * 3, FrameSize: frame * (*gop - 3) / (*gop - 1)}
 		},
 	}
 	mux := s.routes(*tokenTTL)
@@ -102,6 +108,7 @@ func (s *server) routes(tokenTTL time.Duration) *http.ServeMux {
 
 type server struct {
 	channels int
+	pieces   int
 	every    time.Duration
 	events   *eventLog
 	gen      func(n int) *tstest.Gen
@@ -160,10 +167,19 @@ func (s *server) play(w http.ResponseWriter, r *http.Request, n int, mode string
 				fault = i + nextFault()
 			}
 		}
-		if _, err := w.Write(g.Next()); err != nil {
-			return "close"
+		b := g.Next()
+		pieces := max(s.pieces, 1)
+		size := (len(b)/pieces/188 + 1) * 188
+		for k := 0; len(b) > 0; k++ {
+			n := min(size, len(b))
+			if _, err := w.Write(b[:n]); err != nil {
+				return "close"
+			}
+			_ = rc.Flush()
+			if b = b[n:]; len(b) > 0 {
+				time.Sleep(time.Until(start.Add(time.Duration(i)*frameTime + time.Duration(k+1)*frameTime/time.Duration(pieces))))
+			}
 		}
-		_ = rc.Flush()
 		wait := time.Until(start.Add(time.Duration(i+1) * frameTime))
 		select {
 		case <-r.Context().Done():

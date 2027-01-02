@@ -122,7 +122,10 @@ Im Bereich **Abonnement**:
   [Bibliothek](./bibliothek.md), Abschnitt 4.6).
 - **Inhaltssprache**: „Die Sprache, die diese Line zuerst bekommt, wenn es einen
   Film oder eine Serie in mehreren gibt. Ohne Angabe zählen die Sprachen ihrer
-  Bouquets, danach die des Players.“ **Aus den Bouquets** ist der Standard.
+  Bouquets, danach die des Players.“ **Aus den Bouquets** ist der Standard. Auf
+  einer Line mit **Einmal pro Titel** kann auch der Kunde sie setzen, im
+  Kundenbereich unter **Self-Service** (Kapitel [Bibliothek](./bibliothek.md),
+  Abschnitt 5.5).
 - **Titel in mehreren Sprachen**: **Panel-Standard**, **Jede Sprache** oder
   **Einmal pro Titel**: ob die Player der Line jede Sprache eines Films als
   eigenen Eintrag listen oder den Film einmal (Kapitel
@@ -256,6 +259,10 @@ Neben Live-Kanälen, TV-Guide, Filmen und Serien bietet er:
 - **Weiterschauen**: die angefangenen Titel, ganz oben unter **Filme** und
   **Serien**. Die Positionen folgen der Line auf andere Geräte mit dem Web-Player.
 - **Wiedergabegeschwindigkeit** für Filme, Folgen und Catch-up, von 0,5× bis 2×.
+- **Sprachen eines Titels**: Ein Film oder eine Serie, die es in mehreren
+  Sprachen gibt, zeigt sie als Schaltflächen auf der eigenen Seite und, während
+  der Titel läuft, unter **Ton & Untertitel**, in einer Liste mit den Tonspuren
+  der Datei (Kapitel [Bibliothek](./bibliothek.md), Abschnitt 5.5).
 - **Nächste Folge**: Am Ende einer Folge startet nach 10 Sekunden die nächste,
   auch über Staffeln hinweg. **Jetzt abspielen** überspringt das Warten,
   **Abbrechen** beendet es.

@@ -2,7 +2,8 @@
 // start point (the PAT before a keyframe) to now, plus the GOP before it for
 // one window after each new start point, and longer while a reader that holds
 // its place is behind (Reader.Hold). Packets live in fixed pages that are reused, so
-// a running channel does not allocate per packet. One writer, many readers.
+// a running channel does not allocate per packet. With Prebuffer it also keeps
+// the seconds a new viewer gets at once. One writer, many readers.
 package buffer
 
 import (
@@ -49,7 +50,14 @@ type Buffer struct {
 	closed   bool
 	window   time.Duration
 	maxBytes int
-	holdMore bool // HoldUntilStart
+	holdMore bool          // HoldUntilStart
+	prebuf   time.Duration // Prebuffer
+
+	woken   int64       // next at the last wake
+	wokenAt time.Time   // when that was
+	urgent  bool        // the first start point came: those who wait for it are woken at once
+	late    *time.Timer // wakes for what a Flush left for later
+	pending bool        // late is set
 
 	earlyLag   time.Duration // how far behind early readers began
 	earlyUntil time.Time     // until then a reader that far behind is not cut off
@@ -84,6 +92,8 @@ const behindEvery = 100 * time.Millisecond
 // Lag has the buffer keep what a reader that holds its place (Reader.Hold)
 // has still to read, up to d behind and within the byte limit and spare
 // (nil: no limit of its own). It costs nothing while every reader keeps up.
+// Where readers begin behind live (Prebuffer) that comes on top: a player on a
+// slow line has the whole of d left.
 // Call it before the first Append.
 func (b *Buffer) Lag(d time.Duration, spare *Spare) {
 	b.mu.Lock()
@@ -133,7 +143,7 @@ func (b *Buffer) keepBehind(keep int) int {
 	}
 	base := b.starts[keep].seq
 	old := keep
-	for old > 0 && b.starts[old].seq > b.behind && now.Sub(b.starts[old-1].at) <= b.lag &&
+	for old > 0 && b.starts[old].seq > b.behind && now.Sub(b.starts[old-1].at) <= b.lag+b.prebuf &&
 		int(b.next-b.starts[old-1].seq)*ts.PacketSize <= b.maxBytes {
 		old--
 	}
@@ -144,6 +154,27 @@ func (b *Buffer) keepBehind(keep int) int {
 	}
 	b.setHeld(0)
 	return keep
+}
+
+// Prebuffer has the buffer keep d of output behind the newest packet for the
+// viewers that begin there (NewReaderBehind), within the byte limit: what
+// does not fit is less. 0: nothing is kept for them. It may be changed while
+// the buffer runs.
+func (b *Buffer) Prebuffer(d time.Duration) {
+	b.mu.Lock()
+	b.prebuf = d
+	b.mu.Unlock()
+}
+
+// back is the start point for a reader that wants d of output at once: from
+// start point i back to the first one that is at least d old. Never before a
+// joint, and never to one older than twice d (5 s at least): where keyframes
+// are that rare the viewer would stay that far behind for good.
+func (b *Buffer) back(i int, d time.Duration, now time.Time) int {
+	for i > 0 && !b.starts[i].joint && now.Sub(b.starts[i].at) < d && now.Sub(b.starts[i-1].at) <= max(2*d, earlyBehind) {
+		i--
+	}
+	return i
 }
 
 // New returns a buffer that keeps the newest GOP, the GOP before it for
@@ -169,6 +200,7 @@ func (b *Buffer) Append(pkt []byte, isStart bool) {
 	off := int(b.next%PagePackets) * ts.PacketSize
 	copy((*b.pages[idx])[off:off+ts.PacketSize], pkt)
 	if isStart {
+		b.urgent = b.urgent || len(b.starts) == 0
 		b.starts = append(b.starts, start{seq: b.next, at: b.now(), joint: b.joint})
 		b.joint = false
 	}
@@ -194,6 +226,7 @@ func (b *Buffer) StartAt(seq int64) bool {
 	if b.closed || seq < b.first || seq >= b.next || (len(b.starts) > 0 && seq <= b.starts[len(b.starts)-1].seq) {
 		return false
 	}
+	b.urgent = b.urgent || len(b.starts) == 0
 	b.starts = append(b.starts, start{seq: seq, at: b.now(), joint: b.joint})
 	b.joint = false
 	b.evict()
@@ -211,10 +244,14 @@ func (b *Buffer) evict() {
 	// the newest GOP, and the one before it while the newest is younger than
 	// the window: a reader up to that far behind is not cut off at a keyframe
 	keep := len(b.starts) - 1
-	if keep > 0 && b.now().Sub(b.starts[keep].at) <= b.window {
+	now := b.now()
+	if keep > 0 && now.Sub(b.starts[keep].at) <= b.window {
 		keep--
 	}
-	if now := b.now(); now.Before(b.earlyUntil) { // early readers that have not caught up yet
+	if b.prebuf > 0 { // where the next viewer begins
+		keep = min(keep, b.back(len(b.starts)-1, b.prebuf, now))
+	}
+	if now.Before(b.earlyUntil) { // early readers that have not caught up yet
 		for keep > 0 && now.Sub(b.starts[keep].at) < b.earlyLag {
 			keep--
 		}
@@ -291,12 +328,52 @@ func (b *Buffer) MarkJoint() {
 	b.mu.Unlock()
 }
 
-// Flush wakes the readers.
+// Readers are woken for wakeBytes of new output or every wakeEvery, not for
+// every batch a source sends: a viewer then takes and writes a few larger
+// pieces instead of many small ones, which is most of what a viewer costs.
+const (
+	wakeBytes = 64 << 10
+	wakeEvery = 20 * time.Millisecond
+)
+
+// Flush tells the readers that there is new output. They are woken at once
+// when the last wake is wakeEvery ago, wakeBytes are new or the first start
+// point came (a viewer waits for it); else when wakeEvery is over. A reader
+// that is not waiting loses nothing: it reads what is there.
 func (b *Buffer) Flush() {
 	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return
+	}
+	since := time.Since(b.wokenAt)
+	if b.urgent || since >= wakeEvery || int(b.next-b.woken)*ts.PacketSize >= wakeBytes {
+		b.wake()
+		return
+	}
+	if !b.pending {
+		b.pending = true
+		if b.late == nil {
+			b.late = time.AfterFunc(wakeEvery-since, b.wakeLate)
+		} else {
+			b.late.Reset(wakeEvery - since)
+		}
+	}
+}
+
+func (b *Buffer) wakeLate() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.pending && !b.closed {
+		b.wake()
+	}
+}
+
+// wake wakes the readers; b.mu is held.
+func (b *Buffer) wake() {
 	close(b.notify)
 	b.notify = make(chan struct{})
-	b.mu.Unlock()
+	b.woken, b.wokenAt, b.urgent, b.pending = b.next, time.Now(), false, false
 }
 
 // Close ends every reader and releases the pages.
@@ -307,6 +384,9 @@ func (b *Buffer) Close() {
 		return
 	}
 	b.closed = true
+	if b.late != nil {
+		b.late.Stop()
+	}
 	close(b.notify)
 	for _, p := range b.pages {
 		pagePool.Put(p)
@@ -340,7 +420,8 @@ func (b *Buffer) Wait() <-chan struct{} {
 type Reader struct {
 	b     *Buffer
 	seq   int64
-	Skips int // times the reader fell behind and jumped to the newest start
+	idle  *time.Timer // of read, kept from one call to the next
+	Skips int         // times the reader fell behind and jumped to the newest start
 }
 
 // Hold has the buffer keep what r has not read yet while r is behind
@@ -434,6 +515,31 @@ func (b *Buffer) NewEarlyReader() (*Reader, bool) {
 	return &Reader{b: b, seq: at.seq}, true
 }
 
+// NewReaderBehind is NewReader for a player that starts and wants d of
+// output in hand before it plays: the reader begins at the newest start point
+// that is at least d old (back), so the player gets that much at once and
+// plays without waiting for its own buffer to fill at the speed of the
+// channel. It stays that far behind live. What the buffer does not hold
+// (Prebuffer, a channel that started just now) is less: it never waits.
+// Where a reader begins depends only on the buffer's content, so a player
+// that connects twice begins the second time where it would have been.
+func (b *Buffer) NewReaderBehind(d time.Duration) (*Reader, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	n := len(b.starts)
+	if n == 0 || b.closed {
+		return nil, false
+	}
+	return &Reader{b: b, seq: b.starts[b.back(n-1, d, b.now())].seq}, true
+}
+
+// Pending is how many packets the buffer holds that r has not read.
+func (r *Reader) Pending() int64 {
+	r.b.mu.Lock()
+	defer r.b.mu.Unlock()
+	return r.b.next - r.seq
+}
+
 // Read copies whole packets into dst (at least one packet must fit). It
 // waits for data at most idle; then it returns ErrIdle. A reader whose
 // position was dropped jumps to the newest start point.
@@ -456,8 +562,7 @@ func (r *Reader) ReadMarked(ctx context.Context, dst []byte, idle time.Duration)
 }
 
 func (r *Reader) read(ctx context.Context, dst []byte, idle time.Duration, marked bool) (int, Mark, error) {
-	timer := time.NewTimer(idle)
-	defer timer.Stop()
+	waits := false
 	for {
 		r.b.mu.Lock()
 		if r.b.closed {
@@ -507,10 +612,18 @@ func (r *Reader) read(ctx context.Context, dst []byte, idle time.Duration, marke
 		if n > 0 {
 			return n, mark, nil
 		}
+		if !waits { // one timer per reader, set only when it has to wait
+			waits = true
+			if r.idle == nil {
+				r.idle = time.NewTimer(idle)
+			} else {
+				r.idle.Reset(idle)
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return 0, Mark{}, ctx.Err()
-		case <-timer.C:
+		case <-r.idle.C:
 			return 0, Mark{}, ErrIdle
 		case <-wait:
 		}

@@ -29,6 +29,29 @@ type Category struct {
 	// ContentLanguage: the TMDB language of its titles' metadata (#516; "" =
 	// the library's language). Movie and series categories only.
 	ContentLanguage string `json:"content_language"`
+	// Live categories: the language their channels' guide is shown in, of
+	// those the panel keeps ("" = the guide's first title), and the
+	// placeholder programme of their channels without a guide: blocks of
+	// EPGFill hours (0 = none) titled EPGFillText ("" = the channel's name;
+	// {channel} stands for it).
+	EPGLanguage string `json:"epg_language"`
+	EPGFill     int    `json:"epg_fill"`
+	EPGFillText string `json:"epg_fill_text"`
+}
+
+// SetCategoryGuide sets how the guide of a live category's channels is shown
+// (nil: unchanged).
+func (s *Store) SetCategoryGuide(ctx context.Context, id int, lang *string, fill *int, text *string) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE categories SET epg_language = COALESCE($2, epg_language), epg_fill = COALESCE($3, epg_fill),
+		epg_fill_text = COALESCE($4, epg_fill_text) WHERE id = $1 AND category_type = 'live'`, id, lang, fill, text)
+	if err != nil {
+		return mapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	s.lists.invalidate()
+	return nil
 }
 
 // categoryCache keeps the (small) category table in memory for the XC API,
@@ -45,7 +68,7 @@ func (s *Store) ListCategories(ctx context.Context) ([]Category, error) {
 		SELECT c.id, c.name, c.category_type, c.sort_order, count(sc.stream_id),
 		       (SELECT count(*) FROM vod_item_categories ic WHERE ic.category_id = c.id),
 		       (SELECT count(*) FROM bouquet_categories bc WHERE bc.category_id = c.id), c.is_adult, c.number_start,
-		       COALESCE(c.auto_key, ''), c.auto_rule, c.content_language
+		       COALESCE(c.auto_key, ''), c.auto_rule, c.content_language, c.epg_language, c.epg_fill, c.epg_fill_text
 		  FROM categories c LEFT JOIN stream_categories sc ON sc.category_id = c.id
 		 GROUP BY c.id
 		 ORDER BY c.category_type, c.sort_order, c.name`)
@@ -57,7 +80,7 @@ func (s *Store) ListCategories(ctx context.Context) ([]Category, error) {
 	for rows.Next() {
 		var c Category
 		var rule []byte
-		if err := rows.Scan(&c.ID, &c.Name, &c.Type, &c.SortOrder, &c.StreamCount, &c.ItemCount, &c.BouquetCount, &c.IsAdult, &c.NumberStart, &c.AutoKey, &rule, &c.ContentLanguage); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Type, &c.SortOrder, &c.StreamCount, &c.ItemCount, &c.BouquetCount, &c.IsAdult, &c.NumberStart, &c.AutoKey, &rule, &c.ContentLanguage, &c.EPGLanguage, &c.EPGFill, &c.EPGFillText); err != nil {
 			return nil, err
 		}
 		if len(rule) > 0 {

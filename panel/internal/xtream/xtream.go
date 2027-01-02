@@ -963,6 +963,12 @@ func (h *Handler) streamEntry(base string, num int, s store.Stream, catID string
 		e["container_extension"] = streamContainer(&s)
 	} else {
 		e["stream_type"] = "live"
+		if s.Radio {
+			e["radio"] = 1             // for players that know it (the web player shows the logo)
+			if h.set.Get().RadioType { // what apps with a radio section look for; others drop the channel
+				e["stream_type"] = "radio_streams"
+			}
+		}
 		e["custom_sid"] = s.EngineOptions.CustomSID // the channel's Custom Channel SID (#102): Enigma2 links the guide by it
 		e["epg_channel_id"] = s.EPGKey()
 		e["tv_archive"], e["tv_archive_duration"] = archiveFlags(s)
@@ -1013,6 +1019,9 @@ func (h *Handler) userInfo(r *http.Request, u *store.User, password string) map[
 		// the age lock (agelock.go): the age the player asks for the PIN from (0 = off)
 		"age_pin":     u.AgePin,
 		"age_unrated": u.AgeUnrated,
+		// IPTV OS extra: how the line's lists name a film that is there in
+		// several languages ("work" = once, "each" = every language).
+		"vod_listing": h.listing(u),
 	}
 }
 
@@ -1081,15 +1090,20 @@ func (h *Handler) lineMessage(r *http.Request, u *store.User) string {
 	return strings.Join(parts, " · ")
 }
 
-// m3uCatchup tells the player in a channel's #EXTINF line that it has
+// m3uCatchup is what a channel's #EXTINF line says beside the usual: that it
+// is a radio station, and that it has
 // catch-up: with "shift" it asks for the channel's own address with
 // ?utc=<start>&lutc=<now> (shiftOf).
 func m3uCatchup(s store.Stream) string {
+	radio := ""
+	if s.Radio && s.StreamType == "live" {
+		radio = ` radio="true"`
+	}
 	on, days := archiveFlags(s)
 	if on == 0 || s.StreamType != "live" {
-		return ""
+		return radio
 	}
-	return ` catchup="shift" catchup-days="` + strconv.Itoa(days) + `"`
+	return radio + ` catchup="shift" catchup-days="` + strconv.Itoa(days) + `"`
 }
 
 // shiftOf reads utc and lutc of a channel's address: from when to play, and

@@ -76,13 +76,13 @@
       ok: 'OK', back: 'Back', play: 'Play', resume: 'Resume at', fromstart: 'From start', fav: 'Favourite', archive: 'Archive',
       unlock: 'Unlock 18+', expires: 'Valid until', never: 'unlimited', conns: 'Connections', season: 'Season', episodes: 'Episodes',
       unknown_title: 'Device not activated', unknown_text: 'Ask your provider to activate this box. Device MAC:',
-      error: 'Error', retry: 'OK: try again', pin_title: 'Enter PIN', pin_text: 'Adult content is locked.', pin_age: 'This title is locked by the age lock.', wrongpin: 'Wrong PIN',
+      error: 'Error', retry: 'OK: try again', pin_title: 'Enter PIN', pin_text: 'Adult content is locked.', pin_age: 'Titles are locked by the age lock.', unlock_age: 'Unlock titles', wrongpin: 'Wrong PIN',
       added: 'Added to favourites', removed: 'Removed from favourites', archive_title: 'Watch again', noarchive: 'No archive for this channel',
       zap: 'Channel', next: 'Next', live_badge: 'LIVE', paused: 'Paused', expiry: 'Your subscription expires on', message: 'Message',
       portal_invalid: 'This portal address is not valid for your box. Enter the portal URL you got from your provider.',
       search: 'Search', settings: 'Settings', settings_sub: 'This box', results: 'Results', search_hint: 'Type two letters or more', nothing: 'Nothing found', space: 'Space',
       clear: 'Clear all', del: 'Delete', pin_ask: 'No PIN is set for this line yet. Ask your provider for one.', change: 'Change', def: 'Default', off: 'Off', options: 'Audio, subtitles, picture', audio: 'Audio', subs: 'Subtitles', s_lang: 'Language', s_audio: 'Preferred audio language',
-      s_subs: 'Preferred subtitles', s_view: 'Channel list', s_clock: 'Clock', s_zone: 'Time zone', s_aspect: 'Picture', s_pin: 'PIN for adult content', view_normal: 'Normal',
+      s_subs: 'Preferred subtitles', s_view: 'Channel list', s_clock: 'Clock', s_zone: 'Time zone', s_aspect: 'Picture', s_pin: 'PIN for locked content', view_normal: 'Normal',
       view_large: 'Large', h24: '24 hours', h12: '12 hours', zone_box: 'Of the box', zone_panel: 'Of the provider', a_fit: 'Fit', a_zoom: 'Zoom', a_optimal: 'Optimal', a_stretch: 'Stretch',
       pin_old: 'Enter the current PIN, then OK.', pin_new: 'Enter the new PIN (4 to 8 digits), then OK.', pin_again: 'Enter the new PIN again, then OK.', pin_differ: 'The two PINs differ',
       saved: 'Saved'
@@ -93,13 +93,13 @@
       ok: 'OK', back: 'Zurück', play: 'Abspielen', resume: 'Weiter bei', fromstart: 'Von vorn', fav: 'Favorit', archive: 'Archiv',
       unlock: '18+ entsperren', expires: 'Gültig bis', never: 'unbegrenzt', conns: 'Verbindungen', season: 'Staffel', episodes: 'Folgen',
       unknown_title: 'Gerät nicht freigeschaltet', unknown_text: 'Bitte lassen Sie diese Box bei Ihrem Anbieter freischalten. Geräte-MAC:',
-      error: 'Fehler', retry: 'OK: erneut versuchen', pin_title: 'PIN eingeben', pin_text: 'Inhalte ab 18 sind gesperrt.', pin_age: 'Dieser Titel ist durch die Alterssperre gesperrt.', wrongpin: 'Falsche PIN',
+      error: 'Fehler', retry: 'OK: erneut versuchen', pin_title: 'PIN eingeben', pin_text: 'Inhalte ab 18 sind gesperrt.', pin_age: 'Titel sind durch die Alterssperre gesperrt.', unlock_age: 'Titel entsperren', wrongpin: 'Falsche PIN',
       added: 'Zu Favoriten hinzugefügt', removed: 'Aus Favoriten entfernt', archive_title: 'Sendung nachschauen', noarchive: 'Kein Archiv für diesen Kanal',
       zap: 'Kanal', next: 'Danach', live_badge: 'LIVE', paused: 'Pause', expiry: 'Ihr Abo läuft ab am', message: 'Nachricht',
       portal_invalid: 'Diese Portal-Adresse gilt nicht für Ihre Box. Tragen Sie die Portal-URL Ihres Anbieters ein.',
       search: 'Suche', settings: 'Einstellungen', settings_sub: 'Diese Box', results: 'Ergebnisse', search_hint: 'Mindestens zwei Buchstaben eingeben', nothing: 'Nichts gefunden',
       space: 'Leer', clear: 'Alles löschen', del: 'Löschen', pin_ask: 'Für diesen Zugang ist noch keine PIN gesetzt. Bitte wenden Sie sich an Ihren Anbieter.', change: 'Ändern', def: 'Standard', off: 'Aus', options: 'Ton, Untertitel, Bild', audio: 'Ton', subs: 'Untertitel', s_lang: 'Sprache', s_audio: 'Bevorzugte Tonsprache',
-      s_subs: 'Bevorzugte Untertitel', s_view: 'Kanalliste', s_clock: 'Uhr', s_zone: 'Zeitzone', s_aspect: 'Bild', s_pin: 'PIN für Inhalte ab 18', view_normal: 'Normal', view_large: 'Groß',
+      s_subs: 'Bevorzugte Untertitel', s_view: 'Kanalliste', s_clock: 'Uhr', s_zone: 'Zeitzone', s_aspect: 'Bild', s_pin: 'PIN für gesperrte Inhalte', view_normal: 'Normal', view_large: 'Groß',
       h24: '24 Stunden', h12: '12 Stunden', zone_box: 'Der Box', zone_panel: 'Des Anbieters', a_fit: 'Einpassen', a_zoom: 'Zoom', a_optimal: 'Optimal', a_stretch: 'Strecken',
       pin_old: 'Aktuelle PIN eingeben, dann OK.', pin_new: 'Neue PIN eingeben (4 bis 8 Ziffern), dann OK.', pin_again: 'Neue PIN noch einmal eingeben, dann OK.', pin_differ: 'Die beiden PINs sind verschieden',
       saved: 'Gespeichert'
@@ -110,13 +110,13 @@
       ok: 'Tamam', back: 'Geri', play: 'Oynat', resume: 'Devam et', fromstart: 'Baştan', fav: 'Favori', archive: 'Arşiv',
       unlock: '18+ kilidi aç', expires: 'Geçerlilik', never: 'sınırsız', conns: 'Bağlantılar', season: 'Sezon', episodes: 'Bölümler',
       unknown_title: 'Cihaz etkin değil', unknown_text: 'Lütfen bu cihazı sağlayıcınıza etkinleştirtin. Cihaz MAC:',
-      error: 'Hata', retry: 'Tamam: tekrar dene', pin_title: 'PIN girin', pin_text: 'Yetişkin içeriği kilitli.', pin_age: 'Bu başlık yaş kilidiyle kilitli.', wrongpin: 'Yanlış PIN',
+      error: 'Hata', retry: 'Tamam: tekrar dene', pin_title: 'PIN girin', pin_text: 'Yetişkin içeriği kilitli.', pin_age: 'Başlıklar yaş kilidiyle kilitli.', unlock_age: 'Başlıkların kilidini aç', wrongpin: 'Yanlış PIN',
       added: 'Favorilere eklendi', removed: 'Favorilerden çıkarıldı', archive_title: 'Tekrar izle', noarchive: 'Bu kanal için arşiv yok',
       zap: 'Kanal', next: 'Sonra', live_badge: 'CANLI', paused: 'Duraklatıldı', expiry: 'Aboneliğiniz şu tarihte bitiyor', message: 'Mesaj',
       portal_invalid: 'Bu portal adresi kutunuz için geçerli değil. Sağlayıcınızdan aldığınız portal adresini girin.',
       search: 'Arama', settings: 'Ayarlar', settings_sub: 'Bu kutu', results: 'Sonuçlar', search_hint: 'En az iki harf yazın', nothing: 'Sonuç bulunamadı', space: 'Boşluk',
       clear: 'Tümünü sil', del: 'Sil', pin_ask: 'Bu hat için henüz PIN belirlenmemiş. Lütfen sağlayıcınıza başvurun.', change: 'Değiştir', def: 'Varsayılan', off: 'Kapalı', options: 'Ses, altyazı, görüntü', audio: 'Ses', subs: 'Altyazı', s_lang: 'Dil', s_audio: 'Tercih edilen ses dili',
-      s_subs: 'Tercih edilen altyazı', s_view: 'Kanal listesi', s_clock: 'Saat', s_zone: 'Saat dilimi', s_aspect: 'Görüntü', s_pin: 'Yetişkin içeriği PIN’i', view_normal: 'Normal',
+      s_subs: 'Tercih edilen altyazı', s_view: 'Kanal listesi', s_clock: 'Saat', s_zone: 'Saat dilimi', s_aspect: 'Görüntü', s_pin: 'Kilitli içerik PIN’i', view_normal: 'Normal',
       view_large: 'Büyük', h24: '24 saat', h12: '12 saat', zone_box: 'Kutunun', zone_panel: 'Sağlayıcının', a_fit: 'Sığdır', a_zoom: 'Yakınlaştır', a_optimal: 'En uygun', a_stretch: 'Ger',
       pin_old: 'Geçerli PIN’i girin, sonra Tamam.', pin_new: 'Yeni PIN’i girin (4–8 rakam), sonra Tamam.', pin_again: 'Yeni PIN’i tekrar girin, sonra Tamam.', pin_differ: 'İki PIN birbirinden farklı',
       saved: 'Kaydedildi'
@@ -127,14 +127,14 @@
       ok: 'OK', back: 'Retour', play: 'Lire', resume: 'Reprendre à', fromstart: 'Depuis le début', fav: 'Favori', archive: 'Archives',
       unlock: 'Déverrouiller 18+', expires: 'Valable jusqu’au', never: 'illimité', conns: 'Connexions', season: 'Saison', episodes: 'Épisodes',
       unknown_title: 'Appareil non activé', unknown_text: 'Demandez à votre fournisseur d’activer cet appareil. MAC de l’appareil :',
-      error: 'Erreur', retry: 'OK : réessayer', pin_title: 'Saisir le code PIN', pin_text: 'Le contenu pour adultes est verrouillé.', pin_age: 'Ce titre est verrouillé par la limite d’âge.', wrongpin: 'Code PIN incorrect',
+      error: 'Erreur', retry: 'OK : réessayer', pin_title: 'Saisir le code PIN', pin_text: 'Le contenu pour adultes est verrouillé.', pin_age: 'Des titres sont verrouillés par la limite d’âge.', unlock_age: 'Déverrouiller les titres', wrongpin: 'Code PIN incorrect',
       added: 'Ajouté aux favoris', removed: 'Retiré des favoris', archive_title: 'Revoir', noarchive: 'Pas d’archives pour cette chaîne',
       zap: 'Chaîne', next: 'Ensuite', live_badge: 'DIRECT', paused: 'En pause', expiry: 'Votre abonnement expire le', message: 'Message',
       portal_invalid: 'Cette adresse de portail n’est pas valable pour votre appareil. Saisissez l’URL du portail reçue de votre fournisseur.',
       search: 'Recherche', settings: 'Réglages', settings_sub: 'Cet appareil', results: 'Résultats', search_hint: 'Saisissez au moins deux lettres', nothing: 'Aucun résultat',
       space: 'Espace', clear: 'Tout effacer', del: 'Effacer', pin_ask: 'Aucun code PIN n’est encore défini pour cette ligne. Adressez-vous à votre fournisseur.', change: 'Modifier', def: 'Par défaut', off: 'Désactivé', options: 'Audio, sous-titres, image', audio: 'Audio', subs: 'Sous-titres',
       s_lang: 'Langue', s_audio: 'Langue audio préférée', s_subs: 'Sous-titres préférés', s_view: 'Liste des chaînes', s_clock: 'Horloge', s_zone: 'Fuseau horaire', s_aspect: 'Image',
-      s_pin: 'Code PIN du contenu pour adultes', view_normal: 'Normale', view_large: 'Grande', h24: '24 heures', h12: '12 heures', zone_box: 'De l’appareil', zone_panel: 'Du fournisseur',
+      s_pin: 'Code PIN du contenu verrouillé', view_normal: 'Normale', view_large: 'Grande', h24: '24 heures', h12: '12 heures', zone_box: 'De l’appareil', zone_panel: 'Du fournisseur',
       a_fit: 'Ajuster', a_zoom: 'Zoom', a_optimal: 'Optimal', a_stretch: 'Étirer', pin_old: 'Saisissez le code PIN actuel, puis OK.', pin_new: 'Saisissez le nouveau code PIN (4 à 8 chiffres), puis OK.',
       pin_again: 'Saisissez de nouveau le nouveau code PIN, puis OK.', pin_differ: 'Les deux codes PIN sont différents', saved: 'Enregistré'
     },
@@ -144,14 +144,14 @@
       ok: 'OK', back: 'Atrás', play: 'Reproducir', resume: 'Continuar en', fromstart: 'Desde el principio', fav: 'Favorito', archive: 'Archivo',
       unlock: 'Desbloquear 18+', expires: 'Válido hasta', never: 'ilimitado', conns: 'Conexiones', season: 'Temporada', episodes: 'Episodios',
       unknown_title: 'Dispositivo no activado', unknown_text: 'Pida a su proveedor que active este dispositivo. MAC del dispositivo:',
-      error: 'Error', retry: 'OK: reintentar', pin_title: 'Introduzca el PIN', pin_text: 'El contenido para adultos está bloqueado.', pin_age: 'Este título está bloqueado por el límite de edad.', wrongpin: 'PIN incorrecto',
+      error: 'Error', retry: 'OK: reintentar', pin_title: 'Introduzca el PIN', pin_text: 'El contenido para adultos está bloqueado.', pin_age: 'Hay títulos bloqueados por el límite de edad.', unlock_age: 'Desbloquear títulos', wrongpin: 'PIN incorrecto',
       added: 'Añadido a favoritos', removed: 'Quitado de favoritos', archive_title: 'Volver a ver', noarchive: 'Este canal no tiene archivo',
       zap: 'Canal', next: 'Después', live_badge: 'EN DIRECTO', paused: 'En pausa', expiry: 'Su suscripción caduca el', message: 'Mensaje',
       portal_invalid: 'Esta dirección del portal no es válida para su dispositivo. Introduzca la URL del portal que le dio su proveedor.',
       search: 'Buscar', settings: 'Ajustes', settings_sub: 'Este dispositivo', results: 'Resultados', search_hint: 'Escriba al menos dos letras', nothing: 'Sin resultados',
       space: 'Espacio', clear: 'Borrar todo', del: 'Borrar', pin_ask: 'Esta línea aún no tiene PIN. Póngase en contacto con su proveedor.', change: 'Cambiar', def: 'Predeterminado', off: 'Desactivado', options: 'Audio, subtítulos, imagen', audio: 'Audio', subs: 'Subtítulos',
       s_lang: 'Idioma', s_audio: 'Idioma de audio preferido', s_subs: 'Subtítulos preferidos', s_view: 'Lista de canales', s_clock: 'Reloj', s_zone: 'Zona horaria', s_aspect: 'Imagen',
-      s_pin: 'PIN del contenido para adultos', view_normal: 'Normal', view_large: 'Grande', h24: '24 horas', h12: '12 horas', zone_box: 'Del dispositivo', zone_panel: 'Del proveedor',
+      s_pin: 'PIN del contenido bloqueado', view_normal: 'Normal', view_large: 'Grande', h24: '24 horas', h12: '12 horas', zone_box: 'Del dispositivo', zone_panel: 'Del proveedor',
       a_fit: 'Ajustar', a_zoom: 'Zoom', a_optimal: 'Óptimo', a_stretch: 'Estirar', pin_old: 'Introduzca el PIN actual y pulse OK.', pin_new: 'Introduzca el nuevo PIN (4 a 8 cifras) y pulse OK.',
       pin_again: 'Introduzca de nuevo el nuevo PIN y pulse OK.', pin_differ: 'Los dos PIN no coinciden', saved: 'Guardado'
     }
@@ -668,16 +668,15 @@
     });
   }
   function adultLocked() { var u = A.info.user_info || {}; return u.adult_mode === 'pin' && !adultUnlocked; }
-  // The age lock of the line: a title marked age_lock opens after the PIN (the same one, one unlock for both).
+  // The age lock of the line holds the titles marked age_lock (the same PIN, one unlock for both).
   function ageLocked() { var u = A.info.user_info || {}; return u.age_pin > 0 && !adultUnlocked; }
-  function openTitle(e, make) {
-    if (e.lock && ageLocked()) { open(new PinDialog(function () { adultUnlocked = true; open(make()); }, 'pin_age')); return; }
-    open(make());
-  }
-  // unlocked leaves the adult entries out while they are locked.
+  // Whether a channel, a title or a version of one is kept behind the PIN now: it is in no list then.
+  function behindPin(x) { return (x.is_adult === '1' && adultLocked()) || (x.age_lock === '1' && ageLocked()); }
+  function pinText() { return adultLocked() ? 'pin_text' : 'pin_age'; }
+  // unlocked leaves out what is behind the PIN.
   function unlocked(list) {
-    var out = [], lock = adultLocked();
-    for (var i = 0; i < list.length; i++) if (!(lock && list[i].is_adult === '1')) out.push(list[i]);
+    var out = [];
+    for (var i = 0; i < list.length; i++) if (!behindPin(list[i])) out.push(list[i]);
     return out;
   }
   function visibleStreams() { return unlocked(liveData.streams || []); }
@@ -985,8 +984,8 @@
     }
     function itemOf(x) {
       return kind === 'movie'
-        ? { id: x.stream_id, name: x.title || x.name, poster: x.stream_icon, ext: x.container_extension, key: 'movie:' + x.stream_id, lock: x.age_lock === '1' }
-        : { id: x.series_id, name: x.name, poster: x.cover, key: 'series:' + x.series_id, lock: x.age_lock === '1' };
+        ? { id: x.stream_id, name: x.title || x.name, poster: x.stream_icon, ext: x.container_extension, key: 'movie:' + x.stream_id }
+        : { id: x.series_id, name: x.name, poster: x.cover, key: 'series:' + x.series_id };
     }
     function loadItems() {
       var c = cats.cur(); if (!c) return;
@@ -1011,10 +1010,10 @@
       keys.forEach(function (key, n) {
         var id = key.split(':')[1];
         A.api(kind === 'movie' ? 'get_vod_info' : 'get_series_info', kind === 'movie' ? { vod_id: id } : { series_id: id }, function (err, r) {
-          if (r && r.info && !(adultLocked() && (r.movie_data || r.info).is_adult === '1')) {
+          if (r && r.info && !behindPin(r.movie_data || r.info)) {
             out[n] = kind === 'movie'
-              ? { id: Number(id), name: (r.movie_data && r.movie_data.name) || r.info.name, poster: r.info.cover_big || r.info.movie_image, ext: r.movie_data && r.movie_data.container_extension, key: key, lock: !!r.movie_data && r.movie_data.age_lock === '1' }
-              : { id: Number(id), name: r.info.name, poster: r.info.cover, key: key, lock: r.info.age_lock === '1' };
+              ? { id: Number(id), name: (r.movie_data && r.movie_data.name) || r.info.name, poster: r.info.cover_big || r.info.movie_image, ext: r.movie_data && r.movie_data.container_extension, key: key }
+              : { id: Number(id), name: r.info.name, poster: r.info.cover, key: key };
           }
           if (--left === 0) { cache.cont = out.filter(function (x) { return !!x; }); if (cats.cur().id === 'cont') { items = cache.cont; drawGrid(); } }
         });
@@ -1023,7 +1022,7 @@
     function drawGrid() {
       var el = document.getElementById('grid'); if (!el) return;
       if (items === null) { el.innerHTML = '<div class="empty">' + esc(T('loading')) + '</div>'; return; }
-      if (!items.length) { el.innerHTML = '<div class="empty">' + esc(T(items.locked ? 'pin_text' : 'empty')) + '</div>'; return; }
+      if (!items.length) { el.innerHTML = '<div class="empty">' + esc(T(items.locked ? pinText() : 'empty')) + '</div>'; return; }
       var row = Math.floor(idx / COLS);
       if (row < topRow) topRow = row;
       if (row >= topRow + ROWS) topRow = row - ROWS + 1;
@@ -1039,14 +1038,14 @@
     this.render = function () {
       app.innerHTML = header(T(kind === 'movie' ? 'movies' : 'series')) +
         '<div class="col" style="left:40px;width:260px"><div class="title">' + esc(T('categories')) + '</div><div class="list" id="vcats"></div></div>' +
-        '<div class="grid" id="grid"></div>' + hints([[T('ok'), T('play')]].concat(adultLocked() ? [['18+', T('unlock'), 'k-yellow']] : []).concat([[T('back'), '']]));
+        '<div class="grid" id="grid"></div>' + hints([[T('ok'), T('play')]].concat(adultLocked() ? [['18+', T('unlock'), 'k-yellow']] : ageLocked() ? [['PIN', T('unlock_age'), 'k-yellow']] : []).concat([[T('back'), '']]));
       cats.active = focus === 0;
       if (!cats.items.length) { document.getElementById('vcats').innerHTML = '<div class="empty">' + esc(T('loading')) + '</div>'; loadCats(function () { cats.draw(); loadItems(); }); return; }
       cats.draw(); drawGrid();
     };
     this.enter = function () { if (cats.cur() && cats.cur().id === 'cont') delete cache.cont; };
     this.key = function (k) {
-      if (k === KEY.YELLOW && adultLocked()) { open(new PinDialog(function () { adultUnlocked = true; cache = {}; loadItems(); })); return; }
+      if (k === KEY.YELLOW && (adultLocked() || ageLocked())) { open(new PinDialog(function () { adultUnlocked = true; cache = {}; loadItems(); }, pinText())); return; }
       if (focus === 0) {
         if (k === KEY.UP) { cats.move(-1); loadItems(); }
         else if (k === KEY.DOWN) { cats.move(1); loadItems(); }
@@ -1062,7 +1061,7 @@
       else if (k === KEY.DOWN) { idx = Math.min(items.length - 1, idx + COLS); drawGrid(); }
       else if (k === KEY.PGDN) { idx = Math.min(items.length - 1, idx + COLS * ROWS); drawGrid(); }
       else if (k === KEY.PGUP) { idx = Math.max(0, idx - COLS * ROWS); drawGrid(); }
-      else if (k === KEY.OK && items[idx]) openTitle(items[idx], function () { return kind === 'movie' ? new Movie(items[idx]) : new Show(items[idx]); });
+      else if (k === KEY.OK && items[idx]) open(kind === 'movie' ? new Movie(items[idx]) : new Show(items[idx]));
       else if (k === KEY.BACK || k === KEY.EXIT) { focus = 0; cats.active = true; cats.draw(); drawGrid(); }
     };
   }
@@ -1079,9 +1078,8 @@
     return (versionLangs(v) || '–') + (q.resolution ? ' · ' + q.resolution + 'p' : '') + (q.hdr ? ' HDR' : '');
   }
   function movieVersions(r) {
-    var out = [], seen = {}, i, v = (r && r.versions) || [];
-    // a version the line's age lock holds is not offered while the lock is closed, except the one that was opened
-    for (i = 0; i < v.length; i++) if (v[i].stream_id && !(ageLocked() && v[i].age_lock === '1' && !v[i].current)) out.push({ id: v[i].stream_id, name: versionName(v[i]), title: v[i].name ? (versionLangs(v[i]) ? versionLangs(v[i]) + ' · ' : '') + v[i].name : '', def: !!v[i]['default'], url: A.movieURL(v[i].stream_id, v[i].container_extension), key: 'movie:' + v[i].stream_id });
+    var out = [], seen = {}, i, v = unlocked((r && r.versions) || []); // a version behind the PIN is no language to choose while it is locked
+    for (i = 0; i < v.length; i++) if (v[i].stream_id) out.push({ id: v[i].stream_id, name: versionName(v[i]), title: v[i].name ? (versionLangs(v[i]) ? versionLangs(v[i]) + ' · ' : '') + v[i].name : '', def: !!v[i]['default'], url: A.movieURL(v[i].stream_id, v[i].container_extension), key: 'movie:' + v[i].stream_id });
     for (i = 0; i < out.length; i++) seen[out[i].name] = (seen[out[i].name] || 0) + 1;
     for (i = 0; i < out.length; i++) if (seen[out[i].name] > 1 && out[i].title) out[i].name = out[i].title;
     return out;
@@ -1206,13 +1204,13 @@
       if (q.replace(/\s+/g, '').length < 2) { state = ''; found.set([]); draw(); return; }
       state = 'loading'; draw();
       timer = setTimeout(function () {
-        A.line('GET', 'search', { q: q, limit: 8 }, function (err, r) {
+        A.line('GET', 'search', { q: q, limit: 8, unlocked: ageLocked() ? 0 : 1 }, function (err, r) {
           if (n !== seq) return; // the viewer typed on
           var out = [], i;
           r = r || {};
           for (i = 0; i < (r.channels || []).length; i++) { r.channels[i].kind = 'live'; out.push(r.channels[i]); }
-          for (i = 0; i < (r.movies || []).length; i++) out.push({ kind: 'movie', id: r.movies[i].stream_id, name: r.movies[i].title || r.movies[i].name, poster: r.movies[i].stream_icon, ext: r.movies[i].container_extension, key: 'movie:' + r.movies[i].stream_id, lock: r.movies[i].age_lock === '1' });
-          for (i = 0; i < (r.series || []).length; i++) out.push({ kind: 'series', id: r.series[i].series_id, name: r.series[i].name, poster: r.series[i].cover, key: 'series:' + r.series[i].series_id, lock: r.series[i].age_lock === '1' });
+          for (i = 0; i < (r.movies || []).length; i++) out.push({ kind: 'movie', id: r.movies[i].stream_id, name: r.movies[i].title || r.movies[i].name, poster: r.movies[i].stream_icon, ext: r.movies[i].container_extension, key: 'movie:' + r.movies[i].stream_id });
+          for (i = 0; i < (r.series || []).length; i++) out.push({ kind: 'series', id: r.series[i].series_id, name: r.series[i].name, poster: r.series[i].cover, key: 'series:' + r.series[i].series_id });
           state = err ? err.message : 'done';
           found.index = 0; found.set(out);
           if (!out.length) focus = 0;
@@ -1241,8 +1239,8 @@
     };
     this.close = function () { clearTimeout(timer); seq++; };
     function pick(e) {
-      if (e.kind === 'movie') { openTitle(e, function () { return new Movie(e); }); return; }
-      if (e.kind === 'series') { openTitle(e, function () { return new Show(e); }); return; }
+      if (e.kind === 'movie') { open(new Movie(e)); return; }
+      if (e.kind === 'series') { open(new Show(e)); return; }
       var chans = [], at = 0;
       for (var i = 0; i < found.items.length; i++) if (found.items[i].kind === 'live') { if (found.items[i] === e) at = chans.length; chans.push(found.items[i]); }
       open(new Player({ live: true, list: chans, index: at }));
@@ -1294,7 +1292,7 @@
         { k: 'zone', v: ['', 'panel'], name: function (v) { return T(v ? 'zone_panel' : 'zone_box'); } },
         { k: 'aspect', v: ['', 'fit', 'zoom', 'optimal', 'stretch'], name: function (v) { return T(v ? 'a_' + v : 'def'); } }
       ];
-      if ((A.info.user_info || {}).adult_mode === 'pin') r.push({ k: 'pin' });
+      if ((A.info.user_info || {}).adult_mode === 'pin' || (A.info.user_info || {}).age_pin > 0) r.push({ k: 'pin' });
       return r;
     }
     list.fmt = function (r) {

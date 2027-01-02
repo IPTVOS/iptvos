@@ -13,6 +13,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/vodparse"
 	"github.com/IPTVOS/iptvos/panel/internal/xtream"
 )
 
@@ -27,6 +28,7 @@ import (
 //	GET  /api/account/lines/{id}/bouquet-order the line's bouquets in the order its apps show them
 //	PUT  /api/account/lines/{id}/bouquet-order {ids} own order ([] = the provider's order)
 //	PUT  /api/account/lines/{id}/age-lock      {age_pin, age_unrated, age_leave_out, pin, new_pin} the age lock; pin: the current PIN, when one is set
+//	PUT  /api/account/lines/{id}/language      {vod_language} the line's content language ("" = from the provider)
 //	POST /api/shop/trial                       {kind, mac} the customer's one free trial line
 func (h *Handler) registerSelfService(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/account/lines/{id}/password", h.accountLine(h.selfPassword))
@@ -38,6 +40,7 @@ func (h *Handler) registerSelfService(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/account/lines/{id}/bouquet-order", h.accountLine(h.selfBouquetOrder))
 	mux.HandleFunc("PUT /api/account/lines/{id}/bouquet-order", h.accountLine(h.selfSetBouquetOrder))
 	mux.HandleFunc("PUT /api/account/lines/{id}/age-lock", h.accountLine(h.selfAgeLock))
+	mux.HandleFunc("PUT /api/account/lines/{id}/language", h.accountLine(h.selfLanguage))
 	mux.HandleFunc("POST /api/shop/trial", h.account(h.shopTrial))
 }
 
@@ -382,12 +385,17 @@ func (h *Handler) auditWhitelist(r *http.Request, s *session, u *store.User, bef
 			removed = append(removed, v)
 		}
 	}
+	h.auditSelf(r, s, u, "lines.whitelist", map[string]any{"added": added, "removed": removed, "count": len(after)})
+}
+
+// auditSelf records what a customer changed on a line.
+func (h *Handler) auditSelf(r *http.Request, s *session, u *store.User, action string, what map[string]any) {
 	actor := "line:" + u.Username
 	if s != nil && s.Customer != nil {
 		actor = s.Customer.Email
 	}
-	details, _ := json.Marshal(map[string]any{"added": added, "removed": removed, "count": len(after)})
-	e := store.AuditEntry{Actor: actor, Role: "customer", IP: httpx.ClientIP(r), Action: "lines.whitelist", TargetType: "lines",
+	details, _ := json.Marshal(what)
+	e := store.AuditEntry{Actor: actor, Role: "customer", IP: httpx.ClientIP(r), Action: action, TargetType: "lines",
 		TargetID: strconv.FormatInt(u.ID, 10), TargetName: u.Username, Status: http.StatusOK, Details: details}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -455,4 +463,39 @@ func (h *Handler) selfSetBouquetOrder(w http.ResponseWriter, r *http.Request, s 
 		return
 	}
 	h.selfBouquetOrder(w, r, s, u)
+}
+
+// selfLanguage: the customer chooses the content language of the line, the
+// same value the provider sets (users.vod_language): the language a film or
+// series that is there in several is listed and opened in. "" gives the
+// choice back to the provider: the languages of the line's bouquets count.
+func (h *Handler) selfLanguage(w http.ResponseWriter, r *http.Request, s *session, u *store.User) {
+	var in struct {
+		VODLanguage *string `json:"vod_language"`
+	}
+	if !h.decodeJSON(w, r, &in) {
+		return
+	}
+	if in.VODLanguage == nil || !vodparse.ValidLanguage(*in.VODLanguage) {
+		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.bad_request")
+		return
+	}
+	// where it decides nothing it is not taken: a value nobody sees would come into force the day the line's lists change
+	if u.Kind == "restream" || h.vodListing(u) != "work" {
+		httpx.Error(w, r, h.b, http.StatusConflict, "error.vod_language_no_effect")
+		return
+	}
+	if *in.VODLanguage != u.VODLanguage {
+		if !h.selfLimit(w, r, "vodlang", u, 20) {
+			return
+		}
+		nu, err := h.st.UpdateUser(r.Context(), u.ID, store.UserPatch{VODLanguage: in.VODLanguage})
+		if err != nil {
+			h.authError(w, r, err)
+			return
+		}
+		_ = h.c.DropUser(r.Context(), nu)
+		h.auditSelf(r, s, u, "lines.vod_language", map[string]any{"from": u.VODLanguage, "to": nu.VODLanguage})
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"vod_language": *in.VODLanguage})
 }

@@ -295,7 +295,7 @@ func (a *Agent) serveHanded(conn net.Conn, m viewerMeta) {
 		return
 	}
 	line := a.sessionLine(m.SID)
-	rd, release, err := a.attachViewer(ctx, ch, m.Channel, line)
+	rd, release, err := a.attachViewer(ctx, ch, m.Channel, line, 0) // it goes on: no start buffer again
 	if err != nil {
 		return
 	}

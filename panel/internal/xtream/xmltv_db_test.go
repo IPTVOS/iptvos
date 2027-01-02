@@ -369,7 +369,7 @@ func TestGuideCacheTogether(t *testing.T) {
 			if i == 0 {
 				ctx = gone
 			}
-			f, err := c.open(ctx, strings.Repeat("a", 64), render)
+			f, err := c.open(ctx, strings.Repeat("a", 64), "", render)
 			if err == nil {
 				f.Close()
 				ok.Add(1)
@@ -390,7 +390,7 @@ func TestGuideCacheTogether(t *testing.T) {
 		g.made = g.made.Add(-guideCacheAge - time.Second)
 	}
 	c.mu.Unlock()
-	f, err := c.open(context.Background(), strings.Repeat("b", 64), func(_ context.Context, w io.Writer) error { _, err := io.WriteString(w, "x"); return err })
+	f, err := c.open(context.Background(), strings.Repeat("b", 64), "", func(_ context.Context, w io.Writer) error { _, err := io.WriteString(w, "x"); return err })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,7 +401,8 @@ func TestGuideCacheTogether(t *testing.T) {
 }
 
 // TestScaleXMLTV measures one line's guide with many channels. Off unless
-// asked for: XMLTV_SCALE=5000x240 (channels x programmes).
+// asked for: XMLTV_SCALE=5000x240 (channels x programmes); with
+// XMLTV_SCALE_FILL=2 the channels have no guide but a placeholder programme.
 func TestScaleXMLTV(t *testing.T) {
 	a, b, ok := strings.Cut(os.Getenv("XMLTV_SCALE"), "x")
 	if !ok {
@@ -414,6 +415,18 @@ func TestScaleXMLTV(t *testing.T) {
 	defer func() {
 		r.exec(`DELETE FROM streams WHERE stream_slug LIKE 'xscale-%'`)
 	}()
+	if fill, _ := strconv.Atoi(os.Getenv("XMLTV_SCALE_FILL")); fill > 0 { // channels without a guide, with a placeholder in blocks of so many hours
+		cat, err := r.st.CreateCategory(r.ctx, "xscale"+r.tag, "live", nil, false, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = r.st.DeleteCategory(r.ctx, cat.ID) }()
+		if err := r.st.SetCategoryGuide(r.ctx, cat.ID, nil, &fill, nil); err != nil {
+			t.Fatal(err)
+		}
+		r.exec(`INSERT INTO streams (name, stream_slug, source_url, category_id) SELECT 'Channel ' || i, 'xscale-' || i, 'http://src.example/xscale/' || i, $2 FROM generate_series(1, $1) i`, channels, cat.ID)
+		channels = 0
+	}
 	r.exec(`INSERT INTO streams (name, stream_slug, source_url, epg_channel_id) SELECT 'Channel ' || i, 'xscale-' || i, 'http://src.example/xscale/' || i, 'xscale.' || i FROM generate_series(1, $1) i`, channels)
 	r.exec(`INSERT INTO bouquet_streams (bouquet_id, stream_id) SELECT $1, id FROM streams WHERE stream_slug LIKE 'xscale-%'`, bq)
 	r.exec(`INSERT INTO epg_channels (source_id, channel_id, name) SELECT $1, 'xscale.' || i, 'x' FROM generate_series(1, $2) i`, r.src, channels)
@@ -429,7 +442,7 @@ func TestScaleXMLTV(t *testing.T) {
 	if _, err := r.st.StreamsForUser(r.ctx, u.ID, "live"); err != nil { // cached before and after alike
 		t.Fatal(err)
 	}
-	for _, what := range []string{"first", "again"} {
+	for _, what := range []string{"first", "again", "unpacked"} {
 		runtime.GC()
 		var before, m runtime.MemStats
 		runtime.ReadMemStats(&before)
@@ -448,7 +461,9 @@ func TestScaleXMLTV(t *testing.T) {
 			}
 		}()
 		req := httptest.NewRequest("GET", "http://panel.example.com/xmltv.php", nil)
-		req.Header.Set("Accept-Encoding", "gzip")
+		if what != "unpacked" {
+			req.Header.Set("Accept-Encoding", "gzip")
+		}
 		w := &countWriter{ResponseRecorder: httptest.NewRecorder()}
 		start := time.Now()
 		r.h.xmltvFor(w, req, u)
@@ -528,15 +543,15 @@ func TestGuideMemoryBounded(t *testing.T) {
 		noise[i] = byte(x)
 	}
 	render := func(_ context.Context, w io.Writer) error { _, err := w.Write(noise); return err }
-	a, err := c.open(context.Background(), strings.Repeat("a", 64), render)
+	a, err := c.open(context.Background(), strings.Repeat("a", 64), "", render)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.open(context.Background(), strings.Repeat("b", 64), render); !errors.Is(err, errGuideBusy) {
+	if _, err := c.open(context.Background(), strings.Repeat("b", 64), "", render); !errors.Is(err, errGuideBusy) {
 		t.Fatalf("a second one: %v, want errGuideBusy", err)
 	}
 	a.Close()
-	b, err := c.open(context.Background(), strings.Repeat("b", 64), render)
+	b, err := c.open(context.Background(), strings.Repeat("b", 64), "", render)
 	if err != nil {
 		t.Fatalf("after the first one: %v", err)
 	}
@@ -590,7 +605,7 @@ func TestGuideMemoryShared(t *testing.T) {
 	c := newGuideCache("")
 	var made atomic.Int64
 	ask := func(k int) (string, error) {
-		d, err := c.open(context.Background(), strings.Repeat(strconv.Itoa(k), 64), func(_ context.Context, w io.Writer) error {
+		d, err := c.open(context.Background(), strings.Repeat(strconv.Itoa(k), 64), "", func(_ context.Context, w io.Writer) error {
 			made.Add(1)
 			_, err := fmt.Fprint(w, "guide ", k)
 			return err
@@ -635,7 +650,7 @@ func TestGuideCacheDisk(t *testing.T) {
 	files := func() int { l, _ := filepath.Glob(filepath.Join(c.dir, "*.gz")); return len(l) }
 	open := func(key string) {
 		t.Helper()
-		d, err := c.open(context.Background(), strings.Repeat(key, 64), func(_ context.Context, w io.Writer) error { _, err := io.WriteString(w, key); return err })
+		d, err := c.open(context.Background(), strings.Repeat(key, 64), "", func(_ context.Context, w io.Writer) error { _, err := io.WriteString(w, key); return err })
 		if err != nil {
 			t.Fatal(err)
 		}

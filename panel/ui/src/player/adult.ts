@@ -8,9 +8,9 @@ export interface AdultLock {
   /** adult content is hidden until the PIN is entered */
   locked: boolean;
   pinSet: boolean;
-  /** the line has an age lock: titles marked age_lock ask for the same PIN */
+  /** the line has an age lock: titles marked age_lock wait for the same PIN */
   age: boolean;
-  /** those titles are still closed */
+  /** those titles are hidden until the PIN is entered */
   ageLocked: boolean;
   unlock(): void;
   relock(): void;
@@ -24,20 +24,29 @@ export function useAdultLock(xc: XC, info: UserInfo): AdultLock {
   const on = info.adult_mode === 'pin';
   const age = (info.age_pin ?? 0) > 0;
   return {
-    on, locked: on && !open, pinSet, age, ageLocked: age && !open,
+    on, locked: on && !open, pinSet: pinSet || age, age, // (an age lock has a PIN, and no player chooses its first one)
+    ageLocked: age && !open,
     unlock: () => { try { sessionStorage.setItem(key, '1'); } catch { /* private mode */ } setPinSet(true); setOpen(true); },
     relock: () => { try { sessionStorage.removeItem(key); } catch { /* private mode */ } setOpen(false); },
   };
 }
 
-/** The title is held by the line's age lock. */
-export const isAgeLocked = (x: { age_lock?: string | number }) => String(x.age_lock ?? '') === '1';
-
 export const isAdult = (x: { is_adult?: string | number }) => String(x.is_adult ?? '') === '1';
 
-/** The categories with nothing but adult entries: they show a lock and open with the PIN. */
-export function adultCategories<T extends { is_adult?: string | number }>(items: T[], categories: (x: T) => string[]): Set<string> {
+/** What a title or a version of one says about the PIN: it is for adults, the line's age lock holds it. */
+export interface Lockable { is_adult?: string | number; age_lock?: string | number }
+
+/**
+ * Whether x is kept behind the PIN now: a title of a list, or one of the versions of a title (its languages).
+ * The one place that decides it for movies and series: what it holds back is in no list, is no language to
+ * choose, plays no episode for another version and continues no position.
+ */
+export const behindPin = (adult: Pick<AdultLock, 'locked' | 'ageLocked'>, x: Lockable) =>
+  (adult.locked && isAdult(x)) || (adult.ageLocked && String(x.age_lock ?? '') === '1');
+
+/** The categories with nothing but adult entries (held: entries behind the PIN): they show a lock and open with the PIN. */
+export function adultCategories<T extends Lockable>(items: T[], categories: (x: T) => string[], held: (x: T) => boolean = isAdult): Set<string> {
   const only = new Map<string, boolean>();
-  for (const x of items) for (const c of categories(x)) only.set(c, (only.get(c) ?? true) && isAdult(x));
+  for (const x of items) for (const c of categories(x)) only.set(c, (only.get(c) ?? true) && held(x));
   return new Set([...only].filter(([, a]) => a).map(([id]) => id));
 }

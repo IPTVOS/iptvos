@@ -6,7 +6,7 @@ import type {
   HealthData, ProviderAccountInfo, ShopCategory, StartAttempt, StreamHealthInfo, StreamQuality, LookupHit, MediaRequest, ProblemReport, ProviderAutoResult,
   Health, StreamLive, PlayoutChannel, PlayoutDetail, PlayoutItemInput, AuditEntry, AuditSummary, LogStats,
   TMDBHit, VODEpisode, VODFile, VODItem, VODLibrary, VODSeason, LibraryTitle,
-  EPGChannel, EPGMapResult, EPGProgramme, EPGSource, LibraryLogo, LogoAssignResult, LogoStatus,
+  EPGChannel, EPGDecision, EPGMapResult, EPGProgramme, EPGSource, EPGSuggestion, LibraryLogo, LogoAssignResult, LogoStatus,
   Admin, Bouquet, CatalogContent, OwnTemplate, Category, Connection, CreditEntry, ResellerGroup, Dashboard, ImportAction, ImportGroup, ImportResult, ImportSavedMapping, LineAccess, CatalogEntries, Package, ProbeResult, Provider, ProviderEntries, Role, SettingsResponse, SettingsValues, Stats, Stream, SystemSnapshot, User, LineIP, BillingSetup, CreditPack, BillingOffer, Order, Coupon, Currencies, UnlimitedPlan, AccountPlan, ShopText, PlayScheme } from './types';
 import type { Denial } from './tickets';
 
@@ -112,6 +112,8 @@ export type StreamInput = Partial<{
   notes: string;
   archive_days: number;
   epg_offset: number;
+  epg_language: string;
+  radio: boolean;
   delivery: import('./types').StreamDelivery;
   name_sync: boolean;
   restart_schedule: import('./types').RestartSchedule;
@@ -158,7 +160,7 @@ export const useCategories = () => {
 export function useSaveCategory() {
   const invalidate = useInvalidate('categories', 'streams');
   return useMutation({
-    mutationFn: ({ id, body }: { id?: number; body: Partial<Pick<Category, 'name' | 'category_type' | 'sort_order' | 'is_adult'>> }) =>
+    mutationFn: ({ id, body }: { id?: number; body: Partial<Pick<Category, 'name' | 'category_type' | 'sort_order' | 'is_adult' | 'content_language' | 'epg_language' | 'epg_fill' | 'epg_fill_text'>> }) =>
       id ? api<Category>('PATCH', `/api/admin/categories/${id}`, body) : api<Category>('POST', '/api/admin/categories', body),
     onSuccess: invalidate,
   });
@@ -920,10 +922,46 @@ export const useEPGProgrammes = (channelId: string, offset = 0) =>
   });
 
 export function useEPGAutoMap() {
-  const invalidate = useInvalidate('streams', 'epg-sources');
+  const invalidate = useInvalidate('streams', 'epg-sources', 'epg-suggestions');
   return useMutation({
     mutationFn: (apply: boolean) => api<EPGMapResult>('POST', '/api/admin/epg/auto-map', { apply }),
     onSuccess: (r) => { if (r.applied) invalidate(); },
+  });
+}
+
+/** What the guide matcher is not sure of, a page of it. */
+export const useEPGSuggestions = (q: string, page: number, perPage: number) =>
+  useQuery({
+    queryKey: ['epg-suggestions', q, page, perPage], placeholderData: keepPreviousData,
+    queryFn: () => api<{ total: number; rows: EPGSuggestion[] }>('GET', `/api/admin/epg/suggestions?${new URLSearchParams({ q, page: String(page), per_page: String(perPage) })}`),
+  });
+
+/** The remembered decisions, a page of them. */
+export const useEPGDecisions = (q: string, page: number, perPage: number, enabled = true) =>
+  useQuery({
+    queryKey: ['epg-decisions', q, page, perPage], placeholderData: keepPreviousData, enabled,
+    queryFn: () => api<{ total: number; rows: EPGDecision[] }>('GET', `/api/admin/epg/decisions?${new URLSearchParams({ q, page: String(page), per_page: String(perPage) })}`),
+  });
+
+/** Looks for suggestions again; nothing is linked. */
+export function useEPGSuggest() {
+  const invalidate = useInvalidate('epg-suggestions');
+  return useMutation({ mutationFn: () => api<{ unsure: number }>('POST', '/api/admin/epg/suggestions/refresh'), onSuccess: invalidate });
+}
+
+export function useEPGDecide() {
+  const invalidate = useInvalidate('epg-suggestions', 'epg-decisions', 'streams', 'epg-sources');
+  return useMutation({
+    mutationFn: (body: { ids: number[]; verdict: 'accept' | 'refuse' | 'choose'; channel_id?: string }) => api<{ decided: number }>('POST', '/api/admin/epg/suggestions/decide', body),
+    onSuccess: invalidate,
+  });
+}
+
+export function useEPGForget() {
+  const invalidate = useInvalidate('epg-decisions');
+  return useMutation({
+    mutationFn: (body: { items?: { name_key: string; channel_id: string }[]; all?: boolean }) => api<{ forgotten: number }>('POST', '/api/admin/epg/decisions/forget', body),
+    onSuccess: invalidate,
   });
 }
 

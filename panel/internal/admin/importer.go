@@ -96,6 +96,7 @@ type previewEntry struct {
 	CatchupDays int       `json:"catchup_days,omitempty"`
 	EPGShift    int       `json:"epg_shift,omitempty"`
 	ChNo        int       `json:"chno,omitempty"`
+	Radio       bool      `json:"radio,omitempty"`  // the playlist marks it as a radio station
 	Series      string    `json:"series,omitempty"` // the series of an episode (see Episodes)
 	Exists      bool      `json:"exists,omitempty"` // same source URL already imported
 	Match       *dupMatch `json:"match,omitempty"`
@@ -179,7 +180,7 @@ func (h *Handler) importPreview(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.Entries {
 			g.Entries = append(g.Entries, previewEntry{I: g.Count, Name: e.Name, URL: e.URL, Logo: e.Logo, TvgID: e.TvgID,
-				CatchupDays: e.CatchupDays, EPGShift: e.EPGShift, ChNo: e.ChNo, Series: series, Exists: byURL, Match: m, Action: defaultAction(m, true)})
+				CatchupDays: e.CatchupDays, EPGShift: e.EPGShift, ChNo: e.ChNo, Radio: e.Radio, Series: series, Exists: byURL, Match: m, Action: defaultAction(m, true)})
 		}
 		g.Count++
 	}

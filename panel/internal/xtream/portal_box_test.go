@@ -158,6 +158,31 @@ func TestPortalTracks(t *testing.T) {
 	}
 }
 
+// While adult content is locked, a version of a film that is adult content
+// is no language to choose.
+func TestPortalFilmLanguagesPIN(t *testing.T) {
+	v := func(id int, lang, adult string, def bool) map[string]any {
+		return map[string]any{"stream_id": id, "name": "Plain film " + lang, "languages": []any{lang}, "subtitles": []any{}, "quality": map[string]any{"resolution": 1080, "hdr": false},
+			"container_extension": "mkv", "default": def, "current": id == 70, "is_adult": adult}
+	}
+	versions := []any{v(71, "de", "0", true), v(70, "en", "0", false), v(73, "fr", "1", false)}
+	steps := []any{"right ok", "ok", "ok", "look", "up right", "look", "right", "look", "right", "look"}
+	r := runPlayer(t, map[string]any{"box": true, "pin": "1234", "versions": versions, "steps": steps})
+	if len(r.Looks) != 4 || !strings.Contains(r.Looks[0], "◀ Deutsch · 1080p ▶") || !strings.Contains(r.Looks[1], "◀ English · 1080p ▶") {
+		t.Fatalf("the page of the film: %q", r.Looks)
+	}
+	for i, look := range r.Looks {
+		if strings.Contains(look, "Français") {
+			t.Errorf("look %d offers the version behind the PIN: %s", i, look)
+		}
+	}
+	// a line without a PIN is offered all three
+	r = runPlayer(t, map[string]any{"box": true, "versions": versions, "steps": steps})
+	if len(r.Looks) != 4 || !strings.Contains(r.Looks[2], "◀ Français · 1080p ▶") {
+		t.Errorf("without a PIN: %q", r.Looks)
+	}
+}
+
 // A film that is there in several languages has a row "Language" on its
 // page and as the first row of the options while it plays; changing it there
 // plays the other version from the position reached.

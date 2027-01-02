@@ -770,7 +770,7 @@ func (h *Handler) stalkerITV(w http.ResponseWriter, r *http.Request, s *stalkerS
 		data := map[string][]map[string]any{}
 		if len(ids) > 0 {
 			// the whole period; a line of thousands of channels gets the next few of each
-			progs, err := h.play.Programmes(ctx, ids, now, now.Add(time.Duration(hours)*time.Hour), max(2, stalkerGuideMax/channels))
+			progs, err := h.play.Programmes(h.viewer(ctx, s.u), ids, now, now.Add(time.Duration(hours)*time.Hour), max(2, stalkerGuideMax/channels))
 			if err == nil {
 				for _, pr := range progs {
 					for _, st := range byKey[pr.ChannelID] {
@@ -822,7 +822,7 @@ func (h *Handler) stalkerProgs(r *http.Request, u *store.User, chID string, from
 	if s.EPGKey() == "" {
 		return out, s
 	}
-	progs, err := h.play.Programmes(r.Context(), []string{s.EPGKey()}, from, to, limit)
+	progs, err := h.play.Programmes(h.viewer(r.Context(), u), []string{s.EPGKey()}, from, to, limit)
 	if err != nil {
 		return out, s
 	}

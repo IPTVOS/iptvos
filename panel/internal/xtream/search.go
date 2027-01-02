@@ -29,8 +29,9 @@ import (
 // most limit (1–20, default 8) of each; "num" is 0, a search does not number
 // the list. Upper and lower case and accents make no difference; names with
 // a word that begins with the text come first. Adult entries are only found
-// by a line that shows them without a PIN. A line may ask searchPerMinute
-// times a minute.
+// by a line that shows them without a PIN, titles the line's age lock holds
+// (agelock.go) only with unlocked=1: the player was given the PIN. A line may
+// ask searchPerMinute times a minute.
 //
 // The names are made comparable once per list, not per request: the lists a
 // line sees are shared and replaced as a whole when something changes
@@ -223,7 +224,7 @@ func (h *Handler) lineSearch(w http.ResponseWriter, r *http.Request, u *store.Us
 		limit = searchDefault
 	}
 	limit = min(limit, searchLimit)
-	adult := adultMode(u) == "allow"
+	adult, unlocked := adultMode(u) == "allow", r.Form.Get("unlocked") == "1"
 
 	channels, movies, series := &searchHits{limit: limit}, &searchHits{limit: limit}, &searchHits{limit: limit}
 	cats, _ := h.st.CachedCategories(ctx)
@@ -267,7 +268,7 @@ func (h *Handler) lineSearch(w http.ResponseWriter, r *http.Request, u *store.Us
 			all := v.cat.Items()
 			namesOf(all, displayName).find(q, func(i int, wordStart bool) bool {
 				it := &all[i]
-				if !l.hits.wants(wordStart) || !v.visible(it) || v.leftOut(it) || !adult && v.adult(it) {
+				if !l.hits.wants(wordStart) || !v.visible(it) || !adult && v.adult(it) || !unlocked && v.ageLocked(it) {
 					return true
 				}
 				if l.kind == "series" {

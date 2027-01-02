@@ -43,7 +43,10 @@ func (h *Handler) LineCatalog(r *http.Request, u *store.User) (map[string]any, e
 			e := h.streamEntry(base, p.num, *p.s, strconv.Itoa(p.catID))
 			if p.s.StreamType == "live" {
 				_, e["archive_days"] = archiveFlags(*p.s)
-				e["has_epg"] = p.s.EPGKey() != ""
+				// the placeholder programme of a channel without a guide is
+				// for viewers' players: here the channel has no guide
+				e["epg_channel_id"] = p.s.GuideKey()
+				e["has_epg"] = p.s.GuideKey() != ""
 			}
 			list = append(list, e)
 		}
@@ -72,6 +75,7 @@ func (h *Handler) LineCatalog(r *http.Request, u *store.User) (map[string]any, e
 
 // LineVODInfo answers get_vod_info for the line (a VOD stream or a library film).
 func (h *Handler) LineVODInfo(w http.ResponseWriter, r *http.Request, u *store.User, id int64) {
+	r = withAsks(r, asksParam(r))
 	if id > movieOffset {
 		h.libraryVODInfo(w, r, u, id)
 		return
@@ -97,7 +101,7 @@ func (h *Handler) LineVODInfo(w http.ResponseWriter, r *http.Request, u *store.U
 // LineSeriesInfo answers get_series_info for the line (its episodes play
 // through LinePlayURL, kind series).
 func (h *Handler) LineSeriesInfo(w http.ResponseWriter, r *http.Request, u *store.User, id int64) {
-	h.seriesInfo(w, r, u, id)
+	h.seriesInfo(w, withAsks(r, asksParam(r)), u, id)
 }
 
 // LineAdultUnlock checks the line's adult PIN for an app's parental lock, as

@@ -1,10 +1,11 @@
 import { track } from '../lib/track';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Gift, KeyRound, Lock, MonitorPlay, PlugZap, RotateCcw, Settings2, Smartphone, Wand2 } from 'lucide-react';
+import { Gift, KeyRound, Languages, Lock, MonitorPlay, PlugZap, RotateCcw, Settings2, Smartphone, Wand2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
+import { LANGUAGES } from '../lib/languages';
 import { Alert, Button, Card, CardBody, CardHeader, Field, Input, Segmented, Select, Switch, buttonClass, useConfirm, useToast } from '../components/ui';
 import { AccessView } from './AccountPage';
 import type { Access, AgeLockInfo, LineDetail } from './types';
@@ -40,7 +41,14 @@ export function SelfService({ base, me }: { base: string; me: LineDetail }) {
     mutationFn: () => api<{ access?: Access }>('POST', `${base}/device/reset`),
     onSuccess: (r) => { done(r.access); toast(t('account.self_reset_done')); },
   });
-  const err = (password.error || kick.error || device.error || reset.error) as Error | null;
+  // the content language: the provider's until the customer chooses one
+  const [vodLang, setVodLang] = useState(me.vod_language ?? '');
+  useEffect(() => setVodLang(me.vod_language ?? ''), [me.vod_language]);
+  const language = useMutation({
+    mutationFn: () => api('PUT', `${base}/language`, { vod_language: vodLang }),
+    onSuccess: () => { done(); toast(t('account.self_lang_done')); },
+  });
+  const err = (password.error || kick.error || device.error || reset.error || language.error) as Error | null;
   const submitPw = async (e: FormEvent) => {
     e.preventDefault();
     if (await ask(t('account.self_pw_confirm'), t(own ? 'account.self_pw_set' : 'account.self_pw_generate'))) password.mutate(own);
@@ -91,6 +99,25 @@ export function SelfService({ base, me }: { base: string; me: LineDetail }) {
               <Button variant="ghost" size="sm" icon={<RotateCcw />} loading={reset.isPending}
                 onClick={async () => { if (await ask(t('account.self_reset_confirm'), t('account.self_reset'))) reset.mutate(); }}>{t('account.self_reset')}</Button>
               <span className="text-xs text-muted">{t('account.self_reset_desc')}</span>
+            </div>
+          </form>
+        )}
+        {me.kind !== 'restream' && me.vod_listing === 'work' && (
+          <form className="space-y-3 border-t border-border pt-4" onSubmit={(e) => { e.preventDefault(); language.mutate(); }}>
+            <div className="text-sm font-medium text-text">{t('account.self_lang')}</div>
+            <p className="text-[13px] text-muted">{t('account.self_lang_desc')}</p>
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-48 flex-1">
+                <Field label={t('ui.language')}>
+                  {(id) => (
+                    <Select id={id} value={vodLang} onChange={(e) => setVodLang(e.target.value)}>
+                      <option value="">{t('account.self_lang_provider')}</option>
+                      {LANGUAGES.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+                    </Select>
+                  )}
+                </Field>
+              </div>
+              <Button type="submit" icon={<Languages />} loading={language.isPending} disabled={vodLang === (me.vod_language ?? '')}>{t('account.self_lang_save')}</Button>
             </div>
           </form>
         )}

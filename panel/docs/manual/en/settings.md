@@ -409,15 +409,17 @@ The cards **Stream servers** and **Play certificate** only appear while the
 | **Viewers without the panel** | **End at once (0)** or 1 to 10 minutes, default **5 min**. "A load balancer that loses the panel lets nobody new in. Viewers who are watching keep playing this long, so a restart or an update of the panel does not drop them; then they end. 0 ends them at once." |
 | **Open the backup early** | Switch, on. "When a channel starts and its main source sends nothing for 1.2 seconds, the first backup is opened beside it; whichever has a picture first plays. Only when the provider has a free connection for it." |
 | **Change source when the picture freezes** | Switch, on. "When the picture of a running channel stands still or its sound is gone for about half a minute, the next source is opened beside it. It takes over only when its picture moves and it has sound. Only when the provider has a free connection for it. The same goes for a source that delivers damaged data all the time (in 10 of 60 seconds): the next one takes over only when its data is clearly cleaner." |
+| **Start buffer** | **Automatic** (default), **Off**, or **2**, **3**, **5** or **8 seconds**. "A new viewer of a running channel gets this many seconds at once, so a player that fills its buffer before it plays shows the picture right away and keeps that reserve. The viewer stays about that far behind live. Automatic: 3 seconds, 5 for players built on FFmpeg, none for VLC. Off: a viewer starts at the newest keyframe. A channel can have its own value in its advanced options. Update your stream servers for this." More in chapter [Live Streams](./live-streams.md), section 5.6. |
 | **Live pictures** | Switch, on. "Shows a small still picture of every running channel in the live streams list and the channel editor, renewed about every 45 seconds, less often on a server with many channels. It is made from what the server is already playing: no provider connection is opened and no channel is started for it. Adult channels and channels delivered as Direct stream have none." More in chapter [Live Streams](./live-streams.md), section 3. |
 | **Delivery speed of movies and episodes** | **As fast as the player reads** (the default on every panel), **3 × the bitrate**, **5 × the bitrate** or **8 × the bitrate**. "Keeps a program that downloads whole files from filling your servers' network line and makes copying the library slow. With a multiple, a movie still starts at once and a skip is as fast as before: its first three minutes go out as fast as the player reads, then it is sent at this multiple of its own bitrate, per viewer. Only files imported into your library are slowed, because the panel has measured their bitrate; titles passed on from a provider are not. Never slowed: previews in the panel, restream lines and copies between your own servers." More in chapter [Library](./library.md), section 4.2. |
 
 **Save** asks "Change the viewer distribution?": "New viewers follow the new
 setting at once; viewers already watching are not moved." There is no
-question when you only changed **Live pictures** or **Delivery speed of movies
-and episodes**. A new value of **Viewers without the panel** or of the delivery
-speed reaches the load balancers within a second; the speed also applies to
-movies that are being sent at that moment.
+question when you only changed **Live pictures**, the **Start buffer** (it
+applies from the next viewer on) or **Delivery speed of movies and episodes**.
+A new value of **Viewers without the panel** or of the delivery speed reaches
+the load balancers within a second; the speed also applies to movies that are
+being sent at that moment.
 There are no default servers: every live channel names its own (chapter
 [Live Streams](./live-streams.md), section 5.7).
 
@@ -524,6 +526,7 @@ is off.
 |---|---|---|
 | **Allow M3U download (/playlist/… and get.php)** | on | Off: lines can only log in via the Xtream Codes API. "Full M3U files are the easiest thing to share and resell." |
 | **Movies and series in the M3U playlist** | on | The playlist also lists the library's movies and every episode of its series, after the channels and VOD streams, each under its category. Off: channels and VOD streams only; the Xtream Codes API lists the library either way. |
+| **Announce radio stations to apps as radio** | off | The player API gives channels marked as **Radio station** the type `radio_streams` instead of `live`. Apps with a radio section show them there; apps without one then no longer list them. |
 | **Stream links in playlists** | **Encrypted (recommended)** | see below |
 | **Playlist link style** | **New style (default)** | What the links handed out look like. "The server answers both styles whatever you choose." |
 | **M3U downloads** | 30 per line / hour | Also applies to EPG downloads. 0 = off. |

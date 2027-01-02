@@ -295,6 +295,115 @@ Eigene 24/7-Kanäle (**Streams › Eigene Kanäle**) brauchen keine Zuordnung: I
 Programm entsteht automatisch aus dem Ablaufplan. **Kanäle automatisch
 zuordnen** und **Logos zuweisen** lassen sie aus.
 
+### 4.6 Vorschläge: Zuordnungen, bei denen das Panel nicht sicher ist
+
+Namen in Playlists werden auf viele Arten geschrieben. Wo der genaue Vergleich
+aus 4.2 nichts findet, liest das Panel die Namen nach einigen Regeln:
+
+- Qualitäts- und Codec-Wörter (HD, FHD, SD, HEVC, H.265, 50 fps und Ähnliches)
+  und Füllwörter fallen weg; „one“ und „1“, „&“, „and“ und „und“ sind dasselbe,
+  ebenso zusammen oder getrennt geschriebene Wörter.
+- Eine Nummer gehört zum Namen: Ein Kanal, der auf 1 endet, bekommt nie den
+  Guide des Kanals, der auf 2 endet.
+- Ein Land wird nie überschritten: Ein Kanal mit „DE“ bekommt keinen Guide eines
+  anderen Landes, und wo der Name und die eigene ID des Kanals zwei verschiedene
+  Länder nennen, wird nichts vorgeschlagen.
+- Bei lokalen Sendern aus den USA und Kanada zählt das Rufzeichen (vier
+  Buchstaben, die mit K, W oder C beginnen, wie in „WZZQ-DT“). Eine Ziffer
+  dahinter bezeichnet einen anderen Sender: „WZZQ-DT2“ ist nicht „WZZQ-DT“.
+- Ein Wort vor einem Doppelpunkt, das kein Land, keine Sprache und kein
+  Qualitätswort ist („VIP:“, ein eigener Bereich des Anbieters, eine Marke),
+  kann zum Namen gehören. Ohne es wird ein Treffer nur vorgeschlagen.
+- Ein Name, der nur eine Nummer ist („TV 1“, „One“), wird nach diesen Regeln
+  nie übernommen: Zu viele Kanäle heißen so.
+
+Ein Treffer, der sich nur in der Schreibweise unterscheidet, wird wie jeder
+andere übernommen. Ein Treffer, der nur wahrscheinlich ist, wird **nicht**
+übernommen, denn ein falscher Guide ist schlechter als keiner. Er erscheint als
+Vorschlag in der Karte **Vorschläge** auf der EPG-Seite:
+
+| Angezeigter Grund | Bedeutung |
+|---|---|
+| Anderer Feed | Einer der beiden ist eine zeitversetzte (+1) oder regionale (East, West) Fassung des anderen. |
+| Nur einer ist UHD | Der Guide hat den Kanal, aber nicht in derselben Qualität. |
+| Rufzeichen | Der Name enthält das Rufzeichen eines Senders, ohne es als solches zu kennzeichnen. |
+| Kein Land | Die Namen sind gleich, aber einer nennt kein Land. |
+| Nur einer hat eine Nummer | Die Namen sind bis auf eine Nummer gleich. |
+| Nur eine Nummer | Der Name ist nichts als eine Nummer. |
+| Ohne das erste Wort | Die Namen sind gleich, wenn das Wort vor dem Doppelpunkt wegfällt. |
+| Anderswo gewählt | Du hast diesen Guide für einen Kanal gleichen Namens in einem anderen Land gewählt, oder nur einer der beiden nennt ein Land. |
+
+Jede Zeile zeigt den Kanal, den vorgeschlagenen Guide-Kanal mit seiner Quelle
+und was dort unter **Läuft jetzt** läuft, damit du es mit dem Kanal vergleichen
+kannst.
+
+- **Annehmen** verknüpft den Kanal mit dem vorgeschlagenen Guide.
+- **Ablehnen** (Menü **Aktionen**) verwirft den Vorschlag. Das Panel schlägt
+  diesen Guide für einen Kanal dieses Namens nicht noch einmal vor.
+- **Anderen wählen…** (Menü **Aktionen**) öffnet eine Suche über deine
+  Guide-Kanäle; der gewählte wird der Guide des Kanals, der vorgeschlagene wird
+  abgelehnt.
+- Hake mehrere Zeilen an, um sie gemeinsam mit **Annehmen** oder **Ablehnen** zu
+  entscheiden.
+- **Erneut suchen** geht alle Kanäle ohne Guide noch einmal durch. Nach jedem
+  EPG-Import und jedem Kanal-Import macht das Panel das von selbst.
+
+Was du annimmst, ablehnst oder wählst, merkt sich das Panel unter dem Namen und
+dem Land des Kanals, ebenso einen Guide, den du im Kanal-Editor (4.3) setzt. Das
+Land ist das, mit dem der Name beginnt, sonst das, auf das die eigene EPG-ID des
+Kanals endet, sonst das, mit dem der Name seiner Kategorie beginnt. Wird eine
+Playlist erneut importiert oder kommt derselbe Kanal von einem anderen Anbieter,
+erhält er den gewählten Guide, und Abgelehntes wird nicht erneut vorgeschlagen.
+Ein Kanal gleichen Namens aus einem anderen Land, oder einer, bei dem nur einer
+der beiden ein Land nennt, bekommt deine Wahl nicht von selbst: Sie wird
+vorgeschlagen.
+Der Reiter **Entscheidungen** zeigt, was gemerkt ist; **Vergessen** entfernt
+einzelne Einträge, **Alle vergessen** jeden. Vergessen ändert keinen Kanal: Das
+Panel darf nur wieder vorschlagen.
+
+### 4.7 Der Guide in mehreren Sprachen
+
+Manche Guides liefern Titel und Beschreibung einer Sendung in mehreren Sprachen.
+Ohne Einstellung behält das Panel wie bisher den ersten Titel jeder Sendung. So
+behältst du mehr:
+
+1. Wähle unter **Einstellungen › Allgemein** die Sprachen in **Guide-Sprachen**.
+   Nur diese werden gespeichert; jede Sprache speichert die Texte solcher
+   Sendungen ein weiteres Mal, hake also nur an, was deine Zuschauer brauchen.
+2. Importiere den Guide erneut (**Jetzt importieren** im Menü der Quelle, oder
+   warte auf den nächsten Import). Die Einstellung gilt ab dem nächsten Import.
+3. Wähle die **Guide-Sprache** für eine Live-Kategorie (**Streams ›
+   Kategorien**) oder für einen einzelnen Kanal im Kanal-Editor unter **EPG**.
+   Ein Kanal mit **Wie die Kategorie** folgt seiner Kategorie.
+
+Was ein Zuschauer bekommt: Hat die Line eine eigene Inhaltssprache und die
+Sendung hat sie unter den behaltenen Sprachen, dann diese; sonst die des Kanals,
+sonst die der Kategorie, sonst den ersten Titel des Guides. Titel und
+Beschreibung kommen immer aus derselben Sprache: Eine Sendung ohne Beschreibung
+in dieser Sprache wird ohne gezeigt. Das gilt für
+`xmltv.php`, den Kurz-Guide der Apps, Set-Top-Boxen, den Web-Player und die
+Titel im Catch-up. Eine Sendung, die nur eine Sprache hat, wird in dieser
+gezeigt.
+
+Von einer Guide-Datei (`xmltv.php`) hält das Panel neben der Fassung für alle
+zwei Fassungen in den eigenen Sprachen von Lines bereit. Eine Line mit einer
+weiteren Sprache bekommt die Fassung für alle, in den Sprachen der Kanäle und
+Kategorien.
+
+### 4.8 Ein Platzhalter für Kanäle ohne Guide
+
+Manche Apps zeigen eine leere Zeile oder blenden den Kanal in ihrem Guide aus,
+wenn ein Kanal kein Programm hat. Für eine Live-Kategorie kannst du
+**Platzhalter-Sendung** einschalten (**Streams › Kategorien**, standardmäßig
+aus) und Blöcke von 1 bis 6 Stunden wählen. Ihre Kanäle zeigen dann überall, wo
+der Guide nichts für sie hat, eine Sendung mit dem Kanalnamen. **Titel des
+Platzhalters** setzt einen anderen Text; `{channel}` steht für den Kanalnamen.
+
+Die Blöcke beginnen um Mitternacht in der Zeitzone des Panels und sind jeden
+Tag dieselben; sie reichen zwei Tage voraus. Der Platzhalter entsteht in dem
+Moment, in dem eine App fragt, und wird nie gespeichert. Die Seiten des Panels zeigen ihn nicht, und er wird nicht für
+Aufnahmen oder für **Sendung behalten** verwendet.
+
 ---
 
 ## 5. Was die Apps bekommen

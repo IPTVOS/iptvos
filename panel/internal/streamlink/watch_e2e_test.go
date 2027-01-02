@@ -656,6 +656,10 @@ func TestWatchFolderMeetsAgain(t *testing.T) {
 		l := r.watchRow(a.ID, "").Last
 		return l != nil && l.Found == 1 && l.Skipped[uplink.VODWatchSkipDeleted] == 1
 	})
+	// its row goes when Main hears that the server removed the file
+	waitUntil(t, "the deleted file's row is gone", 10*time.Second, func() bool {
+		return !slices.ContainsFunc(r.vodFiles(), func(f vodFileView) bool { return f.ID == k.ID })
+	})
 	for _, f := range r.vodFiles() {
 		if f.Name == renamed || f.Name == kidsFilm {
 			t.Fatalf("the deleted file came back: %+v", f.VODFile)
