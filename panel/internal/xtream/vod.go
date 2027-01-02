@@ -193,7 +193,7 @@ func (v libraryView) itemCats(it *store.VODItem) []int {
 	if ids, ok := v.memo[it.ID]; ok {
 		return ids
 	}
-	ids := slices.Clone(v.manual(it))
+	ids := slices.Clip(v.manual(it)) // shared with other titles: appending makes a list of its own
 	for _, c := range v.auto {
 		if c.ID != 0 && c.Auto.Match(it, v.lc.now) && !slices.Contains(ids, c.ID) {
 			ids = append(ids, c.ID)

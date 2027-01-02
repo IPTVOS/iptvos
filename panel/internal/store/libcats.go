@@ -19,24 +19,67 @@ import (
 // automatic genre category in the apps.
 
 // ItemCategoryAssignments returns item id → its manual categories for every
-// assigned title: the main one first, the others in the panel's order.
+// assigned title: the main one first, the others in the panel's order. The
+// lists are shared between titles: they are only read. A player's request
+// reads all of them, so the database neither joins nor sorts, and a title
+// with one category costs no list of its own.
 func (s *Store) ItemCategoryAssignments(ctx context.Context) (map[int64][]int, error) {
-	rows, err := s.pool.Query(ctx, `SELECT ic.item_id, ic.category_id FROM vod_item_categories ic JOIN categories c ON c.id = ic.category_id
-		ORDER BY ic.item_id, ic.main DESC, c.sort_order, c.id`)
+	rows, err := s.pool.Query(ctx, `SELECT item_id, category_id, main FROM vod_item_categories`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[int64][]int{}
+	out, alone := map[int64][]int{}, map[int][]int{}
+	var several []int64
 	for rows.Next() {
 		var id int64
 		var cat int
-		if err := rows.Scan(&id, &cat); err != nil {
+		var main bool
+		if err := rows.Scan(&id, &cat, &main); err != nil {
 			return nil, err
 		}
-		out[id] = append(out[id], cat)
+		have := out[id]
+		if len(have) == 1 {
+			several = append(several, id)
+		}
+		switch {
+		case len(have) == 0:
+			one, ok := alone[cat]
+			if !ok {
+				one = []int{cat}
+				alone[cat] = one
+			}
+			out[id] = one
+		case main:
+			out[id] = append([]int{cat}, have...)
+		default:
+			out[id] = append(slices.Clip(have), cat)
+		}
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil || len(several) == 0 {
+		return out, err
+	}
+	var order []int
+	if order, err = s.categoryOrder(ctx); err != nil {
+		return nil, err
+	}
+	place := make(map[int]int, len(order))
+	for i, id := range order {
+		place[id] = i
+	}
+	for _, id := range several {
+		slices.SortFunc(out[id][1:], func(a, b int) int { return place[a] - place[b] })
+	}
+	return out, nil
+}
+
+// categoryOrder: the ids of all categories in the panel's order.
+func (s *Store) categoryOrder(ctx context.Context) ([]int, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id FROM categories ORDER BY sort_order, id`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int])
 }
 
 // ItemCategoryMark changes whenever an assignment does (ItemCategoryAssignments).
