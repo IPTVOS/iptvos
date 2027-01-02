@@ -960,7 +960,16 @@ func (r *Runner) inWorker(ctx context.Context, spec source.Spec, stall func() ti
 	err := r.local.Proxies.Each(ctx, *spec.Route, spec.RouteKey, spec.URL, func(via *srcproxy.Proxy, answered func()) (srcproxy.Fault, string, error) {
 		var once sync.Once
 		told := func() { once.Do(answered) }
-		err := r.pool.run(ctx, r.channel, spec, via, via == nil, told, stall, sink)
+		out := sink
+		if via == nil { // no proxy whose answer the worker could tell of: the data does
+			out = func(b []byte) {
+				if len(b) > 0 {
+					told()
+				}
+				sink(b)
+			}
+		}
+		err := r.pool.run(ctx, r.channel, spec, via, via == nil, told, stall, out)
 		var e *source.Error
 		if !errors.As(err, &e) {
 			return srcproxy.FaultNone, "", err

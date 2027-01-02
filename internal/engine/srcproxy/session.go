@@ -180,7 +180,11 @@ func (s *Session) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		f, why, ferr := verdict(l.Proxy(), req, resp, err)
 		if f == FaultNone {
-			w.Answered(l)
+			if l.Proxy() == nil && err != nil {
+				w.Failed(l, f, why, err)
+			} else {
+				w.Answered(l)
+			}
 			s.lease, s.rt, s.answered = l, rt, l.Proxy() != nil
 			s.fault, s.why = FaultNone, ""
 			if s.OnAnswered != nil && l.Proxy() != nil {

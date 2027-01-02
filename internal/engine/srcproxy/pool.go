@@ -2,6 +2,7 @@ package srcproxy
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strconv"
 	"sync"
@@ -21,6 +22,13 @@ const (
 // fullFor is how long a proxy without a free connection is passed over
 // before it is asked for more again.
 const fullFor = 2 * time.Second
+
+// downFor is how long a proxy that was seen down counts as down for the
+// direct way, while the direct way gets answers. Without that proof a start
+// looks at the proxies itself: a break of this server's own network sets them
+// all aside at once, and no source is read directly for that once the network
+// is back.
+const downFor = 30 * time.Second
 
 // Pool is a process's knowledge of its proxies. The zero value is not
 // usable; NewPool.
@@ -46,6 +54,8 @@ type Pool struct {
 	states map[int64]*state
 	sticky map[string]int64 // group and key → the proxy used last
 	turn   map[int64]uint64 // per shared group: whose turn it is among equals
+	// directOK: the last direct start got an answer then (zero: it got none)
+	directOK time.Time
 }
 
 type state struct {
@@ -55,8 +65,10 @@ type state struct {
 	since   time.Time // set aside since
 	retryAt time.Time // then it is checked again
 	why     string
-	checked bool      // that check is on its way
-	lastOK  time.Time // the last answer through it
+	checked bool          // that check is on its way
+	looked  chan struct{} // closed at its end
+	downAt  time.Time     // last seen failing
+	lastOK  time.Time     // the last answer through it
 	// refused: the sources (host:port) it is passed over for, since when
 	refused map[string]time.Time
 	// fullAt: no more connections were to be had then (more)
@@ -136,6 +148,14 @@ func (p *Pool) Raise(id int64, n int) {
 	if old, ok := p.limits[id]; ok && n > old {
 		p.limits[id] = n
 	}
+}
+
+// Limited tells whether proxy id has a connection limit here.
+func (p *Pool) Limited(id int64) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	_, ok := p.limits[id]
+	return ok
 }
 
 // Table is the proxies last set (the agent's handover).
@@ -220,12 +240,13 @@ func (l *Lease) state() *state {
 // Answered: an answer came through the proxy. It works; the key's next
 // start prefers it.
 func (l *Lease) Answered() {
-	if l.proxy == nil {
-		return
-	}
 	p := l.p
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if l.proxy == nil {
+		p.directOK = p.now()
+		return
+	}
 	st := l.state()
 	if st == nil {
 		return
@@ -257,7 +278,7 @@ func (l *Lease) Failed(why string) {
 	if fresh {
 		st.aside, st.since = true, now
 	}
-	st.retryAt, st.why = now.Add(AsideFor), why
+	st.retryAt, st.why, st.downAt = now.Add(AsideFor), why, now
 	on := p.OnAside
 	p.mu.Unlock()
 	if fresh && on != nil {
@@ -353,9 +374,21 @@ func stickyKey(r Route, key string) string {
 	return strconv.FormatInt(g, 10) + "\x00" + key
 }
 
+// look begins a check whether x, which was set aside, works again, unless one
+// is on its way. The channel is closed at its end (p.mu held).
+func (p *Pool) look(x Proxy, st *state) <-chan struct{} {
+	if !st.checked {
+		st.checked, st.looked = true, make(chan struct{})
+		go p.recheck(x, st.fp, st.looked)
+	}
+	return st.looked
+}
+
 // recheck looks whether a proxy that was set aside works again. Meanwhile
-// the sources go elsewhere: none of them waits for it.
-func (p *Pool) recheck(x Proxy, fp string) {
+// the sources go elsewhere: none of them waits for it, except before the
+// direct way (confirm).
+func (p *Pool) recheck(x Proxy, fp string, done chan struct{}) {
+	defer close(done)
 	check := p.Check
 	if check == nil {
 		check = (&Dialer{}).Alive
@@ -372,10 +405,39 @@ func (p *Pool) recheck(x Proxy, fp string) {
 		return
 	}
 	if f == FaultProxy {
-		st.retryAt, st.why = p.now().Add(AsideFor), why
+		st.retryAt, st.why, st.downAt = p.now().Add(AsideFor), why, p.now()
 		return
 	}
 	st.aside, st.why = false, ""
+}
+
+// downSince is since when a proxy must have been seen down to count as down
+// for the direct way of a start that began then (p.mu held).
+func (p *Pool) downSince(began time.Time) time.Time {
+	if at := p.now().Add(-downFor); p.directOK.After(at) && at.Before(began) {
+		return at
+	}
+	return began
+}
+
+// confirm looks again at the proxies of r that were not seen down lately,
+// all at once: the direct way is taken only when they still are.
+func (p *Pool) confirm(ctx context.Context, r Route, began time.Time) {
+	var wait []<-chan struct{}
+	p.mu.Lock()
+	for _, x := range p.resolve(r) {
+		if st := p.stateOf(x); st.aside && st.downAt.Before(p.downSince(began)) {
+			wait = append(wait, p.look(x, st))
+		}
+	}
+	p.mu.Unlock()
+	for _, done := range wait {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 // pick leases the proxy the next try of a start goes through. tried: the
@@ -383,7 +445,7 @@ func (p *Pool) recheck(x Proxy, fp string) {
 // should work and one of the others was taken. ask, when not empty: these
 // proxies come first and this process has no connection of theirs left;
 // whoever shares them out is asked before another one is taken.
-func (p *Pool) pick(r Route, key, target string, tried map[int64]bool) (l *Lease, forced bool, ask []int64, err error) {
+func (p *Pool) pick(r Route, key, target string, began time.Time, tried map[int64]bool) (l *Lease, forced bool, ask []int64, err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	now := p.now()
@@ -397,15 +459,15 @@ func (p *Pool) pick(r Route, key, target string, tried map[int64]bool) (l *Lease
 	var usable []candidate
 	var over, aside *Proxy // the ones passed over and set aside the longest
 	var overAt, asideAt time.Time
-	full, down := false, 0
+	full, down, stale := false, 0, false
 	for _, x := range known {
 		st := p.stateOf(x)
-		if st.aside && !st.checked && !now.Before(st.retryAt) {
-			st.checked = true
-			go p.recheck(x, st.fp)
+		if st.aside && !now.Before(st.retryAt) {
+			p.look(x, st)
 		}
 		if st.aside && st.why != WhyPrivate { // one in a private network may well work, only not from here
 			down++
+			stale = stale || st.downAt.Before(p.downSince(began))
 		}
 		if tried[x.ID] {
 			continue
@@ -456,7 +518,14 @@ func (p *Pool) pick(r Route, key, target string, tried map[int64]bool) (l *Lease
 		return nil, false, nil, ErrFull // a limit is never passed, and full is not broken: not directly either
 	case len(known) < len(r.Proxies):
 		return nil, false, nil, ErrNoProxy // the table has not come yet, or the proxy cannot be used: that is not "down"
+	case r.Direct && down == len(known) && stale:
+		return nil, false, nil, errStale
 	case r.Direct && down == len(known):
+		for _, x := range known { // the next start, while somebody is zapping, does not wait for it
+			if st := p.stateOf(x); now.Sub(st.downAt) >= downFor/3 {
+				p.look(x, st)
+			}
+		}
 		return &Lease{p: p}, false, nil, nil
 	case aside != nil && len(tried) == 0:
 		return p.lease(*aside, sk, target), true, nil, nil
@@ -478,6 +547,9 @@ func (p *Pool) noMore(ids []int64) {
 		}
 	}
 }
+
+// errStale: every proxy is set aside, and not all were seen down lately.
+var errStale = errors.New("the proxies must be looked at again")
 
 // errNoMore ends a start: the proxies left are set aside.
 var errNoMore = &Error{Fault: FaultProxy, Why: WhyUnreachable}
@@ -509,7 +581,14 @@ func (w *Walk) Next(ctx context.Context) (*Lease, error) {
 		return nil, w.last
 	}
 	for n := 1; ; n++ {
-		l, forced, ask, err := w.p.pick(w.r, w.key, w.target, w.tried)
+		l, forced, ask, err := w.p.pick(w.r, w.key, w.target, w.began, w.tried)
+		if err == errStale {
+			w.p.confirm(ctx, w.r, w.began)
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			continue // they are down, or one of them works
+		}
 		if len(ask) > 0 {
 			w.p.mu.Lock()
 			more := w.p.more
@@ -551,6 +630,11 @@ func (w *Walk) Answered(l *Lease) {
 // another proxy may be tried (then l is released here).
 func (w *Walk) Failed(l *Lease, f Fault, why string, err error) bool {
 	w.last = err
+	if l.proxy == nil {
+		w.p.mu.Lock()
+		w.p.directOK = time.Time{}
+		w.p.mu.Unlock()
+	}
 	if l.proxy == nil || f == FaultNone {
 		return false
 	}

@@ -18,6 +18,7 @@ func testPool(n int) (*Pool, *time.Time) {
 	p := NewPool()
 	now := time.Unix(1_800_000_000, 0)
 	p.now = func() time.Time { return now }
+	p.Check = func(context.Context, Proxy) (Fault, string) { return FaultProxy, WhyUnreachable }
 	var table []Proxy
 	for i := 1; i <= n; i++ {
 		table = append(table, Proxy{ID: int64(i), Kind: KindHTTP, Addr: fmt.Sprintf("192.0.2.%d:3128", i)})
@@ -373,6 +374,65 @@ func TestDirectOnlyWhenAllAreDown(t *testing.T) {
 	w.Failed(l, FaultUnclear, WhySilent, errors.New("nothing came"))
 	if l, err := w.Next(context.Background()); err == nil {
 		t.Fatalf("an unclear try led to %v", l.Proxy())
+	}
+}
+
+// A break of this server's own network sets every proxy aside at once. Once it
+// is back the next start finds them working and does not go directly. While
+// the direct way does get answers the starts do not wait for such a look.
+func TestDirectWayAfterABreakOfTheNetwork(t *testing.T) {
+	p, now := testPool(2)
+	r := Route{Group: 1, Proxies: ids(2), Direct: true}
+	var looks atomic.Int32
+	alive := atomic.Bool{}
+	p.Check = func(context.Context, Proxy) (Fault, string) {
+		looks.Add(1)
+		if alive.Load() {
+			return FaultNone, ""
+		}
+		return FaultProxy, WhyUnreachable
+	}
+	down := func() *Walk { // a start that meets two broken proxies and goes directly
+		w := p.Start(r, "a", srcURL)
+		for range 2 {
+			l, err := w.Next(context.Background())
+			if err != nil || l.Proxy() == nil {
+				t.Fatalf("no proxy to try: %v", err)
+			}
+			w.Failed(l, FaultProxy, WhyUnreachable, errors.New("gone"))
+		}
+		return w
+	}
+	w := down()
+	l, err := w.Next(context.Background())
+	if err != nil || l.Proxy() != nil || looks.Load() != 0 {
+		t.Fatalf("both seen down in this start: %v, %v, %d looks", l, err, looks.Load())
+	}
+	w.Failed(l, FaultNone, "", errors.New("network is unreachable")) // the direct way gets nothing either
+	alive.Store(true)
+	*now = now.Add(time.Second)
+	if l := start(t, p, r, "a"); l.Proxy() == nil || looks.Load() != 2 {
+		t.Fatalf("read directly after the network came back (%d looks)", looks.Load())
+	}
+
+	// really down: the first direct answer proves it for a while
+	alive.Store(false)
+	w = down()
+	l, _ = w.Next(context.Background())
+	w.Answered(l)
+	looks.Store(0)
+	*now = now.Add(downFor/3 - time.Second)
+	for range 5 {
+		if start(t, p, r, "b").Proxy() != nil {
+			t.Fatal("not directly")
+		}
+	}
+	if looks.Load() != 0 {
+		t.Fatalf("%d looks while the direct way works", looks.Load())
+	}
+	*now = now.Add(downFor)
+	if start(t, p, r, "b").Proxy() != nil || looks.Load() != 2 {
+		t.Fatalf("half a minute later: %d looks", looks.Load())
 	}
 }
 
