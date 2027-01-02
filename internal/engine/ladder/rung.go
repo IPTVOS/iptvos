@@ -40,6 +40,7 @@ type rung struct {
 	job     *job
 	size    probe.Video // what FFmpeg makes, once seen
 	late    int         // segments in a row that came late
+	missed  int         // see miss
 
 	writing sync.Mutex // one segment at a time: a job that ends and the next one
 }
@@ -95,7 +96,7 @@ func (g *rung) waits(s hls.Segment) bool {
 // outLocked takes the quality out of the offer; g.mu is held.
 func (g *rung) outLocked(note, detail string) {
 	j := g.job
-	g.job, g.state, g.note, g.detail, g.at, g.again, g.late = nil, stateOut, note, detail, time.Now(), true, 0
+	g.job, g.state, g.note, g.detail, g.at, g.again, g.late, g.missed = nil, stateOut, note, detail, time.Now(), true, 0, 0
 	if j != nil {
 		go j.end()
 	}
@@ -118,6 +119,20 @@ func (g *rung) limit(kbps int) int {
 		return g.q.Profile.MaxKbps
 	}
 	return max(ffsrc.MinKbps, min(g.q.Profile.MaxKbps, kbps*3/4))
+}
+
+// miss: FFmpeg began no picture where the channel's next segment begins, so
+// two segments have no own one. Too many of them, two segments that are right
+// making up for one, and the quality is left out.
+func (g *rung) miss(j *job) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.job != j {
+		return
+	}
+	if g.missed += 2; g.missed >= maxMissed {
+		g.outLocked(NoteKeyframes, "")
+	}
 }
 
 // admit asks for room and starts the conversion with the next segment.
@@ -340,11 +355,14 @@ func (j *job) read(ff *ffsrc.Filter, base int64, done chan struct{}) {
 		}
 		open = false
 		_, au.Key = ts.KeyStart(0x1B, au.Data)
-		if au.Key {
-			if b := j.cut(au.PTS); b != nil {
-				j.segment(cur, pics)
-				cur, pics = b, nil
-			}
+		b, missed := j.cut(au.PTS, au.Key)
+		if missed { // the segment before goes on over its end, and the next one has no beginning
+			cur, pics = nil, nil
+			j.g.miss(j)
+		}
+		if b != nil {
+			j.segment(cur, pics)
+			cur, pics = b, nil
 		}
 		if cur != nil {
 			pics = append(pics, au)
@@ -388,17 +406,26 @@ func (j *job) read(ff *ffsrc.Filter, base int64, done chan struct{}) {
 // ffPID is the first stream of a transport stream FFmpeg writes.
 const ffPID = 0x100
 
-// cut finds the segment that begins with the keyframe at pts.
-func (j *job) cut(pts int64) *bound {
+// cut finds the segment that begins with the picture at pts, a keyframe if key
+// says so; nil: none does. missed: the picture is shown after a segment began,
+// and that one began with no keyframe. In decoding order no such picture comes
+// before the keyframe, so it will not come any more.
+func (j *job) cut(pts int64, key bool) (b *bound, missed bool) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	for i, b := range j.bounds {
-		if b.key == pts {
-			j.bounds = j.bounds[i+1:]
-			return &b
+	for len(j.bounds) > 0 {
+		next := j.bounds[0]
+		d := ts.Diff(pts, next.key)
+		if d < 0 {
+			return nil, missed
 		}
+		j.bounds = j.bounds[1:]
+		if d == 0 && key {
+			return &next, missed
+		}
+		missed = true
 	}
-	return nil
+	return nil, missed
 }
 
 // segment adds the quality's own segment.
@@ -430,6 +457,7 @@ func (j *job) segment(b *bound, pics []hls.Picture) {
 	if g.job != j {
 		return
 	}
+	g.missed = max(0, g.missed-1)
 	if g.state == stateStarting {
 		g.state, g.at = stateRuns, time.Now()
 		if r := probe.Probe(out.Bytes()).Video; r != nil {

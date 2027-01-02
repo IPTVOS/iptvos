@@ -853,6 +853,7 @@ offered says why:
 | "The server's transcoding limit is reached. The channel is offered without this quality." | Raise the limit or choose fewer qualities. Lower qualities go first: a channel that needs its own conversion takes their room. The server tries again every two minutes. |
 | "The server makes this quality more slowly than it plays, so the channel is offered without it. …" | Choose a smaller one, or a faster server. |
 | "The conversion failed. …" | With the last line of the encoder. |
+| "The channel's picture has no complete keyframes …" | The source refreshes its picture bit by bit. Ask the provider for a stream with keyframes, or convert the channel with a **Transcoding profile**; the lower qualities are then made from the converted picture. |
 | "The channel's own picture is not larger than this quality, so it is not needed." | Nothing to do. |
 | "This server's software does not make lower qualities yet and offers only the original. Update the server." | **Servers → Update agent**. |
 

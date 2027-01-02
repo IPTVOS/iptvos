@@ -4769,6 +4769,7 @@
   "admin.q_note_slow": "The server makes this quality more slowly than it plays, so the channel is offered without it. Choose a smaller one or a faster server.",
   "admin.q_note_not_smaller": "The channel's own picture is not larger than this quality, so it is not needed.",
   "admin.q_note_no_picture": "The channel has no picture.",
+  "admin.q_note_keyframes": "The channel's picture has no complete keyframes where a lower quality could begin. The channel is offered without this quality.",
   "admin.q_note_old_agent": "This server's software does not make lower qualities yet and offers only the original. Update the server.",
   "admin.adv_start_buffer": "Start buffer",
   "admin.adv_start_buffer_hint": "The seconds a new viewer of this channel gets at once. It applies from the next viewer on; the channel is not restarted.",

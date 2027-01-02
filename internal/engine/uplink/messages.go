@@ -1421,6 +1421,7 @@ const (
 	QualitySlow       = "slow"        // the server makes it more slowly than it plays
 	QualityNotSmaller = "not_smaller" // the channel's own picture is not larger
 	QualityNoPicture  = "no_picture"  // the channel has no picture
+	QualityKeyframes  = "keyframes"   // the channel's picture has no point where a quality's segments can begin
 )
 
 // ChannelRendition is a lower quality of a running channel (protocol 28).

@@ -4769,6 +4769,7 @@
   "admin.q_note_slow": "Der Server erzeugt diese Qualität langsamer, als sie läuft; der Kanal wird deshalb ohne sie angeboten. Wähle eine kleinere oder einen schnelleren Server.",
   "admin.q_note_not_smaller": "Das Bild des Kanals ist selbst nicht größer als diese Qualität, sie wird also nicht gebraucht.",
   "admin.q_note_no_picture": "Der Kanal hat kein Bild.",
+  "admin.q_note_keyframes": "Das Bild des Kanals hat keine vollständigen Keyframes, an denen eine niedrigere Qualität beginnen könnte. Der Kanal wird ohne diese Qualität angeboten.",
   "admin.q_note_old_agent": "Die Software dieses Servers erzeugt noch keine niedrigeren Qualitäten und bietet nur das Original an. Aktualisiere den Server.",
   "admin.adv_start_buffer": "Startpuffer",
   "admin.adv_start_buffer_hint": "Die Sekunden, die ein neuer Zuschauer dieses Kanals auf einmal bekommt. Gilt ab dem nächsten Zuschauer; der Kanal wird nicht neu gestartet.",

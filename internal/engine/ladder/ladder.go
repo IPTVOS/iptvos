@@ -59,6 +59,8 @@ const (
 	rateKeep  = 5 * time.Minute
 	// DefaultTune: a quality gets another limit no more often than this.
 	DefaultTune = 30 * time.Second
+	// maxMissed: see rung.miss.
+	maxMissed = 6
 )
 
 // Notes: why a quality is not offered, beside ffsrc's own (limit, failed).
@@ -66,6 +68,7 @@ const (
 	NoteSlow       = "slow"        // the server converts it more slowly than it plays
 	NoteNotSmaller = "not_smaller" // the channel's picture is not larger than it
 	NoteNoPicture  = "no_picture"  // the channel has no picture
+	NoteKeyframes  = "keyframes"   // no picture of it can begin where the channel's segments do
 )
 
 // Quality is one lower quality a channel is set to have.

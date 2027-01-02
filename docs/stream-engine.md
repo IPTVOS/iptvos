@@ -1197,7 +1197,9 @@ long as the channel runs; it does not start the channel. Each is one conversion 
 to carry all of them. They are the first to go: a conversion that a channel needs takes their room, and over the
 processor's limit they end before it. The smallest gets room first. What has none, fails, comes more than 6 s late
 five times in a row or is not smaller than the channel's picture is left out of new lists and tried again after
-two minutes. Changed settings and profiles reach a running channel within 2 s
+two minutes. So is one whose FFmpeg makes no keyframe where the channel's segments begin (a picture that is refreshed
+bit by bit, without whole ones): a segment without its keyframe, and the one before it, are dropped, and three in a
+row end the quality (`keyframes`). Changed settings and profiles reach a running channel within 2 s
 without touching it.
 
 **What a profile gives.** Its height, highest bit rate, quality and graphics card. The codec is always H.264;

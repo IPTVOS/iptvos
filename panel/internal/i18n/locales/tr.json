@@ -4769,6 +4769,7 @@
   "admin.q_note_slow": "Sunucu bu kaliteyi oynadığından daha yavaş üretiyor, bu yüzden kanal onsuz sunuluyor. Daha küçük bir kalite ya da daha hızlı bir sunucu seçin.",
   "admin.q_note_not_smaller": "Kanalın kendi görüntüsü bu kaliteden büyük değil; bu kaliteye gerek yok.",
   "admin.q_note_no_picture": "Kanalın görüntüsü yok.",
+  "admin.q_note_keyframes": "Kanalın görüntüsünde düşük bir kalitenin başlayabileceği tam anahtar kareler yok. Kanal bu kalite olmadan sunuluyor.",
   "admin.q_note_old_agent": "Bu sunucunun yazılımı henüz düşük kalite üretmiyor, yalnızca orijinali sunuyor. Sunucuyu güncelleyin.",
   "admin.adv_start_buffer": "Başlangıç arabelleği",
   "admin.adv_start_buffer_hint": "Bu kanalın yeni izleyicisinin tek seferde aldığı saniyeler. Bir sonraki izleyiciden itibaren geçerlidir; kanal yeniden başlatılmaz.",

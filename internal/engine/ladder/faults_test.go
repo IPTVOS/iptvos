@@ -230,6 +230,51 @@ func TestLimitIgnoresTheSlate(t *testing.T) {
 	}
 }
 
+// FFmpeg makes no keyframe where a segment begins (a source that refreshes its
+// picture bit by bit, a broken keyframe): no segment holds the pictures of
+// two, and when it happens again and again the quality is left out.
+func TestMissedKeyframes(t *testing.T) {
+	for _, c := range []struct {
+		leaveOut int
+		out      bool
+	}{{1, true}, {9, false}} {
+		r := newRig(t, hls.Options{Window: 100, MinSegment: 900 * time.Millisecond, SlateAfter: time.Hour})
+		stop := r.playing(&tstest.Gen{ADTS: true})
+		r.ready()
+		l := Start(Options{Out: r.out, Runner: encoder(t, c.leaveOut), Channel: "test", Retry: time.Hour}, []Quality{q480()})
+		t.Cleanup(l.Close)
+		if c.out {
+			soon(t, "the quality is left out", 10*time.Second, func() bool { s := l.States()[0]; return !s.On && s.Note == NoteKeyframes })
+		} else {
+			time.Sleep(6 * time.Second)
+			if s := l.States()[0]; !s.On {
+				t.Errorf("one missed keyframe of ten: %+v", s)
+			}
+		}
+		stop()
+		newest, _, _ := r.out.Newest()
+		n := 0
+		for seq := range newest.Seq {
+			path := l.Variant("480p").Own(seq)
+			if path == "" {
+				continue
+			}
+			n++
+			b, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			src, _ := r.out.Read(seq)
+			if x, y := contentOf(src), contentOf(b); len(x.pts) != len(y.pts) || x.pts[0] != y.pts[0] {
+				t.Errorf("segment %d holds %d pictures, the channel's %d", seq, len(y.pts), len(x.pts))
+			}
+		}
+		if !c.out && n < int(newest.Seq)/2 {
+			t.Errorf("%d segments of its own of %d", n, newest.Seq)
+		}
+	}
+}
+
 func qualityOf(name string) string {
 	for i := range name {
 		if name[i] == '-' {

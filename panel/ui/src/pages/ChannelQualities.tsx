@@ -29,7 +29,7 @@ export function QualitiesPicker({ value, onChange, disabled }: { value: string[]
 }
 
 /** Why a lower quality is not offered, or runs on the processor. */
-const OWN_NOTES = ['limit', 'failed', 'slow', 'not_smaller', 'no_picture', 'old_agent'];
+const OWN_NOTES = ['limit', 'failed', 'slow', 'not_smaller', 'no_picture', 'keyframes', 'old_agent'];
 export const qualityNote = (note: string) => (OWN_NOTES.includes(note) ? `admin.q_note_${note}` : `admin.tc_note_${note}`);
 
 /** The lower qualities of a running channel, server by server. */

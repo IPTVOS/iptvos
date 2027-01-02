@@ -4769,6 +4769,7 @@
   "admin.q_note_slow": "Le serveur produit cette qualité plus lentement qu'elle n'est lue ; la chaîne est donc proposée sans elle. Choisissez-en une plus petite ou un serveur plus rapide.",
   "admin.q_note_not_smaller": "L'image de la chaîne n'est pas plus grande que cette qualité ; elle est donc inutile.",
   "admin.q_note_no_picture": "La chaîne n'a pas d'image.",
+  "admin.q_note_keyframes": "L'image de la chaîne n'a pas d'images clés complètes où une qualité inférieure pourrait commencer. La chaîne est proposée sans cette qualité.",
   "admin.q_note_old_agent": "Le logiciel de ce serveur ne produit pas encore de qualités inférieures et ne propose que l'original. Mettez le serveur à jour.",
   "admin.adv_start_buffer": "Tampon de démarrage",
   "admin.adv_start_buffer_hint": "Les secondes qu'un nouveau spectateur de cette chaîne reçoit d'un seul coup. S'applique à partir du prochain spectateur ; la chaîne n'est pas redémarrée.",

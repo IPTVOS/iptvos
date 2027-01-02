@@ -891,6 +891,7 @@ bekommt. Eine Qualität, die nicht angeboten wird, nennt den Grund:
 | „Das Transcoding-Limit des Servers ist erreicht. Der Kanal wird ohne diese Qualität angeboten.“ | Erhöhe das Limit oder wähle weniger Qualitäten. Niedrigere Qualitäten gehen zuerst: Ein Kanal, der selbst umgewandelt werden muss, nimmt ihren Platz. Der Server versucht es alle zwei Minuten wieder. |
 | „Der Server erzeugt diese Qualität langsamer, als sie läuft; der Kanal wird deshalb ohne sie angeboten. …“ | Wähle eine kleinere oder einen schnelleren Server. |
 | „Die Umwandlung ist fehlgeschlagen. …“ | Mit der letzten Zeile des Encoders. |
+| „Das Bild des Kanals hat keine vollständigen Keyframes …“ | Die Quelle erneuert ihr Bild Stück für Stück. Bitte den Anbieter um einen Stream mit Keyframes oder wandle den Kanal mit einem **Transcoding-Profil** um; die niedrigeren Qualitäten entstehen dann aus dem umgewandelten Bild. |
 | „Das Bild des Kanals ist selbst nicht größer als diese Qualität, sie wird also nicht gebraucht.“ | Nichts zu tun. |
 | „Die Software dieses Servers erzeugt noch keine niedrigeren Qualitäten und bietet nur das Original an. Aktualisiere den Server.“ | **Server → Agent aktualisieren**. |
 

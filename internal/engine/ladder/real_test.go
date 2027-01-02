@@ -261,3 +261,42 @@ func throughAFault(t *testing.T, one []byte) {
 		}
 	}
 }
+
+// Sources FFmpeg makes no keyframe of where a segment begins: no segment of a
+// quality is longer than the channel's.
+func TestRealMissedKeyframes(t *testing.T) {
+	needFFmpeg(t)
+	run := ffsrc.New(ffsrc.Config{RuntimeDir: t.TempDir(), RlimitASMB: -1}, slog.Default())
+	t.Cleanup(run.StopAll)
+	r := newRig(t, hls.Options{Window: 100})
+	one := clip(t, "1280x720", "25", 40, "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-x264-params", "intra-refresh=1:keyint=50:bframes=0:scenecut=0", "-b:v", "3M")
+	done := make(chan struct{})
+	go func() { r.play(one, 40, 2); close(done) }()
+	r.ready()
+	l := Start(Options{Out: r.out, Runner: run, Channel: "test"}, []Quality{q480()})
+	t.Cleanup(l.Close)
+	<-done
+	time.Sleep(3 * time.Second)
+	newest, _, _ := r.out.Newest()
+	n := 0
+	for seq := range newest.Seq {
+		path := l.Variant("480p").Own(seq)
+		if path == "" {
+			continue
+		}
+		n++
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src, _ := r.out.Read(seq)
+		if x, y := contentOf(src), contentOf(b); len(y.pts) > len(x.pts)+3 {
+			t.Errorf("segment %d holds %d pictures, the channel's %d", seq, len(y.pts), len(x.pts))
+		}
+	}
+	s := l.States()[0]
+	t.Logf("%d of %d segments are its own, state %+v", n, newest.Seq, s)
+	if s.On || s.Note != NoteKeyframes {
+		t.Errorf("the quality is still offered")
+	}
+}
