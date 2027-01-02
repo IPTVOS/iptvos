@@ -65,7 +65,8 @@ func (s *Store) SaveStatusNote(ctx context.Context, n StatusNote) (int64, error)
 			VALUES ($1, $2, $3, $4, $5, $6, (SELECT id FROM reach_findings WHERE id = $7), $8) RETURNING id`,
 			texts, n.ASN, n.Country, n.Network, n.Audience, n.EndsAt, n.FindingID, n.CreatedBy).Scan(&id)
 	} else {
-		err = s.pool.QueryRow(ctx, `UPDATE status_notes SET texts = $2, audience = $3, ends_at = $4 WHERE id = $1 RETURNING id`, id, texts, n.Audience, n.EndsAt).Scan(&id)
+		err = s.pool.QueryRow(ctx, `UPDATE status_notes SET texts = $2, audience = $3, ends_at = $4
+			WHERE id = $1 AND ($3 = 'all' OR asn > 0) RETURNING id`, id, texts, n.Audience, n.EndsAt).Scan(&id)
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, ErrNotFound

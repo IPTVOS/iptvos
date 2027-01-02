@@ -87,6 +87,17 @@ func TestStatusNotes(t *testing.T) {
 	if w := call(h.statusNoteSave, "PUT", "999999", `{"texts":{"en":"Again"},"audience":"all","ends_at":"`+end+`"}`); w.Code != http.StatusNotFound {
 		t.Errorf("change one that is gone: %d", w.Code)
 	}
+	// one about no network cannot become one for the visitors of a network
+	free, err := h.st.SaveStatusNote(ctx, store.StatusNote{Texts: map[string]string{"en": "Hello"}, Audience: "all", EndsAt: time.Now().Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := call(h.statusNoteSave, "PUT", fmt.Sprint(free), `{"texts":{"en":"Hello"},"audience":"network","ends_at":"`+end+`"}`); w.Code != http.StatusNotFound {
+		t.Errorf("no network: %d", w.Code)
+	}
+	if err := h.st.DeleteStatusNote(ctx, free); err != nil {
+		t.Fatal(err)
+	}
 	if w := call(h.statusNoteDelete, "DELETE", id, ""); w.Code != http.StatusNoContent || len(list()) != 0 {
 		t.Fatalf("take off: %d", w.Code)
 	}

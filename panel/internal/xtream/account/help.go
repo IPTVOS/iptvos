@@ -1,6 +1,7 @@
 package account
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"math"
@@ -9,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
@@ -244,7 +246,7 @@ func (h *Handler) statusNotes(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, h.b, http.StatusNotFound, "error.not_found")
 		return
 	}
-	list, err := h.st.StatusNotes(r.Context(), time.Now())
+	list, err := h.notes.get(r.Context(), h.st)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
@@ -267,6 +269,29 @@ func (h *Handler) statusNotes(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
 	httpx.JSON(w, http.StatusOK, out)
+}
+
+// noteCache keeps the notes for a few seconds: every open status page asks
+// once a minute.
+type noteCache struct {
+	mu   sync.Mutex
+	at   time.Time
+	list []store.StatusNote
+}
+
+const noteCacheFor = 5 * time.Second
+
+func (c *noteCache) get(ctx context.Context, st *store.Store) ([]store.StatusNote, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if now := time.Now(); now.Sub(c.at) >= noteCacheFor || c.list == nil {
+		list, err := st.StatusNotes(ctx, now)
+		if err != nil {
+			return nil, err
+		}
+		c.at, c.list = now, list
+	}
+	return slices.DeleteFunc(slices.Clone(c.list), func(n store.StatusNote) bool { return !n.EndsAt.After(time.Now()) }), nil
 }
 
 // noteText is a note in the visitor's language, else in the panel's, in

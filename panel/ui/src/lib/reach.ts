@@ -40,7 +40,7 @@ export interface ReachFinding {
 export interface ReachServer {
   id: number; name: string; follows: boolean; connected: boolean; sent: number; arrived: number; usual_sent: number; usual_arrived: number; state: ReachState;
 }
-export interface ReachOverview { findings: ReachFinding[]; servers: ReachServer[]; on: boolean; min_lines: number; networks_known: boolean }
+export interface ReachOverview { findings: ReachFinding[]; servers: ReachServer[]; on: boolean; judged_from: number; networks_known: boolean }
 export interface ReachNetwork {
   server_id: number; server: string; asn: number; country: string; network: string; sent: number; arrived: number; delay_ms: number;
   usual_sent: number; usual_arrived: number; state: ReachState;

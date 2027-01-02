@@ -28,11 +28,10 @@ CREATE TABLE reach_networks (
 -- A finding: a network whose viewers arrive at a server clearly worse than
 -- it used to and than the other networks do at the same time. state: worse
 -- or gone (nearly none arrives); sent and arrived: the lines of the last ten
--- minutes it was judged by. lines: the lines whose last
--- start there did not arrive (at most 2000 are named; line_count is one more
--- when there are more).
--- others: the same network at the panel's other servers; checks: what the
--- panel and the other servers saw of the server's play addresses.
+-- minutes it was judged by. lines: the lines whose last start there did not
+-- arrive (at most 2000 are named; line_count is one more when there are
+-- more). others: the same network at the panel's other servers; checks: what
+-- the panel and the other servers saw of the server's play addresses.
 CREATE TABLE reach_findings (
     id         BIGSERIAL PRIMARY KEY,
     server_id  INT         NOT NULL REFERENCES engine_servers (id) ON DELETE CASCADE,
@@ -56,8 +55,9 @@ CREATE INDEX reach_findings_found ON reach_findings (found_at);
 
 -- A note of the operator on the public status page for the customers of one
 -- network ("Customers of …: we know that …"), written by hand: nothing
--- publishes one by itself. texts: language → text. audience network: only visitors whose address belongs to
--- the network (asn, and country when set) see it.
+-- publishes one by itself. texts: language → text. audience network: only
+-- visitors whose address belongs to the network (asn, and country when set)
+-- see it.
 CREATE TABLE status_notes (
     id         BIGSERIAL PRIMARY KEY,
     texts      JSONB       NOT NULL,

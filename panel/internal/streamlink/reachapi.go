@@ -14,8 +14,8 @@ import (
 )
 
 // Monitor › Reach: which networks' viewers arrive at which servers. The team
-// only; a Viewer gets no server addresses. The lines of a finding come from
-// GET /api/admin/lines/reach/{id} (who may see lines, admin/reach.go).
+// only; a Viewer gets no server addresses. The lines of a finding are in
+// GET /api/admin/lines?reach=<id> (who may see lines, admin/linepage.go).
 //
 //	GET  /api/admin/engine/reach                     ReachSettings; PUT saves them (all fields)
 //	GET  /api/admin/engine/reach/overview            the findings and the servers
@@ -164,7 +164,7 @@ func (a api) reachOverview(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, v)
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"findings": out, "servers": servers, "on": conf.On, "min_lines": conf.MinStarts,
+	httpx.JSON(w, http.StatusOK, map[string]any{"findings": out, "servers": servers, "on": conf.On, "judged_from": conf.MinStarts,
 		"networks_known": e.networksKnown()})
 }
 

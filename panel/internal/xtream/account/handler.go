@@ -51,6 +51,7 @@ type Handler struct {
 
 	// networkOf: an address's network and country (the notes on the status page; nil: not known)
 	networkOf func(ip string) (asn int64, country string)
+	notes     noteCache // the notes on the status page (help.go)
 }
 
 // StreamEngine ends a line's sessions on the stream servers.

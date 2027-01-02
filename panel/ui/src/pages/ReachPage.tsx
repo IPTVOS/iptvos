@@ -112,7 +112,7 @@ export function ReachPage() {
         <Card>
           <CardHeader icon={<Radar />} title={t('admin.re_now')} description={t('admin.re_now_sub')}
             actions={can('settings', 'read') && <Link to="/events?view=alerts" className="text-[13px] font-medium text-primary hover:underline">{t('admin.ev_tab_alerts')}</Link>} />
-          {open.length === 0 ? <EmptyState icon={<CircleCheck />} title={t('admin.re_none')} description={d ? t('admin.re_none_sub', { n: d.min_lines }) : undefined} /> : (
+          {open.length === 0 ? <EmptyState icon={<CircleCheck />} title={t('admin.re_none')} description={d ? t('admin.re_none_sub', { n: d.judged_from }) : undefined} /> : (
             <ul className="divide-y divide-border">
               {open.map((f) => (
                 <li key={f.id} className="space-y-3 px-5 py-4">
