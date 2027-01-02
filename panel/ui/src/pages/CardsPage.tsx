@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BellRing, Captions, Megaphone, Pencil, Play, Plus, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import { BellRing, Captions, Megaphone, Pencil, Play, Plus, SlidersHorizontal, Trash2, Users, X } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
@@ -31,11 +31,12 @@ interface Announcement {
   id: number; name: string; texts: Texts; starts_at: string | null; ends_at: string | null; per_day: number; seconds: number; position: string; enabled: boolean;
   audience: Partial<Record<keyof Audience, unknown[] | null>>; viewers: number; shows: number;
 }
-interface Reminder { enabled: boolean; days: number[]; texts: Texts; url: string; trials: boolean; seconds: number; position: string }
+interface Reminder { enabled: boolean; days: number[]; texts: Texts; url: string; url_for_resellers: boolean; trials: boolean; seconds: number; position: string }
 interface CardSettings { reminder: Reminder; max_variants: number; clip_at_start: boolean }
+interface ResellerReminder { id: number; name: string; allowed: boolean; texts: Texts; url: string }
 interface CardsState {
   cards: Announcement[]; settings: CardSettings; off: { lines: Named[]; packages: number[]; resellers: number[] };
-  reminder: { viewers: number; shows: number }; servers: { can: number; cannot: number }; max: number;
+  reminder: { viewers: number; shows: number }; servers: { can: number; cannot: number }; own: ResellerReminder[]; max: number;
   names: { servers: Named[]; resellers: Named[]; channels: Named[] };
 }
 
@@ -122,21 +123,60 @@ function SearchChips({ id, value, onChange, search, placeholder, disabled }: {
   );
 }
 
-/** "Show on a line now": a look at it on a line of the operator's own. */
+type Look = { state: 'waiting' | 'sent' | 'shown' | 'refused' | 'clip' | 'none'; reason: string };
+const REASONS = ['radio', 'codec', 'weak', 'size', 'ffmpeg', 'direct', 'keys', 'slow', 'time'];
+
+/** "Show on a line now": a look at it on a line of the operator's own, and what became of it. */
 function ShowModal({ card, name, onClose }: { card: number; name: string; onClose: () => void }) {
   const { t } = useI18n();
-  const toast = useToast();
   const [line, setLine] = useState<User | null>(null);
+  const [asked, setAsked] = useState<{ id: number; watching: boolean; can: boolean; at: number } | null>(null);
+  const look = useQuery({
+    queryKey: ['cards-look', asked?.id, asked?.at], enabled: !!asked, queryFn: () => api<Look>('GET', `/api/admin/cards/show/${asked!.id}`),
+    refetchInterval: (q) => (['shown', 'refused', 'none'].includes(q.state.data?.state ?? '') ? false : 2000),
+  });
+  const answer = (): { tone: 'danger' | 'info' | 'success' | 'warning'; text: string } | null => {
+    if (!asked) return null;
+    if (look.isError) return { tone: 'danger', text: errorMessage(look.error) };
+    const { state, reason } = look.data ?? { state: 'waiting', reason: '' };
+    if (state === 'shown') return { tone: 'success', text: t('admin.osm_look_shown') };
+    if (state === 'sent') return { tone: 'info', text: t('admin.osm_look_sent') };
+    if (state === 'clip') return { tone: 'info', text: t('admin.osm_look_clip') };
+    if (state === 'refused' || state === 'none') return { tone: 'warning', text: REASONS.includes(reason) ? t(`admin.osm_why_${reason}`) : t('admin.osm_why_other', { reason: reason || '–' }) };
+    return { tone: 'info', text: t(!asked.watching ? 'admin.osm_show_waits' : asked.can ? 'admin.osm_show_soon' : 'admin.osm_show_cannot') };
+  };
+  const a = answer();
   return (
     <FormModal title={t('admin.osm_show')} description={t('admin.osm_show_sub', { name })} onClose={onClose} submitLabel={t('admin.osm_show_do')} submitIcon={<Play />} submitDisabled={!line} success={false}
       onSubmit={async () => {
-        const r = await api<{ watching: boolean }>('POST', '/api/admin/cards/show', { card, line: line!.username });
-        toast(t(r.watching ? 'admin.osm_show_soon' : 'admin.osm_show_waits'));
+        const r = await api<{ id: number; watching: boolean; can: boolean }>('POST', '/api/admin/cards/show', { card, line: line!.username });
+        setAsked({ ...r, at: Date.now() });
+        return false; // the answer comes here
       }}>
-      <Field label={t('admin.osm_line')} hint={t('admin.osm_show_hint')} required>
-        {(id) => <ComboBox<User> id={id} value={line} onChange={setLine} search={(q) => searchLines(q, 25)} getKey={(u) => u.id} getLabel={(u) => u.username} placeholder={t('admin.osm_line_ph')} emptyLabel={t('admin.osm_nothing_found')} />}
-      </Field>
+      <div className="space-y-4">
+        <Field label={t('admin.osm_line')} hint={t('admin.osm_show_hint')} required>
+          {(id) => <ComboBox<User> id={id} value={line} onChange={(u) => { setLine(u); setAsked(null); }} search={(q) => searchLines(q, 25)} getKey={(u) => u.id} getLabel={(u) => u.username} placeholder={t('admin.osm_line_ph')} emptyLabel={t('admin.osm_nothing_found')} />}
+        </Field>
+        {a && <Alert tone={a.tone}>{a.text}</Alert>}
+      </div>
     </FormModal>
+  );
+}
+
+/** What the resellers wrote: their customers see it instead of the operator's. */
+function ResellerReminders({ list }: { list: ResellerReminder[] }) {
+  const { t, lang } = useI18n();
+  const columns: Column<ResellerReminder>[] = [
+    { key: 'name', header: t('admin.osm_own_reseller'), cell: (o) => <span className="font-medium text-text">{o.name}</span> },
+    { key: 'text', header: t('admin.osm_own_text'), cell: (o) => <span className="line-clamp-2 text-[13px]">{o.texts[lang] || o.texts[filled(o.texts)[0]] || t('admin.osm_own_yours')}</span> },
+    { key: 'url', header: t('admin.osm_rem_url'), cell: (o) => <span className="text-[13px] break-all">{o.url || '–'}</span> },
+    { key: 'state', header: t('admin.osm_state'), cell: (o) => <Badge tone={o.allowed ? 'success' : 'neutral'}>{t(o.allowed ? 'admin.osm_own_used' : 'admin.osm_own_off')}</Badge> },
+  ];
+  return (
+    <Card>
+      <CardHeader icon={<Users />} accent="violet" title={t('admin.osm_own_list')} description={t('admin.osm_own_list_sub')} />
+      <DataTable rows={list} columns={columns} rowKey={(o) => o.id} />
+    </Card>
   );
 }
 
@@ -304,7 +344,7 @@ function SettingsForm({ state }: { state: CardsState }) {
     if (!days) return;
     setBusy(true);
     try {
-      const body = { settings: { reminder: { enabled: f.enabled, days, texts: f.texts, url: f.url.trim(), trials: f.trials, seconds: f.seconds, position: f.position }, max_variants: f.max, clip_at_start: f.clip },
+      const body = { settings: { reminder: { enabled: f.enabled, days, texts: f.texts, url: f.url.trim(), url_for_resellers: f.url_for_resellers, trials: f.trials, seconds: f.seconds, position: f.position }, max_variants: f.max, clip_at_start: f.clip },
         off: { lines: f.off.lines.map((l) => l.name), packages: f.off.packages, resellers: f.off.resellers } };
       const s = await api<CardsState>('PUT', '/api/admin/cards/settings', body);
       setSaved(f);
@@ -333,7 +373,8 @@ function SettingsForm({ state }: { state: CardsState }) {
             <Field label={t('admin.osm_rem_days')} hint={t('admin.osm_rem_days_hint')} error={days ? null : t('admin.osm_rem_days_bad')}>{(id) => <Input id={id} value={f.days} disabled={ro} inputMode="numeric" onChange={(e) => set({ days: e.target.value })} />}</Field>
             <NumberField label={t('admin.osm_seconds')} hint={t('admin.osm_seconds_hint')} value={f.seconds} onChange={(seconds) => set({ seconds })} min={5} max={30} suffix={t('admin.osm_s')} disabled={ro} />
           </div>
-          <div className="border-t border-border pt-4">
+          <div className="space-y-4 border-t border-border pt-4">
+            <Switch checked={f.url_for_resellers} disabled={ro} onChange={(url_for_resellers) => set({ url_for_resellers })} label={t('admin.osm_rem_url_all')} description={t('admin.osm_rem_url_all_hint')} />
             <Switch checked={f.trials} disabled={ro} onChange={(trials) => set({ trials })} label={t('admin.osm_rem_trials')} description={t('admin.osm_rem_trials_hint')} />
           </div>
           <div className="space-y-4 border-t border-border pt-4">
@@ -366,7 +407,7 @@ function SettingsForm({ state }: { state: CardsState }) {
   );
 }
 
-interface Own { allowed: boolean; texts: Texts; url: string }
+interface Own { allowed: boolean; texts: Texts; url: string; inherited: { texts: Texts | null; url: string; position: string } }
 
 /** A reseller's own reminder: text and address; the rest is the operator's. */
 function OwnReminder() {
@@ -389,7 +430,9 @@ function OwnReminder() {
       toast(t('admin.saved'));
     } catch (e) { toastError(e); } finally { setBusy(false); }
   };
-  const standard = t('admin.osm_reminder_days');
+  // as the lines will see it: a text of the reseller's in any language, else the operator's, else the panel's
+  const texts: Texts = d && filled(d.texts).length > 0 ? d.texts : d?.inherited.texts ?? {};
+  const shown = texts[lang]?.trim() || texts.en?.trim() || texts[filled(texts)[0]] || t('admin.osm_reminder_days');
   return (
     <div className="space-y-5">
       <PageHeader title={t('admin.osm_own_title')} description={t('admin.osm_own_sub')} />
@@ -403,10 +446,10 @@ function OwnReminder() {
             <CardBody>
               <div className="grid items-start gap-5 lg:grid-cols-2">
                 <div className="space-y-4">
-                  <TextFields texts={d.texts} onChange={(texts) => setF({ ...d, texts })} lang={lang} onLang={setLang} hint={t('admin.osm_rem_text_hint')} placeholder={lang === ui ? standard : undefined} />
-                  <Field label={t('admin.osm_rem_url')} hint={t('admin.osm_rem_url_hint')}>{(id) => <Input id={id} value={d.url} maxLength={80} placeholder="example.com/renew" onChange={(e) => setF({ ...d, url: e.target.value })} />}</Field>
+                  <TextFields texts={d.texts} onChange={(texts) => setF({ ...d, texts })} lang={lang} onLang={setLang} hint={t('admin.osm_rem_text_hint')} placeholder={filled(d.texts).length === 0 ? shown : undefined} />
+                  <Field label={t('admin.osm_rem_url')} hint={t(d.inherited.url ? 'admin.osm_own_url_hint' : 'admin.osm_own_url_none')}>{(id) => <Input id={id} value={d.url} maxLength={80} placeholder={d.inherited.url || 'example.com/renew'} onChange={(e) => setF({ ...d, url: e.target.value })} />}</Field>
                 </div>
-                <Preview text={d.texts[lang]?.trim() ? d.texts[lang]! : standard} address={d.url} position="bottom" />
+                <Preview text={shown} address={d.url.trim() || d.inherited.url} position={d.inherited.position} />
               </div>
             </CardBody>
             <CardFooter className="flex items-center justify-end gap-2">
@@ -441,6 +484,7 @@ function StaffCards() {
       {d && d.servers.cannot > 0 && <Alert tone="info">{t('admin.osm_cannot', { n: d.servers.cannot })}</Alert>}
       {d && <Announcements state={d} onNew={() => setEdit('new')} onEdit={setEdit} />}
       {d && <SettingsForm state={d} />}
+      {d && d.own.length > 0 && <ResellerReminders list={d.own} />}
       {d && edit && <AnnouncementModal card={edit === 'new' ? undefined : edit} state={d} onClose={() => setEdit(null)} />}
     </div>
   );

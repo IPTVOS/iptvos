@@ -26,14 +26,15 @@ import (
 //	PUT    /api/admin/cards/settings   {settings, off: {lines: [username], packages: [id], resellers: [id]}}
 //	GET    /api/admin/cards/channels   ?q= live channels by name, for an audience
 //	GET    /api/admin/cards/preview    ?text=&address=&position= → a picture (PNG) of a channel with the card
-//	POST   /api/admin/cards/show       {card (0: the reminder), line: username}: the line sees it at its next chance
-//	GET    /api/admin/cards/own        a reseller's own reminder text and address {allowed, texts, url}
+//	POST   /api/admin/cards/show       {card (0: the reminder), line: username} → {id, watching, can}: the line sees it at its next chance
+//	GET    /api/admin/cards/show/{id}  what became of it on line id {state, reason}
+//	GET    /api/admin/cards/own        a reseller's own reminder text and address {allowed, texts, url, inherited: {texts, url, position}}
 //	PUT    /api/admin/cards/own        {texts, url}
 
 // CardEngine is what the cards page asks the stream engine.
 type CardEngine interface {
 	CardServers() (can, cannot int)
-	CardWatching(line int64) bool
+	CardWatching(line int64) (watching, can bool)
 }
 
 // SetCards enables the cards (engine nil: no stream engine).
@@ -52,6 +53,7 @@ func (h *Handler) registerCards(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/cards/channels", staff(h.cardChannels))
 	mux.HandleFunc("GET /api/admin/cards/preview", h.guard.ProtectAny(h.previewCard))
 	mux.HandleFunc("POST /api/admin/cards/show", admin(h.showCard))
+	mux.HandleFunc("GET /api/admin/cards/show/{id}", admin(h.shownCard))
 	mux.HandleFunc("GET /api/admin/cards/own", h.guard.ProtectAny(h.ownCardReminder))
 	mux.HandleFunc("PUT /api/admin/cards/own", h.guard.ProtectAny(h.saveOwnCardReminder))
 }
@@ -70,6 +72,7 @@ type cardsView struct {
 		Viewers int64 `json:"viewers"`
 		Shows   int64 `json:"shows"`
 	} `json:"reminder"`
+	Own     []cardOwnView `json:"own"` // the resellers' reminders
 	Servers struct {
 		Can    int `json:"can"`
 		Cannot int `json:"cannot"`
@@ -81,6 +84,33 @@ type cardsView struct {
 		Resellers []store.Named `json:"resellers"`
 		Channels  []store.Named `json:"channels"`
 	} `json:"names"`
+}
+
+// cardOwnView is a reseller's own reminder as the operator sees it.
+type cardOwnView struct {
+	ID      int64             `json:"id"`
+	Name    string            `json:"name"`
+	Allowed bool              `json:"allowed"` // without the right its lines see the operator's
+	Texts   map[string]string `json:"texts"`
+	URL     string            `json:"url"`
+}
+
+// cardOwn lists the resellers' own reminders by name.
+func (h *Handler) cardOwn(ctx context.Context, resellers []store.Named) ([]cardOwnView, error) {
+	all, err := h.st.CardOwnReminders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []cardOwnView{}
+	for _, n := range resellers {
+		if o, ok := all[n.ID]; ok {
+			if o.Texts == nil {
+				o.Texts = map[string]string{}
+			}
+			out = append(out, cardOwnView{ID: n.ID, Name: n.Name, Allowed: h.cards.MayOwn(ctx, n.ID), Texts: o.Texts, URL: o.URL})
+		}
+	}
+	return out, nil
 }
 
 func (h *Handler) cardsView(ctx context.Context) (*cardsView, error) {
@@ -101,6 +131,9 @@ func (h *Handler) cardsView(ctx context.Context) (*cardsView, error) {
 		return nil, err
 	}
 	if v.Names.Resellers, err = h.st.CardResellers(ctx); err != nil {
+		return nil, err
+	}
+	if v.Own, err = h.cardOwn(ctx, v.Names.Resellers); err != nil {
 		return nil, err
 	}
 	channels := []int64{}
@@ -428,14 +461,59 @@ func (h *Handler) showCard(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, h.b, http.StatusConflict, "error.card_line_restream")
 		return
 	}
+	if u.Status != "active" {
+		httpx.Error(w, r, h.b, http.StatusConflict, "error.card_line_inactive")
+		return
+	}
 	h.cards.Force(u.ID, in.Card, time.Now())
-	httpx.JSON(w, http.StatusOK, map[string]any{"watching": h.cardEngine != nil && h.cardEngine.CardWatching(u.ID)})
+	out := struct {
+		ID       int64 `json:"id"`
+		Watching bool  `json:"watching"`
+		Can      bool  `json:"can"` // the server it watches on can show cards
+	}{ID: u.ID}
+	if h.cardEngine != nil {
+		out.Watching, out.Can = h.cardEngine.CardWatching(u.ID)
+	}
+	httpx.JSON(w, http.StatusOK, out)
+}
+
+// shownCard tells what became of "Show on a line now": waiting, sent, shown,
+// clip, refused with the server's reason (card.Unfit…, card.Slow, "direct",
+// "time", or FFmpeg's own words), or none.
+func (h *Handler) shownCard(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok || h.cards == nil {
+		http.NotFound(w, r)
+		return
+	}
+	_, state, reason := h.cards.Look(id, time.Now())
+	httpx.JSON(w, http.StatusOK, map[string]string{"state": state, "reason": reason})
 }
 
 type ownCardReminder struct {
 	Allowed bool              `json:"allowed"`
 	Texts   map[string]string `json:"texts"`
 	URL     string            `json:"url"`
+	// Inherited: what the account's lines see where it wrote nothing (no
+	// address: they see none). For the page's preview.
+	Inherited struct {
+		Texts    map[string]string `json:"texts"`
+		URL      string            `json:"url"`
+		Position string            `json:"position"`
+	} `json:"inherited"`
+}
+
+// inherit fills in what the operator's reminder gives a reseller's lines.
+func (h *Handler) inherit(ctx context.Context, out *ownCardReminder) error {
+	set, err := h.cards.Settings(ctx)
+	if err != nil {
+		return err
+	}
+	out.Inherited.Texts, out.Inherited.Position = set.Reminder.Texts, set.Reminder.Position
+	if set.Reminder.URLForResellers {
+		out.Inherited.URL = set.Reminder.URL
+	}
+	return nil
 }
 
 // cardsRight tells whether the caller is a reseller with the right "cards"
@@ -472,6 +550,10 @@ func (h *Handler) ownCardReminder(w http.ResponseWriter, r *http.Request) {
 				out.Texts = o.Texts
 			}
 		}
+		if err := h.inherit(r.Context(), &out); err != nil {
+			h.fail(w, r, err)
+			return
+		}
 	}
 	httpx.JSON(w, http.StatusOK, out)
 }
@@ -503,5 +585,10 @@ func (h *Handler) saveOwnCardReminder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.cards.Changed()
-	httpx.JSON(w, http.StatusOK, ownCardReminder{Allowed: true, Texts: texts, URL: addr})
+	out := ownCardReminder{Allowed: true, Texts: texts, URL: addr}
+	if err := h.inherit(r.Context(), &out); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, out)
 }

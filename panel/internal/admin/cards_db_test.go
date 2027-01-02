@@ -178,6 +178,13 @@ func TestCardsPage(t *testing.T) {
 		}
 	}
 
+	if code, body := call(owner, h.shownCard, "GET", strconv.FormatInt(line.ID, 10), "/show/1", ""); code != http.StatusOK || !strings.Contains(body, `"state":"waiting"`) {
+		t.Errorf("what became of it: %d %s", code, body)
+	}
+	if code, body := call(owner, h.shownCard, "GET", "999999999", "/show/1", ""); code != http.StatusOK || !strings.Contains(body, `"state":"none"`) {
+		t.Errorf("nobody asked: %d %s", code, body)
+	}
+
 	// a reseller's own reminder
 	var group int
 	if err := pool.QueryRow(ctx, `INSERT INTO reseller_groups (name, rights) VALUES ($1, '{}') RETURNING id`, "cardpage"+sfx).Scan(&group); err != nil {
@@ -207,6 +214,27 @@ func TestCardsPage(t *testing.T) {
 	}
 	if code, body := call(reseller, h.ownCardReminder, "GET", "", "/own", ""); code != http.StatusOK || !strings.Contains(body, "shop.example.com") || !strings.Contains(body, `"allowed":true`) {
 		t.Errorf("read: %d %s", code, body)
+	}
+	// its customers are not sent to the operator's address, and the page says so
+	inherited := func() (string, string) {
+		t.Helper()
+		_, body := call(reseller, h.ownCardReminder, "GET", "", "/own", "")
+		var o ownCardReminder
+		if err := json.Unmarshal([]byte(body), &o); err != nil {
+			t.Fatal(err)
+		}
+		return o.Inherited.URL, o.Inherited.Texts["en"]
+	}
+	for _, all := range []bool{false, true} {
+		code, body := save(func(s *cards.Settings) {
+			s.Reminder.URL, s.Reminder.URLForResellers, s.Reminder.Texts = "example.com/renew", all, map[string]string{"en": "Time to renew"}
+		})
+		if code != http.StatusOK || !strings.Contains(body, `"own":[{"id":`+strconv.FormatInt(a.ID, 10)) || !strings.Contains(body, "Renew with us") {
+			t.Errorf("the operator sees what resellers wrote: %d %s", code, body)
+		}
+		if url, text := inherited(); (url != "") != all || text != "Time to renew" {
+			t.Errorf("the operator's address for resellers %v: the page shows %q and %q", all, url, text)
+		}
 	}
 	if code, _ := call(owner, h.deleteCard, "DELETE", id, "", ""); code != http.StatusNoContent {
 		t.Errorf("deleted: %d", code)
