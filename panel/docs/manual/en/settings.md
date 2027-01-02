@@ -494,6 +494,23 @@ can go to its backup.
 Own videos: MPEG-TS (.ts) with H.264 and AAC, ideally 10–30 seconds, up to 30 MB.
 The standard videos speak English, German and Turkish.
 
+### 6.7 Reach watch
+
+"Notices when the viewers of one network stop arriving at a stream server while
+the others still do." The findings are under **Monitor › Reach** (chapter
+[Servers](./servers.md), section 11).
+
+| Field | Default | Meaning |
+|---|---|---|
+| **Watch the servers' reach** | on | Off: the arrivals are still counted, but nothing is found and nobody is told. |
+| **Drop: watched from** | 20 | Viewers a country or network usually has on the server before a drop of those who are watching counts. |
+| **Drop** | 90 % | How far below its usual number the last 5 minutes must be, while the server's other viewers stay. |
+| **Arrivals: judged from** | 10 | Lines of a network sent to the server within ten minutes before it is judged. |
+| **Arrivals: missing** | 50 % | Share of these lines that did not arrive. |
+| **Arrivals: missing lines** | 5 | At least this many lines must be missing. |
+
+Lower numbers find smaller networks, and more chance with them.
+
 ---
 
 ## 7. Playlist & API

@@ -146,7 +146,9 @@ func (a api) reachOverview(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		s.UsualSent, s.UsualArrived = usual[s.ID].sent, usual[s.ID].arrived
-		s.State = serverState(*s, conf)
+		if s.Follows { // what was counted before its connection ended says nothing about now
+			s.State = serverState(*s, conf)
+		}
 	}
 	slices.SortFunc(servers, func(x, y ReachServer) int { return cmp.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name)) })
 	out := make([]ReachFindingView, 0, len(list))

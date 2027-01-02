@@ -766,18 +766,100 @@ Steht ein Neustart an? `ls /var/run/reboot-required` (Ubuntu / Debian) oder
 
 ---
 
-## 11. Wer darf was?
+## 11. Welches Netz kommt nicht an
+
+„Kunden eines Anbieters sagen, seit acht läuft nichts mehr. Liegt es an meinem
+Server, am Namen, am Zertifikat oder nur an ihrem Netz?“ Das beantwortet
+**Überwachung › Erreichbarkeit**.
+
+Startet ein Zuschauer einen Kanal, schickt das Panel den Player zu einem
+Stream-Server, und der Server meldet, welche Zuschauer kamen. Die Seite zählt
+beides nach dem Netz der Zuschauer (AS-Nummer und Name, dazu das Land). Gezählt
+werden Lines, nicht Versuche: Ein Player, der es zehnmal versucht, ist eine
+Line. Adressen von Zuschauern werden nicht aufbewahrt. Server mit einem Agenten
+vor 2.1.0 werden erst nach ihrem Update gezählt; die Seite nennt sie.
+
+### 11.1 Befunde jetzt
+
+Hier steht ein Netz, wenn viele seiner Lines nicht bei einem Server ankommen.
+Alles davon muss stimmen, zweimal hintereinander im Abstand von einer Minute:
+
+- mindestens 10 Lines des Netzes wurden in zehn Minuten zum Server geschickt;
+- mindestens die Hälfte kam nicht an, und mindestens 5 Lines. Bei wenigen Lines
+  müssen mehr fehlen, damit Zufall kein Befund ist: von zehn Lines sechs;
+- in den letzten sieben Tagen dieses Netzes und in den anderen Netzen des Servers
+  zur selben Zeit fehlten deutlich weniger. Dafür braucht das Netz eine
+  Vergangenheit bei diesem Server und der Server andere Zuschauer.
+
+Kein Befund ist deshalb: ein Server, der ausgefallen ist oder gerade
+aktualisiert wird (dort kommt niemand an), eine Nacht mit drei Zuschauern, das
+Laden von Playlists, Apps, die eine Adresse nur ausprobieren. **Kleinere Netze
+werden nie bewertet**: Ihre Kunden können trotzdem ein Problem haben, das diese
+Seite nicht zeigt.
+
+Jeder Befund sagt, seit wann, wie viele Lines, ob dasselbe Netz bei deinen
+anderen Servern noch ankommt, und einen dieser Zustände:
+
+| Zustand | Bedeutung |
+|---|---|
+| **Kommt nicht an** | Höchstens eine von zehn Lines kommt an. |
+| **Kommt schlechter an** | Einige kommen an, deutlich weniger als sonst. |
+
+Darunter steht, wo es klemmt. Das Panel und bis zu zehn deiner anderen
+Stream-Server sehen sich die Wiedergabe-Adressen des Servers an: den Namen (IPv4
+und IPv6), den Port, das Zertifikat und die Antwort.
+
+| Text | Was du tun kannst |
+|---|---|
+| **Der Server ist nicht erreichbar: Kein Ort bekommt eine Verbindung zu …** | Sieh nach dem Server und seiner Firewall (Abschnitte 2.2 und 6). |
+| **Der Name lässt sich nicht auflösen: …** | Prüfe den DNS-Eintrag der Wiedergabe-Domain. |
+| **Der Name führt zu einer Adresse, die das Panel nicht als die dieses Servers kennt: …** | Prüfe den DNS-Eintrag, oder trage die Adresse beim Server ein. |
+| **Das Zertifikat ist abgelaufen: …**, **Das Zertifikat gilt für einen anderen Namen: …**, **Dem Zertifikat wird nicht vertraut: …** | Erneuere es (Abschnitt 2.3). |
+| **… ist von 2 von 3 Orten aus in Ordnung, von den anderen nicht.** | Etwas zwischen einigen Netzen und dem Server. Frag den Anbieter des Servers. |
+| **Von 3 anderen Orten aus ist alles in Ordnung; nur … kommt nicht an.** | Server, Name und Zertifikat gehen. Es klemmt zwischen diesem Netz und dem Server. |
+
+Die Seite sagt, dass Zuschauer nicht ankommen, nie warum. Sie ändert nichts:
+Wegen eines Befunds kommt niemand auf einen anderen Server.
+
+- **Lines anzeigen** öffnet **Lines** nur mit den betroffenen Lines (mit dem Recht,
+  Lines zu sehen).
+- **Verlauf** zeichnet die Ankünfte dieses Netzes bei diesem Server.
+- **Adressen prüfen** lässt die Adressen jetzt noch einmal ansehen.
+- **Hinweis schreiben** sagt es den Kunden dieses Netzes auf der Statusseite
+  (Kapitel [Statusseite und Wartung](./statusseite.md), Abschnitt 3.3).
+
+Ein Befund endet, wenn das Netz fünf Minuten lang wieder ankommt, oder wenn eine
+Stunde lang niemand daraus dorthin geschickt wurde. Danach steht er 30 Tage unter
+**Frühere Befunde**.
+
+### 11.2 Server und Netze
+
+**Server** vergleicht die letzte Stunde jedes Servers mit seinen letzten sieben
+Tagen, alle Netze zusammen. **Netze** listet jedes Netz bei jedem Server:
+geschickte Lines, der Anteil, der ankam, der übliche Anteil und die Zeit, bis der
+Zuschauer da war. Jede Line zählt einmal je Viertelstunde. Filtere nach Netz oder
+AS-Nummer, Server, Land und Zeit. Netze mit weniger als drei Lines in einer
+Viertelstunde stehen zusammen unter **Andere Netze**. Die Zahlen bleiben 30 Tage.
+
+Die Grenzen stehen unter **Einstellungen › Streaming › Erreichbarkeit
+beobachten** (Kapitel [Einstellungen](./einstellungen.md), Abschnitt 6.7).
+
+---
+
+## 12. Wer darf was?
 
 | | Inhaber | Admin | Mitarbeiter | Betrachter |
 |---|---|---|---|---|
 | Seite **Server** ansehen | ja | ja | mit Berechtigung **Server** (lesen) | ja, ohne die Adressen |
 | Seite eines Servers öffnen | ja | ja | mit Berechtigung **Server** (lesen) | nein |
 | **Load Balancer hinzufügen**, **Server-Aktionen**, der Reiter **Einstellungen** eines Servers | ja | ja | mit Berechtigung **Server** (schreiben) | nein |
+| **Erreichbarkeit** ansehen | ja | ja | mit Berechtigung **Server** (lesen) | ja, ohne die Adressen |
+| **Adressen prüfen**, Hinweise auf der Statusseite | ja | ja | mit Berechtigung **Server** (schreiben) | nein |
 | **Watch Folder** eines Servers (auf der Seite **Bibliotheken**) | ja | ja | mit Berechtigung **Filme & Serien** | nein |
 
 ---
 
-## 12. Häufige Fragen
+## 13. Häufige Fragen
 
 **Brauche ich überhaupt Load Balancer?**
 Nein. Main liefert selbst aus. Load Balancer lohnen sich, wenn die Bandbreite

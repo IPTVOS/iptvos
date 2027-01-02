@@ -89,7 +89,7 @@ export function ReachPage() {
     { key: 'sent', header: t('admin.re_col_sent'), align: 'right', cell: (s) => <span className="tabular">{s.sent.toLocaleString(lang)}</span> },
     { key: 'arrived', header: t('admin.re_col_arrived'), align: 'right', cell: (s) => <Share arrived={s.arrived} sent={s.sent} /> },
     { key: 'usual', header: t('admin.re_col_usual'), align: 'right', cell: (s) => <Share arrived={s.usual_arrived} sent={s.usual_sent} /> },
-    { key: 'state', header: t('admin.re_col_state'), cell: (s) => <StateBadge s={s.state} /> },
+    { key: 'state', header: t('admin.re_col_state'), cell: (s) => (s.follows ? <StateBadge s={s.state} /> : <span className="text-[13px] text-muted">{t('admin.re_state_off')}</span>) },
     actionsColumn(t('admin.actions'), (s) => write && <Menu label={t('admin.actions')} items={[{ label: t('admin.re_check'), icon: <ScanSearch />, onSelect: () => setChecking(s) }]} />),
   ];
   const earlier: Column<ReachFinding>[] = [
