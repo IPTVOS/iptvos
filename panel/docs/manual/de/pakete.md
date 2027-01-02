@@ -329,6 +329,10 @@ werden: Der Kunde kauft zuerst die Line.
   nicht verlängert; die Zeile nennt den Tag, an dem es endet. Ein Zusatzpaket
   ohne Shop-Preis kann der Kunde nicht verlängern; die Karte sagt das und nennt
   den Tag, an dem es endet. Du oder der Reseller könnt es im Panel verlängern.
+  Verlängert der Kunde mit einem anderen Paket, zu dem ein Zusatzpaket nicht
+  passt, sagt die Karte, dass es endet, sobald die Verlängerung bezahlt ist. Im
+  Storefront eines Resellers wird ein Zusatzpaket, für das seine Credits nicht
+  mehr reichen, nicht zum Verlängern angeboten, die Line selbst schon.
 - **Die Bestellung behält, was vereinbart wurde.** Ein Preis, den du später
   änderst, oder ein Zusatzpaket, das du abschaltest, ändert eine offene
   Bestellung nicht.
@@ -344,14 +348,17 @@ werden: Der Kunde kauft zuerst die Line.
 Eine Zahlung kann eintreffen, wenn das Zusatzpaket nicht mehr so geliefert
 werden kann, wie es gekauft wurde. Dann wird die Bestellung als bezahlt
 markiert, für diesen Betrag wird nichts gebucht, und **Bestellungen** zeigt den
-Grund mit dem Betrag, damit du es mit dem Kunden klären kannst:
+Grund mit dem Betrag, damit du es mit dem Kunden klären kannst. Was in welchem
+Fall geschieht:
 
 | Fall | Was geschieht |
 |---|---|
 | Bezahlt, nachdem die Laufzeit der Line zu Ende war | Es wird nichts auf die Line gebucht. |
 | Doppelt bezahlt (die Line hat das Zusatzpaket schon bis zu diesem Tag) | Es wird nicht noch einmal gebucht. |
+| Für einen Teil der Tage doppelt bezahlt (zwei Bestellungen für dasselbe Zusatzpaket, dazwischen eine Verlängerung) | Es wird bis zum späteren Tag gebucht. **Bestellungen** zeigt den Betrag für die Tage, die die Line schon hatte, und ein Reseller zahlt nur für die neuen Tage Credits. |
 | Die Line hat das Zusatzpaket nicht mehr, es passt nicht mehr zum Paket oder die Line nimmt keines an | Dafür wird nichts gebucht; die Line selbst wird verlängert. |
 | Die Line wurde verlängert, bevor das Zusatzpaket bezahlt war | Das Zusatzpaket läuft bis zu dem Tag, bis zu dem es bezahlt wurde, nicht bis zum neuen Ende. |
+| Einige Tage nach der Bestellung bezahlt | Das Zusatzpaket beginnt, sobald die Zahlung da ist, und endet an dem bestellten Tag. |
 | Eine Verlängerung wird bezahlt, nachdem die Line abgelaufen ist | Wie bei der Line: Der neue Zeitraum beginnt am Tag der Zahlung, die Zusatzpakete laufen mit. |
 
 ### Welche Lines ein Zusatzpaket bekommen

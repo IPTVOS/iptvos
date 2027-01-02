@@ -10448,6 +10448,7 @@
   "admin.credit_reason_line_addon": "Paquete adicional para la línea {line}",
   "admin.audit_res_addons": "Paquetes adicionales",
   "admin.audit_verb_addons": "paquetes adicionales",
+  "admin.audit_verb_addons_end_moved": "fin de los paquetes adicionales fijado",
   "admin.addon_shop_price": "Precio al mes en la tienda ({currency})",
   "admin.addon_shop_price_hint": "Lo que paga un cliente por 30 días en el área de clientes. Una línea a la que le quedan menos días paga la parte de esos días, redondeada al céntimo superior. Vacío: los clientes no pueden comprarlo ni renovarlo por sí mismos; el equipo y los revendedores siguen añadiéndolo a las líneas.",
   "admin.addon_col_shop": "Tienda, al mes",

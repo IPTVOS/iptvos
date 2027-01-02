@@ -315,6 +315,10 @@ cannot be ordered together with a new line: the customer buys the line first.
   the customer unticks is not renewed and the row says on which day it ends. An
   add-on without a shop price cannot be renewed by the customer; the card says
   so and names the day it ends. You or the reseller can renew it in the panel.
+  If the customer renews with another package that an add-on is not for, the
+  card says that the add-on ends as soon as the renewal is paid. In a reseller's
+  storefront an add-on the reseller's credits no longer cover is not offered for
+  renewal; the line itself is.
 - **The order keeps what was agreed.** A price you change later, or an add-on
   you switch off, does not change an order that is already open.
 - **In storefronts.** **Shop › (storefront) › Offer**, card **Add-ons**: the
@@ -328,14 +332,16 @@ cannot be ordered together with a new line: the customer buys the line first.
 A payment can arrive when the add-on can no longer be delivered as it was
 bought. Then the order is marked paid, nothing is added for that amount, and
 **Orders** shows the reason with the amount so that you can settle it with the
-customer:
+customer. What happens in each case:
 
 | Case | What happens |
 |---|---|
 | Paid after the line's term had ended | Nothing is put on the line. |
 | Paid twice (the line already has the add-on to that day) | It is not added again. |
+| Paid twice for some of the days (two orders for the same add-on, with a renewal in between) | It is added to the later day. **Orders** shows the amount paid for the days the line already had, and a reseller pays credits only for the new days. |
 | The line no longer has the add-on to renew, it no longer fits the package, or the line takes none | Nothing is added for it; the line itself is renewed. |
 | The line was renewed before the add-on was paid | The add-on runs to the day it was paid to, not to the new end. |
+| Paid some days after the order | The add-on starts when the payment is there and ends on the day that was ordered. |
 | A renewal is paid after the line expired | As for the line: the new period starts on the day of payment, and the add-ons run with it. |
 
 ### Which lines take an add-on

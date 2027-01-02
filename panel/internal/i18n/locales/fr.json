@@ -10448,6 +10448,7 @@
   "admin.credit_reason_line_addon": "Pack additionnel pour la ligne {line}",
   "admin.audit_res_addons": "Packs additionnels",
   "admin.audit_verb_addons": "packs additionnels",
+  "admin.audit_verb_addons_end_moved": "fin des packs additionnels définie",
   "admin.addon_shop_price": "Prix par mois dans la boutique ({currency})",
   "admin.addon_shop_price_hint": "Ce qu’un client paie pour 30 jours dans l’espace client. Une ligne à laquelle il reste moins de jours paie la part de ces jours, arrondie au centime supérieur. Vide : les clients ne peuvent ni l’acheter ni le renouveler eux-mêmes ; l’équipe et les revendeurs l’ajoutent toujours aux lignes.",
   "admin.addon_col_shop": "Boutique, par mois",

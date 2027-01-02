@@ -10448,6 +10448,7 @@
   "admin.credit_reason_line_addon": "{line} hattı için ek paket",
   "admin.audit_res_addons": "Ek paketler",
   "admin.audit_verb_addons": "ek paketler",
+  "admin.audit_verb_addons_end_moved": "ek paketlerin bitişi ayarlandı",
   "admin.addon_shop_price": "Mağazada aylık fiyat ({currency})",
   "admin.addon_shop_price_hint": "Müşterinin müşteri alanında 30 gün için ödediği tutar. Daha az günü kalan bir hat, o günlerin payını kuruşa yukarı yuvarlanmış olarak öder. Boş: müşteriler kendileri satın alamaz ve uzatamaz; ekip ve bayiler yine hatlara ekleyebilir.",
   "admin.addon_col_shop": "Mağaza, aylık",

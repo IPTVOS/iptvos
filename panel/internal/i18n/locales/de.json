@@ -10448,6 +10448,7 @@
   "admin.credit_reason_line_addon": "Zusatzpaket für Line {line}",
   "admin.audit_res_addons": "Zusatzpakete",
   "admin.audit_verb_addons": "Zusatzpakete",
+  "admin.audit_verb_addons_end_moved": "Ende der Zusatzpakete gesetzt",
   "admin.addon_shop_price": "Preis pro Monat im Shop ({currency})",
   "admin.addon_shop_price_hint": "Was ein Kunde im Kundenbereich für 30 Tage zahlt. Eine Line mit weniger Resttagen zahlt den Anteil für diese Tage, auf den Cent aufgerundet. Leer: Kunden können es nicht selbst kaufen oder verlängern; Team und Reseller buchen es weiterhin auf Lines.",
   "admin.addon_col_shop": "Shop, pro Monat",

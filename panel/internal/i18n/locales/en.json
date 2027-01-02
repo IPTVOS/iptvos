@@ -10448,6 +10448,7 @@
   "admin.credit_reason_line_addon": "Add-on for line {line}",
   "admin.audit_res_addons": "Add-ons",
   "admin.audit_verb_addons": "add-ons",
+  "admin.audit_verb_addons_end_moved": "end of add-ons set",
   "admin.addon_shop_price": "Price a month in the shop ({currency})",
   "admin.addon_shop_price_hint": "What a customer pays for 30 days in the customer area. A line with fewer days left pays the part for those days, rounded up to the cent. Empty: customers cannot buy or renew it themselves; the team and resellers still put it on lines.",
   "admin.addon_col_shop": "Shop, a month",
