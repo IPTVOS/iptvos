@@ -5,6 +5,7 @@ import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
 import type { EngineCertificate } from './EngineCertificateCard';
+import { START_BUFFERS, type StartBuffer } from '../lib/types';
 import type { CertView, HostLoad, PreferMode, ServerDetail, ServerIP, ServerIssue } from '../lib/serverPage';
 import { Button, Card, CardActions, CardBody, CardHeader, Field, Select, Switch, useConfirmAction, useToast } from '../components/ui';
 
@@ -39,6 +40,7 @@ export interface EngineSettingsValues {
   early_backup: boolean; // a main source that sends nothing at a start: the backup is opened beside it
   leave_poor: boolean; // a source with a still picture or without its sound is left for a better one
   live_pictures: boolean; // small still pictures of the running channels (components/LivePicture)
+  start_buffer: StartBuffer; // what a new viewer of a running channel gets at once
 }
 export interface EngineOverview { settings: EngineSettingsValues; servers: EngineServer[]; certificate?: EngineCertificate; protocol: number }
 
@@ -49,6 +51,14 @@ export function useEngineOverview(refetchInterval: number | false = 5_000) {
   const q = useQuery({ queryKey: ENGINE_KEY, queryFn: () => api<EngineOverview>('GET', '/api/admin/engine'), refetchInterval, retry: false });
   const off = q.error instanceof ApiError && q.error.status === 404;
   return { ...q, off };
+}
+
+/** The choices of a start buffer, for Settings and a channel's advanced options. */
+export function StartBufferOptions() {
+  const { t } = useI18n();
+  return <>{START_BUFFERS.map((v) => (
+    <option key={v} value={v}>{v === 'auto' ? t('admin.start_buffer_auto') : v === 'off' ? t('admin.off') : t('admin.start_buffer_seconds', { n: v })}</option>
+  ))}</>;
 }
 
 /** The bridge's choices in minutes (K-251: 0–10, default 5). */
@@ -63,26 +73,28 @@ export function DistributionCard({ s }: { s: EngineSettingsValues }) {
   const [early, setEarly] = useState(s.early_backup);
   const [poor, setPoor] = useState(s.leave_poor);
   const [pics, setPics] = useState(s.live_pictures);
+  const [start, setStart] = useState(s.start_buffer);
   const [busy, setBusy] = useState(false);
+  useEffect(() => { setStart(s.start_buffer); }, [s.start_buffer]);
   useEffect(() => { setPics(s.live_pictures); }, [s.live_pictures]);
   useEffect(() => { setPoor(s.leave_poor); }, [s.leave_poor]);
   useEffect(() => { setEarly(s.early_backup); }, [s.early_backup]);
   useEffect(() => { setDist(s.distribution); }, [s.distribution]);
   useEffect(() => { setBridge(s.bridge_minutes); }, [s.bridge_minutes]);
   const viewers = dist !== s.distribution || bridge !== s.bridge_minutes || early !== s.early_backup || poor !== s.leave_poor; // what viewers notice
-  const changed = viewers || pics !== s.live_pictures;
+  const changed = viewers || pics !== s.live_pictures || start !== s.start_buffer;
   const confirmAction = useConfirmAction();
   const toast = useToast();
   const put = async () => {
     setBusy(true);
     try {
-      await api('PUT', '/api/admin/engine/settings', { distribution: dist, bridge_minutes: bridge, early_backup: early, leave_poor: poor, live_pictures: pics });
+      await api('PUT', '/api/admin/engine/settings', { distribution: dist, bridge_minutes: bridge, early_backup: early, leave_poor: poor, live_pictures: pics, start_buffer: start });
       void qc.invalidateQueries({ queryKey: ['live-pictures'] });
       await qc.invalidateQueries({ queryKey: ENGINE_KEY });
     }
     finally { setBusy(false); }
   };
-  // the question is about the viewers; the pictures alone need none
+  // the question is about the viewers; the pictures and the start buffer (the next viewer's) need none
   const save = () => (viewers
     ? confirmAction({ title: t('admin.es_settings_save'), description: t('admin.es_settings_save_desc'), action: put })
     : put().then(() => toast(t('admin.saved')), (e) => toast((e as Error).message, 'error')));
@@ -103,6 +115,11 @@ export function DistributionCard({ s }: { s: EngineSettingsValues }) {
         </Field>
         <Switch checked={early} onChange={setEarly} disabled={!canWrite} label={t('admin.es_early')} description={t('admin.es_early_hint')} />
         <Switch checked={poor} onChange={setPoor} disabled={!canWrite} label={t('admin.es_poor')} description={t('admin.es_poor_hint')} />
+        <Field label={t('admin.es_start_buffer')} hint={t('admin.es_start_buffer_hint')}>
+          {(id) => <Select id={id} value={start} disabled={!canWrite} onChange={(e) => setStart(e.target.value as StartBuffer)}>
+            <StartBufferOptions />
+          </Select>}
+        </Field>
         <Switch checked={pics} onChange={setPics} disabled={!canWrite} label={t('admin.es_pictures')} description={t('admin.es_pictures_hint')} />
       </CardBody>
       {canWrite && <CardActions><Button variant="primary" disabled={!changed} loading={busy} onClick={save}>{t('admin.save')}</Button></CardActions>}

@@ -129,8 +129,8 @@ or no server would be left."
 ### Advanced options
 
 **More › Advanced options** sets the options of the channel editor's **Advanced**
-card for the whole selection: **Delivery**, **Transcoding profile**, **Stream all
-codecs**, **Allow recording**, **Minute Delay** with **If the recording is
+card for the whole selection: **Delivery**, **Transcoding profile**, **Start
+buffer**, **Stream all codecs**, **Allow recording**, **Minute Delay** with **If the recording is
 unavailable**, **Keep running**, **Restart on FPS drop**, **FPS threshold**, **Low
 latency on demand**, **Probe size**, **Generate PTS**, **Native frames**,
 **Auto-restart** and **Restart on edit** (chapter

@@ -134,7 +134,7 @@ es bliebe kein Server.“ dazu.
 
 **Mehr › Erweiterte Optionen** setzt die Optionen der Karte **Erweitert** des
 Kanal-Editors für die ganze Auswahl: **Auslieferung**, **Transcoding-Profil**,
-**Alle Codecs streamen**, **Aufnahme erlauben**, **Minute Delay** mit **Wenn die
+**Startpuffer**, **Alle Codecs streamen**, **Aufnahme erlauben**, **Minute Delay** mit **Wenn die
 Aufnahme nicht verfügbar ist**, **Dauerhaft laufen lassen**, **Neustart bei
 FPS-Abfall**, **FPS-Schwellwert**, **Low Latency On-Demand**, **Probe-Größe**,
 **PTS erzeugen**, **Native Frames**, **Automatischer Neustart** und **Neustart beim
