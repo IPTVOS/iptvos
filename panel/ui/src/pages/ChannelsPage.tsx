@@ -268,9 +268,10 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
   const { selected, selection: rowSelection, ids: selectedIds, clear: clearSelection, select } = useSelection();
   // state of the selected channels: the bulk bar offers only what changes something
   const selection = useMemo<StreamSelection>(() => {
-    const c = { enabled: 0, disabled: 0, running: 0, stopped: 0 };
+    const c = { enabled: 0, disabled: 0, running: 0, stopped: 0, encoders: 0 };
     for (const s of all) {
       if (!selected.has(s.id) && !selected.has(String(s.id))) continue;
+      if (s.source_url.startsWith('ingest:')) c.encoders++;
       if (s.enabled) c.enabled++; else c.disabled++;
       if (statusOf(s) === 'online') c.running++; else if (s.enabled) c.stopped++;
     }

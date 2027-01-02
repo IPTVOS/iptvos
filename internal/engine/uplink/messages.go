@@ -370,6 +370,13 @@ type Channel struct {
 	// running stops for Main's yield. An older agent starts it on demand.
 	KeepRunning bool `json:"keep_running,omitempty"`
 
+	// Ingest (protocol 28): the channel's first source is the operator's own
+	// encoder (URL "ingest:srt" or "ingest:rtmp"), and this is what the
+	// encoder must show. Main sends it to the channel's home server only, and
+	// only to an agent whose report has Ingest; on every other server the
+	// source fails at once and the next one plays.
+	Ingest *Ingest `json:"ingest,omitempty"`
+
 	// Fingerprint (protocol 11, #108): every viewer's output carries the
 	// invisible mark of its line (signed with Fingerprint.Key).
 	Fingerprint bool `json:"fingerprint,omitempty"`
@@ -387,6 +394,54 @@ type Channel struct {
 	// automatic (the agent's value, by player). 0, and
 	// an older agent: the newest keyframe as before.
 	StartBuffer int `json:"start_buffer,omitempty"`
+}
+
+// Ingest is what a channel's own encoder must show (source.Ingest).
+type Ingest struct {
+	Key        string   `json:"key"`                  // SRT: the streamid; RTMP: the stream key
+	Passphrase string   `json:"passphrase,omitempty"` // SRT: encrypts the stream ("": not encrypted)
+	LatencyMS  int      `json:"latency_ms,omitempty"` // SRT: the receive latency (0: the server's default)
+	Allow      []string `json:"allow,omitempty"`      // only senders from these addresses or networks (empty: all)
+}
+
+// IngestReport is a server's ingest (Report.Ingest).
+type IngestReport struct {
+	SRTPort  int `json:"srt_port,omitempty"`  // UDP: where encoders send SRT to
+	RTMPPort int `json:"rtmp_port,omitempty"` // TCP: and RTMP
+	// Errors: per protocol ("srt", "rtmp") why its port does not listen
+	// though a channel needs it.
+	Errors   map[string]string `json:"errors,omitempty"`
+	Channels []IngestState     `json:"channels,omitempty"`
+	// Refused: the last attempt with a key that is no channel's.
+	Refused *IngestRefusal `json:"refused,omitempty"`
+}
+
+// IngestState is a channel's encoder as its home server sees it.
+type IngestState struct {
+	Channel   string     `json:"channel"`
+	Receiving bool       `json:"receiving,omitempty"`
+	Since     *time.Time `json:"since,omitempty"` // Receiving: since when
+	Addr      string     `json:"addr,omitempty"`  // the encoder's IP address
+	Bps       int64      `json:"bps,omitempty"`
+	Tracks    *Tracks    `json:"tracks,omitempty"` // what it sends (nil: not known yet)
+	// SRT: the round trip, the packets lost on the way and those of them
+	// that did not come again in time.
+	RTTMS   int    `json:"rtt_ms,omitempty"`
+	Lost    uint64 `json:"lost,omitempty"`
+	Dropped uint64 `json:"dropped,omitempty"`
+	// Refused: the last refused attempt with this channel's key.
+	Refused *IngestRefusal `json:"refused,omitempty"`
+}
+
+// IngestRefusal is a refused attempt of an encoder. Why: "key" (no channel
+// has it), "passphrase", "address" (not among the allowed), "busy" (the
+// channel's encoder is sending) or "stream" (not a live stream the server
+// reads). The sender was not told.
+type IngestRefusal struct {
+	At    time.Time `json:"at"`
+	Addr  string    `json:"addr"`
+	Proto string    `json:"proto"`
+	Why   string    `json:"why"`
 }
 
 // PushTarget is a place a channel is sent to.
@@ -1048,6 +1103,9 @@ type Report struct {
 	// Pictures: the agent can make live pictures (MsgPictures): it knows the
 	// message and its FFmpeg is there. Additive.
 	Pictures bool `json:"pictures,omitempty"`
+	// Ingest (protocol 28): the agent takes own encoders (Channel.Ingest):
+	// its ports and what the encoders do. nil: it does not know them.
+	Ingest *IngestReport `json:"ingest,omitempty"`
 }
 
 // Update states of an agent (UpdateStatus.State).
