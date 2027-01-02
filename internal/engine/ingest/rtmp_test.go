@@ -216,9 +216,7 @@ func TestRTMPLimitsBeforeTheKey(t *testing.T) {
 	if _, err := open[0].Read(make([]byte, 1)); err == nil || isTimeout(err) {
 		t.Errorf("the oldest of %d connections of an address stayed when one more came", maxPerAddr)
 	}
-	if n := pending(); n != maxPerAddr {
-		t.Errorf("%d pending connections of one address", n)
-	}
+	waitFor(t, "the new one to take its place", func() bool { return pending() == maxPerAddr })
 	// silent ones are closed when their time is over
 	_ = open[1].SetReadDeadline(time.Now().Add(5 * time.Second))
 	if _, err := open[1].Read(make([]byte, 1)); err == nil || isTimeout(err) {
