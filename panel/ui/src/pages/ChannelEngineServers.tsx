@@ -34,7 +34,7 @@ export interface ChannelPlan {
 }
 
 /** The plan in force (#188): each server of the channel now, under the one it pulls from. */
-function PlanChart({ plan, name }: { plan: ChannelPlan; name: (id: number) => string }) {
+function PlanChart({ plan, name, encoder }: { plan: ChannelPlan; name: (id: number) => string; encoder?: boolean }) {
   const { t } = useI18n();
   const rows = planRows(plan);
   if (rows.length === 0) return null;
@@ -47,7 +47,7 @@ function PlanChart({ plan, name }: { plan: ChannelPlan; name: (id: number) => st
           <li key={r.id} className="flex min-w-0 items-center gap-2" style={{ paddingLeft: `${(r.depth - 1) * 1.25}rem` }}>
             {r.depth > 1 && <CornerDownRight aria-hidden className="size-3.5 shrink-0 text-muted" />}
             <span className="truncate font-medium text-text">{name(r.id)}</span>
-            {r.role === 'source' && <Badge tone="neutral">{t('admin.srv_ch_role_source')}</Badge>}
+            {r.role === 'source' && <Badge tone="neutral">{encoder ? t('admin.srv_ch_role_encoder') : t('admin.srv_ch_role_source')}</Badge>}
             {r.role === 'relay' && <span className="truncate text-text-2">{t('admin.srv_ch_role_relay', { name: name(r.parent) })}</span>}
             {r.role === 'fallback' && <Badge tone="warning">{t('admin.srv_ch_role_fallback')}</Badge>}
             {plan.roles.timeshift === r.id && <Badge tone="info">{t('admin.srv_ch_records')}</Badge>}
@@ -243,11 +243,15 @@ export interface ServersHandle {
   save: () => Promise<void>;
   /** back to the stored servers (Discard) */
   reset: () => void;
+  /** the channel's first server, which holds its source, is another one than stored (and there was one) */
+  homeChanged: () => boolean;
 }
 
 /** The channel editor's "Servers" card; nothing without the 2.0 engine. It has no Save of its own: a change
  *  marks the editor unsaved (`onDirty`) and the editor's Save stores it through `handle` (#149). */
-export function ChannelEngineServers({ streamId, canWrite, handle, onDirty }: {
+export function ChannelEngineServers({ streamId, canWrite, handle, onDirty, encoder }: {
+  /** the channel's main source is an own encoder: its source server takes that, it reads no provider */
+  encoder?: boolean;
   streamId: number; canWrite: boolean; handle: RefObject<ServersHandle | null>; onDirty: (dirty: boolean) => void;
 }) {
   const { t } = useI18n();
@@ -286,6 +290,7 @@ export function ChannelEngineServers({ streamId, canWrite, handle, onDirty }: {
       await qc.invalidateQueries({ queryKey: ['engine-plans'] });
     },
     reset: () => { if (fresh) setCfg(fresh); },
+    homeChanged: () => !!cfg && !!fresh && fresh.servers.length > 0 && cfg.servers[0]?.id !== fresh.servers[0].id,
   };
 
   if (!servers || servers.length === 0 || !cfg || !base) return null;
@@ -319,7 +324,7 @@ export function ChannelEngineServers({ streamId, canWrite, handle, onDirty }: {
           {plan?.source_nic_high && <span> · {t('admin.cs_nic_high')}</span>}
           {cfg.source_mode === 'single' && rows.length > 1 && <span className="block">{t('admin.cs_takeover')}</span>}
         </p>
-        {plan && <PlanChart plan={plan} name={name} />}
+        {plan && <PlanChart plan={plan} name={name} encoder={encoder} />}
 
         <div className="border-t border-border pt-4">
           <button type="button" className="inline-flex items-center gap-1.5 text-[13px] font-medium text-text-2 hover:text-text" aria-expanded={open}

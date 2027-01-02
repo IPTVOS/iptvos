@@ -13,7 +13,7 @@ import { Alert, Button, Card, CardBody, CardHeader, Field, Modal, Select, Skelet
 // what stays, with why; nothing changes before Move.
 
 type Moved = { id: number; name: string; why?: 'files' | 'update' | 'list' };
-type Plan = { move: Moved[]; total: number; stay: Moved[]; stay_total: number; to_offline: boolean; archives: number; delays: number };
+type Plan = { move: Moved[]; total: number; stay: Moved[]; stay_total: number; to_offline: boolean; archives: number; delays: number; encoders: number };
 
 export function MoveChannelsCard({ s, disabled }: { s: EngineServer; disabled?: boolean }) {
   const { t } = useI18n();
@@ -92,6 +92,7 @@ function MoveChannels({ s, others, onClose }: { s: EngineServer; others: { id: n
             {p.delays > 0 && <> {t('admin.srv_move_delays', { n: p.delays })}</>}
           </Alert>
         )}
+        {p && p.encoders > 0 && <Alert tone="warning">{t('admin.srv_move_encoders', { n: p.encoders })}</Alert>}
         {p && p.total > 0 && (
           <div>
             <p className="mb-2 text-[13px] text-text-2">{t('admin.srv_move_list', { n: p.total })}</p>
