@@ -117,6 +117,7 @@ type File struct {
 	WantMedia    bool           // Main asks what is in it (WantedMedia)
 	SubsRev      string         // the set of subtitles Main added to it ("": none), subs.go
 	SubsURL      string         // where its home node reads them from Main
+	SubsAsk      bool           // Main asks its home node which set it has (SubsTaken)
 	Origins      []cache.Origin // home node first, then mirrors (the node itself left out)
 }
 
@@ -141,6 +142,8 @@ type Node struct {
 	alarms  []cache.Alarm
 	cancel  context.CancelFunc
 	wg      sync.WaitGroup
+
+	masterMissed map[string]time.Time // master playlists whose named set the home did not have (subs.go)
 
 	prefetch   chan struct{}       // a pinned file may be missing from the cache
 	fetching   map[string]bool     // pinned files being fetched

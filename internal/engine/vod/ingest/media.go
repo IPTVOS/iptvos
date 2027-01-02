@@ -388,7 +388,8 @@ func vttTime(s float64) string {
 // mediaLines lists subtitle renditions in a master playlist.
 func mediaLines(subs []subRendition) string {
 	var b strings.Builder
-	used := map[string]int{} // a player tells them apart by their names
+	used := map[string]int{}  // a player tells them apart by their names
+	auto := map[string]bool{} // and picks by itself among those of a language: one of them, the first
 	for _, s := range subs {
 		name, lang := s.lang, ""
 		if s.lang != "" && s.lang != "und" {
@@ -402,7 +403,13 @@ func mediaLines(subs []subRendition) string {
 		if used[name]++; used[name] > 1 {
 			name = fmt.Sprintf("%s %d", name, used[name])
 		}
-		fmt.Fprintf(&b, "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=%q%s,DEFAULT=NO,AUTOSELECT=YES,URI=%q\n", name, lang, s.playlist)
+		pick := "YES"
+		if k := fmt.Sprintf("%s %t", s.lang, s.forced); auto[k] {
+			pick = "NO" // a second one of the language (in the file and added): chosen by hand
+		} else {
+			auto[k] = true
+		}
+		fmt.Fprintf(&b, "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=%q%s,DEFAULT=NO,AUTOSELECT=%s,URI=%q\n", name, lang, pick, s.playlist)
 	}
 	return b.String()
 }

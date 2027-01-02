@@ -2,8 +2,11 @@ package ingest
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -52,7 +55,7 @@ func TestSubtitleVTT(t *testing.T) {
 		"an ASS/SSA file": "\ufeff[Script Info]\nTitle: x\n",
 		"not a text file": "1\n00:00:01,000 --> 00:00:02,000\nx\x00y\n",
 		"no subtitles":    "just a text\nwithout times\n",
-		"more than 2 MB":  strings.Repeat("x", MaxSubtitleBytes+1),
+		"more than 1 MB":  strings.Repeat("x", MaxSubtitleBytes+1),
 	} {
 		if _, err := SubtitleVTT([]byte(in), "eng"); err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("%s: %v", name, err)
@@ -190,5 +193,109 @@ func TestFFmpegResub(t *testing.T) {
 	}
 	if read("hls/master.m3u8") != before || read("hls/sub-a-aabbccdd-eng.m3u8") != "" || read("subs/a-aabbccdd-eng.vtt") != "" {
 		t.Fatalf("%s", read("hls/master.m3u8"))
+	}
+}
+
+// strictMaster checks a master playlist's subtitle renditions the way a
+// strict player reads them (RFC 8216 4.3.4.1 and 4.3.4.1.1, and that a
+// player which picks by language finds one answer): in a group every NAME
+// once, every URI once, at most one DEFAULT, DEFAULT only with AUTOSELECT,
+// FORCED only YES or absent, per language and kind one rendition to pick by
+// itself, and the variant names a group that is there (and none when there is
+// none).
+func strictMaster(t *testing.T, pl string) {
+	t.Helper()
+	attr := regexp.MustCompile(`([A-Z-]+)=("[^"]*"|[^,]*)`)
+	names, uris, picks, groups, defaults := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]int{}
+	for l := range strings.SplitSeq(pl, "\n") {
+		a := map[string]string{}
+		_, rest, _ := strings.Cut(l, ":")
+		for _, m := range attr.FindAllStringSubmatch(rest, -1) {
+			a[m[1]] = strings.Trim(m[2], `"`)
+		}
+		switch {
+		case strings.HasPrefix(l, "#EXT-X-MEDIA:"):
+			g := a["GROUP-ID"]
+			if a["TYPE"] != "SUBTITLES" || g == "" || a["NAME"] == "" || a["URI"] == "" {
+				t.Errorf("a rendition lacks TYPE, GROUP-ID, NAME or URI: %s", l)
+			}
+			if names[g+"\x00"+a["NAME"]] {
+				t.Errorf("NAME %q twice in group %q", a["NAME"], g)
+			}
+			if uris[a["URI"]] {
+				t.Errorf("URI %q twice", a["URI"])
+			}
+			names[g+"\x00"+a["NAME"]], uris[a["URI"]], groups[g] = true, true, true
+			if a["LANGUAGE"] == "und" || (a["LANGUAGE"] != "" && !regexp.MustCompile(`^[a-z]{2,3}(-[a-z0-9]+)*$`).MatchString(a["LANGUAGE"])) {
+				t.Errorf("LANGUAGE %q", a["LANGUAGE"])
+			}
+			for _, k := range []string{"DEFAULT", "AUTOSELECT"} {
+				if a[k] != "YES" && a[k] != "NO" {
+					t.Errorf("%s=%q: %s", k, a[k], l)
+				}
+			}
+			if f, ok := a["FORCED"]; ok && f != "YES" {
+				t.Errorf("FORCED=%q", f)
+			}
+			if a["DEFAULT"] == "YES" {
+				if defaults[g]++; defaults[g] > 1 || a["AUTOSELECT"] != "YES" {
+					t.Errorf("DEFAULT: %s", l)
+				}
+			}
+			if k := g + "\x00" + a["LANGUAGE"] + "\x00" + a["FORCED"]; a["AUTOSELECT"] == "YES" && a["LANGUAGE"] != "" {
+				if picks[k] {
+					t.Errorf("two renditions of %q (forced %q) to pick by itself", a["LANGUAGE"], a["FORCED"])
+				}
+				picks[k] = true
+			}
+		case strings.HasPrefix(l, "#EXT-X-STREAM-INF:"):
+			if g, ok := a["SUBTITLES"]; ok != (len(groups) > 0) || (ok && !groups[g]) {
+				t.Errorf("the variant's SUBTITLES=%q, groups %v", g, groups)
+			}
+		}
+	}
+}
+
+// TestMasterStrict: the file's own subtitles and added ones of the same
+// languages, whole and forced, make a master playlist a strict player takes.
+func TestMasterStrict(t *testing.T) {
+	const master = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-STREAM-INF:BANDWIDTH=1000,RESOLUTION=1920x1080\nindex.m3u8\n"
+	subs := []subRendition{
+		{playlist: "sub0.m3u8", lang: "eng"}, {playlist: "sub1.m3u8", lang: "eng", n: 1, forced: true}, // the file's own
+		{playlist: "sub2.m3u8", lang: "und", n: 2}, {playlist: "sub3.m3u8", lang: "", n: 3},
+		{playlist: "sub-a-0011223344556677-eng.m3u8", lang: "eng", n: 4}, // added: English again, whole and forced
+		{playlist: "sub-a-8899aabbccddeeff-eng.m3u8", lang: "eng", n: 5, forced: true},
+		{playlist: "sub-a-0011223344556678-ger.m3u8", lang: "ger", n: 6}, {playlist: "sub-a-0011223344556679-und.m3u8", lang: "und", n: 7},
+	}
+	pl := string(relistSubs([]byte(master), subs))
+	strictMaster(t, pl)
+	if n := strings.Count(pl, "#EXT-X-MEDIA:"); n != len(subs) {
+		t.Fatalf("%d renditions:\n%s", n, pl)
+	}
+	for _, want := range []string{`NAME="eng",LANGUAGE="eng",DEFAULT=NO,AUTOSELECT=YES,URI="sub0.m3u8"`, `NAME="eng 2",LANGUAGE="eng",DEFAULT=NO,AUTOSELECT=NO,URI="sub-a-0011223344556677-eng.m3u8"`,
+		`NAME="eng (forced)",LANGUAGE="eng",FORCED=YES,DEFAULT=NO,AUTOSELECT=YES,URI="sub1.m3u8"`, `NAME="eng (forced) 2",LANGUAGE="eng",FORCED=YES,DEFAULT=NO,AUTOSELECT=NO,`} {
+		if !strings.Contains(pl, want) {
+			t.Errorf("no %s in\n%s", want, pl)
+		}
+	}
+	strictMaster(t, string(relistSubs([]byte(pl), subs[:1])))
+	strictMaster(t, string(relistSubs([]byte(pl), nil)))
+	strictMaster(t, master)
+}
+
+// TestAddedLimits: a subtitle is as large as one may be wherever it is
+// taken, and a file takes as many as Main gives a title.
+func TestAddedLimits(t *testing.T) {
+	var b strings.Builder
+	for i := 0; b.Len() <= MaxSubtitleBytes; i++ {
+		fmt.Fprintf(&b, "%d\n00:%02d:%02d,000 --> 00:%02d:%02d,900\n%s\n\n", i+1, i/60%60, i%60, i/60%60, i%60, strings.Repeat("word ", 400))
+	}
+	if _, err := SubtitleVTT([]byte(b.String()), "eng"); !errors.Is(err, ErrSubtitleLarge) {
+		t.Fatalf("a file above the limit: %v", err)
+	}
+	// clean WebVTT holds no control characters: its JSON is at most twice as long
+	vtt, err := SubtitleVTT([]byte("1\n00:00:01,000 --> 00:00:02,000\nHi \x1b[31mthere\x07\n"), "eng")
+	if err != nil || strings.ContainsAny(string(vtt), "\x1b\x07") {
+		t.Fatalf("%q %v", vtt, err)
 	}
 }

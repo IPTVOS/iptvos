@@ -21,8 +21,10 @@ import (
 
 const masterName = "hls/master.m3u8"
 
-// MaxSubsBody bounds Main's answer with a file's added subtitles.
-const MaxSubsBody = 48 << 20
+// MaxSubsBody bounds Main's answer with a file's added subtitles: as many
+// and as large as a file can be given, as JSON (a character of clean WebVTT
+// is at most twice as long there).
+const MaxSubsBody = 2*ingest.MaxAdded*ingest.MaxSubtitleBytes + 1<<20
 
 var subsRev = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
 
@@ -136,6 +138,37 @@ func (n *Node) applySubs(ctx context.Context, f File) error {
 	return nil
 }
 
+// SubsState is the set of added subtitles this node has for one of its files.
+type SubsState struct{ ID, Rev string }
+
+// SubsTaken says, for up to max of this home node's files, which set of
+// added subtitles it has: of those Main asks about, and of those where it
+// is not the one Main names (Main may think otherwise).
+func (n *Node) SubsTaken(max int) []SubsState {
+	if n.pipe == nil {
+		return nil
+	}
+	n.mu.Lock()
+	files := make([]File, 0, 8)
+	for _, f := range n.byID {
+		if f.SubsAsk || f.SubsRev != "" {
+			files = append(files, f)
+		}
+	}
+	n.mu.Unlock()
+	sort.Slice(files, func(i, j int) bool { return files[i].ID < files[j].ID })
+	var out []SubsState
+	for _, f := range files {
+		if len(out) >= max {
+			break
+		}
+		if j, ok := n.local(f.ID); ok && (f.SubsAsk || j.Output.SubsRev != f.SubsRev) {
+			out = append(out, SubsState{ID: f.ID, Rev: j.Output.SubsRev})
+		}
+	}
+	return out
+}
+
 // kickSubs: the list of files changed.
 func (n *Node) kickSubs() {
 	select {
@@ -165,10 +198,36 @@ func (n *Node) masterWant(ctx context.Context, f File, key string, want cache.Wa
 		want.ETag = et
 		return want
 	}
-	s.Remove(key)
+	// Main names a set only once the home has it, so this is rare (a home
+	// that lost it since). A try that failed is not repeated with every
+	// request: for masterMiss the copy of the home's present playlist is
+	// kept and served like any other file.
+	now := time.Now()
+	n.mu.Lock()
+	for k, until := range n.masterMissed {
+		if now.After(until) {
+			delete(n.masterMissed, k)
+		}
+	}
+	_, missed := n.masterMissed[key]
+	n.mu.Unlock()
+	if missed {
+		return want
+	}
 	if fh, _, err := n.pull.Load().Get(ctx, key, f.Origins, cache.Want{ETag: et, ContentType: want.ContentType, Quiet: true}); err == nil {
 		fh.Close()
 		want.ETag = et
+		return want
 	}
+	n.mu.Lock()
+	if n.masterMissed == nil {
+		n.masterMissed = map[string]time.Time{}
+	}
+	n.masterMissed[key] = now.Add(masterMiss)
+	n.mu.Unlock()
 	return want
 }
+
+// masterMiss is how long a mirror leaves a master playlist alone after the
+// home did not have the set of added subtitles Main named.
+var masterMiss = time.Minute

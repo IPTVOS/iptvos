@@ -58,7 +58,11 @@ func TestAddedSubtitles(t *testing.T) {
 		}
 		return json.Marshal(uplink.VODSubs{Rev: "00aa11bb", Subtitles: []uplink.VODSub{{Key: "0123456789abcdef", Language: "eng", VTT: vtt}}})
 	})
+	var masters atomic.Int32 // how often the home was asked for the master playlist
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, masterName) {
+			masters.Add(1)
+		}
 		h.ServeOrigin(w, r, strings.TrimPrefix(r.URL.Path, "/o/"))
 	}))
 	defer origin.Close()
@@ -81,14 +85,33 @@ func TestAddedSubtitles(t *testing.T) {
 	}
 
 	// Main names a set: the first try fails and is not repeated at once
-	file.SubsRev, file.SubsURL = "00aa11bb", "https://main.invalid/lb/v1/vod-subs/1"
-	mirror.SubsRev = file.SubsRev
+	file.SubsRev, file.SubsURL, file.SubsAsk = "00aa11bb", "https://main.invalid/lb/v1/vod-subs/1", true
 	h.SetCatalog([]File{file}, nil, true)
-	l.SetCatalog([]File{mirror}, nil, true)
 	waitFor(t, "not asked", func() bool { h.mu.Lock(); defer h.mu.Unlock(); return len(h.subsRetry) == 1 })
-	if pl := master(l, mirror); strings.Contains(pl, "#SUB") { // the home's present playlist meanwhile
+	if got := h.SubsTaken(5); len(got) != 1 || got[0] != (SubsState{ID: j.ID}) { // Main hears that the home has none yet
+		t.Fatalf("%+v", got)
+	}
+	// a mirror that is named a set the home does not have (Main does not do
+	// that; a home may have lost it) serves the home's present playlist and
+	// goes on keeping it: the home is not asked with every viewer
+	mirror.SubsRev = file.SubsRev
+	l.SetCatalog([]File{mirror}, nil, true)
+	if pl := master(l, mirror); strings.Contains(pl, "#SUB") {
 		t.Fatalf("%s", pl)
 	}
+	waitFor(t, "the mirror keeps no copy", func() bool { _, ok := l.store().Has(j.ID + "/" + masterName); return ok })
+	asked0 := masters.Load()
+	for range 5 {
+		if pl := master(l, mirror); strings.Contains(pl, "#SUB") {
+			t.Fatalf("%s", pl)
+		}
+	}
+	if n := masters.Load() - asked0; n != 0 {
+		t.Fatalf("the mirror asked the home %d times for a playlist it had", n)
+	}
+	l.mu.Lock()
+	l.masterMissed = nil // the while is over
+	l.mu.Unlock()
 	fail.Store(false)
 	h.mu.Lock()
 	h.subsRetry = map[string]pinRetry{}
@@ -97,6 +120,14 @@ func TestAddedSubtitles(t *testing.T) {
 	waitFor(t, "not taken", func() bool { j, _ := h.Pipeline().Job(j.ID); return j.Output.SubsRev == "00aa11bb" })
 	if a := asked(); len(a) != 2 || a[1] != file.SubsURL {
 		t.Fatalf("%v", a)
+	}
+	if got := h.SubsTaken(5); len(got) != 1 || got[0] != (SubsState{ID: j.ID, Rev: "00aa11bb"}) {
+		t.Fatalf("%+v", got)
+	}
+	file.SubsAsk = false // Main knows
+	h.SetCatalog([]File{file}, nil, true)
+	if got := h.SubsTaken(5); len(got) != 0 {
+		t.Fatalf("%+v", got)
 	}
 	const name = "subs/a-0123456789abcdef-eng.vtt"
 	if pl := master(h, file); !strings.Contains(pl, "#SUB "+name) {

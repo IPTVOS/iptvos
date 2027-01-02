@@ -533,6 +533,9 @@ type VODFile struct {
 	// (VODSubs, Main's link port with the link certificate).
 	SubsRev string `json:"subs_rev,omitempty"`
 	SubsURL string `json:"subs_url,omitempty"`
+	// SubsAsk: Main does not know that the home node has the set SubsRev
+	// names; it says which one it has (Report.VODSubs).
+	SubsAsk bool `json:"subs_ask,omitempty"`
 }
 
 // VODSubs are the subtitles Main added to a file (VODFile.SubsURL).
@@ -547,6 +550,13 @@ type VODSub struct {
 	Language string `json:"language,omitempty"` // ISO 639-2
 	Forced   bool   `json:"forced,omitempty"`
 	VTT      string `json:"vtt"`
+}
+
+// VODSubsState is the set of added subtitles a home node has taken for one
+// of its files ("": none), Report.VODSubs.
+type VODSubsState struct {
+	ID  string `json:"id"`
+	Rev string `json:"rev,omitempty"`
 }
 
 // VODOrigin is a node that holds a file, reached over the LBs' mutual TLS.
@@ -776,6 +786,7 @@ type Report struct {
 	VODAlarms       []VODAlarm      `json:"vod_alarms,omitempty"`
 	VODReady        []VODReady      `json:"vod_ready,omitempty"`
 	VODMedia        []VODMedia      `json:"vod_media,omitempty"` // protocol 26
+	VODSubs         []VODSubsState  `json:"vod_subs,omitempty"`  // protocol 28: added subtitles this home node has taken (VODFile.SubsAsk)
 	Relays          []RelayHop      `json:"relays,omitempty"`    // protocol 4: this LB's hops to its parents
 	VOD             *VODStatus      `json:"vod,omitempty"`       // nil: VOD is off on this server
 	Record          *RecordReport   `json:"record,omitempty"`    // protocol 5: the recording disk and recorders (nil: nothing recorded here)

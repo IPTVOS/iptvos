@@ -94,8 +94,9 @@ import "time"
 // platforms. Playout.Zone: 24/7 channels with titles at fixed times.
 // Channel.Transcode (an older agent passes the channel on as it is).
 // Channel.KeepRunning (an older agent starts the channel on demand). Main
-// asks only agents of 28 for these. VODFile.SubsRev and SubsURL: subtitles
-// Main adds to a ready file (an older agent leaves the file as it is).
+// asks only agents of 28 for these. VODFile.SubsRev, SubsURL and SubsAsk,
+// Report.VODSubs: subtitles Main adds to a ready file (an older agent leaves
+// the file as it is and reports none, and Main names no set to its mirrors).
 const ProtocolVersion = 28
 
 // SetLastContact carries the last contact with Main over an agent upgrade,

@@ -17,11 +17,14 @@ import (
 // fetched from a subtitle service). They become files of their own beside
 // vod.mp4 and renditions of its HLS; the film is not converted again.
 
-// MaxSubtitleBytes is the largest subtitle file that is read.
-const MaxSubtitleBytes = maxSidecarBytes
-
-// MaxAdded is how many subtitles a file can be given.
-const MaxAdded = 32
+// The limits of added subtitles, the same wherever one is taken, stored or
+// sent: MaxSubtitleBytes is the largest file that is read and the largest
+// WebVTT made of one (a film's subtitles are some 100 KB), MaxAdded how many
+// a file can be given.
+const (
+	MaxSubtitleBytes = 1 << 20
+	MaxAdded         = 32
+)
 
 // Added is a subtitle for a ready file, as clean WebVTT (SubtitleVTT).
 type Added struct {
@@ -82,7 +85,20 @@ func SubtitleVTT(b []byte, lang string) ([]byte, error) {
 	if rest, ok := strings.CutPrefix(text, "WEBVTT"); ok && (rest == "" || strings.ContainsAny(rest[:1], " \t\n")) {
 		text = vttCues(text)
 	}
-	return srtToVTT(text)
+	vtt, err := srtToVTT(text)
+	if err != nil {
+		return nil, err
+	}
+	vtt = bytes.Map(func(r rune) rune { // nothing a terminal or a parser could take for more than text
+		if (r < ' ' && r != '\n') || r == 0x7f || r == 0xfffd {
+			return -1
+		}
+		return r
+	}, vtt)
+	if len(vtt) > MaxSubtitleBytes {
+		return nil, fmt.Errorf("%w: more than %d MB", ErrSubtitleLarge, MaxSubtitleBytes>>20)
+	}
+	return vtt, nil
 }
 
 // vttCues writes a WebVTT file's cues as SubRip, for srtToVTT to clean: a
