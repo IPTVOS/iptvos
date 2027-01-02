@@ -52,15 +52,19 @@ type WatchFolder struct {
 	BouquetIDs []int  `json:"bouquet_ids"`
 	Language   string `json:"language"`
 	Enabled    bool   `json:"enabled"`
+	// UpdatedAt: the last change. A change says which state it was made
+	// from (saveWatchFolder). Key: the folder's random name for its server.
+	UpdatedAt time.Time `json:"updated_at"`
+	Key       string    `json:"-"`
 }
 
-const watchCols = `id, server_id, path, kind, library_id, category_id, bouquet_ids, language, enabled`
+const watchCols = `id, server_id, path, kind, library_id, category_id, bouquet_ids, language, enabled, updated_at, key`
 
 func scanWatch(row pgx.Row) (WatchFolder, error) {
 	var f WatchFolder
 	var server int32
 	var bouquets []int32
-	err := row.Scan(&f.ID, &server, &f.Path, &f.Kind, &f.LibraryID, &f.CategoryID, &bouquets, &f.Language, &f.Enabled)
+	err := row.Scan(&f.ID, &server, &f.Path, &f.Kind, &f.LibraryID, &f.CategoryID, &bouquets, &f.Language, &f.Enabled, &f.UpdatedAt, &f.Key)
 	f.ServerID = uint32(server)
 	f.BouquetIDs = make([]int, 0, len(bouquets))
 	for _, b := range bouquets {
@@ -99,10 +103,26 @@ func (d db) addWatchFolder(ctx context.Context, f WatchFolder) (WatchFolder, err
 		int32(f.ServerID), f.Path, f.Kind, f.LibraryID, f.CategoryID, int32s(f.BouquetIDs), f.Language, f.Enabled))
 }
 
-func (d db) saveWatchFolder(ctx context.Context, f WatchFolder) error {
-	_, err := d.pool.Exec(ctx, `UPDATE engine_watch_folders SET library_id = $2, category_id = $3, bouquet_ids = $4, language = $5, enabled = $6,
-		updated_at = now() WHERE id = $1`, f.ID, f.LibraryID, f.CategoryID, int32s(f.BouquetIDs), f.Language, f.Enabled)
-	return err
+// errWatchChanged: the folder was changed by someone else meanwhile.
+var errWatchChanged = errors.New("streamlink: the Watch Folder was changed meanwhile")
+
+// saveWatchFolder saves a change made from the folder as it was at f.UpdatedAt
+// (zero: whatever it is now); errWatchChanged when it is another one by now.
+func (d db) saveWatchFolder(ctx context.Context, f WatchFolder) (WatchFolder, error) {
+	var from *time.Time
+	if !f.UpdatedAt.IsZero() {
+		from = &f.UpdatedAt
+	}
+	out, err := scanWatch(d.pool.QueryRow(ctx, `UPDATE engine_watch_folders SET library_id = $2, category_id = $3, bouquet_ids = $4, language = $5,
+		enabled = $6, updated_at = clock_timestamp() WHERE id = $1 AND ($7::timestamptz IS NULL OR updated_at = $7) RETURNING `+watchCols,
+		f.ID, f.LibraryID, f.CategoryID, int32s(f.BouquetIDs), f.Language, f.Enabled, from))
+	if errors.Is(err, pgx.ErrNoRows) {
+		if _, err := d.watchFolder(ctx, f.ID); err != nil {
+			return out, err // removed meanwhile: not found
+		}
+		return out, errWatchChanged
+	}
+	return out, err
 }
 
 func (d db) deleteWatchFolder(ctx context.Context, id int64) error {
@@ -119,10 +139,13 @@ type watchSent struct {
 // watchSet is the panel's Watch Folders of one tick.
 type watchSet []WatchFolder
 
-// of is the folder id of server that found a file (nil: none of the panel's).
-func (w watchSet) of(server uint32, id int64) *WatchFolder {
+// of is the folder of server that found a file (nil: none of the panel's).
+// The number alone does not say it: a folder has its number and its key,
+// and a file found under another key was found by another folder (a panel
+// restored from a backup, a server that was another panel's).
+func (w watchSet) of(server uint32, id int64, key string) *WatchFolder {
 	for i := range w {
-		if id > 0 && w[i].ID == id && w[i].ServerID == server {
+		if id > 0 && w[i].ID == id && w[i].ServerID == server && key != "" && w[i].Key == key {
 			return &w[i]
 		}
 	}
@@ -134,7 +157,7 @@ func (w watchSet) wire(server uint32) []uplink.VODWatchFolder {
 	out := []uplink.VODWatchFolder{}
 	for _, f := range w {
 		if f.ServerID == server {
-			out = append(out, uplink.VODWatchFolder{ID: f.ID, Path: f.Path, Kind: f.Kind, Off: !f.Enabled})
+			out = append(out, uplink.VODWatchFolder{ID: f.ID, Path: f.Path, Kind: f.Kind, Off: !f.Enabled, Key: f.Key})
 		}
 	}
 	return out
@@ -151,25 +174,27 @@ func hasLibrary(libs []vodLibrary, id int, kind string) bool {
 
 // watchTick loads the panel's Watch Folders and sends each server that
 // manages them its list when it has another one (the main loop, with the
-// VOD files).
-func (e *Engine) watchTick(ctx context.Context, srv map[uint32]vodSrv, now time.Time) watchSet {
+// VOD files). false: the folders are not known now, and a file a folder
+// found is not listed in this round (it would come in without its folder).
+func (e *Engine) watchTick(ctx context.Context, srv map[uint32]vodSrv, now time.Time) (watchSet, bool) {
 	folders, err := e.d.watchFolders(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
 			e.log.Warn("Watch Folders not loaded", "err", err)
 		}
-		return nil
+		return nil, false
 	}
 	set := watchSet(folders)
 	for id, s := range srv {
 		if !s.connected || s.st == nil || s.st.Watch == nil {
 			continue // away, no library, or an older agent: it scans its config's folders
 		}
+		e.watchNames(id, s.st.Watch, now)
 		want := set.wire(id)
 		var has []uplink.VODWatchFolder
 		for _, f := range s.st.Watch.Folders {
 			if f.ID > 0 {
-				has = append(has, uplink.VODWatchFolder{ID: f.ID, Path: f.Path, Kind: f.Kind, Off: f.Off})
+				has = append(has, uplink.VODWatchFolder{ID: f.ID, Path: f.Path, Kind: f.Kind, Off: f.Off, Key: f.Key})
 			}
 		}
 		sort.Slice(has, func(i, j int) bool { return has[i].ID < has[j].ID })
@@ -180,7 +205,74 @@ func (e *Engine) watchTick(ctx context.Context, srv map[uint32]vodSrv, now time.
 		}
 		e.watchSend(id, want, now, false)
 	}
-	return set
+	return set, true
+}
+
+// watchNamesKey names one result of a folder: its server, the folder's
+// number there, last scan or dry run.
+type watchNamesKey struct {
+	server uint32
+	folder int64
+	dry    bool
+}
+
+// watchNamed is the file names of a result, kept while the server's
+// reports leave them out (uplink.VODWatchResult.Held).
+type watchNamed struct {
+	at    time.Time
+	files []uplink.VODWatchFile
+}
+
+// watchAsk: how long the panel waits before it asks a server for held
+// names again.
+const watchAsk = 10 * time.Second
+
+// watchNames keeps the file names of a server's results and fills them in
+// where its report holds them back. Names the panel does not have (it was
+// restarted since) are asked for.
+func (e *Engine) watchNames(id uint32, w *uplink.VODWatch, now time.Time) {
+	v := &e.vod
+	v.mu.Lock()
+	v.init()
+	missing := false
+	live := map[watchNamesKey]bool{}
+	for i := range w.Folders {
+		f := &w.Folders[i]
+		for _, x := range []struct {
+			r   **uplink.VODWatchResult
+			dry bool
+		}{{&f.Last, false}, {&f.Dry, true}} {
+			r := *x.r
+			if r == nil {
+				continue
+			}
+			k := watchNamesKey{id, f.ID, x.dry}
+			live[k] = true
+			switch kept, ok := v.watchNames[k]; {
+			case !r.Held:
+				v.watchNames[k] = watchNamed{r.At, r.Files}
+			case ok && kept.at.Equal(r.At):
+				full := *r // the report itself is not changed
+				full.Files, full.Held = kept.files, false
+				*x.r = &full
+			default:
+				missing = true
+			}
+		}
+	}
+	for k := range v.watchNames {
+		if k.server == id && !live[k] {
+			delete(v.watchNames, k)
+		}
+	}
+	ask := missing && now.Sub(v.watchAsked[id]) >= watchAsk
+	if ask {
+		v.watchAsked[id] = now
+	}
+	v.mu.Unlock()
+	if ask {
+		e.hub.Send(id, uplink.Message{Type: uplink.MsgVODWatch, VODWatch: &uplink.VODWatchOrder{Names: true}})
+	}
 }
 
 // watchSend sends a server its folders: at once (force), else when the

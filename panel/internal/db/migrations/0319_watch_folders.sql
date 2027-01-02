@@ -13,6 +13,10 @@ CREATE TABLE engine_watch_folders (
     bouquet_ids INT[] NOT NULL DEFAULT '{}',    -- the category is kept in these bouquets
     language    TEXT NOT NULL DEFAULT '',       -- vod_items.language of a new title
     enabled     BOOLEAN NOT NULL DEFAULT true,
+    -- a random name beside the number: the server keeps it with what it finds,
+    -- so a number that meets another folder (a panel restored from a backup)
+    -- never gives that folder the other one's files
+    key         TEXT NOT NULL DEFAULT replace(gen_random_uuid()::text, '-', ''),
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (server_id, path)

@@ -9740,5 +9740,7 @@
   "admin.wf_skip_deleted": "Daha önce panelde silinmiş",
   "admin.wf_skip_duplicate": "Bir kütüphane dosyasının kopyası",
   "admin.wf_skip_failed": "İçe aktarma daha önce başarısız oldu",
-  "admin.wf_skip_link": "Bağlantı, izlenmedi"
+  "admin.wf_skip_link": "Bağlantı, izlenmedi",
+  "admin.wf_skip_later": "Tamam, sonraki geçişte alınacak",
+  "error.watch_changed": "Bu Watch Folder bu arada başka biri tarafından değiştirildi. Liste artık güncel, lütfen değişikliğinizi yeniden yapın."
 }

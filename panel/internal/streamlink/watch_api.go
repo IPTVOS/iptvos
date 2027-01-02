@@ -1,6 +1,7 @@
 package streamlink
 
 import (
+	"errors"
 	"net/http"
 	"sort"
 	"strconv"
@@ -22,7 +23,8 @@ import (
 //	GET    /api/admin/vod/watch-folders           the folders (the panel's and the servers' own) with their last
 //	                                              results, the servers, and what a folder can be given
 //	POST   /api/admin/vod/watch-folders           {server_id, path, kind, library_id, category_id, bouquet_ids, language}
-//	PUT    /api/admin/vod/watch-folders/{id}      {library_id, category_id, bouquet_ids, language} and / or {enabled}
+//	PUT    /api/admin/vod/watch-folders/{id}      {library_id, category_id, bouquet_ids, language} and / or {enabled};
+//	                                              updated_at: the folder as the change was made from (409 when it is another by now)
 //	DELETE /api/admin/vod/watch-folders/{id}      the folder; no file and no title
 //	POST   /api/admin/vod/watch-folders/scan      {server_id, folder, dry}: scan now; dry: only say what would come in
 //	GET    /api/admin/vod/watch-folders/dirs      ?server_id=&path=: the directories below an allowed root (path "": the roots)
@@ -155,6 +157,7 @@ func (a api) watchList(w http.ResponseWriter, r *http.Request) {
 	for id, s := range srv {
 		sv := watchServerView{ID: id, Name: names[id], State: watchState(s), Roots: []string{}}
 		if sv.State == watchOK {
+			e.watchNames(id, s.st.Watch, time.Now())
 			sv.Every = s.st.Watch.Every
 			if s.st.Watch.Roots != nil {
 				sv.Roots = s.st.Watch.Roots
@@ -176,7 +179,7 @@ func (a api) watchList(w http.ResponseWriter, r *http.Request) {
 		if v.State == watchOK {
 			v.State = "waiting"
 			for _, x := range s.st.Watch.Folders {
-				if x.ID != f.ID {
+				if x.ID != f.ID || x.Key != f.Key { // another key: the server still has another folder under this number
 					continue
 				}
 				v.Agent, v.Scanning, v.Refused = x.ID, x.Scanning, x.Refused
@@ -388,10 +391,16 @@ func (a api) watchSave(w http.ResponseWriter, r *http.Request) {
 		BouquetIDs []int  `json:"bouquet_ids"`
 		Language   string `json:"language"`
 		Enabled    *bool  `json:"enabled"`
+		// UpdatedAt: the folder as the admin saw it (WatchFolder.UpdatedAt)
+		UpdatedAt *time.Time `json:"updated_at"`
 	}
 	if err := decode(r, &in); err != nil {
 		a.fail(w, r, err)
 		return
+	}
+	f.UpdatedAt = time.Time{}
+	if in.UpdatedAt != nil {
+		f.UpdatedAt = *in.UpdatedAt
 	}
 	defaults := in.LibraryID != nil
 	if defaults {
@@ -410,7 +419,12 @@ func (a api) watchSave(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := a.e.d.saveWatchFolder(r.Context(), f); err != nil {
+	f, err = a.e.d.saveWatchFolder(r.Context(), f)
+	if errors.Is(err, errWatchChanged) {
+		httpx.Error(w, r, a.b, http.StatusConflict, "error.watch_changed")
+		return
+	}
+	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
@@ -508,13 +522,34 @@ func (a api) watchDirs(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.watchServer(w, r, uint32(n)); !ok {
 		return
 	}
+	deadline := time.NewTimer(watchAnswer)
+	defer deadline.Stop()
+	// one listing at a time per server: the next one waits its turn (and
+	// gives up with the others' answer time), so no request takes another's
+	// place on the server
+	v := &a.e.vod
+	v.mu.Lock()
+	v.init()
+	turn := v.watchLists[uint32(n)]
+	if turn == nil {
+		turn = make(chan struct{}, 1)
+		v.watchLists[uint32(n)] = turn
+	}
+	v.mu.Unlock()
+	select {
+	case turn <- struct{}{}:
+		defer func() { <-turn }()
+	case <-r.Context().Done():
+		return
+	case <-deadline.C:
+		httpx.Error(w, r, a.b, http.StatusGatewayTimeout, "error.watch_no_answer")
+		return
+	}
 	ref := watchRef()
 	if !a.e.hub.Send(uint32(n), uplink.Message{Type: uplink.MsgVODWatch, VODWatch: &uplink.VODWatchOrder{List: &uplink.VODWatchList{Ref: ref, Path: p}}}) {
 		httpx.Error(w, r, a.b, http.StatusConflict, "error.watch_server")
 		return
 	}
-	deadline := time.NewTimer(watchAnswer)
-	defer deadline.Stop()
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
 	for {
@@ -527,10 +562,17 @@ func (a api) watchDirs(w http.ResponseWriter, r *http.Request) {
 		case <-tick.C:
 		}
 		s := a.e.vodServers(time.Now())[uint32(n)]
-		if s.st == nil || s.st.Watch == nil || s.st.Watch.Listing == nil || s.st.Watch.Listing.Ref != ref {
+		var l *uplink.VODWatchListing
+		if s.st != nil && s.st.Watch != nil {
+			for i := range s.st.Watch.Listings {
+				if s.st.Watch.Listings[i].Ref == ref {
+					l = &s.st.Watch.Listings[i]
+				}
+			}
+		}
+		if l == nil {
 			continue
 		}
-		l := s.st.Watch.Listing
 		dirs := l.Dirs
 		if dirs == nil {
 			dirs = []string{}

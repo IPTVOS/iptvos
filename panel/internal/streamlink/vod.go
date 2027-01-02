@@ -89,7 +89,10 @@ type vodMain struct {
 	expanded  map[int64]bool // folder imports whose other files have rows (vodFolderFiles)
 	started   time.Time      // the panel's start: a home's time away counts from here at the earliest
 
-	watchSent map[uint32]watchSent // the Watch Folders last sent per server (watch.go)
+	watchSent  map[uint32]watchSent // the Watch Folders last sent per server (watch.go)
+	watchNames map[watchNamesKey]watchNamed
+	watchAsked map[uint32]time.Time     // when a server was asked for held names last
+	watchLists map[uint32]chan struct{} // one directory listing at a time per server
 }
 
 func (v *vodMain) init() {
@@ -100,6 +103,7 @@ func (v *vodMain) init() {
 		v.failAt, v.finished, v.started = map[int64]time.Time{}, map[int64]bool{}, time.Now()
 		v.expanded, v.useAnyway = map[int64]bool{}, map[int64]bool{}
 		v.watchSent = map[uint32]watchSent{}
+		v.watchNames, v.watchAsked, v.watchLists = map[watchNamesKey]watchNamed{}, map[uint32]time.Time{}, map[uint32]chan struct{}{}
 	}
 }
 
@@ -223,7 +227,7 @@ func (e *Engine) vodTick(ctx context.Context, now time.Time) {
 	}
 	srv := e.vodServers(now)
 	rows := e.vodServerRows()
-	watch := e.watchTick(ctx, srv, now)
+	watch, watchKnown := e.watchTick(ctx, srv, now)
 	known := map[uint32]map[string]int64{} // server → file id → row (also the copies on former homes)
 	note := func(lb uint32, fid string, row int64) {
 		if known[lb] == nil {
@@ -287,7 +291,10 @@ func (e *Engine) vodTick(ctx context.Context, now time.Time) {
 			fid, home, at := r.ID, id, now
 			lib := library(kind)
 			var folder *int64
-			if wf := watch.of(id, r.Folder); wf != nil { // found by a folder of the panel: its library
+			if r.Folder > 0 && !watchKnown {
+				continue // the folders are not known now: listed with its folder in the next round
+			}
+			if wf := watch.of(id, r.Folder, r.FolderKey); wf != nil { // found by a folder of the panel: its library
 				folder = &wf.ID
 				if wf.LibraryID != nil && library(kind) != nil && hasLibrary(libs, *wf.LibraryID, kind) {
 					lib = wf.LibraryID

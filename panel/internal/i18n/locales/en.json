@@ -9740,5 +9740,7 @@
   "admin.wf_skip_deleted": "Deleted in the panel before",
   "admin.wf_skip_duplicate": "Duplicate of a library file",
   "admin.wf_skip_failed": "Import failed before",
-  "admin.wf_skip_link": "A link, not followed"
+  "admin.wf_skip_link": "A link, not followed",
+  "admin.wf_skip_later": "Complete, taken in the next pass",
+  "error.watch_changed": "Someone else changed this Watch Folder in the meantime. The list is up to date now, please make your change again."
 }
