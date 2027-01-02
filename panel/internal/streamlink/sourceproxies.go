@@ -23,7 +23,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"slices"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
@@ -78,18 +80,34 @@ func (e *Engine) routeProviders(ctx context.Context, provs map[int64]sourceProvi
 }
 
 // viaChannels maps the channels with a routed source to their proxies.
+// Channels with the same ones share one list (sourceProxyNeed).
 func viaChannels(list []uplink.Channel) map[string][]int64 {
 	out := map[string][]int64{}
+	lists := map[string][]int64{}
+	var key []byte
 	for _, c := range list {
 		var ids []int64
 		for _, s := range c.Sources {
-			if s.Via != nil {
-				ids = append(ids, s.Via.Proxies...)
+			if s.Via == nil {
+				continue
+			}
+			for _, id := range s.Via.Proxies {
+				if !slices.Contains(ids, id) {
+					ids = append(ids, id)
+				}
 			}
 		}
-		if len(ids) > 0 {
-			out[c.ID] = ids
+		if len(ids) == 0 {
+			continue
 		}
+		key = key[:0]
+		for _, id := range ids {
+			key = append(strconv.AppendInt(key, id, 10), ' ')
+		}
+		if _, ok := lists[string(key)]; !ok {
+			lists[string(key)] = ids
+		}
+		out[c.ID] = lists[string(key)]
 	}
 	return out
 }
@@ -109,8 +127,19 @@ func (e *Engine) sourceProxyNeed() map[uint32]map[int64]bool {
 		}
 		need[server][id] = true
 	}
+	type part struct {
+		first  *int64
+		n      int
+		server uint32
+	}
+	seen := map[part]bool{} // tens of thousands of channels have a handful of lists
 	for ch, ids := range e.srcVia {
 		for _, server := range e.orders[ch] {
+			k := part{&ids[0], len(ids), server}
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
 			for _, id := range ids {
 				add(server, id)
 			}
@@ -262,6 +291,8 @@ func (e *Engine) sourceProxyHolders(now time.Time) proxyHolders {
 // (route, before the channel lists: a server never gets a channel before the
 // proxies it goes through).
 func (e *Engine) sourceProxyTick(now time.Time) {
+	e.srcTick.Lock() // a list sent late would stay: its server counts as up to date
+	defer e.srcTick.Unlock()
 	type send struct {
 		id   uint32
 		list []uplink.SourceProxy
@@ -289,7 +320,7 @@ func (e *Engine) sourceProxyTick(now time.Time) {
 		}
 		own.SetLimits(limits)
 	}
-	hold := e.sourceProxyHolders(now)
+	hold, ready := e.sourceProxyHolders(now), e.holdersKnown(now)
 	var servers []uint32
 	for id, l := range e.live {
 		if l.connected && e.servers[id].Status == StatusActive && e.knowsRoutes(id) {
@@ -310,7 +341,10 @@ func (e *Engine) sourceProxyTick(now time.Time) {
 		for _, m := range hold.open {
 			total += m[p]
 		}
-		n := open + min(max(top-total, 0)/(2*needed[p]), maxSpare)
+		n := open
+		if ready {
+			n += min(max(top-total, 0)/(2*needed[p]), maxSpare)
+		}
 		c, had := l.srcCaps[p]
 		if had && !c.settled(l) {
 			n = max(n, c.n) // perhaps just granted, and not in a report yet
@@ -362,6 +396,14 @@ func (e *Engine) sourceProxyTick(now time.Time) {
 	e.mu.Unlock()
 	for _, s := range sends {
 		if !e.hub.Send(s.id, uplink.Message{Type: uplink.MsgSourceProxies, SourceProxies: &uplink.SourceProxies{List: s.list}}) {
+			e.mu.Lock()
+			if l := e.live[s.id]; l != nil { // it goes by its old parts
+				for p, c := range l.srcCaps {
+					c.at = time.Now()
+					l.srcCaps[p] = c
+				}
+			}
+			e.mu.Unlock()
 			continue
 		}
 		e.mu.Lock()
@@ -372,18 +414,40 @@ func (e *Engine) sourceProxyTick(now time.Time) {
 	}
 }
 
-// onSourceProxy answers a server (ownHolder: the panel itself) that wants
-// one more connection of a proxy with a limit (the hub): the first of the
-// proxies that has one free.
+// holdersKnown: every server that may hold connections has said so since
+// Main started; one that stays away is waited for a short while (e.mu held).
+func (e *Engine) holdersKnown(now time.Time) bool {
+	if !e.poolReady() {
+		return false
+	}
+	if now.Sub(e.poolSince) > reportFresh {
+		return true
+	}
+	for id, s := range e.servers {
+		if l := e.live[id]; takesPart(s) && s.CertFP != "" && (l == nil || l.repAt.Before(e.poolSince)) {
+			return false
+		}
+	}
+	return true
+}
+
+// onSourceProxy answers a server that wants one more connection of a proxy
+// with a limit (the hub).
 func (e *Engine) onSourceProxy(lb uint32, req uplink.SourceProxyRequest) (uplink.SourceProxyGrant, error) {
-	now := time.Now()
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	return e.grantSourceProxy(lb, req)
+}
+
+// grantSourceProxy gives a server (ownHolder: the panel itself) a connection
+// of the first of the proxies that has one free (e.mu held).
+func (e *Engine) grantSourceProxy(lb uint32, req uplink.SourceProxyRequest) (uplink.SourceProxyGrant, error) {
+	now := time.Now()
 	l := e.live[lb]
 	if lb != ownHolder && (l == nil || !l.connected || e.servers[lb].Status != StatusActive || !e.knowsRoutes(lb)) {
 		return uplink.SourceProxyGrant{}, uplink.ErrSlotFull
 	}
-	if len(req.IDs) > srcproxy.MaxGroup || e.srcSet == nil || !e.poolReady() { // not every server has said what it holds
+	if len(req.IDs) > srcproxy.MaxGroup || e.srcSet == nil || !e.holdersKnown(now) { // not every server has said what it holds
 		return uplink.SourceProxyGrant{}, uplink.ErrSlotFull
 	}
 	need, hold := e.sourceProxyNeed(), e.sourceProxyHolders(now)
@@ -400,7 +464,7 @@ func (e *Engine) onSourceProxy(lb uint32, req uplink.SourceProxyRequest) (uplink
 		if c.settled(l) {
 			c.hi = c.n
 		}
-		c.n++
+		c.n = max(c.n, hold.held[lb][p]) + 1 // what it holds may be more than the part on its way to it
 		c.hi, c.at = max(c.hi, c.n), now
 		if l.srcCaps == nil {
 			l.srcCaps = map[int64]srcCap{}
@@ -419,7 +483,9 @@ func (e *Engine) shareOwnProxies() {
 	}
 	e.srcOwn = map[int64]int{}
 	own.SetMore(func(_ context.Context, ids []int64) bool {
-		g, err := e.onSourceProxy(ownHolder, uplink.SourceProxyRequest{IDs: ids})
+		e.mu.Lock()
+		defer e.mu.Unlock() // until the pool has it: the next tick takes back what it does not use
+		g, err := e.grantSourceProxy(ownHolder, uplink.SourceProxyRequest{IDs: ids})
 		if err == nil {
 			own.Raise(g.ID, g.Conns)
 		}

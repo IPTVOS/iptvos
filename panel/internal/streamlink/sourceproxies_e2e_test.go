@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -389,5 +390,118 @@ func TestProxyLimitCountsEveryServer(t *testing.T) {
 	}
 	if _, err := e.onSourceProxy(3, uplink.SourceProxyRequest{IDs: []int64{1}}); err == nil {
 		t.Fatal("an agent without routes was given a connection")
+	}
+}
+
+// grantEngine is an engine with one proxy of limit max and servers 1 to n
+// connected, each with what it has open.
+func grantEngine(max int, own *srcproxy.Pool, open ...int) *Engine {
+	now := time.Now()
+	id := int64(1)
+	set := &proxyset.Set{Proxies: map[int64]proxyset.Entry{1: {Proxy: srcproxy.Proxy{ID: 1, Kind: srcproxy.KindHTTP, Addr: "p.example:3128"}, Usable: true, Max: max}}}
+	e := &Engine{o: Options{OwnProxies: own}, hub: &uplink.Hub{}, srcSet: set, srcVia: map[string][]int64{"c1": set.Route(&id, nil).Proxies}, orders: map[string][]uint32{},
+		servers: map[uint32]Server{}, live: map[uint32]*lbLive{}, poolSince: now.Add(-time.Hour)}
+	for i, n := range open {
+		s := uint32(i + 1)
+		e.orders["c1"] = append(e.orders["c1"], s)
+		e.servers[s] = Server{ID: s, Status: StatusActive, CertFP: "x"}
+		e.live[s] = &lbLive{connected: true, repAt: now, rep: uplink.Report{Protocol: viaProtocol, SourceProxies: &uplink.SourceProxyReport{States: []srcproxy.State{{ID: 1, Open: n}}}}}
+	}
+	return e
+}
+
+// A server that still goes by a larger part than the one on its way to it, and
+// uses all of it, gets one more than that and not one more than the new part.
+func TestGrantAboveWhatTheServerHolds(t *testing.T) {
+	e := grantEngine(10, nil, 1)
+	e.live[1].srcCaps = map[int64]srcCap{1: {n: 1, hi: 3, at: time.Now()}}
+	if g, err := e.onSourceProxy(1, uplink.SourceProxyRequest{IDs: []int64{1}}); err != nil || g.Conns != 4 {
+		t.Fatalf("%+v, %v", g, err)
+	}
+}
+
+// After a start of Main a connection is given out once every server has said
+// what it holds; one that stays away is waited for a short while.
+func TestNoGrantBeforeEveryServerWasHeard(t *testing.T) {
+	ask := func(e *Engine) error {
+		_, err := e.onSourceProxy(1, uplink.SourceProxyRequest{IDs: []int64{1}})
+		return err
+	}
+	e := grantEngine(1, nil, 0, 0)
+	heard := e.live[2]
+	e.poolSince = time.Now().Add(-time.Second)
+	delete(e.live, 2)
+	if ask(e) == nil {
+		t.Fatal("given out while a server was not heard yet")
+	}
+	e.live[2] = heard
+	if err := ask(e); err != nil {
+		t.Fatalf("every server was heard: %v", err)
+	}
+	e = grantEngine(1, nil, 0, 0)
+	e.poolSince = time.Now().Add(-reportFresh - time.Second)
+	delete(e.live, 2)
+	if err := ask(e); err != nil {
+		t.Fatalf("a server that stays away: %v", err)
+	}
+	e = grantEngine(1, nil, 0, 0)
+	e.poolSince = time.Now().Add(-time.Second)
+	e.servers[2] = Server{ID: 2, Status: StatusActive} // was never set up
+	delete(e.live, 2)
+	if err := ask(e); err != nil {
+		t.Fatalf("beside a server that was never set up: %v", err)
+	}
+}
+
+// Channels with the same proxies share one list, and every server needs the
+// proxies of each list its channels have.
+func TestProxyNeedByList(t *testing.T) {
+	src := func(ids ...int64) uplink.Source { return uplink.Source{Via: &srcproxy.Route{Proxies: ids}} }
+	e := grantEngine(0, nil, 0, 0)
+	e.srcVia = viaChannels([]uplink.Channel{{ID: "a", Sources: []uplink.Source{src(1, 2), src(2)}}, {ID: "b", Sources: []uplink.Source{{}, src(1, 2)}},
+		{ID: "c", Sources: []uplink.Source{src(1), src(3)}}, {ID: "d", Sources: []uplink.Source{{}}}})
+	if len(e.srcVia) != 3 || &e.srcVia["a"][0] != &e.srcVia["b"][0] || fmt.Sprint(e.srcVia["a"]) != "[1 2]" {
+		t.Fatalf("lists: %v", e.srcVia)
+	}
+	e.orders = map[string][]uint32{"a": {1}, "b": {1, 2}, "c": {2}, "d": {1}}
+	if got := fmt.Sprint(e.sourceProxyNeed()); got != "map[1:map[1:true 2:true] 2:map[1:true 2:true 3:true]]" {
+		t.Fatalf("need: %s", got)
+	}
+}
+
+// The panel's own start and a server ask for the last connection at the same
+// time, while the engine shares out: one of them gets it.
+func TestLastConnectionForThePanelOrAServer(t *testing.T) {
+	route := srcproxy.Route{Proxies: []int64{1}, Table: []srcproxy.Proxy{{ID: 1, Kind: srcproxy.KindHTTP, Addr: "p.example:3128"}}}
+	both, none := 0, 0
+	for range 3000 {
+		own := srcproxy.NewPool()
+		e := grantEngine(1, own, 0)
+		e.shareOwnProxies()
+		e.sourceProxyTick(time.Now())
+		var wg sync.WaitGroup
+		var l *srcproxy.Lease
+		var err error
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			l, _ = own.Start(route, "", "http://a.example/1.ts").Next(context.Background())
+		}()
+		for range 3 {
+			e.sourceProxyTick(time.Now())
+			if _, err = e.onSourceProxy(1, uplink.SourceProxyRequest{IDs: []int64{1}}); err == nil {
+				break
+			}
+		}
+		wg.Wait()
+		switch {
+		case l != nil && err == nil:
+			both++
+		case l == nil && err != nil:
+			none++
+		}
+	}
+	if both > 0 || none > 0 {
+		t.Fatalf("of 3000 times both got it %d times, nobody %d times", both, none)
 	}
 }

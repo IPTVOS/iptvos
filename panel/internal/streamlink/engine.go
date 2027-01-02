@@ -352,6 +352,7 @@ type Engine struct {
 	srcTitles map[uint32]map[int64]bool // server → the proxies of the titles it asked for
 	srcNeed   map[uint32]map[int64]bool // server → the proxies it needs (nil: to be worked out)
 	srcOwn    map[int64]int             // the panel's own part of the limits
+	srcTick   sync.Mutex                // one sourceProxyTick at a time (before mu)
 
 	// the lines' rules (linerule.go)
 	lost      map[homeAt]lostNote                               // homes that lost a connection to a rule, and take none back
