@@ -149,6 +149,16 @@ body.playing .preview { background: transparent; }
 #message .dialog p { max-height: 300px; overflow: hidden; color: var(--text); white-space: pre-wrap; word-wrap: break-word; }
 #message .btns { margin-top: 18px; }
 #message .btn { margin-right: 0; }
+/* a card over the live picture (announcement, reminder); nothing of it takes keys */
+#card > div { position: absolute; left: 50px; right: 50px; text-align: center; }
+#card .box { display: inline-block; max-width: 760px; padding: 14px 24px; border-radius: 12px; background: #0c0e14; text-align: center; }
+#card p { margin: 0; font-size: 24px; line-height: 32px; font-weight: 700; color: #fff; white-space: pre-wrap; word-wrap: break-word; }
+#card .addr { margin-top: 4px; font-size: 20px; line-height: 28px; font-weight: 400; word-break: break-all; }
+#card .at-bottom, #card .at-bottom-left, #card .at-bottom-right { bottom: 44px; }
+#card .at-top, #card .at-top-left, #card .at-top-right { top: 44px; }
+#card .at-center { top: 290px; }
+#card .at-top-left, #card .at-bottom-left { text-align: left; }
+#card .at-top-right, #card .at-bottom-right { text-align: right; }
 #toast { position: absolute; left: 50%; top: 30px; width: 600px; margin-left: -300px; padding: 12px 18px; border-radius: 10px; background: var(--panel-2); text-align: center; font-size: 17px; display: none; }
 .spinner { position: absolute; left: 610px; top: 330px; width: 60px; height: 60px; border-radius: 50%; border: 6px solid var(--panel-2); border-top-color: var(--accent); -webkit-animation: spin 1s linear infinite; animation: spin 1s linear infinite; }
 @-webkit-keyframes spin { to { -webkit-transform: rotate(360deg); } }

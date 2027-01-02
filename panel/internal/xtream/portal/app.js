@@ -527,6 +527,32 @@
     el.innerHTML = m ? '<div class="dialog"><h2>' + esc(T('message')) + '</h2><p id="messagetext">' + esc(m.text) + '</p><div class="btns"><span class="btn focus">' + esc(T('ok')) + '</span></div></div>' : '';
   }
 
+  // A card of the provider (an announcement, the reminder that the line ends)
+  // over the live picture: asked for a moment after a channel starts and then
+  // once a minute, shown for its seconds at its place. The picture plays on
+  // and the keys do what they always do.
+  var cardAsk = null, cardHide = null, cardRun = 0;
+  function cardsOff() {
+    cardRun++; clearTimeout(cardAsk); clearTimeout(cardHide);
+    document.getElementById('card').innerHTML = '';
+  }
+  function cardsFor(channel) {
+    cardsOff();
+    var run = cardRun;
+    function ask() {
+      cardAsk = setTimeout(ask, 60000);
+      if (busy()) return; // a message or a PIN is on the screen: the card waits
+      A.line('GET', 'cards', { channel: channel }, function (err, r) {
+        var c = !err && r && r.card;
+        if (!c || run !== cardRun) return;
+        document.getElementById('card').innerHTML = '<div class="at-' + esc(c.position) + '"><div class="box"><p>' + esc(c.text) + '</p>' + (c.address ? '<p class="addr">' + esc(c.address) + '</p>' : '') + '</div></div>';
+        clearTimeout(cardHide);
+        cardHide = setTimeout(function () { document.getElementById('card').innerHTML = ''; }, Math.min(Math.max(Number(c.seconds) || 10, 5), 30) * 1000);
+      });
+    }
+    cardAsk = setTimeout(ask, 8000);
+  }
+
   function header(title) {
     var brand = CFG.logo ? '<img src="' + esc(CFG.logo) + '" alt="">' : '';
     return '<div class="header">' + (title ? '<div class="crumb">' + esc(title) + '</div>' : '<div class="brand">' + brand + esc(CFG.name || 'IPTV') + '</div>') +
@@ -888,7 +914,7 @@
     function cur() { return list ? list[index] : null; }
     function start() {
       menu = null;
-      if (opts.live) A.playLive(cur().stream_id);
+      if (opts.live) { A.playLive(cur().stream_id); cardsFor(cur().stream_id); }
       else STB.play(opts.url, { startAt: opts.startAt || 0, onEnd: function () { if (opts.key) saveProgress(opts.key, STB.len(), STB.len()); if (opts.onEnded) opts.onEnded(); else back(); } });
       STB.full();
       show();
@@ -919,14 +945,14 @@
     };
     // another screen over it (a channel the provider opens): a film goes on later where it was
     this.leave = function () {
-      clearInterval(tick); clearTimeout(versionTimer);
+      clearInterval(tick); clearTimeout(versionTimer); cardsOff();
       if (opts.live) return;
       var p = STB.pos();
       if (p > 0) { opts.startAt = p; if (opts.key) saveProgress(opts.key, p, STB.len()); }
     };
     this.enter = function () { start(); watch(); };
     this.close = function () {
-      clearInterval(tick); clearTimeout(osdTimer); clearTimeout(numTimer); clearTimeout(versionTimer);
+      clearInterval(tick); clearTimeout(osdTimer); clearTimeout(numTimer); clearTimeout(versionTimer); cardsOff();
       if (!opts.live && opts.key) saveProgress(opts.key, STB.pos(), STB.len());
       STB.stop();
       if (opts.onBack) opts.onBack(index);
