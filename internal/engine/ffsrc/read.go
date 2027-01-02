@@ -120,15 +120,11 @@ func pump(ctx context.Context, p *proc, stall func() time.Duration, startWait ti
 	go func() { // reads the pipe; blocks while the pacer waits (FFmpeg then waits on the pipe)
 		buf := make([]byte, 64*1024)
 		have := 0
+		var al ts.Aligner // FFmpeg writes whole packets: nothing is counted
 		for {
 			n, err := p.out.Read(buf[have:])
 			have += n
-			start := 0
-			for start < have && !(buf[start] == ts.SyncByte && (start+ts.PacketSize >= have || buf[start+ts.PacketSize] == ts.SyncByte)) {
-				start++
-			}
-			whole := (have - start) / ts.PacketSize
-			data := buf[start : start+whole*ts.PacketSize]
+			data, used := al.Align(buf[:have])
 			for len(data) > 0 {
 				k := min(len(data)/ts.PacketSize, batchPackets)
 				b := append(source.GetBatch(batchPackets), data[:k*ts.PacketSize]...)
@@ -140,7 +136,7 @@ func pump(ctx context.Context, p *proc, stall func() time.Duration, startWait ti
 				}
 				data = data[k*ts.PacketSize:]
 			}
-			have = copy(buf, buf[start+whole*ts.PacketSize:have])
+			have = copy(buf, buf[used:have])
 			if err != nil {
 				select {
 				case ch <- chunk{err: err}:

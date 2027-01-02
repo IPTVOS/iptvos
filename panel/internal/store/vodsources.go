@@ -1036,6 +1036,10 @@ func mergeItems(ctx context.Context, tx pgx.Tx, merge []titleMerge, out *SourceS
 			ON CONFLICT (day, item_id) DO UPDATE SET plays = stat_vod.plays + EXCLUDED.plays, minutes = stat_vod.minutes + EXCLUDED.minutes,
 				peak = GREATEST(stat_vod.peak, EXCLUDED.peak)`,
 		`UPDATE xui_import_map m SET local_id = x.t` + pairs + ` WHERE m.kind = 'movie' AND m.local_id = x.f`,
+		// a copy joined to a film by hand takes the title that stays along, and a work keeps its primary version (titleworks.go)
+		`UPDATE vod_items t SET work_id = c.work_id, work_hand = 'joined', work_batch = NULL` + pairs + ` JOIN vod_items c ON c.id = x.f
+			WHERE t.id = x.t AND t.work_hand = '' AND c.work_hand = 'joined' AND c.work_id IS NOT NULL`,
+		`UPDATE vod_works w SET primary_item_id = x.t` + pairs + ` JOIN vod_items t ON t.id = x.t WHERE w.primary_item_id = x.f AND t.work_id = w.id`,
 		`INSERT INTO vod_seasons (item_id, season, name, overview, poster) SELECT x.t, s.season, s.name, s.overview, s.poster` + pairs + `
 			JOIN vod_seasons s ON s.item_id = x.f ON CONFLICT DO NOTHING`,
 		`UPDATE playout_items p SET item_id = x.t` + pairs + ` WHERE p.item_id = x.f`,

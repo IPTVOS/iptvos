@@ -5,6 +5,7 @@ import { ExternalLink, Library, Play, ShieldCheck, Tv, Users } from 'lucide-reac
 import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Modal, PageHeader, Select, Skeleton, useToast } from '../components/ui';
+import { WorksTool } from './WorksTool';
 
 interface Tool { key: string; group: 'channels' | 'lines' | 'library' | 'security'; count: number; days?: boolean; min_days?: number; pending?: boolean; error?: boolean; no_right?: boolean }
 interface ToolItem { id: number; name: string; detail?: string; link?: string }
@@ -85,6 +86,7 @@ export function ToolsPage() {
               </ul>
             </Card>
           ))}
+          <WorksTool />
         </div>
       )}
       <CardBody className="px-0 text-xs text-muted">{t('admin.tools_audit')}</CardBody>

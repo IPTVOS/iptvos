@@ -120,6 +120,7 @@ func (h *Handler) saveDomain(w http.ResponseWriter, r *http.Request, id int64) {
 		return
 	}
 	h.doms.Invalidate()
+	h.lookAtNames()
 	// DNS record through Cloudflare (created, moved to the new server, or removed).
 	dnsErr := ""
 	if d := h.domainByID(r, newID); d != nil && (d.DNSManaged || d.CFRecordID != "") {
@@ -167,6 +168,7 @@ func (h *Handler) deleteDomain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.doms.Invalidate()
+	h.lookAtNames()
 	if dnsErr != "" { // the operator has to delete the record
 		httpx.JSON(w, http.StatusOK, map[string]any{"dns_error": dnsErr})
 		return

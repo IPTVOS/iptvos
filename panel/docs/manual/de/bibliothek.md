@@ -452,6 +452,206 @@ einer anderen Kodierung wird nach der Sprache in ihrem Namen umgewandelt.
 Dateien über 2 MB, solche ohne lesbare Zeiten und mehr als 32 je Film bleiben
 weg; der Film wird trotzdem importiert.
 
+### 4.7 Watch Folder
+
+Ein **Watch Folder** ist ein Verzeichnis auf einem Stream-Server, das der
+Server nach neuen Filmen und Serien durchsucht. Was du hineinkopierst, wird von
+selbst ein Titel einer Bibliothek. Die Karte **Watch Folder** steht unten auf
+der Seite **Bibliotheken**, unter **Dateien auf den Stream-Servern**:
+„Verzeichnisse auf den Stream-Servern, die nach neuen Filmen und Serien
+durchsucht werden. Ein Server liest sie nur; einen Ordner hier zu entfernen
+löscht keine Datei und keinen Titel.“
+
+Ein Server liest einen Watch Folder nur. Er schreibt, verschiebt und löscht
+dort nie etwas: Der Import legt seine eigene Kopie in der Bibliothek des
+Servers an.
+
+#### Einen Ordner hinzufügen
+
+1. **Watch Folder hinzufügen**.
+2. **Stream-Server**: „Server, die verbunden sind und eine VOD-Bibliothek
+   haben.“
+3. **Pfad**: „Ein Verzeichnis unter einem der auf diesem Server erlaubten
+   Verzeichnisse (watch_roots in seiner Konfigurationsdatei). Wähle es unten
+   aus oder tippe es ein.“ Die Liste unter dem Feld zeigt die erlaubten
+   Verzeichnisse des Servers und, einen Klick weiter, die Verzeichnisse darin.
+   Sie zeigt nur Namen von Verzeichnissen, nie Dateien, und höchstens 200 je
+   Verzeichnis.
+4. **Enthält**: **Filme** oder **Serien**. Seriendateien brauchen Staffel und
+   Folge im Namen (`Sample Show S01E02.mkv`), wie bei jedem Import.
+5. **Bibliothek**: „Neue Titel aus diesem Ordner kommen in diese Bibliothek.“
+   Eine Bibliothek mit der Quelle „URLs“ derselben Art.
+6. **Kategorie** (optional): „Neue Titel kommen zusätzlich in diese eigene
+   Kategorie.“
+7. **Bouquets** (optional, nur mit Kategorie): „Die Kategorie bleibt in diesen
+   Bouquets, damit Lines mit ihnen die neuen Titel sehen.“ Ein Bouquet enthält
+   Kategorien, keine einzelnen Titel; deshalb braucht das Feld eine Kategorie.
+8. **Inhaltssprache** (optional): „Die Sprache, in der neue Titel ihre Details
+   bekommen.“ Ohne sie gilt die Sprache der Bibliothek.
+9. **Watch Folder hinzufügen**. Der Server prüft den Pfad selbst und durchsucht
+   den Ordner sofort.
+
+Ein Server nimmt bis zu 200 Watch Folder an. Server, Pfad und Art eines Ordners
+lassen sich später nicht ändern: Entferne den Ordner und füge ihn neu hinzu. **Bearbeiten…** ändert Bibliothek,
+Kategorie, Bouquets und Sprache. Sie gelten für Titel, die ab dann
+hereinkommen; Titel, die schon in der Bibliothek sind, bleiben, wie sie sind.
+
+#### Welche Verzeichnisse erlaubt sind
+
+Das Panel nennt einem Server einen Pfad auf dessen Disk. Deshalb entscheidet
+der Server selbst, was er annimmt, egal was das Panel schickt:
+
+- nur Verzeichnisse unter einem seiner **erlaubten Verzeichnisse**. Sie werden
+  auf dem Server gesetzt, in `/etc/iptvos/agent.json`, und lassen sich im Panel
+  nicht setzen:
+
+  ```json
+  "vod": { "watch_roots": ["/srv/media", "/mnt/nas"] }
+  ```
+
+  Starte nach einer Änderung den Agent neu: `systemctl restart iptvos-agent`.
+  Ohne `watch_roots` ist nur das Verzeichnis `watch` neben der Bibliothek
+  erlaubt, die die Installation angelegt hat
+  (`/var/lib/iptvos/agent/vod/watch` oder `<Disk>/iptvos-vod/watch`).
+  `"watch_roots": []` erlaubt keines, und ein Server, dessen Konfiguration
+  `"watch_folders": []` sagt, hat von sich aus auch keines. Für einen Pfad
+  außerhalb der erlaubten Verzeichnisse gibt der Server immer dieselbe
+  Antwort, ob dort etwas liegt oder nicht.
+- kein `..` im Pfad und kein Link, der aus einem erlaubten Verzeichnis
+  hinausführt. Auch ein Scan folgt in einem Ordner keinen Links.
+- nichts in den Verzeichnissen des Systems (`/etc`, `/usr`, `/root`, `/boot`,
+  `/var/log` und ähnliche) und nicht die eigene Bibliothek, der Cache, die
+  Aufnahmen des Servers oder die eigenen Daten des Agents
+  (`/var/lib/iptvos/agent`; das Verzeichnis `watch` darin ist erlaubt).
+- kein Ordner in einem anderen Watch Folder, auch nicht unter einer anderen
+  Schreibweise desselben Verzeichnisses.
+- Groß- und Kleinschreibung zählen: `/srv/Media` ist nicht `/srv/media`.
+
+Ein Ordner, den der Server nicht annimmt, steht als **Vom Server abgelehnt**
+in der Liste, mit dem Grund; darin wird nichts gelesen. Der Agent läuft ohne
+Zugriff auf `/home`, ein Verzeichnis dort kann also kein Watch Folder sein.
+
+#### Die Liste
+
+| Spalte | Inhalt |
+|---|---|
+| **Ordner** | Der Pfad, darunter Server, Art und Bibliothek, oder **Server-Konfiguration** bei einem Ordner aus der Konfigurationsdatei des Servers |
+| **Status** | Siehe unten |
+| **Letzter Scan** | Wann, und „{found} gefunden · {new} neu · {skipped} übersprungen“ |
+
+| Status | Bedeutung |
+|---|---|
+| **Wird überwacht** | Der Server durchsucht den Ordner. |
+| **Aus** | Hier ausgeschaltet: Der Server durchsucht ihn nicht. |
+| **Wird gesendet…** | Der Server hat den Ordner noch nicht bestätigt. Dauert wenige Sekunden. |
+| **Vom Server abgelehnt** | Der Server nimmt den Pfad nicht an; der Grund steht darunter. |
+| **Letzter Scan fehlgeschlagen** | Der Ordner ließ sich nicht lesen; der Grund steht darunter, z. B. „Das Verzeichnis ist nicht da. Ist das Laufwerk eingehängt?“ |
+| **Server nicht verbunden** | Der Server des Ordners ist weg. Er durchsucht weiter, was er zuletzt kannte, und das Panel übernimmt die Ergebnisse, sobald er zurück ist. |
+| **Keine VOD-Bibliothek** | Der Server hat keine Bibliothek (Kapitel [Server](./server.md)). |
+| **Diesen Stream-Server aktualisieren** | Sein Agent ist zu alt für Watch Folder im Panel: **Server → Agent aktualisieren**. Ordner aus seiner Konfigurationsdatei laufen weiter. |
+
+Das Menü **Ordneraktionen** eines Ordners:
+
+- **Jetzt scannen**: „Der Scan wurde gestartet.“ Das Ergebnis steht kurz darauf
+  in der Liste.
+- **Probelauf…**: „Was ein Scan jetzt importieren würde und unter welchem
+  Titel. Importiert wird nichts.“ Nutze ihn, bevor du einen großen Ordner
+  einschaltest, oder um zu sehen, wie das Panel deine Dateinamen liest. „Aus
+  diesem Namen lässt sich kein Titel lesen“ markiert eine Seriendatei ohne
+  Staffel und Folge.
+- **Letztes Ergebnis…**: die Zahlen des letzten Scans und seine Dateien.
+- **Bearbeiten…**, **Ausschalten** / **Einschalten**.
+- **Entfernen…**: „Der Server durchsucht dieses Verzeichnis nicht mehr. Seine
+  Dateien, die Dateien der Bibliothek und die Titel bleiben.“
+- **Im Panel verwalten…** (nur Ordner aus der Konfiguration des Servers, siehe
+  unten).
+
+#### Das Ergebnis eines Scans
+
+| Zeile | Bedeutung |
+|---|---|
+| **Gescannt**, **Dauer** | Wann der Scan endete und wie lange er dauerte |
+| **Gefundene Videodateien** | Alle Videodateien im Ordner |
+| **Neu, werden importiert** (Probelauf: **Würden importiert**) | Dateien, die dieser Scan genommen hat. Sie erscheinen in der Karte **Dateien auf den Stream-Servern**. |
+| **Bereits importiert** | Dateien, die der Server kennt |
+| **Wird noch geschrieben** | Die Datei hat sich geändert, seit der Server zuletzt hingesehen hat, oder ist ein unfertiger Download (`.part`, `.tmp`, `.crdownload`, `.!qb`). Sie wird genommen, sobald sie gleich bleibt. |
+| **Nicht lesbar** | Der Server darf die Datei nicht lesen. Prüfe ihre Berechtigungen. |
+| **Keine Videodatei** | Andere Dateien. Untertitel, Bilder und Info-Dateien neben einem Video werden nicht gezählt. |
+| **Früher im Panel gelöscht** | Du hast diese Datei aus der Bibliothek gelöscht. Ein Watch Folder bringt sie nicht zurück, auch nicht unter einem anderen Namen: Der Server erkennt die Datei an ihrem Inhalt. Eine geänderte Datei gilt als neue. Willst du sie wieder haben, importiere sie selbst: **Datei importieren**, **Eine Datei auf dem Server (Watch Folder)**, Abschnitt 4.6. |
+| **Duplikat einer Bibliotheksdatei** | Derselbe Inhalt ist schon in der Bibliothek. |
+| **Import früher fehlgeschlagen** | Der Import dieser Datei ist gescheitert; **Erneut importieren** steht in der Karte **Dateien auf den Stream-Servern**. |
+| **Ein Link, wird nicht verfolgt** | Ein Link auf eine Datei oder ein Verzeichnis. |
+| **Vollständig, kommt im nächsten Durchgang** | Ein Scan nimmt höchstens 500 neue Dateien auf einmal. Der Rest folgt von selbst, jeweils zwei Sekunden später, und die Zahl sinkt. |
+
+Unter den Zahlen führt das Ergebnis bis zu 200 Dateien mit Namen auf und was
+aus jeder wurde: „Nur die ersten Dateien sind aufgeführt.“
+
+#### Dateien, die noch kopiert werden, Netzlaufwerke, große Ordner
+
+- Eine Datei wird erst genommen, wenn Größe und Zeit zwischen zweimal Hinsehen
+  gleich geblieben sind. Ein regelmäßiger Scan vergleicht mit dem Scan davor;
+  **Jetzt scannen** und der erste Scan eines Ordners, den du gerade
+  hinzugefügt hast, sehen neue Dateien nach zehn Sekunden ein zweites Mal an.
+  Eine Datei, in die so lange niemand geschrieben hat, wie die beiden Blicke
+  auseinanderliegen, ist vollständig und wird beim ersten Hinsehen genommen.
+  Eine Kopie, die länger stockt und dann weiterläuft, kann trotzdem zu früh
+  genommen werden: Kopiere unter einem Namen, der auf `.part` endet, und
+  benenne am Ende um, wie es die meisten Download-Programme tun.
+- Der Import nimmt nur gewöhnliche Dateien. Einem Link oder einer Pipe, die
+  nach dem Scan an die Stelle einer Datei gesetzt wird, folgt er nicht und
+  liest sie nicht.
+- Der Server wartet nicht auf Änderungsmeldungen des Dateisystems. Er sieht
+  jeden Ordner alle fünf Minuten durch (`watch_interval` in der Konfiguration
+  des Agents); Ordner auf NFS- oder SMB-Laufwerken funktionieren deshalb wie
+  lokale.
+- Ein Scan liest nur Namen, Größen und Zeiten. Eine Datei, die der Server
+  kennt, wird nicht noch einmal geöffnet. Nach je 256 Einträgen ruht der Scan
+  so lange, wie sie gedauert haben; er nutzt damit höchstens etwa die halbe
+  Zeit einer Disk. Das Einreihen der neuen Dateien ruht genauso nach jeder
+  Datei, und ein Durchgang reiht höchstens 500 ein; ein Ordner mit mehr läuft
+  von selbst weiter. Die Importe selbst laufen nacheinander in der
+  Import-Warteschlange des Servers, hinter den Zuschauern.
+
+#### Wenn ein Laufwerk nicht eingehängt ist
+
+Ein Ordner, der plötzlich weg oder leer ist, heißt meist: Sein Laufwerk ist
+nicht eingehängt. Deiner Bibliothek passiert dann nichts:
+
+- ein Watch Folder bringt nur Dateien herein. Kein Titel und keine Datei der
+  Bibliothek wird entfernt oder als fehlend markiert, weil ihre Quelldatei weg
+  ist;
+- das Ergebnis sagt es: **Letzter Scan fehlgeschlagen** mit „Das Verzeichnis
+  ist nicht da. Ist das Laufwerk eingehängt?“ oder, einen Tag lang, „Der Ordner war leer, obwohl
+  er vorher Dateien hatte. Ist das Laufwerk eingehängt?“, beide mit „Deshalb
+  wurde kein Titel und keine Bibliotheksdatei entfernt oder als fehlend
+  markiert.“;
+- sobald das Laufwerk zurück ist, macht der nächste Scan weiter. Dateien, die
+  er kennt, werden nicht doppelt importiert.
+
+Die Disk der Bibliothek selbst ist etwas anderes: siehe „Die Disk ist nicht
+da“ in Abschnitt 4.6.
+
+#### Ordner aus der Konfigurationsdatei des Servers
+
+Ein Server kann Watch Folder in seiner Konfigurationsdatei haben
+(`watch_folders` in `/etc/iptvos/agent.json`); die Installation gibt jedem
+Server zwei, `…/watch/movies` und `…/watch/series`. Sie laufen genau wie
+bisher weiter und stehen mit **Server-Konfiguration** in der Liste. Ihre
+Dateien kommen in die erste Bibliothek ihrer Art. Du kannst sie scannen, einen
+Probelauf machen und ihr Ergebnis ansehen, aber hier nicht ändern.
+
+Um einen im Panel zu verwalten: **Im Panel verwalten…**, die Bibliothek wählen
+und was seine Titel sonst bekommen, **Übernehmen**. „Ab jetzt gelten für ihn
+die Einstellungen des Panels; bereits importierte Dateien werden nicht noch
+einmal importiert. Entfernst du ihn später hier, gilt wieder die
+Konfigurationsdatei.“ Auf dem Server muss nichts geändert werden. Um einen
+Ordner aus der Konfiguration ganz stillzulegen, übernimm ihn und schalte ihn
+aus, oder lösche ihn aus der Konfigurationsdatei.
+
+Ein Server, der noch nicht aktualisiert ist, durchsucht seine Ordner aus der
+Konfiguration weiter; das Panel zeigt **Diesen Stream-Server aktualisieren**
+an Stelle der Funktionen.
+
 ---
 
 ## 5. Filme und Serien
@@ -564,6 +764,14 @@ Handlung sind Texte einer Sprache: Der Titel, der seine Sprache behält, behält
 deine; der neue bekommt seine von TMDB in seiner Sprache und zeigt deine nur bis
 dahin. Dasselbe gilt für Titel und Handlung einer Folge.
 
+**Versionen.** Die Karte **Versionen** listet die anderen Titel, die derselbe
+Film oder dieselbe Serie sind, jeweils mit Bibliothek, Sprache und Qualität
+(Abschnitt 5.5). **Gleicher Titel wie…** macht diesen Titel zu einer Version
+eines anderen, den du suchst, **Trennen** nimmt ihn wieder heraus,
+**Automatisch gruppieren** nimmt zurück, was du von Hand entschieden hast, und
+**Zur Hauptversion machen** im Menü einer Version bestimmt die, die eine Line
+bekommt, wenn nichts sagt, welche Sprache sie möchte.
+
 **Details von Hand.** Für eigene Aufnahmen, Sport oder Titel, die TMDB nicht
 kennt, öffnet **Details bearbeiten…** jedes Feld: **Titel**, **Jahr**,
 **Erscheinungsdatum**, **Handlung**, **Genres**, **Besetzung**, **Regie**,
@@ -652,6 +860,123 @@ damit:
 Eine Serie mit einer neuen Folge rückt in den Apps unter „Neu hinzugefügt“ nach
 oben.
 
+### 5.5 Ein Film, mehrere Sprachen
+
+Derselbe Film aus einer deutschen und einer englischen Gruppe bleibt zwei Titel,
+jeder mit eigenen Links, eigener Kategorie, eigenen Bouquets und eigener ID. Das
+Panel merkt sich nur, dass es derselbe Film ist: Die Titel sind **Versionen**
+davon. Nichts wird zusammengeführt, verschoben oder gelöscht, und jeder Link und
+jeder Favorit, der vorher ging, geht weiter.
+
+**Wie Titel zu Versionen werden**
+
+- **Von selbst**: Titel derselben Art mit derselben TMDB-Nummer sind Versionen
+  voneinander, über Bibliotheken hinweg, sobald ihre Metadaten geholt sind.
+  **Zuordnung korrigieren…** bringt einen Titel zu den Versionen des Films, den
+  du wählst. Titel ohne TMDB-Nummer bleiben allein, ebenso Titel aus
+  Erwachsenenbibliotheken.
+- **Für die Titel, die du schon hast**: **Wartung › Werkzeuge › Ein Titel pro
+  Film** (Kapitel [Massenbearbeitung & Werkzeuge](./massenbearbeitung-und-werkzeuge.md),
+  Abschnitt 9).
+- **Von Hand** auf der Karte **Versionen** eines Titels: **Gleicher Titel wie…**
+  und **Trennen**. Was du von Hand entscheidest, bleibt: Kein späteres Holen,
+  kein **Zuordnung korrigieren…** und kein Lauf des Werkzeugs ändert es. Nur
+  **Automatisch gruppieren** auf derselben Karte nimmt es zurück: „Was für
+  diesen Titel von Hand entschieden wurde, wird zurückgenommen. Er gehört zu
+  den anderen Titeln mit seiner TMDB-ID; ohne TMDB-ID steht er allein.“
+
+Dass Titel Versionen werden, ändert nichts, was ein Zuschauer sieht. Solange
+die Einstellung unten **Jede Sprache** ist, bleiben Listen, IDs, Positionen und
+Verbindungen, wie sie waren; nur die Details eines Titels nennen auch seine
+Versionen, und Apps, die sie nicht kennen, übergehen das.
+
+**Nach Sprache trennen…** lässt die neuen Titel Versionen desselben Films
+bleiben. Legt das Panel eine zweite Kopie eines Titels mit der ersten zusammen,
+behält der Titel, der bleibt, den Platz der Kopie unter den Versionen.
+
+**Was die Player listen**
+
+**Einstellungen › Allgemein › Titel in mehreren Sprachen** entscheidet es für
+alle Lines; eine Line kann ihre eigene Einstellung haben (Kapitel
+[Lines](./lines.md)).
+
+| Option | Wirkung |
+|---|---|
+| **Jede Sprache** | „Player listen jede Sprache eines Films oder einer Serie als eigenen Eintrag, wie bisher.“ Das ist der Standard, und die Listen sind dieselben wie ohne Versionen. |
+| **Einmal pro Titel** | „Player listen einen Film oder eine Serie einmal, in der Sprache der Line. Die anderen Sprachen bleiben abspielbar und werden von Playern, die sie anzeigen, als Versionen angeboten.“ |
+
+Mit **Einmal pro Titel** listen die Apps, die Playlist und das Portal einer Box
+jeden Film und jede Serie einmal, unter der ID einer Version. Die anderen
+Versionen stehen nicht in der Liste, spielen aber weiter und liefern weiter
+ihre Details. Eine Serie zeigt die Folgen der gelisteten Version; eine Folge
+oder Staffel, die nur eine andere Version hat, steht an ihrem Platz und spielt
+in der Sprache jener Version.
+
+**Unter welcher ID ein Film gelistet wird**, der erste Treffer gilt:
+
+1. die **Inhaltssprache** der Line,
+2. die **Inhaltssprache** ihrer Bouquets, in der Reihenfolge der Bouquets,
+3. die **Hauptversion**, und wenn die Line sie nicht sehen darf, die älteste
+   Version, die sie sehen darf.
+
+Was ein Zuschauer ansieht und die Sprache eines Geräts ändern diese ID nicht,
+und eine später importierte Version nimmt nie den Platz einer ein, die ebenso
+gut passt. Die ID bleibt, bis du eines der drei für die Line änderst oder die
+Line die Version verliert.
+
+**Favoriten und die Einstellung.** Jede ID spielt und antwortet weiter, in
+beiden Einstellungen. Ändern kann sich die Liste: Stellst du eine Line auf
+**Einmal pro Titel** oder änderst ihre Inhaltssprache, die ihrer Bouquets oder
+die Hauptversion, kann ein Film unter einer anderen ID gelistet sein als
+vorher. Ein Favorit, den eine App unter der alten ID gespeichert hat, spielt
+weiter. Eine App, die nur Favoriten zeigt, die sie in ihrer Liste findet, kann
+ihn aus den Favoriten verlieren, bis der Zuschauer den Film wieder hinzufügt.
+Zurück auf **Jede Sprache** ist jede ID wieder gelistet.
+
+**Versionen zur Auswahl.** Apps, die Versionen kennen, zeigen jede Version, die
+eine Line sehen darf, mit Sprache, Qualität und Untertiteln und öffnen eine
+davon zuerst, der erste Treffer gilt: die Version, die der Zuschauer zuletzt
+gesehen hat, die Inhaltssprache der Line, die ihrer Bouquets, die Sprache des
+Players oder Geräts, wenn es sie nennt, die Sprache der Kategorie, aus der der
+Titel geöffnet wurde, die Hauptversion.
+
+**Dieselbe Sprache doppelt.** Zwei Versionen in einer Sprache sind meist
+derselbe Film in anderer Qualität (1080p und 4K) oder einer anderen
+Schnittfassung. Apps, die Versionen kennen, bieten beide an, unterscheidbar an
+Qualität und Name. Alle anderen Apps zeigen mit **Einmal pro Titel** eine
+davon: die Hauptversion, sonst die ältere. Damit jede App beide listet, nutze
+bei einer davon **Trennen**: Sie ist wieder ein eigener Film. **Details
+bearbeiten…** gibt ihr einen Namen, an dem man sie erkennt.
+
+Eine Datei mit mehreren Tonspuren zählt für jede ihrer Sprachen. Das Panel
+liest die Sprachen der Ton- und Untertitelspuren aus den Dateien, die es
+geprüft hat; für die Dateien, die du schon hast, läuft das nach dem Update im
+Hintergrund.
+
+**Rechte.** Eine Line sieht, bekommt angeboten und bekommt als Standard nur die
+Versionen, die ihre Bouquets enthalten; die Regeln für Erwachseneninhalte gelten
+für jede Version. Eine Line nur mit der englischen Bibliothek sieht die deutsche
+Version nie, auch nicht als Auswahl.
+
+**Ansehen.** Mit **Jede Sprache** hat jede Version ihre eigene Position, wie
+bisher, und aus **Weiterschauen** entfernen entfernt diese eine. Mit **Einmal
+pro Titel** gilt eine Position für den Film, nicht für eine Sprache: Wer in
+einer anderen Version weiterschaut, bekommt die neueste Position angeboten,
+**Weiterschauen** zeigt den Film einmal, und entfernen entfernt den Film. Die
+Einstellung umzustellen löscht keine Position; beide lesen, was gespeichert
+ist.
+
+**Verbindungen.** Eine andere Sprache ist ein anderer Titel; wer die Sprache
+wechselt, wird also behandelt wie jemand, der den nächsten Film startet. Sind
+alle Verbindungen einer Line belegt, nimmt die neue Version den Platz dessen
+ein, was dieselbe Adresse vorher gespielt hat. Hat die Line noch Platz, kann
+die verlassene Version noch kurze Zeit als Verbindung zählen, bis das Panel
+sieht, dass niemand sie liest; mit **Einmal pro Titel** beendet es diese
+Version wenige Sekunden nach dem Wechsel, wo es den Film selbst durchreicht.
+Nichts, was jemand ansieht, wird dafür beendet: Zwei Zuschauer einer Line, die
+denselben Film gleichzeitig sehen, zählen als zwei, in derselben Sprache oder
+nicht.
+
 ---
 
 ## 6. Anfragen
@@ -701,8 +1026,8 @@ nichts.
 | Rolle | Bibliothek |
 |---|---|
 | **Owner**, **Admin** | alles |
-| **Mitarbeiter** | nach der Berechtigung für **Filme & Serien**: lesen oder auch ändern; dazu gehört, die Datei eines Titels zu prüfen und zu löschen. Dateien importieren und ersetzen braucht die Berechtigung für **Server**. **Anfragen** hängen an der Berechtigung **Anfragen & Meldungen**. |
-| **Betrachter** | alles sehen, nichts ändern. |
+| **Mitarbeiter** | nach der Berechtigung für **Filme & Serien**: lesen oder auch ändern; dazu gehört, die Datei eines Titels zu prüfen und zu löschen. Dateien importieren und ersetzen braucht die Berechtigung für **Server**. Die Karte **Watch Folder** (Abschnitt 4.7) richtet sich allein nach **Filme & Serien**. **Anfragen** hängen an der Berechtigung **Anfragen & Meldungen**. |
+| **Betrachter** | alles sehen, nichts ändern. Die Karte **Watch Folder** wird nicht gezeigt: Sie nennt Verzeichnisse auf deinen Servern. |
 | **Reseller** | nur **Anfragen**: eigene Anfragen stellen und sehen (Kapitel [Das Reseller-Panel](./reseller-panel.md)) |
 
 Genehmigen und Ablehnen zeigt das Panel nur dem Owner und Admins.

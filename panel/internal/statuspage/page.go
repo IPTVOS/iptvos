@@ -32,6 +32,8 @@ type MaintView struct {
 	EndsAt     time.Time `json:"ends_at"`
 	Components []string  `json:"components"` // public names; empty: everything
 	Emergency  bool      `json:"emergency,omitempty"`
+	// ResellerReadOnly: while it runs the reseller panel changes nothing.
+	ResellerReadOnly bool `json:"reseller_read_only,omitempty"`
 }
 
 // PageInput is what the page is built from.
@@ -121,7 +123,7 @@ func Page(in PageInput) ([]CompView, []MaintView) {
 	}
 	maint := []MaintView{}
 	for _, m := range maintOpen {
-		v := MaintView{ID: m.ID, Title: m.Title, Body: m.Body, State: m.State, StartsAt: m.StartsAt, EndsAt: m.EndsAt, Components: []string{}, Emergency: m.Emergency}
+		v := MaintView{ID: m.ID, Title: m.Title, Body: m.Body, State: m.State, StartsAt: m.StartsAt, EndsAt: m.EndsAt, Components: []string{}, Emergency: m.Emergency, ResellerReadOnly: m.ResellerReadOnly}
 		for _, k := range m.Components {
 			if n := names[k]; n != "" {
 				v.Components = append(v.Components, n)

@@ -140,6 +140,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   {s: 'general', l: 'admin.set_card_catalogue'},
   {s: 'general', l: 'admin.set_epg_auto_map', k: 'epg_auto_map'},
   {s: 'general', l: 'admin.set_content_language', k: 'default_content_language'},
+  {s: 'general', l: 'admin.set_vod_listing', k: 'vod_listing'},
   {s: 'playlist', l: 'admin.msg_title'},
   {s: 'playlist', l: 'admin.msg_broadcast', k: 'broadcast_message'},
   {s: 'playlist', l: 'admin.msg_expiry_days', k: 'expiry_notice_days'},

@@ -28,6 +28,11 @@ const (
 	// An agent without a library ignores it; Main sends it only to servers
 	// whose report has VOD.Library.
 	MsgVODImport = "vod_import"
+	// MsgVODWatch carries VODWatch: the Watch Folders the panel manages on
+	// this server, a scan or a directory listing it asks for (protocol 28).
+	// Main sends it only to servers whose report has VOD.Watch; an agent
+	// before it ignores the message.
+	MsgVODWatch = "vod_watch"
 	// MsgChannels carries Channels: the live channels this LB runs (protocol
 	// 3). The list replaces the config file's channels; an agent that never
 	// got one serves the config file's.
@@ -121,6 +126,8 @@ type Message struct {
 
 	VOD        *VOD        `json:"vod,omitempty"`
 	VODImports []VODImport `json:"vod_imports,omitempty"`
+
+	VODWatch *VODWatchOrder `json:"vod_watch,omitempty"` // MsgVODWatch
 
 	Channels []Channel `json:"channels,omitempty"`
 
@@ -561,6 +568,15 @@ type VODReady struct {
 	Duration     float64 `json:"duration"`
 	NeedsVariant bool    `json:"needs_variant,omitempty"`
 	HLS          bool    `json:"hls,omitempty"`
+	// Folder (protocol 28): the panel's Watch Folder that found the file
+	// (VODWatchFolder.ID); 0: a folder of the server's config, or none.
+	// FolderKey is that folder's key as the server had it when it found the
+	// file: a folder of another key is another folder, whatever its number
+	// (a panel restored from a backup, a server joined to another panel).
+	// The server names a folder only while it still has it under this key
+	// and the file's path is in it.
+	Folder    int64  `json:"folder,omitempty"`
+	FolderKey string `json:"folder_key,omitempty"`
 }
 
 // VODMedia is what a home node found in one of its files (protocol 26): of
@@ -656,6 +672,152 @@ type VODStatus struct {
 	// newest last, at most 100 and since the node's start: Faults has the
 	// result of their check. nil: an older agent, which does not say so.
 	Checked []string `json:"checked"`
+	// Watch (protocol 28): the server's Watch Folders. nil: an older agent,
+	// or no library; Main then offers none of MsgVODWatch.
+	Watch *VODWatch `json:"watch,omitempty"`
+}
+
+// VODWatchOrder is what Main asks of a server's Watch Folders (MsgVODWatch).
+type VODWatchOrder struct {
+	// Set: Folders is every Watch Folder the panel manages on this server
+	// and replaces the list before (the server keeps it over a restart).
+	// The folders of the server's own config are not in it and go on.
+	Set     bool             `json:"set,omitempty"`
+	Folders []VODWatchFolder `json:"folders,omitempty"`
+	// Scan: folders to scan now. List: the directories below a path.
+	Scan []VODWatchScan `json:"scan,omitempty"`
+	List *VODWatchList  `json:"list,omitempty"`
+	// Names: Main does not have the file names of a result the server holds
+	// back (VODWatchResult.Held): the next reports carry them again.
+	Names bool `json:"names,omitempty"`
+}
+
+// VODWatchFolder is a Watch Folder the panel manages. The server checks Path
+// itself (VODWatchState.Refused) and never creates, changes or deletes
+// anything in it.
+type VODWatchFolder struct {
+	ID   int64  `json:"id"` // the panel's, > 0
+	Path string `json:"path"`
+	Kind string `json:"kind"` // "movie" or "series"
+	Off  bool   `json:"off,omitempty"`
+	// Key: a random name the panel gave the folder when it made it. The
+	// server keeps it with what it found there (VODReady.FolderKey).
+	Key string `json:"key,omitempty"`
+}
+
+// VODWatchScan asks for one scan of a folder now. Dry: nothing is imported,
+// the result (VODWatchState.Dry) lists what would be. Ref comes back in the
+// result.
+type VODWatchScan struct {
+	Folder int64  `json:"folder"` // VODWatchState.ID
+	Dry    bool   `json:"dry,omitempty"`
+	Ref    string `json:"ref,omitempty"`
+}
+
+// VODWatchList asks for the directories below Path ("": the allowed roots).
+type VODWatchList struct {
+	Ref  string `json:"ref"`
+	Path string `json:"path,omitempty"`
+}
+
+// VODWatch is the Watch Folders of a server in its report.
+type VODWatch struct {
+	// Roots: the directories the panel may name Watch Folders in (the
+	// server's config; none: the panel can add no folder here).
+	Roots   []string        `json:"roots,omitempty"`
+	Folders []VODWatchState `json:"folders,omitempty"`
+	// Every: seconds between two scans.
+	Every int `json:"every,omitempty"`
+	// Listings: the answers to the last VODWatchList requests (each by its
+	// Ref, for half a minute).
+	Listings []VODWatchListing `json:"listings,omitempty"`
+}
+
+// VODWatchState is one Watch Folder as the server has it.
+type VODWatchState struct {
+	// ID: the panel's (VODWatchFolder.ID); below 0: a folder of the server's
+	// config, which the panel does not manage.
+	ID   int64  `json:"id"`
+	Path string `json:"path"`
+	Kind string `json:"kind"`
+	Off  bool   `json:"off,omitempty"`
+	Key  string `json:"key,omitempty"` // VODWatchFolder.Key
+	// Refused: why the server does not scan a folder of the panel
+	// (VODWatchErr*); Detail in the system's words.
+	Refused  string `json:"refused,omitempty"`
+	Detail   string `json:"detail,omitempty"`
+	Scanning bool   `json:"scanning,omitempty"`
+	// Last: the last scan; Dry: the last dry run.
+	Last *VODWatchResult `json:"last,omitempty"`
+	Dry  *VODWatchResult `json:"dry,omitempty"`
+}
+
+// Why a Watch Folder is refused or a scan of it failed; Main words them.
+const (
+	VODWatchErrPath     = "path"    // not an absolute, clean path
+	VODWatchErrOutside  = "outside" // not below an allowed root (also through a link)
+	VODWatchErrSystem   = "system"  // a system directory, or one of the server's own
+	VODWatchErrOverlap  = "overlap" // the same as, in or above another Watch Folder
+	VODWatchErrMissing  = "missing" // not there (a drive that is not mounted)
+	VODWatchErrDenied   = "denied"  // no permission to read it
+	VODWatchErrNotDir   = "not_dir" // not a directory
+	VODWatchErrLibrary  = "library" // the library's disk is away: nothing is taken in
+	VODWatchErrUnread   = "unreadable"
+	VODWatchErrCanceled = "stopped" // the server stopped before the scan was over
+)
+
+// Why a scan left a file out; Main words them.
+const (
+	VODWatchSkipWriting   = "writing" // still being written: new or changed since the look before, or a partial download
+	VODWatchSkipUnread    = "unreadable"
+	VODWatchSkipUnknown   = "unknown"   // not a video file the import knows
+	VODWatchSkipDeleted   = "deleted"   // imported before and deleted in the panel
+	VODWatchSkipDuplicate = "duplicate" // the same content as a file of the library
+	VODWatchSkipFailed    = "failed"    // its import failed: tried again from the panel's list
+	VODWatchSkipLink      = "link"      // a link or a special file: not followed
+	VODWatchSkipLater     = "later"     // complete, and taken by the next pass: a scan takes so many at a time
+)
+
+// VODWatchResult is one scan of a Watch Folder. A scan never removes a file
+// or a title: a folder that is empty or gone only finds nothing.
+type VODWatchResult struct {
+	Ref   string    `json:"ref,omitempty"`
+	At    time.Time `json:"at"`
+	Ms    int64     `json:"ms"`
+	Found int       `json:"found"` // video files seen
+	New   int       `json:"new"`   // taken in (a dry run: would be)
+	Known int       `json:"known"` // imported before, or in the import now
+	// Skipped: files left out, by reason (VODWatchSkip*).
+	Skipped map[string]int `json:"skipped,omitempty"`
+	// Files: the new files, then the skipped ones, at most 200 (More:
+	// there are others), their paths below the folder.
+	Files []VODWatchFile `json:"files,omitempty"`
+	More  bool           `json:"more,omitempty"`
+	// Held: the result has file names that are not in this report (they
+	// were in the reports after the scan; Main keeps them, or asks with
+	// VODWatchOrder.Names).
+	Held bool `json:"held,omitempty"`
+	// Error: the folder could not be scanned (VODWatchErr*).
+	Error  string `json:"error,omitempty"`
+	Detail string `json:"detail,omitempty"`
+	// Emptied: the folder had video files and has none now (said for a day).
+	Emptied bool `json:"emptied,omitempty"`
+}
+
+// VODWatchFile is a file of a scan: new (Reason ""), or skipped.
+type VODWatchFile struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// VODWatchListing is the directories below a path: names only, no files,
+// no hidden ones, no links, at most 200.
+type VODWatchListing struct {
+	Ref   string   `json:"ref"`
+	Path  string   `json:"path,omitempty"`
+	Dirs  []string `json:"dirs,omitempty"`
+	More  bool     `json:"more,omitempty"`
+	Error string   `json:"error,omitempty"` // VODWatchErr*
 }
 
 // Reasons of a VODFault; Main words them.
@@ -944,6 +1106,10 @@ type ChannelState struct {
 	// slowly than it plays.
 	TranscodeSlow bool `json:"transcode_slow,omitempty"`
 
+	// Protocol 28: the playing source's packets were damaged often enough in
+	// the last minute to tell (nil: they were not, or an older agent).
+	Input *ChannelInput `json:"input,omitempty"`
+
 	// Protocol 27: how long the first picture took when the channel was
 	// started (0: none yet, a Direct Source, or an older agent).
 	FirstPictureMS int64 `json:"first_picture_ms,omitempty"`
@@ -956,6 +1122,18 @@ type ChannelQuality struct {
 	NoAudio bool `json:"no_audio,omitempty"` // no audio stream, or the audio stopped
 	Silent  bool `json:"silent,omitempty"`   // AAC audio that carries silence
 	Loops   int  `json:"loops,omitempty"`    // loops (timestamp jumps, repeated content) in the last 10 min
+}
+
+// ChannelInput is what was wrong with the packets of a channel's playing
+// source in the last minute, as its reader counted them before they were
+// passed on (internal/engine/channel/input.go). It is sent from three errored
+// seconds on: a healthy source never has one.
+type ChannelInput struct {
+	Seconds   int    `json:"seconds"`             // seconds of the last 60 in which a packet was damaged or missing
+	Lost      uint64 `json:"lost,omitempty"`      // gaps in the continuity counters: packets that never came
+	Dropped   uint64 `json:"dropped,omitempty"`   // packets left out because they were damaged
+	Flagged   uint64 `json:"flagged,omitempty"`   // packets the source itself marked as broken
+	Realigned uint64 `json:"realigned,omitempty"` // times the packet grid was lost and found again
 }
 
 // Tracks are the streams of a channel's output (protocol 7): codecs by

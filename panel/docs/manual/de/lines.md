@@ -20,7 +20,7 @@ Im Menü findest du alles unter **Kunden & Verkauf › Lines**.
 | **Line** | Ein Kundenzugang mit Benutzername und Passwort. Funktioniert in jeder App, die M3U oder Xtream Codes kann. |
 | **Testline** | Eine Line aus einem Testpaket, mit kurzer Laufzeit. In Player-Apps wird sie als Testkonto angezeigt. |
 | **MAG-Line** | Eine Line für genau eine MAG-Box (oder ein Smart-STB-Gerät). Statt Benutzername und Passwort zählt die MAC-Adresse. Emulatoren und Apps: [Einstellungen › Emulatoren und ältere Boxen](./einstellungen.md). |
-| **Verbindung** | Ein gleichzeitig laufender Stream. **Max. Verbindungen** begrenzt, wie viele Streams eine Line zugleich abspielt. Umschalten zählt nicht als zweiter Stream: Bei 1 Verbindung beendet der neue Kanal den bisherigen sofort, auch wenn ihn ein zweites Gerät im selben Haushalt öffnet. |
+| **Verbindung** | Ein gleichzeitig laufender Stream. **Max. Verbindungen** begrenzt, wie viele Streams eine Line zugleich abspielt. Umschalten zählt nicht als zweiter Stream: Bei 1 Verbindung beendet der neue Kanal den bisherigen sofort, auch wenn ihn ein zweites Gerät im selben Haushalt öffnet. Eine andere Sprache eines Films zählt wie der nächste Film (Kapitel [Bibliothek](./bibliothek.md), Abschnitt 5.5). |
 | **Paket** | Die Vorlage für neue Lines: Laufzeit, Verbindungen, Bouquets, Preis (siehe Kapitel [Pakete](./pakete.md)). |
 
 ---
@@ -120,6 +120,13 @@ Im Bereich **Abonnement**:
 - **Filme und Serien auf den Stream-Servern**: **Automatisch** lassen. Für
   ältere Set-Top-Boxen gibt es **Eine Kopie für ältere Geräte** (Kapitel
   [Bibliothek](./bibliothek.md), Abschnitt 4.6).
+- **Inhaltssprache**: „Die Sprache, die diese Line zuerst bekommt, wenn es einen
+  Film oder eine Serie in mehreren gibt. Ohne Angabe zählen die Sprachen ihrer
+  Bouquets, danach die des Players.“ **Aus den Bouquets** ist der Standard.
+- **Titel in mehreren Sprachen**: **Panel-Standard**, **Jede Sprache** oder
+  **Einmal pro Titel**: ob die Player der Line jede Sprache eines Films als
+  eigenen Eintrag listen oder den Film einmal (Kapitel
+  [Bibliothek](./bibliothek.md), Abschnitt 5.5).
 
 ### Schritt 4 – Bouquets und Erwachseneninhalte
 
@@ -529,7 +536,7 @@ verschwinden die Einträge.
 
 Markiere Lines in der Liste. In der Leiste erscheinen **Aktivieren**,
 **Deaktivieren**, **Verlängern**, **Zugriff einschränken**, **18+**, **Nachricht senden** und **Löschen**, für das Team außerdem
-**Verbindungen**, **Ablaufdatum**, **Bouquets** und **Besitzer** (Lines zu einem
+**Verbindungen**, **Ablaufdatum**, **Bouquets**, **Inhaltssprache** und **Besitzer** (Lines zu einem
 Reseller verschieben). Jede Aktion fragt nach und endet mit **Auf {n} anwenden**.
 Beim **Löschen** gehen Credits wie beim einzelnen Löschen innerhalb der
 Erstattungsfrist zurück. **Verlängern** beginnt mit **Eigenes Paket jeder
@@ -570,8 +577,12 @@ Tiefe. Außerdem:
   wenn ein Reseller seine Auswahl ändert. Ein Paket ohne Bouquets lässt keine
   Wahl.
 - Ändern können Reseller: Benutzername, Passwort, Notizen, Sprache, Status
-  (**Aktiv** / **Deaktiviert**), Erwachseneninhalte mit PIN, die Jugendschutz-PIN einer Box, die Grenzen unter
-  **Zugriff einschränken** und die **ISP-Sperre**.
+  (**Aktiv** / **Deaktiviert**), Erwachseneninhalte mit PIN, die Jugendschutz-PIN einer Box,
+  **Inhaltssprache**, **Titel in mehreren Sprachen**, die Grenzen unter
+  **Zugriff einschränken** und die **ISP-Sperre**. Die letzten beiden nur mit
+  der Berechtigung **Line-Einschränkungen ändern**, und ein Reseller ohne
+  **Line-Passwörter sehen** liest ein Passwort nur einmal, wenn er es setzt
+  (Kapitel [Reseller und Credits](./reseller-und-credits.md), Abschnitt 2).
 - **Nachricht senden** geht an die eigenen Lines und die der Konten darunter.
 - Das Formular zeigt die Kosten und das Guthaben danach. Reicht das Guthaben
   nicht, lässt sich die Line nicht speichern.

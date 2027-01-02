@@ -87,6 +87,10 @@ type lineView struct {
 	AllowedUAs       []string `json:"allowed_uas"`
 	ISPLock          bool     `json:"isp_lock"`
 	AllowVPN         bool     `json:"allow_vpn"`
+	// NewPassword: only in the answer of the call that set the password,
+	// and only for an account that may not read line passwords (access
+	// gives it none): the one time it sees it.
+	NewPassword string `json:"new_password,omitempty"`
 }
 
 func v1Status(s string) string {
@@ -205,12 +209,29 @@ func (a *API) lineByID(w http.ResponseWriter, r *http.Request, id int64) (*store
 
 // reply answers with the line as it is now.
 func (a *API) reply(w http.ResponseWriter, r *http.Request, status int, id int64) {
+	a.replyPassword(w, r, status, id, "")
+}
+
+// replyPassword is reply after a call that set the line's password: an
+// account whose permissions hide line passwords reads it here, once.
+func (a *API) replyPassword(w http.ResponseWriter, r *http.Request, status int, id int64, password string) {
 	u, err := a.st.UserByID(r.Context(), id)
 	if err != nil {
 		a.internal(w, r, err)
 		return
 	}
-	httpx.JSON(w, status, a.view(r.Context(), u))
+	v := a.view(r.Context(), u)
+	if password != "" && u.Kind != "mag" {
+		rights, err := a.guard.Rights(r.Context(), adminauth.PrincipalFrom(r.Context()))
+		if err != nil {
+			a.internal(w, r, err)
+			return
+		}
+		if !rights.SeePasswords {
+			v.NewPassword = password
+		}
+	}
+	httpx.JSON(w, status, v)
 }
 
 // capture keeps a panel handler's answer.
@@ -419,7 +440,7 @@ func (a *API) createLine(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, r, errBadAnswer)
 		return
 	}
-	a.reply(w, r, http.StatusCreated, made.ID)
+	a.replyPassword(w, r, http.StatusCreated, made.ID, in.Password)
 }
 
 var errBadAnswer = errors.New("the panel's line handler gave no line id")
@@ -599,7 +620,7 @@ func (a *API) setPassword(w http.ResponseWriter, r *http.Request) {
 		in.Password = a.lines.Password()
 	}
 	if _, ok := a.panel(w, r, a.lines.Update, http.MethodPatch, u.ID, map[string]any{"password": in.Password}); ok {
-		a.reply(w, r, http.StatusOK, u.ID)
+		a.replyPassword(w, r, http.StatusOK, u.ID, in.Password)
 	}
 }
 

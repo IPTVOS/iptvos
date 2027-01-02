@@ -125,9 +125,10 @@ Die Spalte **Qualität** zeigt Symbole, sobald ein laufender Kanal auffällt:
 | **Kein Ton** | Die Quelle liefert keinen Ton oder nur Stille. |
 | **Schleife** | Derselbe Inhalt wiederholt sich, statt des Live-Programms. |
 | **Transcoding zu langsam** | Der Server wandelt den Kanal langsamer um, als er läuft (Abschnitt 5.6, Transcoding). Wähle ein kleineres Profil, schalte das Transcoding anderer Kanäle aus oder nimm einen schnelleren Server. |
+| **Beschädigte Eingangsdaten** | Die Quelle liefert beschädigte Daten: In 3 oder mehr der letzten 60 Sekunden fehlten Pakete oder waren defekt. Zuschauer sehen Klötzchen oder hören Aussetzer. Der Tooltip und der Kanal-Editor (**Quelldaten**) nennen, wie viele Pakete fehlten, als beschädigt verworfen oder von der Quelle als defekt markiert wurden und wie oft der Server seinen Platz in den Daten neu finden musste. Ein einzelner Aussetzer wird nicht angezeigt. |
 | **Niedrige Bitrate** | Die Quelle sendet weniger als 200 kbit/s, zu wenig für ein Bild. Nur ein Hinweis. |
 
-Standbild, Kein Ton, Schleife und zu langsames Transcoding zählen zu **Probleme**, zusammen mit
+Standbild, Kein Ton, Schleife, zu langsames Transcoding und beschädigte Eingangsdaten zählen zu **Probleme**, zusammen mit
 ausgefallenen Kanälen und Quellen mit Problemen. Bei Bild und Ton gilt: Prüfe
 die Quelle oder nimm eine andere (Abschnitt 5.1).
 
@@ -139,9 +140,10 @@ In der Werkzeugleiste:
 - **Alle Kategorien** oder eine Kategorie,
 - **Alle Provider**, **Eigene Quellen (kein Provider)** oder ein Provider,
 - der Problemfilter: **Irgendein Problem**, **Standbild**, **Kein Ton**,
-  **Schleife**, **Niedrige Bitrate**, **Quelle fällt aus**, **Kein EPG** oder
-  **Kein Server**. **Irgendein Problem** findet ausfallende Quellen, Standbilder,
-  fehlenden Ton, Schleifen und Kanäle ohne Server.
+  **Schleife**, **Beschädigte Eingangsdaten**, **Niedrige Bitrate**, **Quelle
+  fällt aus**, **Kein EPG** oder **Kein Server**. **Irgendein Problem** findet
+  ausfallende Quellen, Standbilder, fehlenden Ton, Schleifen, beschädigte
+  Eingangsdaten und Kanäle ohne Server.
 
 Das Suchfeld findet Name, Slug, Quell-URL und EPG-ID; `#123` sucht nach der ID.
 Die Taste `/` springt ins Suchfeld.
@@ -331,6 +333,13 @@ ist. Abschalten kannst du das unter **Einstellungen › Streaming › Quelle
 wechseln, wenn das Bild steht**. Nötig ist eine freie Verbindung beim Anbieter.
 Kanäle, die nie Ton hatten, gelten nicht als gestört; **Direct Source** hat keine
 Backups.
+
+Dieselbe Einstellung gilt für eine Quelle, die dauernd beschädigte Daten liefert:
+Fehlten in 10 der letzten 60 Sekunden Pakete oder waren defekt, und das weitere
+20 Sekunden lang, liest der Server die nächste Quelle 20 Sekunden daneben und
+wechselt nur, wenn diese höchstens halb so viele Sekunden mit Fehlern hatte. Eine
+Quelle, die genauso schlecht oder schlechter ist, übernimmt nie, und die
+verlassene Quelle wird 10 Minuten lang nicht wieder geprüft.
 
 Ein Kanal, den niemand schaut, stoppt. Hat seine Hauptquelle kurz zuvor nichts
 geliefert, beginnt sein nächster Start sofort mit dem Backup, bis 5 Minuten nach

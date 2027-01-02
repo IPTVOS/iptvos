@@ -26,6 +26,7 @@ import {
 } from '../lib/queries';
 import { dateTime, fmtDate, fmtRelative, isExpired } from '../lib/format';
 import { countryName, flag } from '../lib/countries';
+import { LANGUAGES } from '../lib/languages';
 import { StbDevicesSection, StbDeviceList } from './StbDevices';
 import { BoxMessageModal } from './BoxMessages';
 import { LineConnections } from './StreamViewers';
@@ -360,7 +361,12 @@ function AccessDrawer({ id, line, onClose }: { id: number; line?: User; onClose:
       {access.isLoading && <div className="space-y-3"><Skeleton className="h-4 w-32" /><Skeleton className="h-10" /><Skeleton className="h-10" /><Skeleton className="h-10 w-2/3" /></div>}
       {access.isError && <Alert tone="danger">{access.error.message}</Alert>}
       {a && a.kind === 'mag' && <MagAccess id={id} access={a} />}
-      {a && a.kind !== 'mag' && !a.password && <Alert tone="warning" title={t('admin.no_password_title')}>{t('admin.no_password_desc')}</Alert>}
+      {a && a.kind !== 'mag' && a.password_hidden && <>
+        <Alert tone="info" title={t('admin.password_hidden_title')}>{t('admin.password_hidden_desc')}</Alert>
+        <CopyField label={t('admin.server_url')} value={a.server} {...copy} />
+        <CopyField label={t('admin.f_username')} value={a.username ?? ''} {...copy} />
+      </>}
+      {a && a.kind !== 'mag' && !a.password && !a.password_hidden && <Alert tone="warning" title={t('admin.no_password_title')}>{t('admin.no_password_desc')}</Alert>}
       {a && a.kind !== 'mag' && a.password && <>
         <section className="space-y-3">
           <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">{t('admin.m3u_playlist')}</h3>
@@ -524,7 +530,10 @@ const searchCustomers = (q: string) =>
   api<Paged<OwnerCustomer>>('GET', `/api/admin/customers?${new URLSearchParams({ page: '1', per_page: '25', sort: 'email', dir: 'asc', q })}`).then((r) => r.items);
 
 /** line: as it was when the page opened; the form is compared with it (lib/linePatch.ts). */
-function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPackage, onConvert }: { line?: User; kind: 'line' | 'mag'; onClose: () => void; onCreated: (id: number) => void; onAccess?: () => void; onMessage?: () => void; onPackage?: () => void; onConvert?: () => void }) {
+/** A line's password as the page shows it once after saving, to an account that cannot read passwords later. */
+interface PasswordOnce { username: string; password: string; done: () => void }
+
+function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPackage, onConvert, onPassword }: { line?: User; kind: 'line' | 'mag'; onClose: () => void; onCreated: (id: number) => void; onAccess?: () => void; onMessage?: () => void; onPackage?: () => void; onConvert?: () => void; onPassword?: (p: PasswordOnce) => void }) {
   const { t, lang, supported, languageName } = useI18n();
   const { isStaff, admin } = useAuth();
   const unlimited = useMyPlan(!isStaff).data?.plan?.status === 'active' && !isStaff;
@@ -542,6 +551,9 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
   const confirm = useConfirm();
   const edit = !!line;
   const mag = kind === 'mag';
+  // a reseller's permissions (its group, its own, every account above): the team always may
+  const mayRestrict = isStaff || admin?.reseller_permissions?.edit_restrictions !== false;
+  const seesPasswords = isStaff || admin?.reseller_permissions?.see_passwords !== false;
   // a new line: only the packages for its kind (a line keeps the package it has)
   const choices = (packages.data ?? []).filter((p) => p.enabled && (!!line || !p.line_kinds || p.line_kinds === 'all' || p.line_kinds === kind));
 
@@ -584,6 +596,8 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
   const [notes, setNotes] = useState(line?.notes ?? '');
   const [adminNotes, setAdminNotes] = useState(line?.admin_notes ?? '');
   const [vodMode, setVodMode] = useState<string>(line?.vod_mode ?? 'auto');
+  const [vodLang, setVodLang] = useState<string>(line?.vod_language ?? '');
+  const [vodListing, setVodListing] = useState<string>(line?.vod_listing ?? '');
   const [status, setStatus] = useState<string>(line?.status ?? 'active');
   const [userLang, setUserLang] = useState(line?.lang_preference ?? lang);
   // staff-only fields
@@ -665,7 +679,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
   const patch: UserInput = {};
   if (line) {
     Object.assign(patch, linePatch(line, {
-      ...lineFields(line), username: mag ? line.username : typedName, notes, status, lang_preference: userLang, adult_mode: adultMode,
+      ...lineFields(line), username: mag ? line.username : typedName, notes, status, lang_preference: userLang, adult_mode: adultMode, vod_language: vodLang, vod_listing: vodListing,
       allowed_ips: listOf(ips), allowed_countries: countries, allowed_uas: mag ? line.allowed_uas ?? [] : listOf(uas), isp_lock: ispLock, allow_vpn: isStaff ? allowVpn : line.allow_vpn, play_scheme: playScheme, parent_pin: parentPin,
       ...(isStaff ? { admin_notes: adminNotes.trim(), vod_mode: vodMode, max_connections: mag ? line.max_connections : maxConn, exp, is_trial: trial, bouquet_ids: bouquetIds, owner: ownerKey } : {}),
     }));
@@ -680,7 +694,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
   // its default package and dates
   const entered = (typedName !== '' && typedName !== generated) || !!(notes || adminNotes || macs || adultPin || parentPin || adultMode || ips.trim())
     || rulesEntered || pickedPkg || status !== 'active' || trial || bouquetIds.length > 0 || pickedBq !== null || ownerKey !== ''
-    || maxConn !== 1 || exp !== addMonths(1) || vodMode !== 'auto' || playScheme !== 'auto';
+    || maxConn !== 1 || exp !== addMonths(1) || vodMode !== 'auto' || playScheme !== 'auto' || vodLang !== '' || vodListing !== '';
   const leave = useLeaveGuard(edit ? dirty : entered);
 
   const submit = async () => {
@@ -706,6 +720,8 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
       if (isStaff && (allowVpn || pkg)) body.allow_vpn = allowVpn; // the team's to set
       if (playScheme !== 'auto') body.play_scheme = playScheme;
       if (adultMode) body.adult_mode = adultMode;
+      if (vodLang) body.vod_language = vodLang;
+      if (vodListing) body.vod_listing = vodListing;
       if (adultPin) body.adult_pin = adultPin;
       if (mag && parentPin) body.parent_pin = parentPin;
       // Unlimited plan: any expiry (without a change the package's duration).
@@ -723,7 +739,10 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
       const u = await save.mutateAsync({ id: line?.id, body });
       if (edit && mag && macsTouched) await saveDevices.mutateAsync({ id: u.id, macs: macList });
       toast(edit ? t('admin.saved') : t('admin.line_created', { name: u.username }));
-      leave(() => (edit ? onClose() : onCreated(u.id))); // saved: back to the list
+      // without "See line passwords" the password it just set is shown this once
+      const done = () => leave(() => (edit ? onClose() : onCreated(u.id))); // saved: back to the list
+      if (!seesPasswords && !mag && body.password && onPassword) onPassword({ username: u.username, password: body.password, done });
+      else done();
     } catch (e) { setError((e as Error).message); }
   };
 
@@ -754,7 +773,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
             </div>
           )}
         </Field>
-        <Field label={t('admin.f_password')} required={!edit} hint={edit ? t('admin.f_password_keep') : undefined}>
+        <Field label={t('admin.f_password')} required={!edit} hint={[edit ? t('admin.f_password_keep') : '', seesPasswords ? '' : t('admin.password_once_hint')].filter(Boolean).join(' ') || undefined}>
           {(id) => (
             <div className="flex gap-2">
               <div className="flex-1">
@@ -866,6 +885,22 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
             )}
           </Field>
         </>}
+        <Field label={t('admin.vod_language')} hint={t('admin.line_vod_language_hint')}>
+          {(id) => (
+            <Select id={id} value={vodLang} onChange={(e) => setVodLang(e.target.value)}>
+              <option value="">{t('admin.line_vod_language_inherit')}</option>
+              {LANGUAGES.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+            </Select>
+          )}
+        </Field>
+        <Field label={t('admin.set_vod_listing')} hint={t(`admin.vod_listing_${vodListing || 'default'}_hint`)}>
+          {(id) => (
+            <Select id={id} value={vodListing} onChange={(e) => setVodListing(e.target.value)}>
+              <option value="">{t('admin.vod_listing_default')}</option>
+              {['each', 'work'].map((m) => <option key={m} value={m}>{t(`admin.vod_listing_${m}`)}</option>)}
+            </Select>
+          )}
+        </Field>
       </CardBody></Card>
 
       <Card><CardHeader title={t('admin.adult_section')} /><CardBody className="space-y-4">
@@ -937,14 +972,15 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
       <Card><CardHeader title={t('admin.restrict_section')} /><CardBody className="space-y-4">
         {!edit && pkg && <p className="text-[13px] text-muted">{t('admin.line_rules_new')}</p>}
         {edit && !!line?.package_id && fromPackage.length > 0 && <p className="text-[13px] text-muted">{t('admin.line_rules_from_package', { rules: fromPackage.join(', ') })}</p>}
-        <button type="button" onClick={() => setShowLimits((v) => !v)} className="flex w-full items-center gap-2 rounded-md border border-border bg-surface-2 px-3 py-2 text-left text-[13px] hover:bg-surface-3">
+        {!mayRestrict && <Alert tone="info">{t('admin.restrict_off')}</Alert>}
+        {mayRestrict && <button type="button" onClick={() => setShowLimits((v) => !v)} className="flex w-full items-center gap-2 rounded-md border border-border bg-surface-2 px-3 py-2 text-left text-[13px] hover:bg-surface-3">
           <span className="min-w-0 flex-1">
             <span className="block font-medium text-text">{t('admin.limits_title')}</span>
             <span className="block text-muted">{limitCount === 0 ? t('admin.limits_none') : t('admin.limits_some', { n: limitCount })}</span>
           </span>
           <ChevronDown className={cn('size-4 shrink-0 text-muted transition-transform', showLimits && 'rotate-180')} />
-        </button>
-        {showLimits && <div className="space-y-4 border-l-2 border-border pl-4">
+        </button>}
+        {mayRestrict && showLimits && <div className="space-y-4 border-l-2 border-border pl-4">
         <p className="text-[13px] text-muted">{t('admin.restrict_hint')}</p>
         <Field label={t('admin.restrict_ips')} hint={t('admin.restrict_ips_hint')}>
           {(id) => <Textarea id={id} rows={2} value={ips} onChange={(e) => setIps(e.target.value)} placeholder={'203.0.113.7\n198.51.100.0/24'} className="font-mono text-[13px]" />}
@@ -956,8 +992,8 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
           {(id) => <Textarea id={id} rows={2} value={uas} onChange={(e) => setUas(e.target.value)} placeholder={'TiviMate\nIPTVSmarters'} className="font-mono text-[13px]" />}
         </Field>}
         </div>}
-        <Switch checked={ispLock} onChange={setIspLock} label={t('admin.isp_lock')} description={t('admin.isp_lock_desc')} />
-        {ispLock && line?.isp_lock && (
+        <Switch checked={ispLock} onChange={setIspLock} disabled={!mayRestrict} label={t('admin.isp_lock')} description={t('admin.isp_lock_desc')} />
+        {mayRestrict && ispLock && line?.isp_lock && (
           <div className="flex items-center gap-3 rounded-md border border-border bg-surface-2 px-3 py-2 text-[13px]">
             <span className="min-w-0 flex-1 truncate">{line.isp_asn && !resetIsp ? <>{t('admin.isp_locked_to')} <b className="font-medium text-text">{line.isp_name || 'AS' + line.isp_asn}</b> <span className="text-muted">AS{line.isp_asn}</span></> : <span className="text-muted">{t('admin.isp_not_yet')}</span>}</span>
             {!!line.isp_asn && !resetIsp && <Button size="sm" variant="ghost" onClick={() => setResetIsp(true)}>{t('admin.isp_reset')}</Button>}
@@ -994,6 +1030,9 @@ export function LineEditPage() {
   const [access, setAccess] = useState(false);
   const [messaging, setMessaging] = useState(false);
   const [changing, setChanging] = useState(false);
+  // held here: saving reloads the line, and with it the form
+  const [once, setOnce] = useState<PasswordOnce | null>(null);
+  const closeOnce = () => { const o = once; setOnce(null); o?.done(); };
   const [converting, setConverting] = useState(false);
   if (id && q.isLoading) return <Skeleton className="h-96" />;
   if (id && q.isLoadingError && !(q.error instanceof ApiError && q.error.status === 404)) return <EmptyState title={q.error.message} action={<Link to="/lines" className={buttonClass()}>{t('admin.nav_lines')}</Link>} />;
@@ -1005,7 +1044,14 @@ export function LineEditPage() {
         onCreated={(nid) => nav(`/lines?access=${nid}`, { replace: true })} onAccess={line ? () => setAccess(true) : undefined}
         onMessage={line && canWrite && hasBox(line) ? () => setMessaging(true) : undefined}
         onPackage={line && canChangePackage(line, isStaff) ? () => setChanging(true) : undefined}
-        onConvert={line && canWrite && canConvert(line) ? () => setConverting(true) : undefined} />
+        onConvert={line && canWrite && canConvert(line) ? () => setConverting(true) : undefined} onPassword={setOnce} />
+      {once && (
+        <Modal open width={480} title={t('admin.password_once_title', { name: once.username })} onClose={closeOnce}
+          footer={<Button variant="primary" onClick={closeOnce}>{t('admin.done')}</Button>}>
+          <Alert tone="warning">{t('admin.password_once_desc')}</Alert>
+          <CopyField label={t('admin.f_password')} value={once.password} copyLabel={t('admin.copy')} copiedLabel={t('admin.copied_short')} />
+        </Modal>
+      )}
       {converting && line && <ConvertLineModal line={line} onClose={() => setConverting(false)}
         onDone={(u) => { setConverting(false); if (u.kind === 'line') nav(`/lines?access=${u.id}`, { replace: true }); else void q.refetch(); }} />}
       {changing && line && <ChangePackageModal line={line} onClose={() => setChanging(false)} onChanged={() => { void q.refetch(); }} />}
