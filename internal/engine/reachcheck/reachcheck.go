@@ -7,7 +7,9 @@
 // that is fine from everywhere it can look.
 //
 // It only looks: one connection, one GET /healthz, nothing of the answer
-// but its status is kept.
+// but its status is kept. A play name may be a reseller's, and lead anywhere:
+// the name is looked up once, the connection goes to what was found then, and
+// to an internal address only when it is known as the server's own.
 package reachcheck
 
 import (
@@ -44,6 +46,9 @@ const (
 	Refused = "refused" // nothing listens there
 	Timeout = "timeout" // no answer in time
 	Failed  = "failed"  // another error
+	// Internal: it leads to internal addresses that are not known as the
+	// server's own; no connection was tried.
+	Internal = "internal"
 	// TLS
 	Expired   = "expired"    // the certificate ran out (or is not valid yet)
 	WrongName = "wrong_name" // it is for another name
@@ -91,7 +96,22 @@ type Checker struct {
 	Resolver *net.Resolver
 	Roots    *x509.CertPool // nil: the system's
 	Now      func() time.Time
+	// Own are internal addresses that are the server's own: a connection to
+	// these is allowed.
+	Own map[netip.Addr]bool
 }
+
+// IsInternal: an address inside a network or a machine, not on the internet.
+func IsInternal(a netip.Addr) bool {
+	a = a.Unmap()
+	return a.IsPrivate() || a.IsLoopback() || a.IsLinkLocalUnicast() || a.IsUnspecified() || a.IsMulticast() ||
+		sharedSpace.Contains(a) || thisNetwork.Contains(a)
+}
+
+var (
+	sharedSpace = netip.MustParsePrefix("100.64.0.0/10") // behind a provider's NAT
+	thisNetwork = netip.MustParsePrefix("0.0.0.0/8")
+)
 
 // Check looks at one target (at most about three times stepWait).
 func (c Checker) Check(ctx context.Context, t Target) Result {
@@ -101,19 +121,25 @@ func (c Checker) Check(ctx context.Context, t Target) Result {
 		return res
 	}
 	start := time.Now()
+	var addrs []netip.Addr
 	if ip, err := netip.ParseAddr(t.Host); err == nil { // an address: nothing to resolve
-		res.DNS = OK
+		res.DNS, addrs = OK, []netip.Addr{ip.Unmap()}
 		if ip.Unmap().Is4() {
 			res.V4 = []string{ip.Unmap().String()}
 		} else {
 			res.V6 = []string{ip.String()}
 		}
-	} else if !c.resolve(ctx, &res) {
+	} else if addrs = c.resolve(ctx, &res); addrs == nil {
+		return res
+	}
+	addrs = slices.DeleteFunc(addrs, func(a netip.Addr) bool { return IsInternal(a) && !c.Own[a] })
+	if len(addrs) == 0 {
+		res.Port = Internal
 		return res
 	}
 	dctx, cancel := context.WithTimeout(ctx, stepWait)
 	defer cancel()
-	conn, err := (&net.Dialer{Resolver: c.Resolver}).DialContext(dctx, "tcp", net.JoinHostPort(t.Host, strconv.Itoa(t.Port)))
+	conn, err := dial(dctx, addrs, t.Port)
 	if err != nil {
 		res.Port = dialState(err)
 		return res
@@ -148,8 +174,30 @@ func (c Checker) Check(ctx context.Context, t Target) Result {
 	return res
 }
 
-// resolve fills the addresses of a name; false: it has none here.
-func (c Checker) resolve(ctx context.Context, res *Result) bool {
+// dial connects to the first of the addresses that answers, in the resolver's
+// order; each gets its share of the time, at least two seconds.
+func dial(ctx context.Context, addrs []netip.Addr, port int) (conn net.Conn, err error) {
+	end, _ := ctx.Deadline()
+	for i, a := range addrs {
+		one, cancel := context.WithTimeout(ctx, max(time.Until(end)/time.Duration(len(addrs)-i), 2*time.Second))
+		c, e := (&net.Dialer{}).DialContext(one, "tcp", netip.AddrPortFrom(a, uint16(port)).String())
+		cancel()
+		if e == nil {
+			return c, nil
+		}
+		if err == nil { // the first one's error, as a player that tries them in this order
+			err = e
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return nil, err
+}
+
+// resolve fills the addresses of a name and returns them in the resolver's
+// order; nil: it has none here.
+func (c Checker) resolve(ctx context.Context, res *Result) []netip.Addr {
 	r := c.Resolver
 	if r == nil {
 		r = net.DefaultResolver
@@ -163,18 +211,19 @@ func (c Checker) resolve(ctx context.Context, res *Result) bool {
 		if err == nil || (errors.As(err, &de) && de.IsNotFound) {
 			res.DNS = NoName
 		}
-		return false
+		return nil
 	}
-	for _, a := range addrs {
-		if a = a.Unmap(); a.Is4() {
+	for i, a := range addrs {
+		a = a.Unmap().WithZone("")
+		if addrs[i] = a; a.Is4() {
 			res.V4 = append(res.V4, a.String())
 		} else {
-			res.V6 = append(res.V6, a.WithZone("").String())
+			res.V6 = append(res.V6, a.String())
 		}
 	}
 	res.V4, res.V6 = tidy(res.V4), tidy(res.V6)
 	res.DNS = OK
-	return true
+	return addrs
 }
 
 func tidy(list []string) []string {

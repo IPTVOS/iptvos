@@ -142,6 +142,9 @@ const (
 type ReachCheckRequest struct {
 	Ref     string              `json:"ref"` // comes back in the answer
 	Targets []reachcheck.Target `json:"targets"`
+	// Own are internal addresses Main knows as that server's (a panel in one
+	// network); the agent connects to no other internal address.
+	Own []string `json:"own,omitempty"`
 }
 
 // ReachCheckAnswer is the agent's answer (POST /lb/v1/reach-check): one

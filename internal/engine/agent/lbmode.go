@@ -111,9 +111,10 @@ type LB struct {
 	readers sync.Map
 	segq    sync.Map
 
-	load       hostMeter   // the server's load in the report (protocol 17, hostload.go)
-	restarting atomic.Bool // an agent_restart from Main runs (protocol 17)
-	reachBusy  atomic.Bool // a reach check for Main runs (reachcheck.go)
+	load       hostMeter    // the server's load in the report (protocol 17, hostload.go)
+	restarting atomic.Bool  // an agent_restart from Main runs (protocol 17)
+	reachTurn  sync.Mutex   // one reach check for Main at a time (reachcheck.go) …
+	reachWait  atomic.Int32 // … and those that wait for it, with the running one
 
 	// proxy servers (#191, proxyserver.go): Main's `proxy` message and, on
 	// a proxy, its forwarding to the stream servers behind it
