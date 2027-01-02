@@ -42,7 +42,10 @@ func (h *Handler) LineCatalog(r *http.Request, u *store.User) (map[string]any, e
 			e := h.streamEntry(base, p.num, *p.s, strconv.Itoa(p.catID))
 			if p.s.StreamType == "live" {
 				_, e["archive_days"] = archiveFlags(*p.s)
-				e["has_epg"] = p.s.EPGKey() != ""
+				// the placeholder programme of a channel without a guide is
+				// for viewers' players: here the channel has no guide
+				e["epg_channel_id"] = p.s.GuideKey()
+				e["has_epg"] = p.s.GuideKey() != ""
 			}
 			list = append(list, e)
 		}

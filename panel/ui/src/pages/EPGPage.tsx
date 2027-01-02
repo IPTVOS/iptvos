@@ -13,6 +13,7 @@ import {
 } from '../components/ui';
 import { useNewParam } from '../lib/useNewParam';
 import { EPGShowcase, iptvosCode, iptvosLabel } from './EPGShowcase';
+import { EPGReview } from './EPGReview';
 
 export function EPGPage() {
   const { t, lang } = useI18n();
@@ -119,6 +120,8 @@ export function EPGPage() {
       </Card>
       <p className="mt-3 text-xs text-muted">{t('admin.epg_priority_hint')}</p>
 
+      {(sources.data?.sources.length ?? 0) > 0 && <div className="mt-5"><EPGReview /></div>}
+
       {drawer && <SourceDrawer key={drawer === 'new' ? 'new' : drawer.id} source={drawer === 'new' ? undefined : drawer} onClose={() => setDrawer(null)} />}
       {mapping && <AutoMapDrawer onClose={() => setMapping(false)} />}
     </>
@@ -214,6 +217,7 @@ function AutoMapDrawer({ onClose }: { onClose: () => void }) {
               </div>
             ))}
           </div>
+          {preview.unsure > 0 && <Alert tone="info">{t(preview.unsure === 1 ? 'admin.epg_unsure_note_one' : 'admin.epg_unsure_note', { n: preview.unsure })}</Alert>}
           {preview.samples.length > 0 && (
             <div className="max-h-96 overflow-y-auto rounded-md border border-border">
               <table className="w-full text-[13px]">

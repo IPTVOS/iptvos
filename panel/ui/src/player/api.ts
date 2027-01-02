@@ -11,7 +11,7 @@ export interface UserInfo {
   playlist_url_style?: 'xui' | 'legacy';
 }
 export interface Category { category_id: string; category_name: string }
-export interface LiveStream { stream_id: number; num: number; name: string; stream_icon: string; category_id: string; epg_channel_id: string | null; is_adult?: string; tv_archive?: number; tv_archive_duration?: number }
+export interface LiveStream { stream_id: number; num: number; name: string; stream_icon: string; /** 1: a radio station */ radio?: number; category_id: string; epg_channel_id: string | null; is_adult?: string; tv_archive?: number; tv_archive_duration?: number }
 export interface VodStream {
   stream_id: number; name: string; title?: string; year?: string; stream_icon: string; category_id: string; category_ids?: number[]; container_extension: string; rating: string; added: string; is_adult?: string;
 }
