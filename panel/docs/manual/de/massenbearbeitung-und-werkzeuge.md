@@ -199,7 +199,7 @@ erneut aus.
 | **Verbindungen** | Setzt **Max. Verbindungen** (0 = unbegrenzt). |
 | **Ablaufdatum** | „Jede ausgewählte Line läuft am Ende dieses Tages ab.“ |
 | **Bouquets** | **Hinzufügen**, **Entfernen** oder **Ersetzen**. |
-| **Zugriff einschränken** | Länder, Adressen, Apps, ISP-Sperre und VPN der Lines. Siehe unten. |
+| **Zugriff einschränken** | Länder, Adressen, Apps, ISP-Sperre und VPN der Lines; für das Team auch ihre **Auslieferung**. Siehe unten. |
 | **18+** | **Anzeigen**, **Mit PIN sperren** oder **Komplett ausblenden**. |
 | **Inhaltssprache** | Für das Team: die Sprache, die die Lines zuerst bekommen, wenn es einen Film oder eine Serie in mehreren gibt; **Aus den Bouquets** nimmt einer Line ihre eigene weg. |
 | **Set-Top-Box** | Eine Nachricht auf den Bildschirm der Set-Top-Boxen oder ein Befehl: Portal neu laden, neu starten, Kanal öffnen. Lines ohne Box werden übersprungen und gezählt; die Boxen holen einen Befehl der Reihe nach ab, zehn pro Sekunde. |
@@ -222,6 +222,9 @@ du änderst.
 | **Erlaubte Apps (User-Agent)** | **Setzen auf…** mit einem pro Zeile oder **Jede App**. MAG-Lines in der Auswahl bleiben ohne Apps. |
 | **ISP-Sperre** | **An**, **Aus** oder **Anbieter zurücksetzen**: Gesperrte Lines vergessen ihren Anbieter, die nächste Nutzung sperrt sie neu. |
 | **VPN erlauben** (nur Team) | **An** oder **Aus**. |
+| **Bevorzugter Stream-Server** (nur Team) | Ein Stream-Server oder **Keiner: die normale Auswahl**. |
+| **Wenn alle Verbindungen belegt sind** (nur Team) | Eine der fünf Regeln (Kapitel [Lines](./lines.md), Abschnitt 7). |
+| **Ausgabeformate** (nur Team) | **Setzen auf…** mit **MPEG-TS**, **HLS** und **Webplayer**. Das Fenster warnt, wenn die Auswahl den Webplayer oder alle Apps aussperrt. |
 
 Unter den Feldern zählt das Fenster: „{n} von {total} ändern sich.“ und wie
 viele das alles schon haben. Der Knopf **Auf {n} anwenden** trägt dieselbe Zahl.

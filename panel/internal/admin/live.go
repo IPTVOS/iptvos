@@ -103,8 +103,28 @@ func (h *Handler) updateStream(w http.ResponseWriter, r *http.Request) {
 		in.SourceURL = nil // 24/7 channels are edited in their own editor
 	}
 	if in.SourceURL != nil {
-		if err := store.SourceURLError(*in.SourceURL); err != nil {
+		if err := store.ChannelSourceError(*in.SourceURL); err != nil {
 			h.badRequest(w, r, err.Error())
+			return
+		}
+	}
+	// an own encoder is a live channel's source: not a movie's, whichever of
+	// the two this change names
+	if in.SourceURL != nil && strings.HasPrefix(*in.SourceURL, "ingest:") || in.StreamType != nil && *in.StreamType != "live" {
+		cur, err := h.st.StreamByID(r.Context(), id)
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		typ, src := cur.StreamType, cur.SourceURL
+		if in.StreamType != nil {
+			typ = *in.StreamType
+		}
+		if in.SourceURL != nil {
+			src = *in.SourceURL
+		}
+		if typ != "live" && strings.HasPrefix(src, "ingest:") {
+			h.badRequest(w, r, store.SourceURLError(src).Error())
 			return
 		}
 	}
@@ -227,6 +247,9 @@ type connectionView struct {
 	Country    string `json:"country,omitempty"` // ISO code from GeoIP
 	ISP        string `json:"isp,omitempty"`     // network (ASN organisation)
 	Server     string `json:"server,omitempty"`  // the stream server the viewer is on ("" = the panel's relay)
+	// NotPreferred: the line prefers another stream server; why the viewer is
+	// not on it (away | channel | room | other).
+	NotPreferred string `json:"not_preferred,omitempty"`
 	// Kind: live (a channel) | movie | episode (library titles; Stream is then
 	// the title, ItemID the movie or the series).
 	Kind      string `json:"kind"`
@@ -255,16 +278,23 @@ func (h *Handler) listConnections(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	if allowed != nil {
-		mine := conns[:0]
-		for _, c := range conns {
-			if allowed[c.UserID] {
-				mine = append(mine, c)
-			}
-		}
-		conns = mine
+	httpx.JSON(w, http.StatusOK, scopedConnections(conns, allowed))
+}
+
+// scopedConnections are the connections of the lines a reseller may see (nil:
+// the team, all of them), without what its lines' delivery says (teamOnly).
+func scopedConnections(conns []connectionView, allowed map[int64]bool) []connectionView {
+	if allowed == nil {
+		return conns
 	}
-	httpx.JSON(w, http.StatusOK, conns)
+	mine := conns[:0]
+	for _, c := range conns {
+		if allowed[c.UserID] {
+			c.NotPreferred = ""
+			mine = append(mine, c)
+		}
+	}
+	return mine
 }
 
 func (h *Handler) kickConnection(w http.ResponseWriter, r *http.Request) {

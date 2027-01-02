@@ -806,6 +806,6 @@ func (s *Store) streamIDs(ctx context.Context, sql string, args ...any) ([]int64
 func (s *Store) DuplicateStreams(ctx context.Context) ([]int64, error) {
 	return s.streamIDs(ctx, `SELECT id FROM (
 		SELECT s.id, row_number() OVER (PARTITION BY s.source_url ORDER BY s.id) AS n
-		  FROM streams s WHERE s.enabled AND s.source_url <> '' AND s.source_url NOT LIKE 'playout:%') x
+		  FROM streams s WHERE s.enabled AND s.source_url <> '' AND s.source_url NOT LIKE 'playout:%' AND s.source_url NOT LIKE 'ingest:%') x
 		WHERE x.n > 1 ORDER BY id`)
 }

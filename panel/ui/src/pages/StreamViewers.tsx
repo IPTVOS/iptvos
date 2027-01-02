@@ -11,6 +11,7 @@ import { Badge, Button, EmptyState, Modal, SearchInput, Skeleton, useToast } fro
 import { FingerprintModal } from './Fingerprint';
 import type { Connection } from '../lib/types';
 import type { ReactNode } from 'react';
+import { NotPreferred } from './LineDelivery';
 
 /**
  * One connection as a list row: who or what on the left (with badges), the address, network
@@ -27,6 +28,7 @@ export function ConnectionRow({ c, title, badges, actions }: { c: Connection; ti
           {badges}
           {c.server && <Badge>{c.server}</Badge>}
         </div>
+        <NotPreferred why={c.not_preferred} />
         <div className="truncate text-xs text-muted" title={c.user_agent}>
           {c.country && <span title={countryName(c.country, lang)}>{flag(c.country)} </span>}{c.ip}{c.isp ? ` · ${c.isp}` : ''} · {shortUA(c.user_agent)}
         </div>
