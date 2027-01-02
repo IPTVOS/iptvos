@@ -25,7 +25,7 @@ interface ScanResult {
 }
 interface WatchFolder {
   id: number; server_id: number; server_name: string; path: string; kind: Kind; library_id: number | null; category_id: number | null;
-  bouquet_ids: number[]; language: string; enabled: boolean; config: boolean; agent: number;
+  bouquet_ids: number[]; language: string; enabled: boolean; updated_at: string; config: boolean; agent: number;
   state: 'watching' | 'off' | 'refused' | 'waiting' | 'offline' | 'no_library' | 'old_agent'; refused?: string; scanning: boolean;
   last: ScanResult | null; dry: ScanResult | null;
 }
@@ -41,7 +41,7 @@ type T = (k: string, a?: Record<string, string | number>) => string;
 const ERRORS = ['path', 'outside', 'system', 'overlap', 'missing', 'denied', 'not_dir', 'library', 'unreadable', 'stopped'];
 const errText = (code: string, t: T) => ERRORS.includes(code) ? t(`admin.wf_err_${code}`) : code;
 /** Why a scan left a file out (uplink.VODWatchSkip*). */
-const SKIPS = ['writing', 'unreadable', 'unknown', 'deleted', 'duplicate', 'failed', 'link'];
+const SKIPS = ['writing', 'unreadable', 'unknown', 'deleted', 'duplicate', 'failed', 'link', 'later'];
 const skipText = (code: string, t: T) => SKIPS.includes(code) ? t(`admin.wf_skip_${code}`) : code;
 const skippedCount = (r: ScanResult) => Object.values(r.skipped ?? {}).reduce((a, b) => a + b, 0);
 
@@ -110,8 +110,13 @@ function FolderModal({ data, folder, takeOver, onClose }: { data: WatchList; fol
   const srv = data.servers.find((s) => String(s.id) === server);
   const submit = async () => {
     const defaults = { library_id: Number(lib), category_id: cat ? Number(cat) : null, bouquet_ids: cat ? bouquets : [], language };
-    if (folder) await api('PUT', `/api/admin/vod/watch-folders/${folder.id}`, defaults);
-    else await api('POST', '/api/admin/vod/watch-folders', { server_id: Number(server), path: path.trim(), kind, ...defaults });
+    if (folder) {
+      // updated_at: the folder as this dialog shows it; the panel refuses the change when it is another one by now
+      try { await api('PUT', `/api/admin/vod/watch-folders/${folder.id}`, { ...defaults, updated_at: folder.updated_at }); }
+      finally { await qc.invalidateQueries({ queryKey: KEY }); }
+      return;
+    }
+    await api('POST', '/api/admin/vod/watch-folders', { server_id: Number(server), path: path.trim(), kind, ...defaults });
     await qc.invalidateQueries({ queryKey: KEY });
   };
   return (
@@ -233,8 +238,8 @@ export function WatchFoldersCard() {
     } catch (e) { toastError(e); }
   };
   const toggle = async (f: WatchFolder) => {
-    try { await api('PUT', `/api/admin/vod/watch-folders/${f.id}`, { enabled: !f.enabled }); await reload(); }
-    catch (e) { toastError(e); }
+    try { await api('PUT', `/api/admin/vod/watch-folders/${f.id}`, { enabled: !f.enabled, updated_at: f.updated_at }); await reload(); }
+    catch (e) { toastError(e); void reload(); }
   };
   const libName = (id: number | null) => data?.libraries.find((l) => l.id === id)?.name;
   const cols: Column<WatchFolder>[] = [
