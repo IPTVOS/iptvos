@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -188,12 +189,18 @@ func TestChaosSwitchPush(t *testing.T) {
 	eventually(t, "the push", 40*time.Second, sending(50_000))
 	began := time.Now()
 	r.upgrade(t)
-	_, n := m.report()
-	eventually(t, "the next process at Main", 15*time.Second, func() bool { _, now := m.report(); return now > n })
+	eventually(t, "the next process at Main", 15*time.Second, func() bool { return slices.Contains(m.hub.Connected(), testLB) })
 	send() // as the panel does when a server connects
-	eventually(t, "the push after the update", 60*time.Second, sending(50_000))
-	t.Logf("sending again, with 50 KB there, after %s", time.Since(began).Round(100*time.Millisecond))
-	eventually(t, "the platform to see the first connection's end", 10*time.Second, func() bool { return received.Load() == 1 })
+	eventually(t, "the push after the update", 60*time.Second, func() bool {
+		st, err := os.Stat(filepath.Join(dir, "got1.ts"))
+		return err == nil && st.Size() > 10_000
+	})
+	took := time.Since(began)
+	t.Logf("the platform has it again after %s", took.Round(100*time.Millisecond))
+	if received.Load() != 1 || took > 20*time.Second {
+		t.Errorf("%d connections ended, back after %s", received.Load(), took)
+	}
+	eventually(t, "the report", 20*time.Second, sending(20_000))
 }
 
 // TestChaosSwitchCertificate: the play domain gets a new certificate while an
