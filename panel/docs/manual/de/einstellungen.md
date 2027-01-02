@@ -512,7 +512,7 @@ MB. Die Standard-Videos sprechen Englisch, Deutsch und Türkisch.
 ### 6.7 Erreichbarkeit beobachten
 
 „Merkt, wenn Zuschauer eines Netzes nicht mehr bei einem Stream-Server ankommen,
-während die anderen es noch tun.“ Die Befunde stehen unter **Überwachung ›
+während andere es noch tun.“ Die Befunde stehen unter **Überwachung ›
 Erreichbarkeit** (Kapitel [Server](./server.md), Abschnitt 11).
 
 | Feld | Standard | Bedeutung |

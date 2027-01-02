@@ -498,7 +498,7 @@ The standard videos speak English, German and Turkish.
 ### 6.7 Reach watch
 
 "Notices when the viewers of one network stop arriving at a stream server while
-the others still do." The findings are under **Monitor › Reach** (chapter
+others still do." The findings are under **Monitor › Reach** (chapter
 [Servers](./servers.md), section 11).
 
 | Field | Default | Meaning |
