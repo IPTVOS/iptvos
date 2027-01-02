@@ -384,7 +384,7 @@ type Channel struct {
 	LeavePoor bool `json:"leave_poor,omitempty"`
 	// StartBuffer (protocol 28): a new viewer of the running channel begins
 	// at a keyframe this many seconds behind live and gets them at once; -1:
-	// automatic (the agent's value, none for players that need none). 0, and
+	// automatic (the agent's value, by player). 0, and
 	// an older agent: the newest keyframe as before.
 	StartBuffer int `json:"start_buffer,omitempty"`
 }
