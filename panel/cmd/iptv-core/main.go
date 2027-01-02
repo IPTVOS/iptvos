@@ -414,6 +414,10 @@ func run() error {
 	// Restream suspects: lines that look re-sold or re-streamed (hourly, no connections).
 	restreams := restream.New(st, nets, c, log, tz)
 	restreams.SetNotifier(alerts)
+	fetches := restream.NewFetches(c) // what the lines fetch of the library: a line that copies it is a suspect
+	restreams.SetFetches(fetches)
+	xc.SetFetches(fetches)
+	workers.Go("library fetches", fetches.Run)
 	workers.Go("restreams", restreams.Run)
 	adm.SetRestream(restreams)
 	// Unlimited plans: monthly fee from the balance; unpaid trees stop playing.
@@ -583,6 +587,8 @@ func run() error {
 		health.SetEngine(engine2)
 		engine2.SetHealth(health)
 		usage.SetEngine(engine2)
+		// what the lines fetch of the titles the stream servers send
+		engine2.SetVODFetch(fetches.Observe)
 		engine2.SetPanelConnections(func(ctx context.Context, line int64, ip string) int { // titles the panel passes on
 			n, _ := c.ConnectionsElsewhere(ctx, line, ip)
 			return n
@@ -595,7 +601,7 @@ func run() error {
 			if err != nil {
 				return streamlink.RemoteTitle{}, err
 			}
-			return streamlink.RemoteTitle{ItemID: f.ItemID, Servers: f.ServerIDs, Provider: f.ProviderID, Container: f.Container,
+			return streamlink.RemoteTitle{ItemID: f.ItemID, Servers: f.ServerIDs, Provider: f.ProviderID, Container: f.Container, MeasuredMS: f.MeasuredMS(),
 				Source: func(ctx context.Context) (vodremote.Source, error) {
 					return providers.TitleSource(ctx, f.SourceURL, f.SourceRequest, f.ProviderID)
 				}}, nil

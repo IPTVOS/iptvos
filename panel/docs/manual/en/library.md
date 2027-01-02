@@ -147,6 +147,56 @@ a free connection to go on.
 **Files of your own** play from the server that has them, or from one with a VOD
 cache (section 4.6).
 
+**How fast a title is sent** is set for the whole panel under **Settings ›
+Streaming › Delivery speed of movies and episodes** (chapter
+[Settings](./settings.md), section 6.1). It stands at **As fast as the player
+reads** until you change it: a player that asks for a whole file gets it as fast
+as the network allows. With a multiple of the bitrate, a program that downloads
+whole files no longer fills the network line of your servers, and copying the
+library takes a share of every film's length. A viewer notices nothing:
+
+- The first three minutes of a film go out at once, so it starts and the player
+  fills its buffer as before. After a pause the player again gets up to three
+  minutes at once.
+- After that the film comes at the chosen multiple of its own bitrate. A player
+  that plays reads less than that, also at double speed. A two-hour film at
+  **5 × the bitrate** takes about 24 minutes to fetch whole.
+- Every new request of the player starts at once, and a skip gets 6 seconds of
+  film at once, sixty times in a row and once a second after that. Skipping
+  through a film is as fast as before.
+- Short answers are never held back: the index at the end of a file, playlists,
+  subtitles and pictures.
+- The speed belongs to the viewer of a title, which is the line at its address
+  (with IPv6 its /64 network). A player that opens several connections, or asks
+  for the title again, does not get more. Two viewers of one line at the same
+  address who watch the same film get twice the speed together.
+
+**Which titles are slowed.** Only a file whose bitrate the panel knows for
+certain: a file imported into your library (Watch Folder, address or upload,
+section 4.6), whose length the stream server measured. Not slowed, whatever you
+set:
+
+- titles passed on from a provider. Their length comes from the provider or from
+  metadata and can be far from the file's, and a film sent by a wrong length
+  would stall;
+- a file whose size and length give less than 1 Mbit/s or more than 150 Mbit/s;
+- the version of a file made for older players, and the HLS form of a file that
+  has such a version;
+- the preview in the panel, lines of the restream kind, and copies of files
+  between your stream servers.
+
+A stream server with an older agent sends as fast as the player reads until you
+update it (chapter [Servers](./servers.md)).
+
+> **Note:** A film with minutes far above three times its average bitrate could
+> wait at **3 × the bitrate** once the three minutes in reserve are used up. If a
+> film of your own stalls with the setting on and plays with it off, choose a
+> higher multiple.
+
+A line that fetches far more of the library than it can watch shows up under
+**Restream suspects** (chapter [Incidents & restream](./incidents-and-restream.md),
+section 3.1).
+
 ### 4.3 Which lines see a library
 
 The same rule applies as for channels (chapter

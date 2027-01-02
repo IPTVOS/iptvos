@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/pace"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 )
@@ -116,6 +117,20 @@ func (a *Agent) remoteSource(ctx context.Context, sid string, ch, line uint64, i
 	return got.Source, free, nil
 }
 
+// remoteDuration is the length of the session's title as Main said it (0:
+// not known).
+func (a *Agent) remoteDuration(sid string) int64 {
+	a.remote.mu.Lock()
+	s := a.remote.srcs[sid]
+	a.remote.mu.Unlock()
+	if s == nil {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.src.DurationMS
+}
+
 func (a *Agent) remoteDrop(sid string) {
 	a.remote.mu.Lock()
 	s := a.remote.srcs[sid]
@@ -157,6 +172,16 @@ func (a *Agent) serveVODRemote(w http.ResponseWriter, r *http.Request) {
 	q := vodremote.Request{ID: idStr, Sealed: r.URL.Query().Get("u"), Link: func(sealed, ext string) string {
 		return idStr + ext + "?s=" + p.sid + "&u=" + sealed
 	}}
+	// a file is paced by its own bitrate, when Main knows its length from the file itself; the pieces of
+	// an HLS title say nothing about the title's
+	out := a.vodPaced(ctx, a.vodWriter(ctx, w, p.sid), p.sid, p.line, ch, p.ip, pace.Title{}, q.Sealed == "")
+	defer out.End()
+	if q.Sealed == "" {
+		q.Size = func(n int64) {
+			out.SetSize(n)
+			a.lb.size.Store(p.sid, n)
+		}
+	}
 	for try := 0; ; try++ {
 		var release func(bool)
 		q.Source, release, err = a.remoteSource(ctx, p.sid, ch, p.line, p.ip, try > 0)
@@ -164,7 +189,10 @@ func (a *Agent) serveVODRemote(w http.ResponseWriter, r *http.Request) {
 			if q.Sealed != "" {
 				a.titlePlaylist(titleViewer{p.line, ch, p.ip})
 			}
-			err = rl.Serve(a.vodWriter(ctx, w, p.sid), r, q)
+			if q.Sealed == "" {
+				out.SetDuration(a.remoteDuration(p.sid))
+			}
+			err = rl.Serve(out, r, q)
 		}
 		release(false)
 		if err == nil || ctx.Err() != nil {

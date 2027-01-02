@@ -155,6 +155,59 @@ gibt seinen Platz also ab und braucht zum Weiterspielen eine freie Verbindung.
 **Eigene Dateien** spielen von dem Server, der sie hat, oder von einem mit
 VOD-Cache (Abschnitt 4.6).
 
+**Wie schnell ein Titel gesendet wird**, legst du für das ganze Panel unter
+**Einstellungen › Streaming › Auslieferungstempo von Filmen und Folgen** fest
+(Kapitel [Einstellungen](./einstellungen.md), Abschnitt 6.1). Es steht auf **So
+schnell, wie der Player liest**, bis du es änderst: Ein Player, der eine ganze
+Datei anfordert, bekommt sie so schnell, wie das Netz es hergibt. Mit einem
+Vielfachen der Bitrate füllt ein Programm, das ganze Dateien herunterlädt, nicht
+mehr die Netzwerkleitung deiner Server, und das Kopieren der Bibliothek kostet
+für jeden Film einen Teil seiner Laufzeit. Ein Zuschauer merkt nichts:
+
+- Die ersten drei Minuten eines Films gehen sofort raus: Er startet, und der
+  Player füllt seinen Puffer wie bisher. Nach einer Pause bekommt der Player
+  wieder bis zu drei Minuten auf einmal.
+- Danach kommt der Film mit dem gewählten Vielfachen seiner eigenen Bitrate. Ein
+  Player, der abspielt, liest weniger, auch mit doppelter Geschwindigkeit. Einen
+  Zwei-Stunden-Film ganz abzuholen dauert bei **5 × Bitrate** etwa 24 Minuten.
+- Jede neue Anfrage des Players startet sofort, und ein Sprung bekommt 6 Sekunden
+  Film auf einmal, sechzigmal hintereinander und danach einmal pro Sekunde. Durch
+  einen Film zu springen ist so schnell wie bisher.
+- Kurze Antworten werden nie gebremst: der Index am Ende einer Datei, Playlists,
+  Untertitel und Bilder.
+- Das Tempo gehört zum Zuschauer eines Titels, das ist die Line an ihrer Adresse
+  (bei IPv6 ihr /64-Netz). Ein Player, der mehrere Verbindungen öffnet oder den
+  Titel noch einmal anfordert, bekommt nicht mehr. Zwei Zuschauer einer Line an
+  derselben Adresse, die denselben Film sehen, bekommen zusammen das doppelte
+  Tempo.
+
+**Welche Titel gebremst werden.** Nur eine Datei, deren Bitrate das Panel sicher
+kennt: eine in deine Bibliothek importierte Datei (Watch Folder, Adresse oder
+Upload, Abschnitt 4.6), deren Länge der Stream-Server gemessen hat. Nicht
+gebremst werden, egal was du einstellst:
+
+- Titel, die von einem Provider durchgereicht werden. Ihre Länge stammt vom
+  Provider oder aus Metadaten und kann weit von der der Datei abweichen, und ein
+  Film, der nach einer falschen Länge gesendet wird, würde stocken;
+- eine Datei, deren Größe und Länge weniger als 1 Mbit/s oder mehr als
+  150 Mbit/s ergeben;
+- die Fassung einer Datei für ältere Player und die HLS-Form einer Datei, die
+  eine solche Fassung hat;
+- die Vorschau im Panel, Lines der Art Restream und Kopien von Dateien zwischen
+  deinen Stream-Servern.
+
+Ein Stream-Server mit älterem Agenten sendet so schnell, wie der Player liest,
+bis du ihn aktualisierst (Kapitel [Server](./server.md)).
+
+> **Hinweis:** Ein Film mit Minuten weit über dem Dreifachen seiner
+> durchschnittlichen Bitrate könnte bei **3 × Bitrate** warten, sobald die drei
+> Minuten Reserve verbraucht sind. Stockt ein eigener Film mit der Einstellung
+> und läuft ohne sie, wähle ein höheres Vielfaches.
+
+Eine Line, die weit mehr aus der Bibliothek abholt, als sie ansehen kann, steht
+im **Restream-Verdacht** (Kapitel
+[Vorfälle & Restream](./vorfaelle-und-restream.md), Abschnitt 3.1).
+
 ### 4.3 Welche Lines eine Bibliothek sehen
 
 Es gilt dieselbe Regel wie bei Kanälen (Kapitel
