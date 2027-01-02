@@ -114,7 +114,12 @@ import "time"
 // Channel.Ingest and Report.Ingest: a channel whose source is the operator's
 // own encoder (Main sends one only to an agent whose report has Ingest).
 // Channel.RecordMinutes, Channel.RecordYields and VODRecord.Partial: planned
-// recordings. Main asks only agents of 28 for these. MsgSourceProxies,
+// recordings. Main asks only agents of 28 for these.
+// MsgVODCopies, VODStatus.Copies, PlayoutFile.Copy and PlayoutFile.Audio:
+// 24/7 channels of titles in several formats and with a chosen sound
+// language (an older agent gets none of it, plays the first sound track and
+// leaves out the titles that differ from the first).
+// MsgSourceProxies,
 // Source.Via and Report.SourceProxies: sources go out through the operator's
 // proxies, one or a group with failover (an agent whose report has no
 // SourceProxies gets neither and keeps the single HTTP proxy of Source.Proxy;

@@ -78,7 +78,7 @@ func (a *Agent) converted(cfg channel.Config) channel.Runner {
 		return rd
 	}
 	a.ff.Detect()
-	t := &transcoder{sourceRunner: rd, a: a, id: cfg.ID, name: cfg.Transcode, allAudio: cfg.AllStreams, loops: map[string]*channel.LoopMeter{}}
+	t := &transcoder{sourceRunner: rd, a: a, id: cfg.ID, name: cfg.Transcode, allAudio: cfg.EveryStream(), loops: map[string]*channel.LoopMeter{}}
 	a.tcs.Store(cfg.ID, t)
 	return t
 }
@@ -245,6 +245,15 @@ func (a *Agent) libraryFile(id string) (string, bool) {
 		return "", false
 	}
 	return a.vod.node.LocalFile(id)
+}
+
+// preparedFile finds the ready prepared copy of a library file (a playout
+// list names it by the file's id and the copy's key).
+func (a *Agent) preparedFile(id, key string) (string, bool) {
+	if a.vod == nil || a.vod.node.Copies() == nil {
+		return "", false
+	}
+	return a.vod.node.Copies().Path(id, key)
 }
 
 // CheckFFmpeg reports an FFmpeg setup that cannot work when a channel of

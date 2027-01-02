@@ -261,6 +261,7 @@ func New(cfg Config, t channel.Timing, log *slog.Logger) *Agent {
 	a.ff = ffsrc.New(cfg.FFmpeg, log)
 	a.profileGap = profileGap
 	a.ff.Library = a.libraryFile
+	a.ff.Prepared = a.preparedFile
 	a.proxies = a.newSourceProxies(log) // the operator's proxies the sources go out through (sourceproxies.go)
 	a.rd.Proxies, a.ff.Proxies = a.proxies, a.proxies
 	a.ingest, a.ingestCfg = ingest.New(cfg.Ingest, log), cfg.Ingest

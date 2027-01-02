@@ -64,6 +64,8 @@ type LineContent interface {
 	// LineAdultUnlock checks the line's adult PIN for the app's parental lock
 	// (the line's adult mode "pin"), as the web player's, and writes the answer.
 	LineAdultUnlock(w http.ResponseWriter, r *http.Request, u *store.User, pin string)
+	// LineFormats: the formats the line may play live channels in ("m3u8", "ts"; empty: none).
+	LineFormats(u *store.User) []string
 	// LinePlayURL: a sealed play link of kind live | vod | series (ext ts | m3u8); false: not the line's.
 	LinePlayURL(r *http.Request, u *store.User, kind string, id int64, ext string) (string, bool)
 	// LineLiveStreams: the live channels the line sees.

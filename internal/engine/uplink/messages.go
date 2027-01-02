@@ -34,6 +34,11 @@ const (
 	// Main sends it only to servers whose report has VOD.Watch; an agent
 	// before it ignores the message.
 	MsgVODWatch = "vod_watch"
+	// MsgVODCopies carries VODCopies: every prepared copy the 24/7 channels
+	// need of this server's library files (protocol 28). The list is whole:
+	// a copy that is not in it is deleted. Main sends it only to servers
+	// whose report has VOD.Copies; an agent before that ignores the message.
+	MsgVODCopies = "vod_copies"
 	// MsgChannels carries Channels: the live channels this LB runs (protocol
 	// 3). The list replaces the config file's channels; an agent that never
 	// got one serves the config file's.
@@ -171,6 +176,9 @@ type Message struct {
 	VODImports []VODImport `json:"vod_imports,omitempty"`
 
 	VODWatch *VODWatchOrder `json:"vod_watch,omitempty"` // MsgVODWatch
+	// VODCopies (MsgVODCopies, protocol 28): the prepared copies of library
+	// files this server keeps for 24/7 channels.
+	VODCopies *VODCopies `json:"vod_copies,omitempty"`
 
 	Channels []Channel `json:"channels,omitempty"`
 	// Transcoding (MsgChannels, protocol 28): the operator's own profiles the
@@ -703,6 +711,19 @@ type Playout struct {
 	Files []PlayoutFile `json:"files"`
 	// Zone (protocol 28): files have fixed times (At), in this time zone.
 	Zone string `json:"zone,omitempty"`
+	// Lead (protocol 28) is what was on air when the list changed: it plays
+	// to its end, and the list begins after it. With fixed times the first
+	// file without one is then number From. Main sets both only for agents
+	// of protocol 28.
+	Lead *PlayoutLead `json:"lead,omitempty"`
+	From int          `json:"from,omitempty"`
+}
+
+// PlayoutLead is a file that plays once, from Start until Until.
+type PlayoutLead struct {
+	PlayoutFile
+	Start time.Time `json:"start"`
+	Until time.Time `json:"until"`
 }
 
 // PlayoutFile is one file of a playout list.
@@ -714,6 +735,14 @@ type PlayoutFile struct {
 	// (bit 0: Monday; 0: every day), package timetable.
 	At   string `json:"at,omitempty"`
 	Days uint8  `json:"days,omitempty"`
+	// Next: of the files with this fixed time it is the first one's turn.
+	Next bool `json:"next,omitempty"`
+	// Copy (protocol 28): the file's prepared copy of this name plays, not
+	// the file (VODCopy.Key). Audio (protocol 28): the audio tracks that
+	// play, in this order (0: the file's first); empty: the first one. Main
+	// sets them only for agents of protocol 28.
+	Copy  string `json:"copy,omitempty"`
+	Audio []int  `json:"audio,omitempty"`
 }
 
 // VOD tells an LB (or a VOD node) about VOD files. A VOD viewer token and
@@ -817,6 +846,10 @@ type VODReady struct {
 	// and the file's path is in it.
 	Folder    int64  `json:"folder,omitempty"`
 	FolderKey string `json:"folder_key,omitempty"`
+	// FolderDir (protocol 28): the directory the file lies in below that
+	// folder, '/'-separated; "": in the folder itself, or an agent that
+	// does not say.
+	FolderDir string `json:"folder_dir,omitempty"`
 }
 
 // VODMedia is what a home node found in one of its files (protocol 26): of
@@ -915,6 +948,57 @@ type VODStatus struct {
 	// Watch (protocol 28): the server's Watch Folders. nil: an older agent,
 	// or no library; Main then offers none of MsgVODWatch.
 	Watch *VODWatch `json:"watch,omitempty"`
+	// Copies (protocol 28): the prepared copies Main asked for that are not
+	// ready, and the ready ones Main does not know yet. nil: an older agent,
+	// or no library; Main then sends no MsgVODCopies and plays only files.
+	Copies *VODCopyReport `json:"copies,omitempty"`
+}
+
+// VODCopies is the whole list of prepared copies a server keeps (MsgVODCopies).
+type VODCopies struct {
+	Copies []VODCopy `json:"copies"`
+}
+
+// VODCopy is a copy of a library file in a 24/7 channel's format, made once
+// in the background and never while it plays. What is in it follows from its
+// key alone, so the same key is the same copy for every channel.
+type VODCopy struct {
+	File string `json:"file"` // the library file's id
+	Key  string `json:"key"`  // its name among the file's copies (source.CopyKey)
+	// Video and Audio are the codecs it has ("h264", "aac" …): a stream
+	// that has them already is copied, another one is encoded. Audio "":
+	// no sound.
+	Video string `json:"video"`
+	Audio string `json:"audio,omitempty"`
+	// Tracks are the file's audio tracks it carries, in this order.
+	Tracks []int `json:"tracks,omitempty"`
+	// Have: Main knows it as ready; the server reports it only when it is
+	// not (VODCopyReport).
+	Have bool `json:"have,omitempty"`
+}
+
+// VODCopyReport is the state of the copies Main asked for.
+type VODCopyReport struct {
+	// States: the copies that are not ready, those Main takes for ready
+	// first, at most 200; and the ready ones Main does not have yet.
+	States []VODCopyState `json:"states,omitempty"`
+	// Used is what the copies take on the disk, Limit what they may; both 0
+	// until the server has looked.
+	Used  int64 `json:"used,omitempty"`
+	Limit int64 `json:"limit,omitempty"`
+}
+
+// VODCopyState is one of them.
+type VODCopyState struct {
+	File  string `json:"file"`
+	Key   string `json:"key"`
+	State string `json:"state"` // queued | building | ready | failed | no_room (Limit is reached)
+	// Percent of a copy being made; Size and DurationMS of a ready one;
+	// Error of a failed one (it is tried again later).
+	Percent    int    `json:"percent,omitempty"`
+	Size       int64  `json:"size,omitempty"`
+	DurationMS int64  `json:"duration_ms,omitempty"`
+	Error      string `json:"error,omitempty"`
 }
 
 // VODWatchOrder is what Main asks of a server's Watch Folders (MsgVODWatch).

@@ -146,6 +146,15 @@ func (a *Agent) ApplyChannels(list []channel.Config) int {
 	}
 	a.failures.Keep(func(id string) bool { _, ok := t.configs[id]; return ok })
 	a.mainChans = append([]channel.Config{}, ok...)
+	lists := map[string]*source.Playout{}
+	for _, c := range ok {
+		for _, s := range c.Sources {
+			if s.Playout != nil && s.Playout.Key != "" {
+				lists[s.Playout.Key] = s.Playout
+			}
+		}
+	}
+	a.ff.SetPlayouts(lists)
 	a.mu.Unlock()
 	for _, c := range stop {
 		c.Stop()
@@ -185,6 +194,15 @@ func sameStream(x, y channel.Config) bool {
 	x.Ingest, y.Ingest = nil, nil               // who may send it: the ingest cuts an encoder off itself (ingest.go)
 	x.Race, y.Race = false, false
 	x.LeavePoor, y.LeavePoor = false, false
+	if len(x.Sources) == len(y.Sources) { // a file list that changed is followed while it plays (ffsrc)
+		xs := slices.Clone(x.Sources)
+		for i := range xs {
+			if channel.SameSource(xs[i], y.Sources[i]) {
+				xs[i].Playout = y.Sources[i].Playout
+			}
+		}
+		x.Sources = xs
+	}
 	// where the next viewer begins (startbuffer.go)
 	x.StartBuffer, y.StartBuffer = 0, 0
 	if x.Direct() && y.Direct() && sameDirect(x, y) { // they read the first source only
@@ -234,9 +252,15 @@ func fromUplink(list []uplink.Channel) []channel.Config {
 				spec.Route, spec.RouteKey, spec.Proxy = s.Via, c.ID, ""
 			}
 			if p := s.Playout; p != nil {
-				spec.Playout = &source.Playout{Epoch: p.Epoch, Zone: p.Zone}
+				file := func(f uplink.PlayoutFile) source.PlayoutFile {
+					return source.PlayoutFile{VOD: f.VOD, Path: f.Path, DurationMS: f.DurationMS, At: f.At, Days: f.Days, Next: f.Next, Copy: f.Copy, Audio: f.Audio}
+				}
+				spec.Playout = &source.Playout{Epoch: p.Epoch, Zone: p.Zone, Key: c.ID, From: p.From}
 				for _, f := range p.Files {
-					spec.Playout.Files = append(spec.Playout.Files, source.PlayoutFile{VOD: f.VOD, Path: f.Path, DurationMS: f.DurationMS, At: f.At, Days: f.Days})
+					spec.Playout.Files = append(spec.Playout.Files, file(f))
+				}
+				if l := p.Lead; l != nil {
+					spec.Playout.Lead = &source.PlayoutLead{PlayoutFile: file(l.PlayoutFile), Start: l.Start, Until: l.Until}
 				}
 			}
 			cfg.Sources = append(cfg.Sources, spec)

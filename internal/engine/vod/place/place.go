@@ -34,6 +34,10 @@ type Placement struct {
 // Headroom is the share of a node's capacity that stays free.
 const Headroom = 0.05
 
+// CopiesShare is the share of a node's library disk that the prepared copies
+// of 24/7 channels (package prepared) take at most.
+const CopiesShare = 0.20
+
 // ErrNoRoom is a file no online node has room for.
 var ErrNoRoom = errors.New("place: no online node has room for the file")
 

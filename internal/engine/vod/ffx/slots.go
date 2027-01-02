@@ -9,16 +9,21 @@ import (
 type Class int
 
 // Classes, in the order they are served: a variant (a device waits for it)
-// goes ahead of every import.
+// goes ahead of every import, and a prepared copy of a 24/7 channel (nobody
+// waits for it) comes after both, one at a time.
 const (
 	Variant Class = iota
 	Import
+	Prepare
 	nClasses
 )
 
 func (c Class) String() string {
-	if c == Variant {
+	switch c {
+	case Variant:
 		return "variant"
+	case Prepare:
+		return "prepare"
 	}
 	return "import"
 }
@@ -49,7 +54,7 @@ func NewSlots(total, variantCap int) *Slots {
 		variantCap = total
 	}
 	s := &Slots{total: total}
-	s.caps[Variant], s.caps[Import] = variantCap, total
+	s.caps[Variant], s.caps[Import], s.caps[Prepare] = variantCap, total, 1
 	return s
 }
 

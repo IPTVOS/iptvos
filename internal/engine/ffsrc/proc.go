@@ -28,6 +28,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/source"
 	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
 	"github.com/IPTVOS/iptvos/internal/engine/vod/ffx"
 )
@@ -60,6 +61,8 @@ type Runner struct {
 	Timeout time.Duration
 	// Library finds a file of this server's VOD library by id (nil: none).
 	Library func(id string) (path string, ok bool)
+	// Prepared finds the ready prepared copy key of a library file (nil: none).
+	Prepared func(id, key string) (path string, ok bool)
 	// Proxies knows the proxies of a source's route (source.Spec.Route).
 	Proxies *srcproxy.Pool
 	Log     *slog.Logger
@@ -81,9 +84,10 @@ type Runner struct {
 	probe  *ffx.Runner
 	procs  atomic.Int64
 	mu     sync.Mutex
-	media  map[string]mediaInfo // probes by path, size and mtime
-	live   map[*proc]struct{}   // running FFmpeg processes (StopAll)
-	closed bool                 // StopAll ran: no new FFmpeg
+	media  map[string]mediaInfo       // probes by path, size and mtime
+	lists  map[string]*source.Playout // the keyed playout lists of now (SetPlayouts)
+	live   map[*proc]struct{}         // running FFmpeg processes (StopAll)
+	closed bool                       // StopAll ran: no new FFmpeg
 
 	limitWarn, fileWarn sync.Once // said once, not for every FFmpeg
 }

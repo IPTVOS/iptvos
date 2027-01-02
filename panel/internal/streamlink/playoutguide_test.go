@@ -152,7 +152,7 @@ func TestPlayoutGuideIsTheServersList(t *testing.T) {
 		t.Fatalf("with a source server: sent %+v, want %+v", pl, want)
 	}
 	// titles not saved yet are checked the same way
-	draft, err := r.st.CheckPlayout(ctx, items, []int{a, b}, 0)
+	draft, _, err := r.st.CheckPlayout(ctx, items, []int{a, b}, 0, store.PlayoutOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +189,7 @@ func TestPlayoutCodecsApplyOnce(t *testing.T) {
 			t.Fatalf("after the report about %s: %s, want %s", x[0], got, all)
 		}
 	}
-	draft, err := r.st.CheckPlayout(r.ctx, pc.items("a", "b"), pc.servers, 0)
+	draft, _, err := r.st.CheckPlayout(r.ctx, pc.items("a", "b"), pc.servers, 0, store.PlayoutOptions{})
 	if err != nil || draft[1].Skip != "codec" {
 		t.Fatalf("the check: %+v, %v", draft, err)
 	}
