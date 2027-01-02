@@ -2,9 +2,6 @@ package worker
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -39,11 +36,7 @@ func redactErr(err error) string {
 }
 
 // SpecHash identifies a source's settings (URL and headers).
-func SpecHash(s source.Spec) string {
-	b, _ := json.Marshal(s) // map keys come out sorted
-	h := sha256.Sum256(b)
-	return hex.EncodeToString(h[:8])
-}
+func SpecHash(s source.Spec) string { return source.SpecHash(s) }
 
 // validID is 16 lower-case hex digits; it becomes a file name.
 func validID(id string) bool {
