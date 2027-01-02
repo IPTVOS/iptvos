@@ -83,11 +83,11 @@ func (c *Channel) ReaderAt(seq int64) (rd *buffer.Reader, release func(), ok boo
 	return r, r.Hold(), true
 }
 
-// ReaderNewest is ReaderAt for the newest start point.
-func (c *Channel) ReaderNewest() (rd *buffer.Reader, release func(), ok bool) {
-	r, ok := c.buf.NewReader()
-	if !ok {
-		return nil, nil, false
-	}
-	return r, r.Hold(), true
+// NewBuffer returns a buffer for another form of a channel's output (a card's
+// variant) that keeps the places of slow connections as the channel's does.
+func (t Timing) NewBuffer(maxBytes int) *buffer.Buffer {
+	t = t.withDefaults()
+	b := buffer.New(t.Window, maxBytes)
+	b.Lag(t.Behind, t.Spare)
+	return b
 }

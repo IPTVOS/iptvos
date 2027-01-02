@@ -46,17 +46,17 @@ const settingKey = "cards"
 
 // Timing of the cards.
 const (
-	reloadEvery  = 15 * time.Second // the announcements and settings are read this often
-	rightsEvery  = 2 * time.Minute  // the resellers' right to an own reminder is looked up this often
-	lineKeep     = 5 * time.Minute  // what is known of a line stays this long
-	linesKept    = 60000            // lines in memory
-	between      = 10 * time.Minute // a line sees two cards at least this far apart
-	minWatching  = 30 * time.Second // a viewer has been on the channel this long before a card comes
-	channelEvery = 3 * time.Minute  // a channel of a server gets a copy at most this often: viewers are brought together
-	pendingFor   = 90 * time.Second // a show the server did not answer is forgotten after this
-	playerFor    = 3 * time.Minute  // a line whose player draws cards itself is left to that player this long after it asked
-	forcedFor    = 2 * time.Minute  // "Show on a line now" waits this long for the line
-	unfitFor     = 15 * time.Minute // a channel a server cannot copy is not tried again for this long
+	reloadEvery  = 15 * time.Second  // the announcements and settings are read this often
+	rightsEvery  = 2 * time.Minute   // the resellers' right to an own reminder is looked up this often
+	lineKeep     = 5 * time.Minute   // what is known of a line stays this long
+	linesKept    = 60000             // lines in memory
+	between      = 10 * time.Minute  // a line sees two cards at least this far apart
+	minWatching  = 30 * time.Second  // a viewer has been on the channel this long before a card comes
+	channelEvery = 3 * time.Minute   // a channel of a server gets a copy at most this often: viewers are brought together
+	pendingFor   = 150 * time.Second // a show the server did not answer is forgotten after this
+	playerFor    = 3 * time.Minute   // a line whose player draws cards itself is left to that player this long after it asked
+	forcedFor    = 2 * time.Minute   // "Show on a line now" waits this long for the line
+	unfitFor     = 15 * time.Minute  // a channel a server cannot copy is not tried again for this long
 	failedFor    = 5 * time.Minute
 	busyFor      = 30 * time.Second // a server without room is asked again after this
 	picsKept     = 128

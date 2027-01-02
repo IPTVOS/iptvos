@@ -185,13 +185,34 @@ func unitsOf(chunks []timedChunk, pid uint16) (units []unit, ccErrors int, all [
 // channel untouched, the one with the card gets every picture and every frame
 // of sound once and in order, without a continuity error and without a
 // decoding error, and is back on the channel's own bytes afterwards. It logs
-// the pause at both joints, the variant's delay and processor time, and how
-// fast a channel starts during a card.
+// the pause of picture and sound at both joints, the variant's delay and
+// processor time, and how fast a channel starts during a card.
 func TestCardOverTheChannel(t *testing.T) {
+	const closed, open = ":open-gop=0", ":open-gop=1"
+	h264 := []string{"-b:v", "2500k", "-bf", "2", "-x264-params", "scenecut=0" + closed}
+	hevc := func(gop string) []string {
+		return []string{"-b:v", "2000k", "-x265-params", "log-level=error:bframes=2:repeat-headers=1:scenecut=0" + gop}
+	}
+	t.Run("h264", func(t *testing.T) { cardOverTheChannel(t, 0, 0, "libx264", 720, h264...) })
+	// viewers three seconds behind the channel's newest packets (the start buffer)
+	t.Run("h264-start-buffer", func(t *testing.T) { cardOverTheChannel(t, channel.StartAuto, 0, "libx264", 720, h264...) })
+	// pictures after a keyframe that are shown before it: those at the first
+	// joint are lost, at the second none comes twice
+	t.Run("h264-open-gop", func(t *testing.T) {
+		cardOverTheChannel(t, 0, 2, "libx264", 720, "-b:v", "2500k", "-bf", "2", "-x264-params", "scenecut=0"+open)
+	})
+	t.Run("hevc", func(t *testing.T) { cardOverTheChannel(t, 0, 0, "libx265", 720, hevc(closed)...) })
+	t.Run("hevc-open-gop", func(t *testing.T) { cardOverTheChannel(t, 0, 2, "libx265", 720, hevc(open)...) })
+	t.Run("h264-1080p", func(t *testing.T) { cardOverTheChannel(t, 0, 0, "libx264", 1080, "-b:v", "5000k", "-bf", "2") })
+}
+
+// cardOverTheChannel: startBuffer is the channel's (channel.Options); lost is
+// how many pictures may be missing where the card begins.
+func cardOverTheChannel(t *testing.T, startBuffer, lost int, codec string, height int, enc ...string) {
 	ff := ffxtest.Runner(t)
 	work := t.TempDir()
 	srcFile := filepath.Join(work, "source.ts")
-	ffxtest.Source(t, ff, srcFile, 40, 1280, 720, "libx264", "aac", "-b:v", "2500k", "-bf", "2")
+	ffxtest.Source(t, ff, srcFile, 40, height*16/9, height, codec, "aac", enc...)
 	src, err := os.ReadFile(srcFile)
 	if err != nil {
 		t.Fatal(err)
@@ -207,9 +228,10 @@ func TestCardOverTheChannel(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := New(Config{BufferBudgetMB: 512, HLS: HLSConfig{Dir: t.TempDir()},
-		Channels: []channel.Config{{ID: "demo", Num: testNum, Sources: []source.Spec{{URL: srv.URL}}}}}, channel.Timing{}, nil)
+		Channels: []channel.Config{{ID: "demo", Num: testNum, Sources: []source.Spec{{URL: srv.URL}}, Options: channel.Options{StartBuffer: startBuffer}}}}, channel.Timing{}, nil)
 	a.ff.FFmpeg, a.ff.Dir = ff.FFmpeg, t.TempDir()
-	a.cards.minWatch = 2 * time.Second
+	a.cards.minWatch, a.cards.filesLinger = 2*time.Second, 9*time.Second
+	a.cards.cores, a.cards.busyCPU = 16, 1000 // H.265 is allowed here, and whatever else the computer does
 	lb, err := a.EnableLB(LBOptions{Identity: id, CertDir: state + "/play", PlayNames: []string{"play.test"},
 		ReportEvery: 100 * time.Millisecond, Tick: 20 * time.Millisecond, Version: "cards"})
 	if err != nil {
@@ -272,21 +294,26 @@ func TestCardOverTheChannel(t *testing.T) {
 	}
 	time.Sleep(3 * time.Second)
 	var before []time.Duration
-	for i := range 3 {
+	for i := range 7 {
 		before = append(before, startOf(uint64(2000+i)))
 	}
 	if !m.hub.Send(r.id, uplink.Message{Type: uplink.MsgCards, Cards: &uplink.Cards{Pictures: map[string][]byte{"p": cardPNG(t)},
 		Shows: []uplink.CardShow{{ID: 1, Channel: testNum, Lines: []uint64{carded, 3000, hlsCarded}, Picture: "p", Position: "bottom", Seconds: 5}}}}) {
 		t.Fatal("cards message not sent")
 	}
-	waitUntil(t, "the card shows", 10*time.Second, func() bool { return a.cards.active.Load() == 1 })
+	waitUntil(t, "the card shows", 10*time.Second, func() bool {
+		if res := a.cards.report().Results; len(res) > 0 {
+			t.Fatalf("the card does not show: %+v", res)
+		}
+		return a.cards.active.Load() == 1
+	})
 	time.Sleep(time.Second)
 	var during []time.Duration
-	for _, line := range []uint64{2010, 3000, 2011} { // 3000 is named in the show and starts during it
+	for _, line := range []uint64{2010, 3000, 2011, 2012, 2013} { // 3000 is named in the show and starts during it
 		during = append(during, startOf(line))
 	}
 	var res uplink.CardResult
-	waitUntil(t, "the show's result", 30*time.Second, func() bool {
+	waitUntil(t, "the show's result", 60*time.Second, func() bool {
 		for _, x := range a.cards.report().Results {
 			if x.ID == 1 {
 				res = x
@@ -338,6 +365,14 @@ func TestCardOverTheChannel(t *testing.T) {
 			return slices.DeleteFunc(u, func(x unit) bool { return ts.Diff(x.pts, lo) < 0 || ts.Diff(x.pts, hi) > 0 })
 		}
 		a, b = cut(a), cut(b)
+		if d := len(b) - len(a); !must && d > 0 && d <= lost { // left out where the card begins
+			have := map[int64]bool{}
+			for _, u := range a {
+				have[u.pts] = true
+			}
+			b = slices.DeleteFunc(b, func(u unit) bool { return !have[u.pts] })
+			t.Logf("%d pictures are missing where the card begins", d)
+		}
 		if len(a) != len(b) || len(a) < least {
 			t.Fatalf("%s: %d with the card, %d in the channel over the same time", what, len(a), len(b))
 		}
@@ -378,6 +413,19 @@ func TestCardOverTheChannel(t *testing.T) {
 		usual = max(usual, gap(i))
 	}
 	in, out := gap(first), gap(last+1)
+	// the sound beside them: the longest pause between two packets in the second around a joint
+	soundGap := func(from, to time.Time) (d time.Duration) {
+		for i := 1; i < len(ca); i++ {
+			if ca[i].at.After(from) && ca[i-1].at.Before(to) {
+				d = max(d, ca[i].at.Sub(ca[i-1].at))
+			}
+		}
+		return d
+	}
+	around := func(i int) time.Duration {
+		return soundGap(cv[i-1].at.Add(-100*time.Millisecond), cv[i].at.Add(100*time.Millisecond))
+	}
+	soundUsual, soundIn, soundOut := soundGap(cv[0].at, cv[first-5].at), around(first), around(last+1)
 	// decoding: no error in what the carded viewer got
 	for i := len(cAll) - ts.PacketSize; i >= 0; i -= ts.PacketSize { // without the picture the test's end cut off
 		if p := cAll[i : i+ts.PacketSize]; ts.PID(p) == video && ts.PUSI(p) {
@@ -389,14 +437,21 @@ func TestCardOverTheChannel(t *testing.T) {
 	if err := os.WriteFile(rec, cAll, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	dec, _ := exec.Command(ff.FFmpeg, "-v", "error", "-i", rec, "-f", "null", "-").CombinedOutput()
-	if s := strings.TrimSpace(string(dec)); s != "" {
+	// decoding errors but for one: a keyframe of an open GOP lets go of pictures
+	// before it (mmco) that the viewer, coming from the variant, never had
+	decode := func(file string) string {
+		out, _ := exec.Command(ff.FFmpeg, "-v", "error", "-i", file, "-f", "null", "-").CombinedOutput()
+		return strings.Join(slices.DeleteFunc(strings.Split(strings.TrimSpace(string(out)), "\n"), func(l string) bool {
+			return l == "" || lost > 0 && strings.Contains(l, "mmco: unref short failure")
+		}), "\n")
+	}
+	if s := decode(rec); s != "" {
 		t.Errorf("decoding what the carded viewer got:\n%s", s)
 	}
 	if dir := os.Getenv("IPTV_CARD_EVIDENCE"); dir != "" { // a picture of the card, to look at
 		mid := float64(ts.Diff(cv[(first+last)/2].pts, cv[0].pts)) / ts.ClockHz
-		_ = exec.Command(ff.FFmpeg, "-y", "-v", "error", "-i", rec, "-ss", fmt.Sprintf("%.2f", mid), "-frames:v", "1", filepath.Join(dir, "card-720p.png")).Run()
-		_ = os.WriteFile(filepath.Join(dir, "carded.ts"), cAll, 0o644)
+		_ = exec.Command(ff.FFmpeg, "-y", "-v", "error", "-i", rec, "-ss", fmt.Sprintf("%.2f", mid), "-frames:v", "1", filepath.Join(dir, fmt.Sprintf("card-%s-%d.png", codec, height))).Run()
+		_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("carded-%s-%d.ts", codec, height)), cAll, 0o644)
 	}
 	// HLS: the same playlist for both; the segments inside the show carry the card
 	hc, hp := hlsOf[hlsCarded], hlsOf[hlsPlain]
@@ -417,7 +472,7 @@ func TestCardOverTheChannel(t *testing.T) {
 		if sErr != 0 {
 			t.Errorf("HLS segment %s with the card: %d continuity errors", name, sErr)
 		}
-		if len(sa) != len(oa) || len(sv) != len(ov) {
+		if len(sa) != len(oa) || lost == 0 && len(sv) != len(ov) {
 			t.Fatalf("HLS segment %s: %d pictures and %d sound packets with the card, %d and %d without", name, len(sv), len(sa), len(ov), len(oa))
 		}
 		for i := range sa {
@@ -432,10 +487,12 @@ func TestCardOverTheChannel(t *testing.T) {
 		for _, u := range sv {
 			pts[u.pts]--
 		}
-		for p, n := range pts {
-			if n != 0 {
-				t.Fatalf("HLS segment %s: picture %d is missing or twice (%d)", name, p, n)
-			}
+		missing, more := 0, 0 // with an open GOP a segment ends with the pictures the channel sends after the next keyframe
+		for _, n := range pts {
+			missing, more = missing+max(n, 0), more+max(-n, 0)
+		}
+		if missing > lost || more > lost {
+			t.Fatalf("HLS segment %s: %d pictures are missing, %d are not the channel's", name, missing, more)
 		}
 	}
 	if hlsCards < 1 || hlsCards > 4 {
@@ -443,8 +500,11 @@ func TestCardOverTheChannel(t *testing.T) {
 	}
 	hrec := filepath.Join(work, "hls.ts")
 	_ = os.WriteFile(hrec, hlsAll, 0o600)
-	if dec, _ := exec.Command(ff.FFmpeg, "-v", "error", "-i", hrec, "-f", "null", "-").CombinedOutput(); len(bytes.TrimSpace(dec)) > 0 {
-		t.Errorf("decoding what the carded HLS viewer got:\n%s", dec)
+	if s := decode(hrec); s != "" {
+		if lost == 0 {
+			t.Errorf("decoding what the carded HLS viewer got:\n%s", s)
+		}
+		t.Logf("HLS with an open GOP, decoding: %s", s)
 	}
 	t.Logf("HLS: %d of %d segments carry the card", hlsCards, len(hc.order))
 	med := func(d []time.Duration) time.Duration {
@@ -459,8 +519,10 @@ func TestCardOverTheChannel(t *testing.T) {
 		return s[len(s)/2]
 	}
 	t.Logf("card on %d pictures (%.1f s); no picture for %v where it begins and %v where it ends (longest pause before it: %v); "+
-		"the variant was at most %d ms behind the channel; processor time %d ms; a channel start took %v before the card and %v during it (median of 3)",
+		"no sound for %v and %v (before it: %v); the variant was at most %d ms behind the channel; processor time %d ms; "+
+		"a channel start took %v before the card and %v during it (medians of 7 and 5)",
 		len(ch), float64(len(ch))/25, in.Round(time.Millisecond), out.Round(time.Millisecond), usual.Round(time.Millisecond),
+		soundIn.Round(time.Millisecond), soundOut.Round(time.Millisecond), soundUsual.Round(time.Millisecond),
 		res.LateMs, res.CPUMs, med(before).Round(time.Millisecond), med(during).Round(time.Millisecond))
 	if in > 2*time.Second || out > 2*time.Second {
 		t.Errorf("a joint paused the picture for %v and %v", in, out)

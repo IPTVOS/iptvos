@@ -76,7 +76,7 @@ func (j *cardJob) hlsTee(mg *card.Merger) {
 				_ = h.cur.Close()
 				h.cur = nil
 			}
-			if j.over.Load() { // the show ended: the part before was its last
+			if end, over := mg.End(); over && at >= end { // the show ended: the part before was its last
 				h.to = at
 				close(h.notify)
 				h.notify = make(chan struct{})

@@ -28,6 +28,14 @@ type Merger struct {
 	// Tee, when set, gets every packet of the carded stream as well (the HLS
 	// output's files): start marks a start point, at the channel's position at.
 	Tee func(p []byte, start bool, at int64)
+	// Seconds is how long the card shows (set before Variant; 0: until the
+	// variant ends). They are seconds of the channel, not of a clock: they
+	// begin at the keyframe where the variant has caught up with the channel
+	// and end at the first keyframe after them (End). So everybody sees the card
+	// over the same pictures, whether his player is at the newest packets or
+	// some seconds behind them (the start buffer), and nobody needs more of the
+	// variant than that.
+	Seconds int
 
 	ch   *buffer.Reader
 	out  *buffer.Buffer
@@ -36,14 +44,20 @@ type Merger struct {
 	mu     sync.Mutex
 	starts []point // the channel's start points the variant has not reached yet
 	pairs  []Pair  // the newest last
+	first  int64   // the first pair's position in the channel
 	passed int64   // every start point of the channel before this one is decided
 	notify chan struct{}
+	timed  bool  // until is set
+	until  int64 // the PTS the card's seconds end at
+	end    int64 // End
+	done   chan struct{}
 
 	// the Variant goroutine's
 	buf     []byte
 	pend    []byte // read from the channel, not passed on yet
 	pendAt  int64  // the position of pend's first packet
 	skips   int
+	n       int   // pairs so far
 	on      bool  // a start point was matched: the carded stream runs
 	next    bool  // the next packet begins a start point
 	at      int64 // the channel's position of the running start point
@@ -62,17 +76,24 @@ type point struct {
 }
 
 // Pair is a start point of the channel and the carded stream's start point
-// with the same keyframe.
-type Pair struct{ Channel, Carded int64 }
+// with the same keyframe, and that keyframe's PTS.
+type Pair struct{ Channel, Carded, PTS int64 }
 
-// pairsKept is how many pairs are remembered: more than a buffer holds.
-const pairsKept = 256
+const (
+	// pairsKept is how many pairs are remembered: more than a buffer holds.
+	pairsKept = 256
+	// catchUp: a variant that has not caught up with the channel after this
+	// many keyframes will not; the card's seconds begin then.
+	catchUp = 5
+	// leastSight: nobody enters for less than this.
+	leastSight = 3 * ts.ClockHz
+)
 
 // NewMerger returns a merger that reads the channel from ch (a reader of its
 // own, at a start point Start is told first), whose picture is on PID vpid,
 // and appends the carded stream to out.
 func NewMerger(ch *buffer.Reader, vpid uint16, out *buffer.Buffer) *Merger {
-	return &Merger{ch: ch, out: out, vpid: vpid, notify: make(chan struct{}), buf: make([]byte, 348*ts.PacketSize), skips: ch.Skips}
+	return &Merger{ch: ch, out: out, vpid: vpid, notify: make(chan struct{}), done: make(chan struct{}), end: -1, buf: make([]byte, 348*ts.PacketSize), skips: ch.Skips}
 }
 
 // Start notes a start point of the channel (position seq, keyframe pts)
@@ -87,7 +108,8 @@ func (m *Merger) Start(seq, pts int64) {
 const (
 	Have  = iota // the carded stream has the start point
 	Soon         // the variant has not come that far
-	Never        // the variant made no keyframe there, or it is too long ago
+	Never        // the variant made no keyframe there, or the card is (nearly) over
+	Early        // it lies before the first one of the carded stream
 )
 
 // Carded returns the carded stream's position of the channel's start point
@@ -100,11 +122,17 @@ func (m *Merger) Carded(seq int64) (int64, int) {
 
 func (m *Merger) carded(seq int64) (int64, int) {
 	for i := len(m.pairs) - 1; i >= 0; i-- {
-		if m.pairs[i].Channel == seq {
-			return m.pairs[i].Carded, Have
+		if p := m.pairs[i]; p.Channel == seq {
+			if m.timed && ts.Diff(m.until, p.PTS) < leastSight {
+				return 0, Never
+			}
+			return p.Carded, Have
 		}
 	}
-	if seq < m.passed {
+	if len(m.pairs) == 0 || seq < m.first {
+		return 0, Early
+	}
+	if seq < m.passed || m.end >= 0 {
 		return 0, Never
 	}
 	return 0, Soon
@@ -154,6 +182,18 @@ func (m *Merger) Newest() (Pair, bool) {
 	}
 	return m.pairs[len(m.pairs)-1], true
 }
+
+// End is the channel's start point the card ends at: the carded stream is
+// read up to it, and the channel from it on. false: not reached yet.
+func (m *Merger) End() (seq int64, ok bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.end, m.end >= 0
+}
+
+// Done is closed when the carded stream has reached End: the variant is not
+// needed any more.
+func (m *Merger) Done() <-chan struct{} { return m.done }
 
 // wake tells the waiters that a start point was decided (m.mu held).
 func (m *Merger) wake() {
@@ -263,16 +303,32 @@ func (m *Merger) frame(ctx context.Context, pts, dts int64, key bool) error {
 		}
 		m.on, m.next, m.at = true, true, at.seq
 		c := m.out.Seq()
+		m.mu.Lock()
+		switch {
+		case m.Seconds == 0 || m.end >= 0:
+		case !m.timed && m.n > 0 && (len(m.starts) == 0 || m.n >= catchUp): // viewers at the newest packets enter here
+			m.timed, m.until = true, ts.Add(at.pts, int64(m.Seconds)*ts.ClockHz)
+		case m.timed && ts.Diff(at.pts, m.until) >= 0:
+			m.end = at.seq
+		}
+		over := m.end == at.seq
+		m.mu.Unlock()
 		if err := m.pass(ctx, -1, false, 0, true); err != nil { // the tables before the keyframe
 			return err
 		}
 		m.mu.Lock()
-		m.pairs = append(m.pairs, Pair{at.seq, c})
+		if m.n++; m.n == 1 {
+			m.first = at.seq
+		}
+		m.pairs = append(m.pairs, Pair{at.seq, c, at.pts})
 		if len(m.pairs) > pairsKept {
 			m.pairs = m.pairs[len(m.pairs)-pairsKept:]
 		}
 		m.wake()
 		m.mu.Unlock()
+		if over {
+			close(m.done)
+		}
 	case m.on:
 		if err := m.pass(ctx, limit, true, m.vdts, false); err != nil {
 			return err
@@ -362,7 +418,7 @@ func (m *Merger) pass(ctx context.Context, limit int64, gate bool, dts int64, to
 			if _, ok := ts.PCR(p); ok {
 				var q [ts.PacketSize]byte
 				copy(q[:], p)
-				pcrOnly(q[:])
+				PCROnly(q[:])
 				ts.SetCC(q[:], m.cc)
 				m.emit(q[:])
 			}
@@ -396,8 +452,8 @@ func (m *Merger) emit(p []byte) {
 	}
 }
 
-// pcrOnly turns a packet with a PCR into one that carries nothing else.
-func pcrOnly(p []byte) {
+// PCROnly turns a packet with a PCR into one that carries nothing else.
+func PCROnly(p []byte) {
 	end := 5 + len(ts.AdaptationField(p))
 	for i := end; i < ts.PacketSize; i++ {
 		p[i] = 0xFF

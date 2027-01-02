@@ -448,18 +448,6 @@ func (r *Reader) Hold() (release func()) {
 	}
 }
 
-// Unhold ends r's Hold before its release is called (a viewer that reads
-// another buffer from now on); the release does nothing more then.
-func (r *Reader) Unhold() {
-	b := r.b
-	b.mu.Lock()
-	if _, ok := b.holding[r]; ok {
-		delete(b.holding, r)
-		b.letGo()
-	}
-	b.mu.Unlock()
-}
-
 // letGo gives back what was kept for a reader that left or caught up, now
 // and not with the next packet: a source may be silent for long.
 func (b *Buffer) letGo() {
@@ -487,9 +475,20 @@ func (r *Reader) Seq() int64 {
 	return r.seq
 }
 
-// NewReaderAt returns a reader at the start point with sequence number seq
-// (a card's way back into the channel, at the keyframe its variant ended
-// before); ok is false when the buffer no longer holds it.
+// MoveTo sets r to position seq; false: the buffer no longer holds it, and r
+// stays where it is.
+func (r *Reader) MoveTo(seq int64) bool {
+	r.b.mu.Lock()
+	defer r.b.mu.Unlock()
+	if r.b.closed || seq < r.b.first || seq > r.b.next {
+		return false
+	}
+	r.seq = seq
+	return true
+}
+
+// NewReaderAt returns a reader at the start point with sequence number seq;
+// ok is false when the buffer no longer holds it.
 func (b *Buffer) NewReaderAt(seq int64) (*Reader, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()

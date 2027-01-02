@@ -268,6 +268,63 @@ func checkBeside(t *testing.T, all, got []byte) {
 	}
 }
 
+// TestMergerEnd: the card's seconds begin where the variant has caught up
+// with the channel and end at a keyframe; a viewer enters before the last
+// three of them, and not before the first keyframe of the variant.
+func TestMergerEnd(t *testing.T) {
+	g := tstest.Gen{GOP: 25}
+	rd, _, pics, starts := channelOf(t, &g, 400)
+	if len(starts) < 12 {
+		t.Fatalf("%d start points", len(starts))
+	}
+	m := NewMerger(rd, chanVideo, buffer.New(time.Hour, 64<<20))
+	m.Seconds = 5
+	ctx := context.Background()
+	if err := m.Variant(ctx, fakeTables()); err != nil {
+		t.Fatal(err)
+	}
+	// FFmpeg took a while to start: the first three keyframes come at once
+	for _, s := range starts[:3] {
+		m.Start(s.seq, s.pts)
+	}
+	next, cc := 3, uint8(0)
+	if _, st := m.Carded(starts[0].seq); st != Early {
+		t.Fatalf("before the variant's first picture: state %d, want Early", st)
+	}
+	for _, p := range pics {
+		if next < len(starts) && ts.Diff(p.pts, starts[next].pts) >= 0 {
+			m.Start(starts[next].seq, starts[next].pts)
+			next++
+		}
+		if err := m.Variant(ctx, fakeFrame(p.pts, p.key, cc)); err != nil {
+			t.Fatal(err)
+		}
+		cc++
+		if next == 5 { // the seconds began at the third keyframe
+			if _, st := m.Carded(starts[3].seq); st != Have && st != Soon {
+				t.Fatalf("a viewer does not get in: %d", st)
+			}
+		}
+	}
+	end, ok := m.End()
+	if !ok || end != starts[2+5].seq {
+		t.Fatalf("the card ends at %d (%v), want %d, five seconds after the keyframe it caught up at", end, ok, starts[7].seq)
+	}
+	select {
+	case <-m.Done():
+	default:
+		t.Error("Done is not closed")
+	}
+	for i, want := range []int{Have, Have, Have, Have, Have, Never, Never, Never} {
+		if _, st := m.Carded(starts[i].seq); st != want {
+			t.Errorf("start point %d: state %d, want %d", i, st, want)
+		}
+	}
+	if _, st := m.Carded(starts[0].seq - 1); st != Early {
+		t.Errorf("before the variant: state %d, want Early", st)
+	}
+}
+
 func TestPlaceAndArgs(t *testing.T) {
 	for _, pos := range Positions {
 		cw, chh, x, y := Place(1920, 1080, 960, 160, pos)

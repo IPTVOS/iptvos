@@ -20,7 +20,7 @@ import (
 
 const (
 	cardEvery    = 5 * time.Second
-	cardAnswerIn = 2 * time.Minute // a show nobody answered is forgotten (the viewers come again)
+	cardAnswerIn = 150 * time.Second // a show nobody answered is forgotten (the viewers come again)
 )
 
 // cardMain is the panel's side of the cards (Engine.mu).
