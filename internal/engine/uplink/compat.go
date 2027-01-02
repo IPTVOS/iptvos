@@ -115,6 +115,13 @@ import "time"
 // own encoder (Main sends one only to an agent whose report has Ingest).
 // Channel.RecordMinutes, Channel.RecordYields and VODRecord.Partial: planned
 // recordings. Main asks only agents of 28 for these.
+// MsgLogs and Report.Logs: the panel shows
+// the last lines of an agent's log (an agent that does not say Logs is not
+// asked). ReportSession.LagMS, StartMS, NeedBytes, Late and Missed: how well
+// a viewer's connection keeps up (an older agent sends none).
+// MPEG-DASH sources (an address ending in .mpd): an agent of 28 reads them;
+// Main gives such a source to no older agent, which would read it as
+// MPEG-TS, and says in the channel's state that the agent is too old.
 // Channel.Qualities, ChannelState.Qualities and ReportSession.Quality: lower
 // qualities of a channel in its HLS output (an older agent offers the channel
 // as it comes and reports none).

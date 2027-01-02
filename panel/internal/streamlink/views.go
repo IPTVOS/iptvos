@@ -43,8 +43,10 @@ type LiveSession struct {
 	Bytes      int64
 	UserAgent  string
 	Skips      int    // pieces its connection was too slow for (MPEG-TS)
-	Quality    string // the lower quality its player gets, by its height ("480p"); "": the channel as it comes
+	Picture    string // the lower quality its player gets, by its height ("480p"); "": the channel as it comes
 	Preview    bool   // a staff preview (PreviewLine), not a line's viewer
+	// Quality: how well its connection keeps up (viewquality.go; no verdict: not judged).
+	Quality ViewQuality
 	// NotPreferred: the line prefers another server (linerule.go), and why the
 	// viewer is not there, as far as the panel sees it now: away (that server
 	// is away or takes no viewers), channel (it does not carry the channel),
@@ -109,6 +111,7 @@ func (e *Engine) sessions(now time.Time) []LiveSession {
 			}
 			ls := LiveSession{Server: id, ServerName: name, Session: s.Session, Line: int64(s.Line), IP: s.IP, Started: s.Started,
 				Bytes: s.Bytes, Skips: s.Skips, UserAgent: s.UserAgent, Preview: s.Line == PreviewLine, peer: s.Peer, idle: s.Idle, arch: s.Archive}
+			ls.Quality = e.quality(id, s.Session, now)
 			if s.Channel&uplink.VODChannel(0) != 0 {
 				ls.vod = s.Channel &^ uplink.VODChannel(0)
 				switch n := int64(ls.vod); {
@@ -120,7 +123,7 @@ func (e *Engine) sessions(now time.Time) []LiveSession {
 			} else {
 				ls.Channel = int64(s.Channel)
 				if h := heights[s.Channel][s.Quality]; h > 0 {
-					ls.Quality = strconv.Itoa(h) + "p"
+					ls.Picture = strconv.Itoa(h) + "p"
 				}
 			}
 			if want := e.snapshot[ls.Line].prefer; want != 0 && want != id && !ls.Preview {

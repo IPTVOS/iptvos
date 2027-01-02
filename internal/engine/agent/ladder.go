@@ -308,8 +308,8 @@ func (l *LB) noteQuality(sid, key string) {
 	l.quality.Store(sid, key)
 }
 
-// qualityReport adds the running lower qualities to the channels' states.
-func (a *Agent) qualityReport(rep *uplink.Report) {
+// renditionReport adds the running lower qualities to the channels' states.
+func (a *Agent) renditionReport(rep *uplink.Report) {
 	for i := range rep.ChannelStates {
 		cs := &rep.ChannelStates[i]
 		o := a.hls.running(cs.ID)

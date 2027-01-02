@@ -430,6 +430,59 @@ confirm: a bigger package costs resellers the difference for the time left, a
 smaller one costs nothing and gives nothing back. Changes by the team are free.
 Test lines have no such action: they change the package when they are extended.
 
+### Add-ons on a line
+
+**Actions › Add-ons…** in the list, or **Add-ons…** in the card **Package** of
+the form, opens the line's add-ons (what an add-on is: chapter
+[Packages](./packages.md), section 7).
+
+- **On this line** lists the add-ons the line has and when each ends.
+  **Remove** ends one at once. Its credits come back only if it was paid within
+  the **Credit refund window** (**Settings › General**); the window says
+  before you confirm whether and how much. After that time nothing is refunded.
+  A reseller account without the permission **Delete lines** can remove an
+  add-on but gets nothing back, as it gets nothing back for a line.
+- **Can be added** lists the add-ons that fit the line's package, each with its
+  price a month, the days it is paid for and the credits for those days. Tick
+  one or several; below you see when the line ends, the **Cost** and the balance
+  afterwards. **Add** takes the credits at once. If they are not enough, nothing
+  is added.
+
+A line with add-ons shows their number next to its package in the list.
+
+**Extending:** the line's add-ons are renewed with it for the same time, and
+the window shows their price as its own row **Add-ons**. A package of one or
+several months costs the add-on's monthly price for each month; other terms are
+charged by their days. Under **Renew the add-ons too** you untick an add-on you
+do not want to renew: it then ends on the day the line would have ended. If the
+credits are not enough for the line and its add-ons together, nothing is
+extended. Extending several lines at once renews all their add-ons. An add-on
+that is not for the package you extend with cannot be ticked: it ends at once.
+One you left out once is listed unticked the next time and is renewed again only
+when you tick it.
+
+**Other changes:**
+
+- **Change package…**: an add-on that is not for the new package ends at once;
+  its credits come back only within the refund time. The others stay.
+- **Deleting the line** ends its add-ons; what they cost within the refund time
+  comes back together with the line's own charges.
+- **Expiry date set by hand** (the team, in the form or with a mass edit): the
+  add-ons get the same end and nobody is charged; the form says so. Without an
+  end they stay as long as the line.
+- **Another owner**: the add-ons stay on the line. Nothing is charged or
+  refunded.
+- **Switching the line off** does not stop the add-on's time, as it does not
+  stop the line's.
+- **A line that gets every channel** (no bouquets of its own any more, for
+  example after a change to a package without bouquets) watches everything, so
+  its add-ons add nothing. They stay until their end and are not renewed.
+- **A renewal by the customer** in the customer area lists the line's add-ons,
+  ticked, with their prices. Those that stay ticked are renewed with the line;
+  one the customer unticks, or one without a shop price, ends on the day the
+  line would have ended, and the customer is told so before paying. See
+  [Packages](./packages.md), section 7, "Add-ons in the shop".
+
 ---
 
 ## 7. Restricting access

@@ -50,7 +50,7 @@ export const viewersOf = (x: Pick<ChannelFacts, 'engine' | 'live'>) => x.engine?
 export const sourceFailing = (st: ChannelStatus) => st === 'down' || st === 'problem';
 
 /** Restart can help a channel that is down: not one without a server or whose provider is disabled. */
-export const canRestartDown = (engine?: EngineChannelView) => engine?.reason !== 'no_server' && engine?.reason !== 'provider_disabled';
+export const canRestartDown = (engine?: EngineChannelView) => engine?.reason !== 'no_server' && engine?.reason !== 'update_agent' && engine?.reason !== 'provider_disabled';
 
 /** Quality problems of a running channel as the stream servers see them. */
 export interface QualityFlags { frozen: boolean; noAudio: boolean; loops: number; lowBitrate: boolean; slow: boolean; input?: DamagedInput }

@@ -147,9 +147,20 @@ func (s *Store) OrderingFor(ctx context.Context, userID int64) (*Ordering, error
 }
 
 // LineBouquetOrder lists the bouquets of a line in the order its apps show
-// them: the line's own order when set, else the global bouquet order.
+// them: the line's own order when set, else the global bouquet order. The
+// bouquets of its add-ons (line_bouquets) come after those it ordered itself.
 func (s *Store) LineBouquetOrder(ctx context.Context, userID int64) ([]int, error) {
-	rows, err := s.pool.Query(ctx, `SELECT ub.bouquet_id FROM user_bouquets ub JOIN bouquets b ON b.id = ub.bouquet_id
+	return s.bouquetOrder(ctx, "line_bouquets", userID)
+}
+
+// LineOwnBouquetOrder is LineBouquetOrder without the add-ons' bouquets: what
+// the line can put in an order of its own (SetLineBouquetOrder).
+func (s *Store) LineOwnBouquetOrder(ctx context.Context, userID int64) ([]int, error) {
+	return s.bouquetOrder(ctx, "user_bouquets", userID)
+}
+
+func (s *Store) bouquetOrder(ctx context.Context, table string, userID int64) ([]int, error) {
+	rows, err := s.pool.Query(ctx, `SELECT ub.bouquet_id FROM `+table+` ub JOIN bouquets b ON b.id = ub.bouquet_id
 		WHERE ub.user_id = $1 ORDER BY ub.position NULLS LAST, b.sort_order, b.name`, userID)
 	if err != nil {
 		return nil, err

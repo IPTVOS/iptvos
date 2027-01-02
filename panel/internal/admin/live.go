@@ -246,7 +246,7 @@ type connectionView struct {
 	Created    string `json:"created"`
 	Bytes      int64  `json:"bytes"`
 	Skips      int    `json:"skips,omitempty"`   // pieces the viewer's connection was too slow for (MPEG-TS)
-	Quality    string `json:"quality,omitempty"` // the lower quality the viewer's player gets ("480p")
+	Picture    string `json:"picture,omitempty"` // the lower quality the viewer's player gets ("480p")
 	Preview    bool   `json:"preview,omitempty"` // admin preview, not a line connection
 	Country    string `json:"country,omitempty"` // ISO code from GeoIP
 	ISP        string `json:"isp,omitempty"`     // network (ASN organisation)
@@ -259,6 +259,9 @@ type connectionView struct {
 	Kind      string `json:"kind"`
 	ItemID    int64  `json:"item_id,omitempty"`
 	EpisodeID int64  `json:"episode_id,omitempty"`
+	// Quality: how well the viewer's connection keeps up (nil: not judged –
+	// a film, a recording, a player that pauses, the first half minute).
+	Quality *streamlink.ViewQuality `json:"quality,omitempty"`
 }
 
 // connections lists the stream servers' viewer sessions.

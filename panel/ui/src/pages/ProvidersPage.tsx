@@ -9,6 +9,7 @@ import { useDeleteProvider, useProviders, useRefreshProvider, useSaveProvider, t
 import type { ProbeResult, Provider } from '../lib/types';
 import { AccountCell, Expiry, daysLeft, storedAccount } from './ProviderAccount';
 import { useProviderAccounts } from '../lib/queries';
+import { probeError } from '../lib/engineStatus';
 import {
   Alert, Badge, Button, Card, DataTable, actionsColumn, FormModal, EmptyState, Field, Input, NumberInput, Menu, PageHeader, RefreshButton, Select, Switch, Textarea, useDeleteAction, useToast, type Column,
 } from '../components/ui';
@@ -65,7 +66,7 @@ export function CheckResult({ r, compact }: { r: ProbeResult; compact?: boolean 
     <div className="min-w-0" title={`${t('admin.checked')} ${fmtRelative(r.checked_at, lang)}`}>
       <div className="flex items-center gap-1.5">
         {r.ok ? <CircleCheck className="size-3.5 shrink-0 text-success" /> : <CircleAlert className="size-3.5 shrink-0 text-danger" />}
-        <span className={r.ok ? 'truncate text-text-2' : 'truncate text-danger'}>{r.ok ? parts.join(' · ') || 'OK' : r.error}</span>
+        <span className={r.ok ? 'truncate text-text-2' : 'truncate text-danger'}>{r.ok ? parts.join(' · ') || 'OK' : probeError(r, t)}</span>
       </div>
       {!compact && <div className="text-xs text-muted">{r.latency_ms} ms · {fmtRelative(r.checked_at, lang)}</div>}
     </div>

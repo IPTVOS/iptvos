@@ -80,6 +80,6 @@ func (c *cached[K, V]) put(k K, gen uint64, ttl time.Duration, v V) {
 // lineRights reads what decides which streams line userID sees.
 func (s *Store) lineRights(ctx context.Context, userID int64) (r lineRights, err error) {
 	err = s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND adult_mode = 'hide'),
-		ARRAY(SELECT bouquet_id FROM user_bouquets WHERE user_id = $1 ORDER BY bouquet_id)`, userID).Scan(&r.hideAdult, &r.bouquets)
+		ARRAY(SELECT bouquet_id FROM line_bouquets WHERE user_id = $1 ORDER BY bouquet_id)`, userID).Scan(&r.hideAdult, &r.bouquets)
 	return r, err
 }

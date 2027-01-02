@@ -314,7 +314,7 @@ func (a *Agent) transcodeReport(rep *uplink.Report, now time.Time) {
 		}
 	}
 	rep.Transcode = tr
-	a.qualityReport(rep)
+	a.renditionReport(rep)
 }
 
 func round1(v float64) float64 { return math.Round(v*10) / 10 }

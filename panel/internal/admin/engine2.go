@@ -3,11 +3,13 @@ package admin
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
+	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"github.com/IPTVOS/iptvos/panel/internal/streamhealth"
 	"github.com/IPTVOS/iptvos/panel/internal/streamlink"
@@ -48,6 +50,12 @@ type StreamEngine interface {
 	Replan(ctx context.Context)
 	// KeptRunning: the channels the servers keep running without a viewer now.
 	KeptRunning() map[int64]bool
+}
+
+// qualityEngine: the viewers' connection quality per server and network
+// (only: the lines to count; nil: all).
+type qualityEngine interface {
+	QualitySummary(only map[int64]bool) streamlink.QualitySummary
 }
 
 // SetStreamEngine plugs in the stream engine.
@@ -95,7 +103,7 @@ func (h *Handler) engineConnections(ctx context.Context) []connectionView {
 	out := make([]connectionView, 0, len(list))
 	for _, s := range list {
 		cv := connectionView{ID: engineConnID(s.Server, s.Session), UserID: s.Line, IP: s.IP, UserAgent: s.UserAgent,
-			Created: s.Started.UTC().Format(time.RFC3339), Bytes: s.Bytes, Skips: s.Skips, Quality: s.Quality, Server: s.ServerName, Kind: "live", NotPreferred: s.NotPreferred}
+			Created: s.Started.UTC().Format(time.RFC3339), Bytes: s.Bytes, Skips: s.Skips, Picture: s.Picture, Server: s.ServerName, Kind: "live", NotPreferred: s.NotPreferred}
 		switch {
 		case s.Channel != 0:
 			cv.Stream = slugs[s.Channel]
@@ -106,6 +114,9 @@ func (h *Handler) engineConnections(ctx context.Context) []connectionView {
 			cv.Kind, cv.ItemID, cv.EpisodeID, cv.Stream = "episode", s.ItemID, s.EpisodeID, epNames[s.EpisodeID]
 		default:
 			cv.Kind, cv.ItemID, cv.Stream = "movie", s.ItemID, titles[s.ItemID]
+		}
+		if q := s.Quality; q.Verdict != "" {
+			cv.Quality = &q
 		}
 		if s.Preview {
 			cv.Preview = true
@@ -277,4 +288,17 @@ func (h *Handler) engineStreamID(ctx context.Context, path string) (int64, bool)
 		return 0, false
 	}
 	return ids[slug], true
+}
+
+// connectionQuality sums the viewers' connection quality up per server and
+// per network (GET /api/admin/connections/quality): the team sees every
+// viewer; a reseller's lines are few and say nothing of a server or a
+// network, so resellers get the verdicts in their list only.
+func (h *Handler) connectionQuality(w http.ResponseWriter, r *http.Request) {
+	e, ok := h.engine2.(qualityEngine)
+	if !ok {
+		httpx.JSON(w, http.StatusOK, streamlink.QualitySummary{Servers: []streamlink.QualityGroup{}, Networks: []streamlink.QualityGroup{}})
+		return
+	}
+	httpx.JSON(w, http.StatusOK, e.QualitySummary(nil))
 }
