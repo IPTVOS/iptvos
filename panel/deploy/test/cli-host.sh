@@ -173,7 +173,7 @@ out="$(iptvos firewall encoders on 2>&1)"; rc=$?
 : > $T/ufw.calls; out="$(iptvos firewall encoders 2>&1)"; rc=$?
 [ "$rc" = 1 ] && [ ! -s $T/ufw.calls ] || bad "firewall encoders without on|off: exit $rc, ufw $(cat $T/ufw.calls)"
 has "$out" "iptvos firewall encoders on|off" "firewall encoders without on|off"
-rm -f /stub/ufw
+mv /stub/ufw $T/ufw-stub # again for the load balancer below
 
 # domain: what cannot be an e-mail address is refused, and nothing is changed
 cp /opt/iptvos/.env $T/env
@@ -405,6 +405,7 @@ out="$(lb update 2>&1)"; rc=$?
 [ "$rc" = 1 ] || bad "lb update without an updater exits 1 (got $rc)"; has "$out" "no updater on this server" "lb update without an updater"
 out="$(lb cert renew 2>&1)"; has "$out" "come from the panel" "lb cert renew"
 # own encoders on a load balancer: the same command, and nothing without it
+mv $T/ufw-stub /stub/ufw
 : > $T/ufw; echo deny > $T/ufw-default; : > $T/ufw.calls
 out="$(lb firewall status 2>&1)"; has "$out" "sudo iptvos firewall encoders on" "lb firewall status says how own encoders are let in"
 [ ! -s $T/ufw.calls ] || bad "lb firewall status changed the firewall: $(cat $T/ufw.calls)"
@@ -414,6 +415,7 @@ out="$(lb firewall encoders on 2>&1)"; rc=$?
 [ "$rc" = 0 ] && [ "$(tr '\n' ' ' < $T/ufw.calls)" = "delete allow 8890/udp delete allow 1935/tcp " ] || bad "lb firewall encoders off: exit $rc, ufw $(cat $T/ufw.calls): $out"
 : > $T/ufw.calls; out="$(lb firewall encoders maybe 2>&1)"; rc=$?
 [ "$rc" = 1 ] && [ ! -s $T/ufw.calls ] || bad "lb firewall encoders with another word: exit $rc"
+rm -f /stub/ufw
 out="$(lb nope 2>&1)"; rc=$?; [ "$rc" = 2 ] || bad "lb: an unknown command exits 2 (got $rc)"
 # Main moved (#147): the agent checks the new address against its link CA, then hands over
 has "$(lb help 2>&1)" "iptvos main-address <address>" "lb help: main-address"

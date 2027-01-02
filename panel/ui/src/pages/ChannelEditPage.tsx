@@ -420,7 +420,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
       title: t('admin.adv_restart_confirm_title', { name: stream!.name }), description: t('admin.adv_restart_confirm_desc', { n: watching }),
       confirmLabel: t('admin.adv_restart_confirm'), cancelLabel: t('admin.cancel'), danger: true }))) return;
 
-    // an own encoder sends to the channel's first server: another one there is another address for it
+    // an own encoder sends to the channel's source server: another one is another address for it
     if (edit && isIngest && ingestProtocol(initial.source) && serversRef.current?.homeChanged() && !(await confirm({
       title: t('admin.ingest_move_title'), description: t('admin.ingest_move_desc'), confirmLabel: t('admin.save'), cancelLabel: t('admin.cancel') }))) return;
 
