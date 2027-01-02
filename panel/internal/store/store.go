@@ -1105,6 +1105,9 @@ func (s *Store) UpdateStream(ctx context.Context, id int64, p StreamPatch) (*Str
 	}
 	defer tx.Rollback(ctx)
 
+	if err := holdTranscodeProfile(ctx, tx, p.EngineOptions); err != nil {
+		return nil, err
+	}
 	var curType string
 	if err := tx.QueryRow(ctx, `SELECT stream_type FROM streams WHERE id = $1 FOR UPDATE`, id).Scan(&curType); err != nil {
 		return nil, mapErr(err)

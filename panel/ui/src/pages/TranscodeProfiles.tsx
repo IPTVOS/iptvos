@@ -5,7 +5,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
 import {
-  AUDIO_RATES, BUILTIN, DEFAULT_SPEC, FRAME_RATES, HEIGHTS, LIMITS, TRANSCODE_KEY, audioName, fitSpec, maxAudioKbps, profileLabel, specLine, specWords,
+  AUDIO_RATES, BUILTIN, DEFAULT_SPEC, FRAME_RATES, HEIGHTS, LIMITS, TRANSCODE_KEY, audioName, fitSpec, maxAudioKbps, minAudioKbps, profileLabel, specLine, specWords,
   useTranscodeProfiles,
 } from '../lib/transcode';
 import type { TranscodeProfile, TranscodeSpec } from '../lib/types';
@@ -86,13 +86,14 @@ function ProfileForm({ draft, onClose }: { draft: Draft; onClose: () => void }) 
   const qc = useQueryClient();
   const own = draft.own;
   const [name, setName] = useState(own?.name ?? (draft.from ? t('admin.tc_copy_of', { name: draft.from.name }) : ''));
-  const [s, setS] = useState<TranscodeSpec>(() => ({ ...DEFAULT_SPEC, ...(own?.spec ?? draft.from?.spec) }));
+  const [s, setS] = useState<TranscodeSpec>(() => fitSpec({ ...DEFAULT_SPEC, ...(own?.spec ?? draft.from?.spec) }));
   // the logo: the stored one (own, or the copied profile's), a new file, or none
   const stored = own?.has_logo ? own : draft.from?.own?.has_logo ? draft.from.own : undefined;
   const [file, setFile] = useState<File | null>(null);
   const [dropLogo, setDropLogo] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const readAt = useRef(own?.updated_at);
   const put = (v: Partial<TranscodeSpec>) => setS((x) => fitSpec({ ...x, ...v }));
   const hasLogo = !!file || (!!stored && !dropLogo);
   const used = useQuery({
@@ -106,7 +107,10 @@ function ProfileForm({ draft, onClose }: { draft: Draft; onClose: () => void }) 
   const submit = async () => {
     if (!name.trim()) throw new Error(t('admin.required'));
     const body = { name: name.trim(), spec: s, ...(!own && stored && !dropLogo && !file && { copy_logo_of: stored.id }) };
-    const p = own ? await api<TranscodeProfile>('PUT', `/api/admin/transcode-profiles/${own.id}`, body) : await api<TranscodeProfile>('POST', '/api/admin/transcode-profiles', body);
+    // updated_at: as this form read the profile; changed by somebody else since, the panel saves nothing (409)
+    const p = own ? await api<TranscodeProfile>('PUT', `/api/admin/transcode-profiles/${own.id}`, { ...body, ...(readAt.current && { updated_at: readAt.current }) })
+      : await api<TranscodeProfile>('POST', '/api/admin/transcode-profiles', body);
+    readAt.current = undefined; // saved: what follows in this form (a logo that did not upload) is this operator's own
     try {
       if (file) await uploadLogo(p.id, file);
       else if (own?.has_logo && dropLogo) await api('DELETE', `/api/admin/transcode-profiles/${p.id}/logo`);
@@ -115,7 +119,8 @@ function ProfileForm({ draft, onClose }: { draft: Draft; onClose: () => void }) 
   const heights = s.height && !HEIGHTS.includes(s.height) ? [s.height, ...HEIGHTS].sort((a, b) => b - a) : HEIGHTS;
   const rates = FRAME_RATES.includes(s.fps) || !s.fps ? FRAME_RATES : [...FRAME_RATES, s.fps].sort((a, b) => a - b);
   const maxAudio = maxAudioKbps(s.audio_codec, s.audio_channels);
-  const audioRates = (AUDIO_RATES.includes(s.audio_kbps) ? AUDIO_RATES : [...AUDIO_RATES, s.audio_kbps].sort((a, b) => a - b)).filter((r) => r <= maxAudio);
+  const minAudio = minAudioKbps(s.audio_codec, s.audio_channels);
+  const audioRates = (AUDIO_RATES.includes(s.audio_kbps) ? AUDIO_RATES : [...AUDIO_RATES, s.audio_kbps].sort((a, b) => a - b)).filter((r) => r <= maxAudio && r >= minAudio);
   const num = (k: 'quality' | 'max_kbps' | 'keyframe' | 'logo_size' | 'logo_margin' | 'logo_opacity', [min, max]: readonly [number, number], unit?: string) =>
     (id: string) => <NumberInput id={id} value={s[k]} min={min} max={max} fallback={min} integer className="tabular" onChange={(n) => put({ [k]: n })}
       trailing={unit ? <span className="text-xs text-muted">{unit}</span> : undefined} />;

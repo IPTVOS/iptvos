@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"io"
 	"net/http"
+	"time"
 
 	"golang.org/x/image/draw"
 
@@ -20,7 +21,7 @@ import (
 //
 //	GET    /api/admin/transcode-profiles
 //	POST   /api/admin/transcode-profiles                {name, spec, copy_logo_of?}
-//	PUT    /api/admin/transcode-profiles/{id}           {name, spec}
+//	PUT    /api/admin/transcode-profiles/{id}           {name, spec, updated_at?} (updated_at: as read; changed since: 409)
 //	DELETE /api/admin/transcode-profiles/{id}[?replace=<key>]  (replace: what its channels get; "" none)
 //	GET    /api/admin/transcode-profiles/{id}/channels  the channels that use it
 //	GET    /api/admin/transcode-profiles/{id}/logo      the PNG
@@ -61,6 +62,8 @@ func (h *Handler) failProfile(w http.ResponseWriter, r *http.Request, err error)
 		httpx.Error(w, r, h.b, http.StatusConflict, "error.profile_name_taken")
 	case errors.Is(err, store.ErrProfileInUse):
 		httpx.Error(w, r, h.b, http.StatusConflict, "error.profile_in_use")
+	case errors.Is(err, store.ErrChangedMeanwhile):
+		httpx.Error(w, r, h.b, http.StatusConflict, "error.profile_changed")
 	default:
 		h.fail(w, r, err)
 	}
@@ -71,6 +74,7 @@ func (h *Handler) saveTranscodeProfile(w http.ResponseWriter, r *http.Request) {
 		Name       string              `json:"name"`
 		Spec       store.TranscodeSpec `json:"spec"`
 		CopyLogoOf int64               `json:"copy_logo_of"`
+		UpdatedAt  *time.Time          `json:"updated_at"`
 	}
 	in.Spec = store.DefaultTranscodeSpec()
 	if err := decode(w, r, &in); err != nil {
@@ -98,7 +102,7 @@ func (h *Handler) saveTranscodeProfile(w http.ResponseWriter, r *http.Request) {
 			h.badRequest(w, r, "invalid id")
 			return
 		}
-		p, err = h.st.UpdateTranscodeProfile(r.Context(), id, name, in.Spec)
+		p, err = h.st.UpdateTranscodeProfile(r.Context(), id, name, in.Spec, in.UpdatedAt)
 	}
 	if err != nil {
 		h.failProfile(w, r, err)

@@ -40,10 +40,16 @@ export function maxAudioKbps(codec: TranscodeSpec['audio_codec'], channels: numb
   return codec === 'mp2' ? 384 : 320;
 }
 
-/** The spec with what cannot go together put right: MP2 has no 5.1, a codec has a highest bit rate. */
+/** The lowest one (store.MinAudioKbps): AC-3's encoder refuses 5.1 sound below it. */
+export function minAudioKbps(codec: TranscodeSpec['audio_codec'], channels: number): number {
+  return codec === 'ac3' && channels === 6 ? 192 : 32;
+}
+
+/** The spec with what cannot go together put right: MP2 has no 5.1, a codec has a highest and a lowest bit rate. */
 export function fitSpec(s: TranscodeSpec): TranscodeSpec {
   const audio_channels = s.audio_codec === 'mp2' && s.audio_channels === 6 ? 2 : s.audio_channels;
-  return { ...s, audio_channels, audio_kbps: Math.min(s.audio_kbps, maxAudioKbps(s.audio_codec, audio_channels)) };
+  const audio_kbps = Math.max(Math.min(s.audio_kbps, maxAudioKbps(s.audio_codec, audio_channels)), minAudioKbps(s.audio_codec, audio_channels));
+  return { ...s, audio_channels, audio_kbps };
 }
 
 type T = (key: string, vars?: Record<string, string | number>) => string;

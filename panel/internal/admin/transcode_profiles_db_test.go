@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
@@ -96,6 +97,7 @@ func TestTranscodeProfiles(t *testing.T) {
 		"an argument":        `{"name":"tcprof x","spec":{"args":"-f null"}}`,
 		"MP2 in 5.1":         `{"name":"tcprof x","spec":{"audio_codec":"mp2","audio_channels":6}}`,
 		"the hardware":       `{"name":"tcprof x","spec":{"hardware":"/dev/dri/renderD129"}}`,
+		"AC-3 5.1 too thin":  `{"name":"tcprof x","spec":{"audio_codec":"ac3","audio_channels":6,"audio_kbps":128}}`,
 	} {
 		if code := call("POST", "/api/admin/transcode-profiles", []byte(body), nil); code != http.StatusBadRequest {
 			t.Errorf("%s: %d", name, code)
@@ -191,6 +193,82 @@ func TestTranscodeProfiles(t *testing.T) {
 	}
 	if code := call("PUT", base, []byte(`{"name":"tcprof copy","spec":{}}`), nil); code != http.StatusConflict {
 		t.Errorf("renamed to another one's name: %d", code)
+	}
+
+	// the list counts each profile's channels
+	if list, err := st.TranscodeProfiles(ctx); err != nil {
+		t.Fatal(err)
+	} else {
+		n := map[int64]int{}
+		for _, x := range list {
+			n[x.ID] = x.Channels
+		}
+		if n[p.ID] != 1 || n[cp.ID] != 0 {
+			t.Errorf("channels in the list: %v", n)
+		}
+	}
+
+	// saved with what the form read: changed by somebody else since, nothing is saved
+	stale, _ := json.Marshal(map[string]any{"name": "tcprof stale", "spec": map[string]any{"height": 480, "max_kbps": 1500}, "updated_at": p.UpdatedAt.Add(-time.Second)})
+	if code := call("PUT", base, stale, nil); code != http.StatusConflict {
+		t.Errorf("saved over somebody else's change: %d", code)
+	}
+	if now, _ := st.TranscodeProfile(ctx, p.ID); now.Name != "tcprof HEVC" || now.Spec.Height != 720 {
+		t.Errorf("after the refused save: %+v", now)
+	}
+	fresh, _ := json.Marshal(map[string]any{"name": "tcprof HEVC", "spec": map[string]any{"codec": "hevc", "height": 720, "max_kbps": 4000, "audio_codec": "ac3", "audio_channels": 6, "audio_kbps": 192}, "updated_at": p.UpdatedAt})
+	if code := call("PUT", base, fresh, &p); code != http.StatusOK || p.Spec.AudioKbps != 192 {
+		t.Errorf("saved with what was read: %d %+v", code, p)
+	}
+	if code := call("PUT", "/api/admin/transcode-profiles/999999999", stale, nil); code != http.StatusNotFound {
+		t.Errorf("a profile that is not there: %d", code)
+	}
+
+	// a profile cannot be deleted while a channel takes it: the delete waits
+	// for the channel's save, and then finds the profile in use
+	var held store.TranscodeProfile
+	if code := call("POST", "/api/admin/transcode-profiles", []byte(`{"name":"tcprof held","spec":{}}`), &held); code != http.StatusCreated {
+		t.Fatalf("create: %d", code)
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)                                                                                           //nolint:errcheck // committed below
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM transcode_profiles WHERE id = $1 FOR KEY SHARE`, held.ID); err != nil { // what a channel's save holds
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE streams SET engine_options = jsonb_set(engine_options, '{transcode}', to_jsonb($2::text)) WHERE id = $1`, s.ID, held.Key); err != nil {
+		t.Fatal(err)
+	}
+	deleted := make(chan int, 1)
+	go func() {
+		rr := httptest.NewRecorder()
+		mux.ServeHTTP(rr, httptest.NewRequest("DELETE", "/api/admin/transcode-profiles/"+strconv.FormatInt(held.ID, 10), nil))
+		deleted <- rr.Code
+	}()
+	select {
+	case code := <-deleted:
+		t.Fatalf("deleted beside a channel's save: %d", code)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if code := <-deleted; code != http.StatusConflict {
+		t.Errorf("the delete after the channel's save: %d", code)
+	}
+	// and a save that comes after the delete finds no profile
+	if code := call("PATCH", chPath, opts(p.Key), nil); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	if code := call("DELETE", "/api/admin/transcode-profiles/"+strconv.FormatInt(held.ID, 10), nil, nil); code != http.StatusOK {
+		t.Fatalf("delete: %d", code)
+	}
+	gone := store.DefaultChannelOptions()
+	gone.Transcode = held.Key
+	if _, err := st.UpdateStream(ctx, s.ID, store.StreamPatch{EngineOptions: &gone}); !errors.Is(err, store.ErrInvalidRef) {
+		t.Errorf("a channel took a profile that is gone: %v", err)
 	}
 
 	// the mass edit of the advanced options takes own profiles too, if they exist

@@ -82,6 +82,8 @@ func (s *TranscodeSpec) Clean() error {
 		return errors.New("audio_channels: MP2 carries one or two")
 	case s.AudioKbps > MaxAudioKbps(s.AudioCodec, s.AudioChannels):
 		return fmt.Errorf("audio_kbps: at most %d for this sound", MaxAudioKbps(s.AudioCodec, s.AudioChannels))
+	case s.AudioKbps < MinAudioKbps(s.AudioCodec, s.AudioChannels):
+		return fmt.Errorf("audio_kbps: at least %d for this sound", MinAudioKbps(s.AudioCodec, s.AudioChannels))
 	case !one(s.Hardware, "auto", "card", "cpu"):
 		return errors.New("hardware: auto, card or cpu")
 	case !one(s.LogoCorner, "tl", "tr", "bl", "br"):
@@ -107,6 +109,15 @@ func MaxAudioKbps(codec string, channels int) int {
 		return 384
 	}
 	return 320
+}
+
+// MinAudioKbps is the lowest bit rate a codec makes of so many channels
+// (ffsrc.MinAudioKbps): AC-3's encoder refuses 5.1 sound below it.
+func MinAudioKbps(codec string, channels int) int {
+	if codec == "ac3" && channels == 6 {
+		return 192
+	}
+	return 32
 }
 
 // TranscodeProfile is an own profile.
@@ -169,7 +180,12 @@ func scanProfile(row pgx.Row) (TranscodeProfile, error) {
 
 // TranscodeProfiles lists the own profiles by name.
 func (s *Store) TranscodeProfiles(ctx context.Context) ([]TranscodeProfile, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+profileCols+` FROM transcode_profiles p ORDER BY lower(p.name), p.id`)
+	// the channels are counted once for all profiles, not once for each
+	rows, err := s.pool.Query(ctx, `SELECT p.id, p.name, p.spec, p.logo IS NOT NULL, p.updated_at, COALESCE(u.n, 0)
+		FROM transcode_profiles p
+		LEFT JOIN (SELECT engine_options->>'transcode' AS key, count(*) AS n FROM streams
+		           WHERE engine_options->>'transcode' LIKE 'p%' GROUP BY 1) u ON u.key = 'p' || p.id
+		ORDER BY lower(p.name), p.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -246,15 +262,42 @@ func (s *Store) CreateTranscodeProfile(ctx context.Context, name string, spec Tr
 }
 
 // UpdateTranscodeProfile changes a profile's name and what it converts to.
-func (s *Store) UpdateTranscodeProfile(ctx context.Context, id int64, name string, spec TranscodeSpec) (TranscodeProfile, error) {
-	tag, err := s.pool.Exec(ctx, `UPDATE transcode_profiles SET name = $2, spec = $3, updated_at = now() WHERE id = $1`, id, name, spec)
+// was (nil: not asked) is the profile's updated_at as the caller read it:
+// changed by another since then, nothing is saved (ErrChangedMeanwhile).
+func (s *Store) UpdateTranscodeProfile(ctx context.Context, id int64, name string, spec TranscodeSpec, was *time.Time) (TranscodeProfile, error) {
+	tag, err := s.pool.Exec(ctx, `UPDATE transcode_profiles SET name = $2, spec = $3, updated_at = now()
+		WHERE id = $1 AND ($4::timestamptz IS NULL OR updated_at = $4)`, id, name, spec, was)
 	if err != nil {
 		return TranscodeProfile{}, profileErr(err)
 	}
 	if tag.RowsAffected() == 0 {
-		return TranscodeProfile{}, ErrNotFound
+		if _, err := s.TranscodeProfile(ctx, id); err != nil {
+			return TranscodeProfile{}, err
+		}
+		return TranscodeProfile{}, ErrChangedMeanwhile
 	}
 	return s.TranscodeProfile(ctx, id)
+}
+
+// holdTranscodeProfile keeps the own profile a channel's options name from
+// being deleted until tx ends (DeleteTranscodeProfile locks the row before
+// it looks for the profile's channels). A profile that is gone:
+// ErrInvalidRef. Call it before the channel's row is locked: the delete
+// takes the two in this order as well.
+func holdTranscodeProfile(ctx context.Context, tx pgx.Tx, o *ChannelOptions) error {
+	if o == nil {
+		return nil
+	}
+	id, own := OwnTranscode(o.Transcode)
+	if !own {
+		return nil
+	}
+	var one int
+	err := tx.QueryRow(ctx, `SELECT 1 FROM transcode_profiles WHERE id = $1 FOR KEY SHARE`, id).Scan(&one)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("%w: the transcoding profile is gone", ErrInvalidRef)
+	}
+	return err
 }
 
 // SetTranscodeLogo stores a profile's logo (nil: none).
