@@ -23,6 +23,7 @@ import (
 //	GET  /api/admin/titles?kind=&library_id=&q=&state=&source=&sort=&page=   {titles, total, per_page, counts}
 //	GET  /api/admin/titles/detail?item_id=  (or library_id=&tmdb_id=)  {details, item_id, library, place}
 //	GET  /api/admin/titles/stats?kind=&library_id=&node_id=           the numbers above the list
+//	GET  /api/admin/titles/unrated                                    {titles}: movies and series without an age rating
 //	POST /api/admin/titles/bulk {kind, keys, action, …}               {done, failed, skipped, errors, failed_keys}
 //	     action: refresh | category {category_id, mode: replace | add | remove | main} | library {library_id} | servers {server_ids} | delete
 //	     check_files | delete_files (the faulty files; also files, titles_removed)
@@ -34,6 +35,7 @@ func (h *Handler) registerTitles(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/admin/titles/bulk", h.guard.Protect("admin", h.titlesBulk))
 	mux.HandleFunc("POST /api/admin/titles/bulk/preview", h.guard.Protect("admin", h.titlesBulkPreview))
 	mux.HandleFunc("GET /api/admin/titles/metadata", h.protect(h.metadataQueue))
+	mux.HandleFunc("GET /api/admin/titles/unrated", h.protect(h.unratedTitles))
 	mux.HandleFunc("POST /api/admin/titles/metadata", h.guard.Protect("admin", h.queueMetadata))
 	mux.HandleFunc("DELETE /api/admin/titles/metadata", h.guard.Protect("admin", h.stopMetadata))
 	h.registerTitleEdit(mux)
@@ -96,6 +98,16 @@ func (h *Handler) titleStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, st)
+}
+
+// unratedTitles: what the age lock in a line's form does not know the age of.
+func (h *Handler) unratedTitles(w http.ResponseWriter, r *http.Request) {
+	n, err := h.st.UnratedTitles(r.Context())
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]int{"titles": n})
 }
 
 // titleDetail: a title by its own id (item_id), as the library has it – no

@@ -165,7 +165,9 @@ func (h *Handler) selfAgeLock(w http.ResponseWriter, r *http.Request, _ *session
 
 // ageLockOf is a line's age lock as the customer area shows it.
 func ageLockOf(u *store.User) map[string]any {
-	return map[string]any{"age_pin": u.AgePin, "age_unrated": u.AgeUnrated, "age_leave_out": u.AgeLeaveOut, "pin_set": u.AdultPinHash != ""}
+	return map[string]any{"age_pin": u.AgePin, "age_unrated": u.AgeUnrated, "age_leave_out": u.AgeLeaveOut, "pin_set": u.AdultPinHash != "",
+		// the box asks for its own PIN, which nobody has set yet
+		"box_pin_default": u.Kind == "mag" && (u.ParentPin == "" || u.ParentPin == "0000")}
 }
 
 func (h *Handler) selfDisconnect(w http.ResponseWriter, r *http.Request, _ *session, u *store.User) {

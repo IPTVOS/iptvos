@@ -842,7 +842,9 @@ automatic categories of its library as well. The category with the star is the
 **Primary category**: apps that know only one category per title (and playlists)
 show it there, while each of its categories lists it when an app opens that
 category, and "all" names it once. Click the star of another category to make
-that one primary. With no category chosen the title is in its automatic ones
+that one primary. A line that has the title through one of its bouquets'
+categories sees it in those of your categories that are in its bouquets, not in
+the others. With no category chosen the title is in its automatic ones
 alone. A later import leaves categories you set as they are. If somebody else
 changed the categories while you had the page open, your change is not saved: the
 page says so and shows the new ones, and you make your change again.

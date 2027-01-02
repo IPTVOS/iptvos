@@ -899,7 +899,9 @@ automatischen Kategorien seiner Bibliothek bleibt er ebenfalls. Die Kategorie mi
 dem Stern ist die **Primäre Kategorie**: Apps, die nur eine Kategorie pro Titel
 kennen (und Playlists), zeigen ihn dort; öffnet eine App eine seiner Kategorien,
 steht er in jeder davon, und „Alle“ nennt ihn einmal. Ein Klick auf den Stern
-einer anderen Kategorie macht diese zur primären. Ohne gewählte Kategorie ist der
+einer anderen Kategorie macht diese zur primären. Eine Line, die den Titel über
+eine Kategorie ihrer Bouquets hat, sieht ihn in denen deiner Kategorien, die in
+ihren Bouquets sind, in den anderen nicht. Ohne gewählte Kategorie ist der
 Titel nur in seinen automatischen. Ein späterer Import lässt von dir gesetzte
 Kategorien unverändert. Hat jemand anders die Kategorien geändert, während du die
 Seite offen hattest, wird deine Änderung nicht gespeichert: Die Seite sagt es und

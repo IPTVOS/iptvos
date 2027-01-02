@@ -25,7 +25,7 @@ import { MatchBar } from '../components/MatchBar';
 import {
   useAccounts, useBouquets, useBulk, useDeleteUser, useMyPlan, useExtendLine, useLineAccess, useLine, useLineQuote, usePackages, useSaveUser, type UserInput, useLineIPs, useLineHistory, useLineDevices, useSetLineDevices, useRotatePortalToken
 } from '../lib/queries';
-import { dateTime, fmtDate, fmtRelative, isExpired } from '../lib/format';
+import { dateTime, fmtDate, fmtRelative, formatLocale, isExpired } from '../lib/format';
 import { countryName, flag } from '../lib/countries';
 import { LANGUAGES } from '../lib/languages';
 import { StbDevicesSection, StbDeviceList } from './StbDevices';
@@ -544,6 +544,21 @@ const searchCustomers = (q: string) =>
 /** A line's password as the page shows it once after saving, to an account that cannot read passwords later. */
 interface PasswordOnce { username: string; password: string; done: () => void }
 
+/** How many titles the age lock knows no age of, and where they get one. */
+function UnratedTitles({ held }: { held: boolean }) {
+  const { t } = useI18n();
+  const q = useQuery({ queryKey: ['titles-unrated'], queryFn: () => api<{ titles: number }>('GET', '/api/admin/titles/unrated'), staleTime: 60_000 });
+  if (!q.data?.titles) return null;
+  return (
+    <Alert tone={held ? 'info' : 'warning'}>
+      {t(held ? 'admin.age_none_held' : 'admin.age_none_open', { n: q.data.titles.toLocaleString(formatLocale()) })}
+      {' '}{t('admin.age_none_how')}{' '}
+      <Link to="/movies" className="font-medium text-primary hover:underline">{t('admin.nav_movies')}</Link>,{' '}
+      <Link to="/series" className="font-medium text-primary hover:underline">{t('admin.nav_series')}</Link>.
+    </Alert>
+  );
+}
+
 function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPackage, onConvert, onPassword }: { line?: User; kind: 'line' | 'mag'; onClose: () => void; onCreated: (id: number) => void; onAccess?: () => void; onMessage?: () => void; onPackage?: () => void; onConvert?: () => void; onPassword?: (p: PasswordOnce) => void }) {
   const [addonsOpen, setAddonsOpen] = useState(false);
   const { t, lang, supported, languageName } = useI18n();
@@ -629,6 +644,8 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
   const [ageLeaveOut, setAgeLeaveOut] = useState(line?.age_leave_out ?? false);
   const [pinRemoved, setPinRemoved] = useState(false);
   const [parentPin, setParentPin] = useState(line?.parent_pin ?? '');
+  const boxPinHidden = !!line?.parent_pin_set && line.parent_pin == null; // one is set, but not for this account to see
+  const boxPinOpen = parentPin === '0000' || (!parentPin && !boxPinHidden);
   const [ips, setIps] = useState((line?.allowed_ips ?? []).join('\n'));
   const [countries, setCountries] = useState<string[]>(line?.allowed_countries ?? []);
   const [uas, setUas] = useState((line?.allowed_uas ?? []).join('\n'));
@@ -958,6 +975,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
         {agePin > 0 && <>
           <Switch checked={ageUnrated} onChange={setAgeUnrated} label={t('admin.age_unrated')} description={t('admin.age_unrated_desc')} />
           <Switch checked={ageLeaveOut} onChange={setAgeLeaveOut} label={t('admin.age_leave_out')} description={t('admin.age_leave_out_desc')} />
+          {isStaff && <UnratedTitles held={ageUnrated} />}
         </>}
         {((adultMode !== 'hide' && adultMode !== 'allow') || agePin > 0) && (
           <Field label={t('admin.adult_pin')} hint={line?.adult_pin_set && !pinRemoved ? t('admin.adult_pin_keep') : t(agePin > 0 ? 'admin.age_lock_pin_hint' : 'admin.adult_pin_hint')}>
@@ -976,7 +994,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPacka
           </Field>
         )}
         {mag && (
-          <Field label={t('admin.parent_pin')} hint={t('admin.parent_pin_hint')}>
+          <Field label={t('admin.parent_pin')} hint={t(agePin > 0 && boxPinOpen ? 'admin.parent_pin_age' : 'admin.parent_pin_hint')}>
             {(id) => <Input id={id} value={parentPin} inputMode="numeric" maxLength={4} autoComplete="off" placeholder="0000" className="font-mono tracking-widest"
               onChange={(e) => setParentPin(e.target.value.replace(/[^0-9]/g, ''))} />}
           </Field>

@@ -162,8 +162,9 @@ function AgeLock({ base, lock, onDone }: { base: string; lock: AgeLockInfo; onDo
         )}
       </Field>
       {age > 0 && <>
-        <Switch checked={unrated} onChange={setUnrated} label={t('account.age_unrated')} />
+        <Switch checked={unrated} onChange={setUnrated} label={t('account.age_unrated')} description={t('account.age_unrated_desc')} />
         <Switch checked={leaveOut} onChange={setLeaveOut} label={t('account.age_leave_out')} description={t('account.age_leave_out_desc')} />
+        {lock.box_pin_default && <Alert tone="warning">{t('account.age_box_pin')}</Alert>}
       </>}
       <div className="flex flex-wrap items-end gap-2">
         {lock.pin_set && (

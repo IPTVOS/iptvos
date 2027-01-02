@@ -908,6 +908,14 @@ func (s *Store) QueueStaleMetadata(ctx context.Context, days int) (int64, error)
 	return tag.RowsAffected(), err
 }
 
+// UnratedTitles counts the movies and series of the library without an age
+// rating, which an age lock holds only with users.age_unrated. Not those of
+// adult libraries: a lock always holds them.
+func (s *Store) UnratedTitles(ctx context.Context) (n int, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT count(*) FROM vod_items i JOIN vod_libraries l ON l.id = i.library_id WHERE i.age IS NULL AND NOT l.adult`).Scan(&n)
+	return n, err
+}
+
 // MetadataQueue is what is waiting for TMDB among the movies or series:
 // queued by a scan, and new titles fetched for the first time.
 type MetadataQueue struct {

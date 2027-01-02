@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
 // The age lock in the customer area: switching it on needs a PIN, and once
@@ -24,7 +26,7 @@ func TestSelfAgeLock(t *testing.T) {
 	if c := put(`{"age_pin":16,"age_unrated":true,"new_pin":"1234"}`); c != http.StatusOK {
 		t.Fatalf("on with a new PIN: %d", c)
 	}
-	if w := p.do("GET", p.line(""), ""); !strings.Contains(w.Body.String(), `"age_lock":{"age_leave_out":false,"age_pin":16,"age_unrated":true,"pin_set":true}`) {
+	if w := p.do("GET", p.line(""), ""); !strings.Contains(w.Body.String(), `"age_lock":{"age_leave_out":false,"age_pin":16,"age_unrated":true,"box_pin_default":false,"pin_set":true}`) {
 		t.Fatalf("the line's page: %s", w.Body)
 	}
 	// with a PIN set: not off, not another age, not another PIN without it
@@ -45,5 +47,17 @@ func TestSelfAgeLock(t *testing.T) {
 	}
 	if u, _ = p.h.st.UserByID(t.Context(), p.u.ID); u.AgePin != 0 || !u.AgeLeaveOut {
 		t.Fatalf("after switching off: %+v", u)
+	}
+}
+
+// A box asks for its own PIN: the customer area says so while that is 0000.
+func TestBoxPinDefault(t *testing.T) {
+	for _, c := range []struct {
+		kind, pin string
+		want      bool
+	}{{"mag", "", true}, {"mag", "0000", true}, {"mag", "4711", false}, {"line", "", false}} {
+		if got := ageLockOf(&store.User{Kind: c.kind, ParentPin: c.pin})["box_pin_default"]; got != c.want {
+			t.Errorf("%s with %q: %v", c.kind, c.pin, got)
+		}
 	}
 }
