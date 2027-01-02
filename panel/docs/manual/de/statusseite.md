@@ -165,10 +165,16 @@ Reseller-Kontos auf dem Server ab: im Panel, mit API-Schlüsseln und für Konten
 jeder Ebene („Es läuft eine Wartung: Im Moment kann nichts geändert werden.
 Bitte versuchen Sie es später noch einmal.“; die API antwortet mit 503
 `maintenance_read_only`). Lesen, An- und Abmelden und das Ausblenden eines
-Hinweises gehen weiter, und die Leiste sagt Resellern „Während dieser Wartung
-kannst du alles ansehen, Änderungen sind aber nicht möglich.“ Dein Team ist
-nicht betroffen. Es endet mit dem Fenster, spätestens eine halbe Minute nach
-seinem Ende.
+Hinweises gehen weiter, ebenso die eigene Anmeldung eines Resellers: den
+zweiten Faktor einrichten, seine Passkeys und **Andere Sitzungen abmelden**.
+Die Leiste sagt Resellern „Während dieser Wartung kannst du alles ansehen,
+Änderungen sind aber nicht möglich.“ Eine Massenbearbeitung, die ein Reseller
+vor dem Fenster gestartet hat, ändert ab Beginn des Fensters keine Lines mehr:
+Ihr Ergebnis führt die Lines auf, die sie nicht mehr geändert hat, jede mit
+dieser Meldung. Was Kunden tun, wird nicht aufgehalten: Ihre Bestellungen und
+Verlängerungen werden wie immer geliefert und gebucht. Dein Team ist nicht
+betroffen. Es endet mit dem Fenster, spätestens eine halbe Minute nach seinem
+Ende.
 
 Auf dem Server des Panels geht dasselbe mit `sudo iptvos maintenance` (Kapitel
 [Der Befehl iptvos](./server-befehle.md)).

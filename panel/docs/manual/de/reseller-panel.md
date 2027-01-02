@@ -55,7 +55,13 @@ einen Link per E-Mail.
   der Anmeldung, bevor du das Panel nutzen kannst: eine Authenticator-App oder
   einen Passkey.“ Wähle **2FA aktivieren** oder **Passkeys**, bewahre die
   Wiederherstellungscodes auf, und das Panel öffnet sich. Bis dahin geht nichts
-  anderes. API-Schlüssel, die du schon hast, funktionieren weiter.
+  anderes. API-Schlüssel, die du schon hast, funktionieren weiter. Kommst du
+  aus deinem Abrechnungssystem (**Im Panel öffnen**), sagt die Seite „Diese
+  Anmeldung kam aus deinem Abrechnungssystem und kann ihn nicht einrichten.“:
+  Melde dich ab, melde dich hier mit Benutzername und Passwort an, richte ihn
+  ein, und das Abrechnungssystem öffnet das Panel wie zuvor. Solange deine
+  Gruppe ihn verlangt, kannst du deinen letzten zweiten Schritt nicht
+  entfernen.
 
 Oben rechts siehst du immer dein Guthaben (**Credits**); ein Klick öffnet
 **Mein Konto**.
@@ -175,8 +181,9 @@ Zwei Berechtigungen können dieses Formular einschränken. Ohne
 angezeigt; dein Konto kann es später nicht lesen.“, und nach dem Speichern
 siehst du es ein Mal („Kopiere das Passwort jetzt. Es wird nicht noch einmal
 angezeigt.“); **Zugriff** zeigt dann **Passwort verborgen** und nur Server und
-Benutzername. Um eine Line erneut weiterzugeben, lege unter **Bearbeiten** ein
-neues Passwort fest. Ohne **Line-Einschränkungen ändern** steht in der Karte
+Benutzername, und **Als Kunde ansehen** öffnet den Kundenbereich ohne das
+Passwort und die Links, die es enthalten. Um eine Line erneut weiterzugeben,
+lege unter **Bearbeiten** ein neues Passwort fest. Ohne **Line-Einschränkungen ändern** steht in der Karte
 **Zugriff einschränken** „Dein Konto kann die Einschränkungen einer Line nicht
 ändern. Die gesetzten bleiben, wie sie sind.“
 
@@ -244,6 +251,9 @@ Das neue Konto steht immer direkt unter dir. Öffne dann in seiner Zeile
   Ende hat (**Wirksam**). **Eigener Wert** setzt einen Wert nur für dieses
   Konto, z. B. **Testlines pro Tag** `2`. Das Konto bekommt nie mehr, als du
   hast: Gibst du ihm mehr, zeigt die Zeile **Begrenzt durch kanalwerk**.
+  „Zweiter Faktor, Credits für Testlines und die Gebühr für einen Sub-Reseller
+  lassen sich hier höher setzen als in der Gruppe. Niedriger setzt sie nur das
+  Team des Panels.“
 - **Preise**: für jedes Paket, das du verkaufen darfst: **Credits des Pakets**,
   **kanalwerk zahlt** (dein eigener Preis) und **Preis für kanalwerk-ost**.
   Leer = die Credits des Pakets. Was du hier festlegst, zahlt `kanalwerk-ost`

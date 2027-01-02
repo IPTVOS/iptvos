@@ -88,8 +88,8 @@ the account above it."
 | **Packages** | "The packages it may sell (lines, extensions, storefront)." **All packages** or a list. |
 | **Test lines per day** | "0 = no test lines. Empty: the panel's default (Settings › General)." |
 | **Running test lines at most** | "0 = no cap. Empty: the panel's default." |
-| **Credits needed for test lines** | "No test line while its balance is below this. Empty or 0: none." |
-| **Fee for a sub-reseller** | "Credits it pays once for every sub-reseller it creates. Empty or 0: nothing." Only with **Create sub-resellers**. |
+| **Credits needed for test lines** | "No test line while its balance is below this. Empty or 0: none. Not asked of accounts on an unlimited plan." |
+| **Fee for a sub-reseller** | "Credits it pays once for every sub-reseller it creates. Empty or 0: nothing. Nothing is charged when the team creates the account, also while signed in as the reseller." Only with **Create sub-resellers**. |
 | **Own brand and DNS** | "Sets its own name, logo and domain; without it the brand of the account above applies." |
 | **API keys** | "Uses the API with its own keys (also needs Settings › General › Resellers may use the API)." |
 | **Delete lines** | "Deletes its lines (credits back by the refund rule)." |
@@ -102,29 +102,47 @@ What the newer permissions do in detail:
 - **Credits needed for test lines**: below this balance the account creates no
   test line ("Test lines need a balance of at least {n} credits."), in the
   panel and over the API, and its storefront gives no free trials. Nothing is
-  charged for it.
+  charged for it. An account that an unlimited plan covers (its own or the plan
+  of an account above it) does not pay per line and is not asked for a balance.
 - **Fee for a sub-reseller**: the reseller that creates the account pays it,
   once, booked together with the creation: either the account exists and the
   fee is paid, or neither. The form shows it before ("Creating this account
   costs {n} credits, charged once. Balance afterwards: {after}."). With too
   few credits no account is created. The credit history lists it as
-  **Sub-reseller created**. Your team pays nothing, and the fee does not come
-  back when the account is deleted.
+  **Sub-reseller created**. Your team pays nothing, also when one of you
+  creates the account while signed in as the reseller (**Sign in as {name}**):
+  the form then shows no fee and nothing is booked. An account above that is
+  signed in as the reseller acts as the reseller, and the reseller pays. The
+  fee does not come back when the account is deleted.
 - **See line passwords** off: the **Access** dialog shows **Password hidden**
   with the server and the username only, without the password and without the
   playlist links and the QR code, which contain it. The API gives no password
   either. When the reseller sets a password (new line, **Edit**), it reads it
   once after saving ("Copy the password now. It is not shown again."). The
   portal address of a MAG line carries no password and stays visible.
+  **View as customer** still opens the customer area for such a reseller, but
+  without the password, the playlist links, the QR code and the button
+  **Watch in browser** ("The password and the links that contain it are not
+  shown in this view."). An order of a new line shows it the first eight
+  characters of its reference, the order number customers quote, in **Orders**
+  and in the events its webhooks receive: the whole reference opens the order
+  page, which shows the buyer the login.
 - **Change line restrictions** off: the reseller cannot change **Restrict
   access** (IP addresses, countries, apps) and the **ISP lock** of a line or
-  set them on a new one. What is set on a line stays and keeps working.
+  set them on a new one, nor the server addresses of a restream line. What is
+  set on a line stays and keeps working.
 - **Require two-factor sign-in**: after its next sign-in the account sees only
   **Set up two-factor sign-in** until it has an authenticator app or a passkey;
-  the panel refuses everything else. It cannot switch its last second step off
-  again. **Reset 2FA** in the list still works, e.g. after a lost phone: the
-  account then sets it up again at its next sign-in. API keys it already has
-  keep working; your **Sign in as {name}** is not held up.
+  the panel refuses everything else. It cannot remove its last second step
+  again, neither the authenticator app nor its last passkey ("Set up an
+  authenticator app or add another passkey before you remove this one.").
+  **Reset 2FA** in the list still works, e.g. after a lost phone: the account
+  then sets it up again at its next sign-in. API keys it already has keep
+  working; your **Sign in as {name}** is not held up. A billing system's
+  **Open in panel** link does not ask for the second step (the API key stands
+  for it), but it only opens the panel of an account that has set one up: the
+  account signs in once with its user name and password, sets it up, and the
+  link works from then on. Until then the link leads to a page that says so.
 
 Below the permissions the form has the **Notice for the group**: "Plain text,
 shown to the group's accounts at the top of their panel. Empty: none." With a
@@ -165,7 +183,12 @@ account has its own value.
 Three permissions are duties and work the other way round: **Require two-factor
 sign-in** applies as soon as the account or any account above it has it, and for
 **Credits needed for test lines** and **Fee for a sub-reseller** the highest
-value among the account and the accounts above it counts.
+value among the account and the accounts above it counts. An account's own
+value can ask for more than its group does, whoever sets it. Less than the
+group asks is only for your team to set: when a reseller sets a lower value
+for one of its sub-resellers, the group's value goes on applying ("Only the
+panel's team can set them lower."). A lower value your team has set stays
+until your team or the reseller changes that value.
 
 A permission applies from the next click or API request on. When a group loses
 one, nothing that exists is changed: lines keep their restrictions and

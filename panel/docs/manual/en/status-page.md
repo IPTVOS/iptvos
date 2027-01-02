@@ -156,9 +156,14 @@ With **Reseller panel read only** a running window refuses every change of a
 reseller account on the server: in the panel, with API keys and for accounts at
 every level ("Maintenance is in progress: nothing can be changed right now.
 Please try again later."; the API answers 503 `maintenance_read_only`). Reading,
-signing in and out and hiding a notice go on working, and the strip tells
-resellers "During this maintenance you can look at everything, but changes are
-not possible." Your team is not affected. It ends with the window, at the
+signing in and out and hiding a notice go on working, and so does a reseller's
+own sign-in: setting up two-factor sign-in, its passkeys and **Sign out
+other sessions**. The strip tells resellers "During this maintenance you can
+look at everything, but changes are not possible." A mass edit a reseller
+started before the window stops changing lines when the window begins: its
+result lists the lines it no longer changed, each with that message. What
+customers do is not held up: their orders and renewals are delivered and
+booked as always. Your team is not affected. It ends with the window, at the
 latest half a minute after its end.
 
 On the panel's server the same works with `sudo iptvos maintenance` (chapter
