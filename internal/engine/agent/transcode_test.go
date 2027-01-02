@@ -197,7 +197,7 @@ func TestProfileArrivesLater(t *testing.T) {
 	}
 
 	r.srv.Listener.Close()
-	res, err := r.a.Freeze(false)
+	res, err := r.a.Freeze(Freezing{Sources: true})
 	if err != nil {
 		t.Fatal(err)
 	}

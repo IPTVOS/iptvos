@@ -173,7 +173,7 @@ func TestDirectStreamHandover(t *testing.T) {
 	eventually(t, "viewer data", 5*time.Second, func() bool { return len(v.bytes()) > 200*ts.PacketSize })
 
 	s1.Listener.Close()
-	res, err := a1.Freeze(false)
+	res, err := a1.Freeze(Freezing{Sources: true})
 	if err != nil {
 		t.Fatal(err)
 	}

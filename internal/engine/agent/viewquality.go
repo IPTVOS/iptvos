@@ -37,6 +37,14 @@ func (l *LB) noteReader(sid string, rd *buffer.Reader) func() {
 	return func() { l.readers.CompareAndDelete(sid, tr) }
 }
 
+// keptQuality is the same of a viewer the process before an update still
+// serves, as that one tells it (kept.go).
+type keptQuality struct {
+	Lag   int64 `json:"lag,omitempty"`
+	Start int64 `json:"start,omitempty"`
+	Need  int64 `json:"need,omitempty"`
+}
+
 // readsFrom notes that the connection of a session reads rd now: a card's copy
 // of the channel, where it is as close to the newest data as before, or the
 // channel again.
@@ -125,6 +133,11 @@ func (l *LB) qualityReport(rs *uplink.ReportSession) {
 		}
 		rs.LagMS, rs.StartMS = rd.Behind().Milliseconds(), tr.start.Milliseconds()
 		rs.NeedBytes = (tr.rd.Made() - tr.made) * ts.PacketSize
+		return
+	}
+	if v, ok := l.keptq.Load(rs.Session); ok {
+		q := v.(keptQuality)
+		rs.LagMS, rs.StartMS, rs.NeedBytes = q.Lag, q.Start, q.Need
 		return
 	}
 	if q, ok := l.segq.Load(rs.Session); ok {

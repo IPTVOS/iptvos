@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"os"
 	"runtime/debug"
 	"sync"
 	"sync/atomic"
@@ -147,6 +148,9 @@ type Server struct {
 	lis     map[string]listener
 	errs    map[string]string
 	closed  bool
+	paused  bool                // Pause: no port is opened
+	ports   map[string]*os.File // open ports to go on with (handoff.go)
+	settled bool                // what is left of ports is not needed
 	wake    chan struct{}
 	done    chan struct{}
 
@@ -155,6 +159,7 @@ type Server struct {
 
 type listener interface {
 	addr() string
+	file() (*os.File, error) // a copy of the port
 	close()
 }
 
@@ -247,11 +252,17 @@ func (s *Server) listenLoop() {
 		if s.closed {
 			old := s.lis
 			s.lis = map[string]listener{}
+			s.dropPorts()
 			s.mu.Unlock()
 			for _, l := range old {
 				l.close()
 			}
 			return
+		}
+		if s.paused {
+			s.mu.Unlock()
+			<-s.wake
+			continue
 		}
 		var shut []listener
 		want := map[string]bool{}
@@ -270,12 +281,7 @@ func (s *Server) listenLoop() {
 				}
 				delete(s.errs, proto)
 			case l == nil:
-				var err error
-				if proto == SRT {
-					l, err = listenSRT(s, s.cfg.SRTListen)
-				} else {
-					l, err = listenRTMP(s, s.cfg.RTMPListen)
-				}
+				l, err := s.listen(proto)
 				if err != nil {
 					if s.errs[proto] == "" {
 						s.log.Warn("ingest: the port cannot be opened, trying again", "protocol", proto, "err", err)
@@ -287,6 +293,9 @@ func (s *Server) listenLoop() {
 				delete(s.errs, proto)
 				s.log.Info("ingest: listening", "protocol", proto, "addr", l.addr())
 			}
+		}
+		if s.settled {
+			s.dropPorts()
 		}
 		s.mu.Unlock()
 		for _, l := range shut {
@@ -360,7 +369,7 @@ func (s *Server) admit(cl claim) (*publisher, error) {
 	s.mu.Lock()
 	c := s.byKey[cl.proto+" "+cl.key]
 	switch {
-	case s.closed:
+	case s.closed || s.paused:
 		s.mu.Unlock()
 		return nil, errRefused
 	case c == nil || subtle.ConstantTimeCompare([]byte(c.Key), []byte(cl.key)) != 1:

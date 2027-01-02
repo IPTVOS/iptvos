@@ -456,28 +456,40 @@ func (j *ovJob) attach(ctx context.Context, wait time.Duration) (*buffer.Reader,
 
 // attachViewer attaches an MPEG-TS viewer of channel ch (id) watching for
 // line: to the line's visible fingerprint when Main has one for it and it
-// runs, else to the channel, behind of its output at once (startbuffer.go;
-// the fingerprint's copy has none).
-func (a *Agent) attachViewer(ctx context.Context, ch *channel.Channel, id string, line uint64, behind time.Duration) (*buffer.Reader, func(), error) {
+// runs, else to the channel (own) with attach.
+func (a *Agent) attachViewer(ctx context.Context, ch *channel.Channel, id string, line uint64, attach attachFunc) (rd *buffer.Reader, release func(), own bool, err error) {
 	j, rel, _ := a.ov.acquire(id, line)
 	if j != nil {
 		rd, err := j.attach(ctx, a.StartWait)
 		if err == nil {
 			viewer := ch.AddViewer()
-			return rd, func() { viewer(); rel() }, nil
+			return rd, func() { viewer(); rel() }, false, nil
 		}
 		rel()
 		rel = nil
 		a.log.Warn("visible fingerprint not ready: the channel without it", "channel", id, "line", line, "err", err)
 	}
-	rd, release, err := ch.AttachPlayerBehind(ctx, a.StartWait, behind)
+	rd, release, err = attach(ctx, a.StartWait)
 	if err != nil || rel == nil {
 		if rel != nil {
 			rel()
 		}
-		return rd, release, err
+		return rd, release, true, err
 	}
-	return rd, func() { release(); rel() }, nil // refused by the limit: counted while it watches
+	leave := release
+	return rd, func() { leave(); rel() }, true, nil // refused by the limit: counted while it watches
+}
+
+// attachFunc is how a viewer begins on a channel (Channel.AttachFirst, or
+// behind of its output: playerBehind).
+type attachFunc func(ctx context.Context, wait time.Duration) (*buffer.Reader, func(), error)
+
+// playerBehind attaches a new player, behind of the channel's output at once
+// (startbuffer.go).
+func playerBehind(ch *channel.Channel, behind time.Duration) attachFunc {
+	return func(ctx context.Context, wait time.Duration) (*buffer.Reader, func(), error) {
+		return ch.AttachPlayerBehind(ctx, wait, behind)
+	}
 }
 
 // ovSeqSpan is the media sequence numbers each encode's HLS output has of

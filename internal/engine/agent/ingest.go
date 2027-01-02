@@ -18,6 +18,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/channel"
 	"github.com/IPTVOS/iptvos/internal/engine/ingest"
 	"github.com/IPTVOS/iptvos/internal/engine/source"
+	"github.com/IPTVOS/iptvos/internal/engine/upgrade"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 )
 
@@ -61,6 +62,26 @@ func (a *Agent) syncIngest() {
 		return 1
 	})
 	a.ingest.Set(list)
+}
+
+// CapIngest is the capability to go on with the ports another process had
+// open for own encoders.
+const CapIngest = "ingest"
+
+// pauseIngest stops the ingest for an update: its encoders are cut off and
+// connect again, to the next process. give: their ports stay open and go to it.
+func (a *Agent) pauseIngest(give bool) (ports []upgrade.HandedConn) {
+	for _, p := range a.ingest.Pause() {
+		if !give {
+			p.File.Close()
+			continue
+		}
+		ports = append(ports, upgrade.HandedConn{Meta: connMeta{Ingest: p.Proto, Addr: p.Addr}.json(), File: p.File})
+	}
+	if !give { // the next process opens them itself
+		a.ingest.Release()
+	}
+	return ports
 }
 
 // encoderArrived: a channel's encoder began to send. What the channel knew

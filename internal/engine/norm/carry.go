@@ -1,6 +1,10 @@
 package norm
 
-import "github.com/IPTVOS/iptvos/internal/engine/ts"
+import (
+	"maps"
+
+	"github.com/IPTVOS/iptvos/internal/engine/ts"
+)
 
 // Timeline is the part of a normalizer's state that keeps its output
 // continuous: the last output timestamps, continuity counters and the PMT
@@ -57,4 +61,77 @@ func (n *Normalizer) Continue(t Timeline) {
 	n.lastPTS, n.havePTS = t.LastPTS, t.HavePTS
 	n.lastPCR, n.havePCR = t.LastPCR, t.HavePCR
 	n.lastStart, n.haveStart = t.LastStart, t.HaveStart
+}
+
+// Session is where a normalizer stands inside a source session: with it and
+// the Timeline a new normalizer goes on with the session's very next packet,
+// without a joint and without waiting for a keyframe. A section of the
+// program tables that was cut in two is not part of it: the next one comes
+// soon, and until then the tables in force stay.
+type Session struct {
+	PMTPID    uint16            `json:"pmt_pid"`
+	PMT       ts.PMT            `json:"pmt"` // the source's
+	PIDMap    map[uint16]uint16 `json:"pid_map"`
+	KeyPID    uint16            `json:"key_pid"`
+	KeyType   uint8             `json:"key_type"`
+	Deciding  bool              `json:"deciding,omitempty"`
+	Held      []byte            `json:"held,omitempty"`
+	ES        []byte            `json:"es,omitempty"`
+	LastPCRIn int64             `json:"last_pcr_in"`
+	HavePCRIn bool              `json:"have_pcr_in"`
+	Offset    int64             `json:"offset"`
+	PIDStep   map[uint16]int64  `json:"pid_step,omitempty"`
+	Skipping  map[uint16]bool   `json:"skipping,omitempty"`
+	Passed    map[uint16]bool   `json:"passed,omitempty"`
+	JoinedAt  int64             `json:"joined_at"`
+	Joined    bool              `json:"joined"`
+	RawLast   int64             `json:"raw_last"`
+	HaveRaw   bool              `json:"have_raw"`
+	SincePSI  int               `json:"since_psi"`
+}
+
+// Session returns where the normalizer stands; ok is false while the session
+// has no output yet (the next process then joins it as usual).
+func (n *Normalizer) Session() (s Session, ok bool) {
+	if _, out := n.Timeline(); !out || !n.started || !n.havePMT {
+		return Session{}, false
+	}
+	s = Session{PMTPID: n.pmtPID, PMT: n.srcPMT, PIDMap: maps.Clone(n.pidMap), KeyPID: n.keyPID, KeyType: n.keyType,
+		Deciding: n.deciding, LastPCRIn: n.lastPCRIn, HavePCRIn: n.havePCRIn, Offset: n.offset,
+		PIDStep: maps.Clone(n.pidStep), Skipping: maps.Clone(n.skipping), Passed: maps.Clone(n.passed),
+		JoinedAt: n.joinedAt, Joined: n.joined, RawLast: n.rawLast, HaveRaw: n.haveRaw, SincePSI: n.sincePSI}
+	for i := range n.nheld {
+		s.Held = append(s.Held, n.held[i][:]...)
+	}
+	if n.deciding {
+		s.ES = append(s.ES, n.es...)
+	}
+	return s, true
+}
+
+// Within makes a normalizer that was given the Timeline (Continue) go on
+// inside session s: call it instead of NewSession.
+func (n *Normalizer) Within(s Session) {
+	n.pmtPID, n.srcPMT, n.havePMT = s.PMTPID, s.PMT, true
+	n.pidMap = s.PIDMap
+	n.keyPID, n.keyType = s.KeyPID, s.KeyType
+	n.started, n.deciding = true, s.Deciding
+	n.nheld = 0
+	for b := s.Held; len(b) >= ts.PacketSize && n.nheld < len(n.held)-1; b = b[ts.PacketSize:] {
+		n.nheld += min(1, copy(n.held[n.nheld][:], b))
+	}
+	n.es = append(n.es[:0], s.ES...)
+	n.lastPCRIn, n.havePCRIn, n.offset = s.LastPCRIn, s.HavePCRIn, s.Offset
+	copyInto(n.pidStep, s.PIDStep)
+	copyInto(n.skipping, s.Skipping)
+	copyInto(n.passed, s.Passed)
+	n.joinedAt, n.joined, n.rawLast, n.haveRaw = s.JoinedAt, s.Joined, s.RawLast, s.HaveRaw
+	n.sincePSI = s.SincePSI
+	n.stats.Sessions++
+}
+
+func copyInto[V any](to, from map[uint16]V) {
+	for k, v := range from {
+		to[k] = v
+	}
 }

@@ -38,6 +38,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/buffer"
@@ -171,7 +172,8 @@ type Store struct {
 	pruned   uint64
 	expired  uint64
 	futile   futile
-	first    bool // CatchupFirst
+	first    bool        // CatchupFirst
+	leaves   atomic.Bool // Leave
 }
 
 // futile: deleting a chunk freed nothing (something else fills the disk, a
@@ -471,6 +473,11 @@ func (s *Store) dropOldest() bool {
 	return true
 }
 
+// Leave tells the store that its recordings go on in another process, which
+// has the open GOP of each from its start on: they end before it. Call it
+// before their contexts end.
+func (s *Store) Leave() { s.leaves.Store(true) }
+
 // Record records rd (a reader of the channel buffer) into channel id's
 // archive until ctx ends, the reader ends (the channel stopped) or the disk
 // is full (ErrDiskFull). One recording per channel at a time.
@@ -490,5 +497,7 @@ func (s *Store) Record(ctx context.Context, id string, rd *buffer.Reader) error 
 		return err
 	}
 	defer a.detach()
-	return newWriter(a, s.Writable).run(ctx, rd)
+	w := newWriter(a, s.Writable)
+	w.leaves = &s.leaves
+	return w.run(ctx, rd)
 }

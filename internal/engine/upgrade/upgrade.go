@@ -9,7 +9,9 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
+	"syscall"
 	"time"
 )
 
@@ -22,7 +24,14 @@ type Hello struct {
 	Proto   int    `json:"proto"`
 	Version string `json:"version"`
 	PID     int    `json:"pid"`
+	// Caps names what the new process can take over beyond the protocol's
+	// version (absent from an older one): the old process hands over nothing
+	// that the new one does not name.
+	Caps []string `json:"caps,omitempty"`
 }
+
+// Can tells whether the new process named capability c.
+func (h Hello) Can(c string) bool { return slices.Contains(h.Caps, c) }
 
 // Listener is a listening socket handed over.
 type Listener struct {
@@ -149,11 +158,13 @@ func Run(ctx context.Context, o Options, check func(Hello) error, commit func() 
 	if err != nil {
 		return Result{}, fmt.Errorf("upgrade: start %s: %w", o.Binary, err)
 	}
-	exited := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(exited) }()
+	// The new process is waited for only when it failed. When it took over it is
+	// the service's main process and this one may stay for a while: if it dies
+	// then, this one must not take its exit status: this one ends too, and
+	// the service manager gets the status. Its socket tells when it exits.
 	kill := func() {
 		_ = cmd.Process.Kill()
-		<-exited
+		_ = cmd.Wait()
 	}
 	// One ordered stream of what the new process sent, ending with the read
 	// error: a frame sent just before the process closed the socket or
@@ -188,6 +199,8 @@ func Run(ctx context.Context, o Options, check func(Hello) error, commit func() 
 		got := func(m msg) (frame, error) {
 			f := m.f
 			switch {
+			case errors.Is(m.err, io.EOF), errors.Is(m.err, syscall.ECONNRESET):
+				return frame{}, errors.New("upgrade: new process exited")
 			case m.err != nil:
 				return frame{}, fmt.Errorf("upgrade: new process: %w", m.err)
 			case f.Type == "abort":
@@ -200,20 +213,6 @@ func Run(ctx context.Context, o Options, check func(Hello) error, commit func() 
 		select {
 		case m := <-in:
 			return got(m)
-		case <-exited:
-			// what it sent before exiting still counts: its end of the
-			// socket is closed now, so the stream ends soon
-			select {
-			case m := <-in:
-				if m.err != nil {
-					return frame{}, errors.New("upgrade: new process exited")
-				}
-				return got(m)
-			case <-t.C:
-				return frame{}, errors.New("upgrade: new process exited")
-			case <-ctx.Done():
-				return frame{}, ctx.Err()
-			}
 		case <-t.C:
 			return frame{}, fmt.Errorf("upgrade: new process not %s within %s", want, d)
 		case <-ctx.Done():
@@ -308,8 +307,9 @@ func FromEnv() (*Child, error) {
 }
 
 // Hello tells the old process that this one is prepared.
-func (c *Child) Hello(version string) error {
-	return c.c.Send(frame{Type: "hello", Hello: &Hello{Proto: Proto, Version: version, PID: os.Getpid()}}, nil)
+// caps are the capabilities it has (Hello.Caps).
+func (c *Child) Hello(version string, caps ...string) error {
+	return c.c.Send(frame{Type: "hello", Hello: &Hello{Proto: Proto, Version: version, PID: os.Getpid(), Caps: caps}}, nil)
 }
 
 // Receive reads the handoff; the caller owns its descriptors.
