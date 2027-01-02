@@ -232,7 +232,7 @@ func (p *Proxy) http(c net.Conn, mode int) {
 	case req.Method != http.MethodConnect && !req.URL.IsAbs(): // not a request for a proxy
 		answer(http.StatusBadRequest)
 		return
-	case mode == Refuses || (req.Method == http.MethodConnect && p.refuses(req.Host)):
+	case mode == Refuses || p.refuses(req.Host): // (an absolute address is its Host too)
 		answer(http.StatusForbidden)
 		return
 	case mode == Stuck:
