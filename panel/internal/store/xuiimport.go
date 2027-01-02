@@ -716,8 +716,14 @@ func (w *xuiWriter) channels(ctx context.Context) error {
 		if len(ch.Headers) > 0 {
 			w.res.add(sec, "headers", 1)
 		}
-		if ch.Options != nil && !ch.Options.Equal(DefaultChannelOptions()) {
-			w.res.add(sec, "channel_settings", 1)
+		if ch.Options != nil {
+			o := *ch.Options
+			if o.KeepRunning {
+				w.res.add(sec, "run_live", 1)
+			}
+			if o.KeepRunning = false; !o.Equal(DefaultChannelOptions()) {
+				w.res.add(sec, "channel_settings", 1)
+			}
 		}
 		for _, it := range unmapped[ch.XUIID] {
 			w.res.add(sec, "not_carried", 1)
