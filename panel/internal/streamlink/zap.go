@@ -504,7 +504,7 @@ func (e *Engine) freeable(ch int64, old leaving, now time.Time) []idleChannel {
 	for k, s := range e.slots {
 		l, c := e.live[k.lb], channelAt{k.lb, s.ch}
 		if !needs[s.prov] || s.title != nil || s.ch == chanID(ch) || k.holder != stickyKey(s.ch, s.prov) || e.chanInfo[s.ch].Opts.DirectStream ||
-			l == nil || !l.connected || l.rep.Protocol < zapProtocol || coming[c] || timeshiftOf(nil, e.planView, s.ch) == k.lb {
+			l == nil || !l.connected || l.rep.Protocol < zapProtocol || coming[c] || timeshiftOf(nil, e.planView, s.ch) == k.lb && !e.chanInfo[s.ch].yieldsPlan() {
 			continue
 		}
 		watched := 0 // relays to other servers are in it too

@@ -3,7 +3,7 @@ import { useLocation } from 'react-router';
 import { Activity, ArrowLeftRight, Ban, Bell, Bot, Clock, Database, EyeOff, Globe, History, Image, Link2, Lock, Mail, Megaphone, Network, Plug, Radio, RotateCcw, Send, Settings2, ShieldCheck, ShieldPlus, Store, Tv, UserRound, Users, UsersRound } from 'lucide-react';
 import { CountryRule, LineNetworks, SecurityListView, UserAgentSwitch, useSecurityCounts, type ListView } from './SecurityPage';
 import { useI18n } from '../lib/i18n';
-import { LANGUAGES } from '../lib/languages';
+import { GUIDE_LANGUAGES, LANGUAGES, keptGuideLanguages } from '../lib/languages';
 import { useAuth } from '../lib/auth';
 import { useSaveSettings, useSendExpiryMails, useSettings } from '../lib/queries';
 import { afterSave, changes, withEdits } from '../lib/edits';
@@ -34,7 +34,7 @@ import { useSettingsSections } from './settingsSections';
 import { ChangedSettings, SettingsSearch, SettingsTransfer, SystemStatus, flashLabel, pageKeys } from './SettingsTools';
 import {
   Alert, Button, Card, CardBody, CardGrid, CardHeader, Field, PageHeader, Skeleton, Switch, Textarea, useToast,
-  Select, SubNav, InfoTip, TipPart, FormBar, useLeaveGuard,
+  Select, SubNav, InfoTip, TipPart, FormBar, MultiSelect, useLeaveGuard,
 } from '../components/ui';
 
 const TABS = ['general', 'integrations', 'domains', 'status-page', 'streaming', 'playlist', 'security', 'mail', 'notify', 'stb', 'logos', 'data'] as const;
@@ -51,7 +51,7 @@ const isSection = (h: string): h is Section => (TABS.includes(h as Tab) && h !==
 const toSection = (h: string): Section => (h === 'security' ? 'protection' : isSection(h) ? h : 'general');
 // Settings keys per tab, for the "unsaved" dot on the tab; keys that match no tab are on "general".
 const TAB_KEYS: Partial<Record<Tab, RegExp>> = {
-  playlist: /^(broadcast_message|expiry_notice_days|reseller_expiry_mail|playlist_|api_per_minute|legacy_)/,
+  playlist: /^(broadcast_message|expiry_notice_days|reseller_expiry_mail|playlist_|radio_type$|api_per_minute|legacy_)/,
   security: /^(altcha_enabled|bruteforce_|idle_timeout_min|customer_idle_timeout_min|share_|cf_mode|token_ttl_hours|bind_token_ip|vpn_block|vpn_detection)/, // vpn_block*: the VPN/proxy block of lines
   stb: /^(portal_|stb_|mag_portal_host$)/,
   streaming: /^(stream_ts_output|stream_check_seconds|health_|title_sync_hours)/, // the output format, stream health, title sync
@@ -218,6 +218,14 @@ export function SettingsPage() {
           <CardBody className="space-y-5">
             <Switch checked={v.epg_auto_map} onChange={set('epg_auto_map')} disabled={ro}
               label={t('admin.set_epg_auto_map')} description={t('admin.set_epg_auto_map_desc')} />
+            <Field label={t('admin.set_epg_languages')} hint={t('admin.set_epg_languages_hint')}>
+              {() => (
+                <MultiSelect disabled={ro} placeholder={t('admin.set_epg_languages_none')} removeLabel={t('admin.remove')}
+                  options={GUIDE_LANGUAGES.map(([, label], i) => ({ id: i, label }))}
+                  value={keptGuideLanguages(v.epg_languages).map((c) => GUIDE_LANGUAGES.findIndex(([code]) => code === c)).filter((i) => i >= 0)}
+                  onChange={(ids) => set('epg_languages')(ids.map((i) => GUIDE_LANGUAGES[i][0]).join(','))} />
+              )}
+            </Field>
             <Field label={t('admin.set_content_language')} hint={t('admin.set_content_language_hint')}>
               {(id) => (
                 <Select id={id} value={v.default_content_language ?? ''} disabled={ro}
@@ -265,6 +273,7 @@ export function SettingsPage() {
           <CardBody className="space-y-5">
             <Switch checked={v.playlist_enabled} onChange={set('playlist_enabled')} disabled={ro} label={t('admin.set_playlist')} description={t('admin.set_playlist_desc')} />
             <Switch checked={v.playlist_library} onChange={set('playlist_library')} disabled={ro || !v.playlist_enabled} label={t('admin.set_playlist_library')} description={t('admin.set_playlist_library_desc')} />
+            <Switch checked={v.radio_type} onChange={set('radio_type')} disabled={ro} label={t('admin.set_radio_type')} description={t('admin.set_radio_type_desc')} />
             <Field label={t('admin.set_playlist_links')} hint={t(`admin.set_playlist_links_${v.playlist_links || 'play'}`)}>
               {(id) => (
                 <Select id={id} value={v.playlist_links || 'play'} disabled={ro} onChange={(e) => set('playlist_links')(e.target.value as SettingsValues['playlist_links'])}>

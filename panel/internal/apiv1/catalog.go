@@ -185,7 +185,7 @@ func (a *API) channels(w http.ResponseWriter, r *http.Request) {
 	out := make([]channelView, 0, len(list))
 	for i := range list {
 		s := &list[i]
-		v := channelView{ID: s.ID, Name: s.Name, CategoryIDs: s.CategoryIDs, EPGID: s.EPGKey(), IsAdult: s.IsAdult}
+		v := channelView{ID: s.ID, Name: s.Name, CategoryIDs: s.CategoryIDs, EPGID: s.GuideKey(), IsAdult: s.IsAdult}
 		if v.CategoryIDs == nil {
 			v.CategoryIDs = []int{}
 		}

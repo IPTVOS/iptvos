@@ -417,6 +417,7 @@ type liveChannel struct {
 	MaxConn   int  // the connection limit of First (0: unknown or none; Build)
 	Name      string
 	Rec       recSettings          // catch-up days and Minute Delay (recording.go)
+	Plan      plannedNow           // planned recordings that record it now (planned.go)
 	Playout   playoutLists         // a custom channel: what each server plays (sources.go)
 	Opts      store.ChannelOptions // its settings of plan §8 (#102)
 	Provider  int64                // the main source's provider (0: none)

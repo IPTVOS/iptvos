@@ -23,9 +23,11 @@ const maxAuditBody = 64 << 10
 // Not changes: previews, checks of input, lookups.
 var auditSkip = map[string]bool{
 	"streams.preview": true, "lists.preview": true, "providers.check": true, "import.preview": true, "lines.quote": true, "playout.check": true, "streams.bulk_preview": true,
-	"titles.bulk_preview": true,
-	"lines.bulk_preview":  true,
-	"auth.touch":          true, // activity ping of the panel
+	"engine.recordings_check": true, "engine.recordings_rules_preview": true, // planned recordings: nothing is saved
+	"titles.bulk_preview":     true,
+	"lines.bulk_preview":      true,
+	"titles.subtitles_search": true, // asks the subtitle service, changes nothing
+	"auth.touch":              true, // activity ping of the panel
 	// the Cloudflare check changes nothing; a change it offers is recorded by
 	// its handler, with the zone and the old and new value
 	"origin.cloudflare": true, "origin.cloudflare_fix": true,
@@ -173,6 +175,16 @@ func nameOf(m map[string]any) string {
 	return ""
 }
 
+type auditAsKey struct{}
+
+// AuditAs names the running request in the audit log ("engine.recording_update"),
+// for routes whose pattern does not tell creating, changing and deleting apart.
+func AuditAs(r *http.Request, action string) {
+	if as, ok := r.Context().Value(auditAsKey{}).(*string); ok {
+		*as = action
+	}
+}
+
 // auditWrite runs a write request and records it.
 func (s *Service) auditWrite(w http.ResponseWriter, r *http.Request, p *Principal, next http.HandlerFunc) {
 	var body []byte
@@ -185,6 +197,8 @@ func (s *Service) auditWrite(w http.ResponseWriter, r *http.Request, p *Principa
 		r.Body = io.NopCloser(rest)
 	}
 	rec := &statusRecorder{ResponseWriter: w}
+	var as string
+	r = r.WithContext(context.WithValue(r.Context(), auditAsKey{}, &as))
 	next(rec, r)
 	if rec.status == 0 {
 		rec.status = http.StatusOK
@@ -192,6 +206,9 @@ func (s *Service) auditWrite(w http.ResponseWriter, r *http.Request, p *Principa
 	resource, verb, id := actionOf(r)
 	if auditSkip[resource+"."+verb] || rec.status == http.StatusUnauthorized {
 		return
+	}
+	if res, v, ok := strings.Cut(as, "."); ok { // the handler named it (AuditAs)
+		resource, verb = res, v
 	}
 	e := store.AuditEntry{Action: resource + "." + verb, TargetType: resource, TargetID: id, Status: rec.status, IP: httpx.ClientIP(r),
 		Method: r.Method, Path: r.URL.Path, UserAgent: r.UserAgent()}
