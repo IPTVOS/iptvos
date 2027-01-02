@@ -44,7 +44,9 @@ import (
 //
 // A list with a key (Playout.Key) is followed while it plays: when the
 // agent has another list under that key (SetPlayouts), the file that plays
-// goes on to its end and the next one comes from the new list.
+// goes on to its end, or to a fixed time the new list has before that, and
+// the next one comes from the new list. What was on air when the list changed
+// comes with it (Playout.Lead), so a start in between finds it there too.
 
 // mediaInfo is what a playout file was probed to be.
 type mediaInfo struct {
@@ -170,15 +172,49 @@ type schedule struct {
 	fixed []bool            // with a table: the files that have one
 	// airing is, with a table, the end of the slot of the file that plays.
 	airing time.Time
+	// lead is the file that goes on before the list (Playout.Lead), from
+	// leadFrom until leadEnd: its number is the one after the list's last.
+	lead              bool
+	leadFrom, leadEnd time.Time
+}
+
+// files are the list's files and, as the last one, its lead.
+func files(pl *source.Playout) []source.PlayoutFile {
+	if pl.Lead == nil || pl.Epoch.IsZero() {
+		return pl.Files
+	}
+	return append(pl.Files[:len(pl.Files):len(pl.Files)], pl.Lead.PlayoutFile)
+}
+
+// n is how many files the list has, without its lead.
+func (s *schedule) n() int {
+	if s.lead {
+		return len(s.durs) - 1
+	}
+	return len(s.durs)
+}
+
+// after is the file of the list that follows file last.
+func (s *schedule) after(last, k int) int {
+	if last >= s.n() { // the lead: what the schedule has then
+		if i, _, _, ok := s.at(s.leadEnd); ok {
+			last = i - 1 + s.n()
+		}
+	}
+	return (last + k) % s.n()
 }
 
 // scheduleOf reads the list's schedule; without an epoch it has none.
 func (r *Runner) scheduleOf(ctx context.Context, pl *source.Playout) *schedule {
-	s := &schedule{epoch: pl.Epoch, durs: make([]time.Duration, len(pl.Files)), bad: map[int]time.Time{}}
+	all := files(pl)
+	s := &schedule{epoch: pl.Epoch, durs: make([]time.Duration, len(all)), bad: map[int]time.Time{}}
 	if pl.Epoch.IsZero() {
 		return s
 	}
-	for i, f := range pl.Files {
+	if len(all) > len(pl.Files) {
+		s.lead, s.leadFrom, s.leadEnd = true, pl.Lead.Start, pl.Lead.Until
+	}
+	for i, f := range all {
 		d := time.Duration(f.DurationMS) * time.Millisecond
 		if d == 0 {
 			if p, err := r.resolve(f); err == nil {
@@ -188,7 +224,9 @@ func (r *Runner) scheduleOf(ctx context.Context, pl *source.Playout) *schedule {
 			}
 		}
 		s.durs[i] = d
-		s.cycle += d
+		if i < len(pl.Files) {
+			s.cycle += d
+		}
 	}
 	if pl.Zone != "" {
 		zone, err := time.LoadLocation(pl.Zone)
@@ -198,10 +236,10 @@ func (r *Runner) scheduleOf(ctx context.Context, pl *source.Playout) *schedule {
 		}
 		titles := make([]timetable.Title, len(pl.Files))
 		for i, f := range pl.Files {
-			titles[i] = timetable.Title{Dur: s.durs[i], At: f.At, Days: f.Days}
+			titles[i] = timetable.Title{Dur: s.durs[i], At: f.At, Days: f.Days, Next: f.Next}
 		}
-		s.table = timetable.New(pl.Epoch, zone, titles)
-		s.fixed = make([]bool, len(pl.Files))
+		s.table = timetable.NewFrom(pl.Epoch, zone, titles, pl.From)
+		s.fixed = make([]bool, len(all))
 		for i, f := range pl.Files {
 			s.fixed[i] = f.At != ""
 		}
@@ -212,15 +250,24 @@ func (r *Runner) scheduleOf(ctx context.Context, pl *source.Playout) *schedule {
 // room is how long file i may play from off on when its slot ends at end, as
 // a fixed time may cut it off; 0: to its end.
 func (s *schedule) room(i int, off time.Duration, t, end time.Time) time.Duration {
-	if left := end.Sub(t); s.table != nil && left > 0 && s.durs[i]-off > left+time.Second {
+	if left := end.Sub(t); (s.table != nil || s.leads(i)) && left > 0 && s.durs[i]-off > left+time.Second {
 		return left
 	}
 	return 0
 }
 
+// leads tells whether file i is the lead.
+func (s *schedule) leads(i int) bool { return s.lead && i == len(s.durs)-1 }
+
 // at is the file whose turn it is at t, the offset into it and the end of
 // its slot; false: the list has no schedule.
 func (s *schedule) at(t time.Time) (i int, off time.Duration, end time.Time, ok bool) {
+	if s.lead && t.Before(s.leadEnd) {
+		if off = t.Sub(s.leadFrom); off < 2*time.Second {
+			off = 0
+		}
+		return len(s.durs) - 1, off, s.leadEnd, true
+	}
 	if s.table != nil {
 		sl, ok := s.table.At(t)
 		if !ok { // before the epoch: this server's clock is behind the panel's
@@ -236,7 +283,7 @@ func (s *schedule) at(t time.Time) (i int, off time.Duration, end time.Time, ok 
 		return 0, 0, time.Time{}, false
 	}
 	off = el % s.cycle
-	for i, d := range s.durs {
+	for i, d := range s.durs[:s.n()] {
 		if off < d {
 			end = t.Add(d - off)
 			if off < 2*time.Second { // not worth a seek
@@ -278,10 +325,10 @@ func (s *schedule) failed(i int, t time.Time) {
 // file whose turn it is, or while that one is broken the next one that is
 // not, for at most limit. back: the list is on its schedule again.
 func (s *schedule) next(t time.Time, last int) (i int, off, limit time.Duration, back bool) {
-	n := len(s.durs)
+	n := s.n()
 	i, off, end, ok := s.slot(t)
 	if !ok {
-		return (last + 1) % n, 0, 0, true
+		return s.after(last, 1), 0, 0, true
 	}
 	broken := func(i int) bool { b, ok := s.bad[i]; return ok && b.Equal(end) }
 	if !broken(i) {
@@ -290,12 +337,12 @@ func (s *schedule) next(t time.Time, last int) (i int, off, limit time.Duration,
 	}
 	for _, fixed := range []bool{false, true} { // one with a fixed time of its own only when there is no other
 		for k := 1; k <= n; k++ {
-			if j := (last + k) % n; !broken(j) && (s.fixed != nil && s.fixed[j]) == fixed {
+			if j := s.after(last, k); !broken(j) && (s.fixed != nil && s.fixed[j]) == fixed {
 				return j, 0, end.Sub(t), false
 			}
 		}
 	}
-	return (last + 1) % n, 0, end.Sub(t), false
+	return s.after(last, 1), 0, end.Sub(t), false
 }
 
 // maxLag is how far a list may fall behind its schedule (and the guide)
@@ -307,7 +354,7 @@ const maxLag = 10 * time.Second
 // next one, and when the list fell behind, what the schedule has now. back:
 // as in next.
 func (s *schedule) follow(t time.Time, last int) (i int, off, limit time.Duration, back bool) {
-	if s.table != nil {
+	if s.table != nil || s.lead && (s.leads(last) || t.Before(s.leadEnd)) {
 		i, _, end, ok := s.slot(t)
 		if ok && i == last && end.Equal(s.airing) { // it is shorter than the list says
 			if end.Sub(t) > 10*time.Second { // others fill its time
@@ -324,7 +371,7 @@ func (s *schedule) follow(t time.Time, last int) (i int, off, limit time.Duratio
 
 // loop is follow for a list without fixed times.
 func (s *schedule) loop(t time.Time, last int) (i int, off time.Duration) {
-	i = (last + 1) % len(s.durs)
+	i = (last + 1) % s.n()
 	el := t.Sub(s.epoch)
 	if s.cycle <= 0 || el < 0 {
 		return i, 0
@@ -369,6 +416,34 @@ func (r *Runner) listNow(pl *source.Playout) *source.Playout {
 	return now
 }
 
+// listOf is the list under pl's key as it came last, changed or not.
+func (r *Runner) listOf(pl *source.Playout) *source.Playout {
+	if pl.Key == "" {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.lists[pl.Key]
+}
+
+// fixedIn is the first fixed time after t in list next, when that took the
+// place of pl while a file plays: the file ends there. Zero: none.
+func (r *Runner) fixedIn(next, pl *source.Playout, t time.Time) time.Time {
+	if next == pl || next.Zone == "" || next.Epoch.IsZero() {
+		return time.Time{}
+	}
+	zone, err := time.LoadLocation(next.Zone)
+	if err != nil {
+		return time.Time{}
+	}
+	titles := make([]timetable.Title, len(next.Files))
+	for i, f := range next.Files { // the lengths do not matter here
+		titles[i] = timetable.Title{Dur: time.Hour, At: f.At, Days: f.Days}
+	}
+	at, _ := timetable.Fixed(t, zone, titles)
+	return at
+}
+
 // reference is what the files of a list must bring (mediaInfo.codecs): what
 // the list's first file that can be read has.
 func (r *Runner) reference(ctx context.Context, pl *source.Playout) (string, error) {
@@ -395,11 +470,16 @@ func (r *Runner) reference(ctx context.Context, pl *source.Playout) (string, err
 }
 
 // placeIn finds the file that played as number was of the list before in pl:
-// the same file nearest to that place; -1: it is not in it.
+// its lead when that is the file, else the same file nearest to that place;
+// -1: it is not in it.
 func placeIn(pl *source.Playout, f source.PlayoutFile, was int) int {
+	same := func(x source.PlayoutFile) bool { return x.VOD == f.VOD && x.Path == f.Path && x.Copy == f.Copy }
+	if all := files(pl); len(all) > len(pl.Files) && same(pl.Lead.PlayoutFile) {
+		return len(pl.Files)
+	}
 	at := -1
 	for i, x := range pl.Files {
-		if x.VOD == f.VOD && x.Path == f.Path && x.Copy == f.Copy && (at < 0 || abs(i-was) < abs(at-was)) {
+		if same(x) && (at < 0 || abs(i-was) < abs(at-was)) {
 			at = i
 		}
 	}
@@ -416,8 +496,9 @@ func abs(n int) int {
 // runPlayout plays the list until ctx ends or a whole round of files
 // brought no data.
 func (r *Runner) runPlayout(ctx context.Context, pl *source.Playout, stall func() time.Duration, sink func([]byte)) error {
+	seen := r.listOf(pl) // the list last looked at while a file plays
 	pl = r.listNow(pl)
-	n := len(pl.Files)
+	all, n := files(pl), len(pl.Files)
 	ref, err := r.reference(ctx, pl)
 	if ctx.Err() != nil {
 		return &source.Error{Kind: source.KindStopped, Err: ctx.Err()}
@@ -436,9 +517,21 @@ func (r *Runner) runPlayout(ctx context.Context, pl *source.Playout, stall func(
 	played := false // a file of this session sent data: the next one is a joint
 	empty := 0      // files in a row without data
 	var lastErr error
+	var cut time.Time // a fixed time of a list that came meanwhile: it ends the file
+	pace.until = func() time.Time {
+		if now := r.listOf(pl); now != seen {
+			seen, cut = now, r.fixedIn(r.listNow(pl), pl, pace.due())
+		}
+		return cut
+	}
 	for {
-		f := pl.Files[idx]
-		o, err := r.playFile(ctx, f, ref, inpoint, limit, stall, pace, func() {
+		f, has := all[idx], ref
+		if sched.leads(idx) {
+			has = "" // it goes on as what it was, also where the list is in another format
+		}
+		began, stops := pace.due(), limit
+		cut = time.Time{}
+		o, err := r.playFile(ctx, f, has, inpoint, limit, stall, pace, func() {
 			if played {
 				pace.next()
 				sink(source.GetBatch(1)[:0]) // the joint marker (package source)
@@ -479,10 +572,18 @@ func (r *Runner) runPlayout(ctx context.Context, pl *source.Playout, stall func(
 				return &source.Error{Kind: source.KindDead, Err: err}
 			}
 			last := placeIn(next, f, idx)
-			pl, n, ref, sched = next, len(next.Files), nref, r.scheduleOf(ctx, next)
+			pl, all, n, ref, sched = next, files(next), len(next.Files), nref, r.scheduleOf(ctx, next)
 			empty, refusedAll = 0, true
-			if last < 0 { // the file that played is not in it: what the schedule has now
-				idx, inpoint, limit, onTime = sched.next(pace.due(), n-1)
+			if sched.leads(last) {
+				sched.airing = sched.leadEnd
+			}
+			// the file that played is not in it, or the list before ended it at a
+			// fixed time this one may not have: what the schedule has now
+			if last < 0 || err == nil && stops > 0 && !pace.due().Before(began.Add(stops-3*time.Second)) {
+				if last < 0 {
+					last = n - 1
+				}
+				idx, inpoint, limit, onTime = sched.next(pace.due(), last)
 				continue
 			}
 			idx = last
@@ -499,8 +600,9 @@ func (r *Runner) runPlayout(ctx context.Context, pl *source.Playout, stall func(
 // other codecs): a configuration problem, not a failure of FFmpeg.
 type errRefused struct{ error }
 
-// playFile plays one file to its end, or for limit (0: none). err says why it did not play (or
-// ended badly); a clean end is nil.
+// playFile plays one file to its end, or for limit (0: none), or until the
+// pacer says so. ref is what it must bring (mediaInfo.codecs; "": anything).
+// err says why it did not play (or ended badly); a clean end is nil.
 func (r *Runner) playFile(ctx context.Context, f source.PlayoutFile, ref string, inpoint, limit time.Duration,
 	stall func() time.Duration, pace *pacer, first func(), sink func([]byte)) (outcome, error) {
 	path, err := r.resolve(f)
@@ -518,7 +620,7 @@ func (r *Runner) playFile(ctx context.Context, f source.PlayoutFile, ref string,
 	if err != nil {
 		return outcome{}, errRefused{err}
 	}
-	if has != ref {
+	if has != ref && ref != "" {
 		return outcome{}, errRefused{fmt.Errorf("codecs %s, the list's first file has %s: not played (conform it at import)", has, ref)}
 	}
 	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error"}

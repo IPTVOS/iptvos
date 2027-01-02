@@ -524,6 +524,19 @@ type Playout struct {
 	Files []PlayoutFile `json:"files"`
 	// Zone (protocol 28): files have fixed times (At), in this time zone.
 	Zone string `json:"zone,omitempty"`
+	// Lead (protocol 28) is what was on air when the list changed: it plays
+	// to its end, and the list begins after it. With fixed times the first
+	// file without one is then number From. Main sets both only for agents
+	// of protocol 28.
+	Lead *PlayoutLead `json:"lead,omitempty"`
+	From int          `json:"from,omitempty"`
+}
+
+// PlayoutLead is a file that plays once, from Start until Until.
+type PlayoutLead struct {
+	PlayoutFile
+	Start time.Time `json:"start"`
+	Until time.Time `json:"until"`
 }
 
 // PlayoutFile is one file of a playout list.
@@ -535,6 +548,8 @@ type PlayoutFile struct {
 	// (bit 0: Monday; 0: every day), package timetable.
 	At   string `json:"at,omitempty"`
 	Days uint8  `json:"days,omitempty"`
+	// Next: of the files with this fixed time it is the first one's turn.
+	Next bool `json:"next,omitempty"`
 	// Copy (protocol 28): the file's prepared copy of this name plays, not
 	// the file (VODCopy.Key). Audio (protocol 28): the audio tracks that
 	// play, in this order (0: the file's first); empty: the first one. Main

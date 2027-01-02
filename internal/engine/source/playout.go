@@ -24,6 +24,19 @@ type Playout struct {
 	// is the same source, and the file that plays goes on to its end
 	// (ffsrc.Runner.SetPlayouts). "": a changed list is another source.
 	Key string `json:"key,omitempty"`
+	// Lead is what was on air when the list changed and goes on to its end
+	// (nil: nothing does); the list begins after it. With Zone its first title
+	// without a fixed time is then number From.
+	Lead *PlayoutLead `json:"lead,omitempty"`
+	From int          `json:"from,omitempty"`
+}
+
+// PlayoutLead is a file that plays once, from Start until Until, before the
+// list: it may be one of the list or one that left it.
+type PlayoutLead struct {
+	PlayoutFile
+	Start time.Time `json:"start"`
+	Until time.Time `json:"until"`
 }
 
 // PlayoutFile is one file of the list: a file of this server's VOD library
@@ -34,6 +47,7 @@ type PlayoutFile struct {
 	DurationMS int64  `json:"duration_ms,omitempty"` // its length in the schedule; 0: measured when it is opened
 	At         string `json:"at,omitempty"`          // its fixed time of day, and the days of the week (package timetable)
 	Days       uint8  `json:"days,omitempty"`
+	Next       bool   `json:"next,omitempty"` // of the files with this fixed time it is the first one's turn
 	// Copy: the library file's prepared copy of this name plays instead of
 	// the file itself (internal/engine/vod/prepared). "": the file.
 	Copy string `json:"copy,omitempty"`
@@ -68,6 +82,11 @@ func (p *Playout) Validate() error {
 	for i, f := range p.Files {
 		if err := f.validate(); err != nil {
 			return fmt.Errorf("playout file %d: %w", i+1, err)
+		}
+	}
+	if p.Lead != nil {
+		if err := p.Lead.validate(); err != nil {
+			return fmt.Errorf("the playout file before the list: %w", err)
 		}
 	}
 	return nil
