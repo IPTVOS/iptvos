@@ -88,6 +88,8 @@ type vodMain struct {
 	finished  map[int64]bool // moves done this tick: their request is forgotten once the row is saved (vodMoveCleanup)
 	expanded  map[int64]bool // folder imports whose other files have rows (vodFolderFiles)
 	started   time.Time      // the panel's start: a home's time away counts from here at the earliest
+
+	watchSent map[uint32]watchSent // the Watch Folders last sent per server (watch.go)
 }
 
 func (v *vodMain) init() {
@@ -97,6 +99,7 @@ func (v *vodMain) init() {
 		v.moves, v.moveTries = map[int64]vodMoveReq{}, map[int64]int{}
 		v.failAt, v.finished, v.started = map[int64]time.Time{}, map[int64]bool{}, time.Now()
 		v.expanded, v.useAnyway = map[int64]bool{}, map[int64]bool{}
+		v.watchSent = map[uint32]watchSent{}
 	}
 }
 
@@ -155,6 +158,7 @@ func (e *Engine) vodConnected(id uint32) {
 	v.init()
 	delete(v.catHash, id)
 	delete(v.sent, id)
+	delete(v.watchSent, id)
 }
 
 // vodSend sends import requests to a server, at most every vodResend per
@@ -219,6 +223,7 @@ func (e *Engine) vodTick(ctx context.Context, now time.Time) {
 	}
 	srv := e.vodServers(now)
 	rows := e.vodServerRows()
+	watch := e.watchTick(ctx, srv, now)
 	known := map[uint32]map[string]int64{} // server → file id → row (also the copies on former homes)
 	note := func(lb uint32, fid string, row int64) {
 		if known[lb] == nil {
@@ -281,9 +286,16 @@ func (e *Engine) vodTick(ctx context.Context, now time.Time) {
 			}
 			fid, home, at := r.ID, id, now
 			lib := library(kind)
+			var folder *int64
+			if wf := watch.of(id, r.Folder); wf != nil { // found by a folder of the panel: its library
+				folder = &wf.ID
+				if wf.LibraryID != nil && library(kind) != nil && hasLibrary(libs, *wf.LibraryID, kind) {
+					lib = wf.LibraryID
+				}
+			}
 			f, err := e.d.addVOD(ctx, VODFile{Kind: kind, LibraryID: lib, Source: "watch", SourceRef: r.Name, Name: r.Name,
 				Home: &home, FileID: &fid, State: vodReady, Size: r.Size, ETag: r.ETag, Duration: r.Duration, NeedsVariant: r.NeedsVariant,
-				HLS: r.HLS, ReadyAt: &at})
+				HLS: r.HLS, ReadyAt: &at, WatchFolder: folder})
 			if err != nil {
 				e.log.Warn("VOD file of a Watch Folder not added", "lb", id, "file", r.ID, "err", err)
 				continue
@@ -635,27 +647,24 @@ func (e vodNameError) Error() string { return string(e) }
 // metadata (TMDB) is fetched as for every remote title.
 func (e *Engine) vodTitle(ctx context.Context, f *VODFile) error {
 	st := store.New(e.o.Pool)
-	name := strings.TrimSuffix(f.Name, filepath.Ext(f.Name))
 	runtime := int(f.Duration / 60)
 	src := vodSourceURL(f.ID)
 	var t store.RemoteTitle
 	var kept keptRef
 	if f.Source == "record" && json.Unmarshal([]byte(f.SourceRef), &kept) == nil && kept.Title != "" {
 		t = kept.title(f, store.RemoteEpisode{URL: src, Container: "mp4", Runtime: runtime, Key: "ep"})
-	} else if f.Kind == "series" {
-		ep, ok := vodparse.EpisodeName(name)
-		if !ok {
+	} else {
+		var ok bool
+		if t, ok = vodNamed(f.Kind, f.Name, store.RemoteEpisode{URL: src, Container: "mp4", Runtime: runtime, Key: "ep"}); !ok {
 			return vodNameError("no season and episode in the file name")
 		}
-		t = store.RemoteTitle{Title: ep.Show, Year: ep.Year, TMDB: vodparse.Parse(f.Name, false).TMDB,
-			Episodes: store.EpisodesIn(ep, store.RemoteEpisode{URL: src, Container: "mp4", Runtime: runtime, Key: "ep"})}
-	} else {
-		info := vodparse.Parse(f.Name, false)
-		title, year := info.Title, info.Year
-		if title == "" {
-			title, year = vodparse.MovieName(name)
+		if f.Kind != "series" {
+			t.URL, t.Container, t.Runtime = src, "mp4", runtime
 		}
-		t = store.RemoteTitle{Title: title, Year: year, TMDB: info.TMDB, IMDB: info.IMDB, URL: src, Container: "mp4", Runtime: runtime}
+	}
+	wf := e.watchFolderOf(ctx, f)
+	if wf != nil {
+		t.Language = wf.Language // as a playlist import sets it
 	}
 	if t.Key == "" {
 		t.Key = store.RemoteKey(t.Title, t.Year)
@@ -671,11 +680,12 @@ func (e *Engine) vodTitle(ctx context.Context, f *VODFile) error {
 	if err != nil {
 		return err
 	}
-	item, ok := res.ItemIDs[t.Key]
+	item, ok := res.ItemIDs[t.Ref()]
 	if !ok {
 		return fmt.Errorf("no title made")
 	}
 	f.ItemID = &item
+	e.watchPlace(ctx, st, wf, item)
 	if f.Kind == "series" {
 		ep, ok := res.EpisodeIDs["ep"]
 		if !ok {
@@ -685,6 +695,27 @@ func (e *Engine) vodTitle(ctx context.Context, f *VODFile) error {
 	}
 	e.log.Info("VOD file is a title now", "id", f.ID, "item", item)
 	return nil
+}
+
+// vodNamed reads a title from a file's name: a movie's title and year, or
+// the series with the season and episode of the file (a file of two
+// episodes plays for both; ep is what they share). false: a series file
+// without a season and an episode in its name.
+func vodNamed(kind, file string, ep store.RemoteEpisode) (store.RemoteTitle, bool) {
+	name := strings.TrimSuffix(file, filepath.Ext(file))
+	if kind == "series" {
+		n, ok := vodparse.EpisodeName(name)
+		if !ok {
+			return store.RemoteTitle{}, false
+		}
+		return store.RemoteTitle{Title: n.Show, Year: n.Year, TMDB: vodparse.Parse(file, false).TMDB, Episodes: store.EpisodesIn(n, ep)}, true
+	}
+	info := vodparse.Parse(file, false)
+	title, year := info.Title, info.Year
+	if title == "" {
+		title, year = vodparse.MovieName(name)
+	}
+	return store.RemoteTitle{Title: title, Year: year, TMDB: info.TMDB, IMDB: info.IMDB}, true
 }
 
 // vodDeleteOn tells the home node to delete a deleted file: once when the

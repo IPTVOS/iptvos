@@ -70,6 +70,7 @@ func (e *Engine) Register(mux *http.ServeMux, protect, view func(http.HandlerFun
 	mux.HandleFunc("PUT /api/admin/engine/channels/{id}", protect(a.setChannel))
 	mux.HandleFunc("POST /api/admin/engine/channels/servers", protect(a.bulkServers))
 	e.registerVOD(mux, protect, b) // VOD on the stream servers (vod_api.go)
+	e.registerWatch(mux, protect, b)
 	mux.HandleFunc("GET /api/admin/engine/channels/{id}/delay", protect(a.delay))
 	mux.HandleFunc("PUT /api/admin/engine/channels/{id}/delay", protect(a.setDelay))
 	a.registerPushes(mux, protect)    // push.go: channels sent to other platforms

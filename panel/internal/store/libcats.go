@@ -150,6 +150,28 @@ func (s *Store) setItemsCategory(ctx context.Context, itemIDs []int64, categoryI
 	return tag.RowsAffected(), nil
 }
 
+// PutCategoryInBouquets keeps a movie / series category in these bouquets
+// (the ones that exist); it is taken out of none.
+func (s *Store) PutCategoryInBouquets(ctx context.Context, categoryID int, bouquetIDs []int) error {
+	if len(bouquetIDs) == 0 {
+		return nil
+	}
+	ids := make([]int32, len(bouquetIDs))
+	for i, b := range bouquetIDs {
+		ids[i] = int32(b)
+	}
+	tag, err := s.pool.Exec(ctx, `INSERT INTO bouquet_categories (bouquet_id, category_id)
+		SELECT b.id, c.id FROM bouquets b, categories c WHERE b.id = ANY($1) AND c.id = $2 AND c.category_type IN ('vod', 'series')
+		ON CONFLICT DO NOTHING`, ids, categoryID)
+	if err != nil {
+		return mapErr(err)
+	}
+	if tag.RowsAffected() > 0 {
+		s.lists.invalidate()
+	}
+	return nil
+}
+
 // RemoveFromCategory sends titles of a category back to their automatic one.
 func (s *Store) RemoveFromCategory(ctx context.Context, categoryID int, itemIDs []int64) (int64, error) {
 	tag, err := s.pool.Exec(ctx, `DELETE FROM vod_item_categories WHERE category_id = $1 AND item_id = ANY($2)`, categoryID, itemIDs)
