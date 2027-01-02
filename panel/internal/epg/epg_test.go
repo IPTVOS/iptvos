@@ -3,6 +3,7 @@ package epg
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -400,6 +401,30 @@ func TestTimeZones(t *testing.T) {
 	for stop, want := range map[string]time.Duration{"20261231190000 XYZT": 30 * time.Minute, "20270104210000 XYZT": 30 * time.Minute, "20270101010000 XYZT": 5 * time.Hour} {
 		if a, b, _, err := newZones().span("20261231200000 +0100", stop); err != nil || b.Sub(a) != want {
 			t.Errorf("until %s: %v, want %v (%v)", stop, b.Sub(a), want, err)
+		}
+	}
+}
+
+// What a guide says about an episode: its number in both forms, and whether
+// it is new or a repeat.
+func TestProgrammeEpisode(t *testing.T) {
+	for doc, want := range map[string][3]int{
+		`<episode-num system="xmltv_ns">1.4.0/1</episode-num>`:                    {2, 5, 0},
+		`<episode-num system="xmltv_ns"> 0 . 11/24 . </episode-num><new/>`:        {1, 12, store.EPGNew},
+		`<episode-num system="xmltv_ns">.7.</episode-num>`:                        {0, 8, 0},
+		`<episode-num system="onscreen">S03 E09</episode-num><previously-shown/>`: {3, 9, store.EPGRepeat},
+		`<episode-num system="onscreen">Season 2, Episode 14</episode-num>`:       {2, 14, 0},
+		`<episode-num system="dd_progid">EP012345.0007</episode-num><premiere/>`:  {0, 0, store.EPGNew},
+		`<previously-shown start="20260101000000"/><new/>`:                        {0, 0, store.EPGRepeat},
+		``: {0, 0, 0},
+	} {
+		var p xProgramme
+		if err := xml.Unmarshal([]byte(`<programme>`+doc+`</programme>`), &p); err != nil {
+			t.Fatal(err)
+		}
+		s, e := p.episode()
+		if got := [3]int{s, e, p.shown()}; got != want {
+			t.Errorf("%s: %v, want %v", doc, got, want)
 		}
 	}
 }

@@ -42,6 +42,8 @@ func (h *Handler) updateStream(w http.ResponseWriter, r *http.Request) {
 		Notes        *string `json:"notes"`
 		ArchiveDays  *int    `json:"archive_days"` // catch-up days, 0 = off
 		EPGOffset    *int    `json:"epg_offset"`   // minutes
+		EPGLanguage  *string `json:"epg_language"` // the guide language ("" = the category's)
+		Radio        *bool   `json:"radio"`        // a radio station (live channels)
 		// Output formats of this channel (empty = settings).
 		Delivery *store.StreamDelivery `json:"delivery"`
 		// NameSync: the name follows the provider (title sync).
@@ -138,6 +140,14 @@ func (h *Handler) updateStream(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, "archive_days must be 0-30")
 		return
 	}
+	if msg := h.guideLook(in.EPGLanguage, nil, nil); msg != "" {
+		h.badRequest(w, r, msg)
+		return
+	}
+	var before *store.Stream // the guide it had: a new one is a choice by hand
+	if in.EPGChannelID != nil && *in.EPGChannelID != "" {
+		before, _ = h.st.StreamByID(r.Context(), id)
+	}
 	if in.Backups != nil {
 		cur, err := h.st.StreamByID(r.Context(), id)
 		if err != nil {
@@ -166,7 +176,7 @@ func (h *Handler) updateStream(w http.ResponseWriter, r *http.Request) {
 		EPGOffset: in.EPGOffset, Delivery: in.Delivery, NameSync: in.NameSync, RestartSchedule: in.RestartSchedule,
 		SourceUserAgent: in.SourceUserAgent, SourceReferer: in.SourceReferer, SourceHeaders: in.SourceHeaders,
 		SourceHLSMaxBandwidth: in.SourceHLSMaxBandwidth, EngineOptions: in.EngineOptions, Backups: in.Backups,
-		EngineOptionsWas: in.EngineOptionsWas,
+		EngineOptionsWas: in.EngineOptionsWas, EPGLanguage: in.EPGLanguage, Radio: in.Radio,
 	})
 	if errors.Is(err, store.ErrChangedMeanwhile) {
 		httpx.Error(w, r, h.b, http.StatusConflict, "error.changed_meanwhile")
@@ -175,6 +185,9 @@ func (h *Handler) updateStream(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.fail(w, r, err)
 		return
+	}
+	if before != nil && before.EPGChannelID != s.EPGChannelID && s.StreamType == "live" {
+		h.epg.Remember(r.Context(), s.ID, s.Name, before.EPGChannelID, s.CategoryName, s.EPGChannelID) // for channels of this name that come later
 	}
 	h.c.FlushAccessCache(r.Context()) // enabled/disabled affects entitlements
 	httpx.JSON(w, http.StatusOK, s)

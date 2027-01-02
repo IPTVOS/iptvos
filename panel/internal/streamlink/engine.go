@@ -274,6 +274,7 @@ type Engine struct {
 	planView      map[string]*seed.Plan // the plans in force
 	fellBack      map[string][]uint32   // per channel: servers cut off from the tree that read the provider (#188)
 	vod           vodMain               // VOD on the stream servers (vod.go); its own lock
+	plan          planState             // planned recordings (planned.go)
 	recAl         recAlarms             // recording alarms (recording.go)
 	alarmsRead    bool                  // those open from before the restart are known (Start, then the main loop)
 	remoteTitles  RemoteTitles          // the library's titles of playlists (vodremote.go); set before Start
@@ -537,6 +538,7 @@ func (e *Engine) linkHandler() http.Handler {
 	mux.Handle("POST /lb/v1/enroll", e.enroll)
 	mux.HandleFunc("POST "+moveClaimPath, e.moveClaimHandler)      // a new Main claims a move of Main (move.go, #147)
 	mux.HandleFunc("GET /lb/v1/vod-upload/{id}", e.serveVODUpload) // an uploaded VOD file for its home node
+	mux.HandleFunc("GET /lb/v1/vod-subs/{id}", e.serveVODSubs)     // the subtitles added to a file's title, for its home node
 	e.registerRelease(mux)                                         // the release for the load balancers, from Main only (releaseserve.go)
 	mux.Handle("/lb/v1/", e.notePeer(e.hub.Handler()))
 	return e.movedLink(mux) // a panel that moved away only says where it went
@@ -778,6 +780,7 @@ func (e *Engine) tick(ctx context.Context) {
 	e.pictureTick(now)
 	e.fingerprintTick(ctx, now)
 	e.vodTick(ctx, now)
+	e.planTick(ctx, now)
 	if e.alarmsRead {
 		e.recordTick(now)
 	}
@@ -908,6 +911,14 @@ func (e *Engine) onReport(rep uplink.Report) {
 			return
 		}
 	}
+	if len(rep.VODSubs) > 32768 {
+		return
+	}
+	for _, r := range rep.VODSubs {
+		if len(r.ID) > 128 || len(r.Rev) > 64 {
+			return
+		}
+	}
 	for _, r := range rep.VODReady {
 		if len(r.ID) > 128 || len(r.Name) > 1024 || len(r.ETag) > 256 || len(r.Kind) > 16 {
 			return
@@ -1029,6 +1040,17 @@ func (e *Engine) Build(ctx context.Context) error {
 	chans, stopped, err := e.d.channels(ctx)
 	if err != nil {
 		return err
+	}
+	recording, err := e.d.recordingPlans(ctx)
+	if err != nil {
+		return err
+	}
+	if planned := plannedOf(recording); len(planned) > 0 {
+		for i := range chans {
+			if chans[i].Opts.Recorded() && !isPlayout(chans[i].Source) {
+				chans[i].Plan = planned[chans[i].ID]
+			}
+		}
 	}
 	confs, err := e.d.channelConfs(ctx)
 	if err != nil {
