@@ -192,6 +192,8 @@ type ImportResult struct {
 	Moved             int      `json:"moved,omitempty"`         // flat VOD streams of earlier imports replaced by their episode
 	Movies            int      `json:"movies,omitempty"`        // films put into the library (#516, movies_to_library)
 	MoviesFailed      bool     `json:"movies_failed,omitempty"` // the films are in as VOD streams; moving them failed
+	SeriesIDs         []int64  `json:"-"`                       // those series
+	SeriesCreated     int      `json:"-"`                       // those of them new to the library
 	CreatedIDs        []int64  `json:"-"`                       // the new channels, in playlist order
 	UpdatedIDs        []int64  `json:"-"`                       // existing channels that got the import's delivery
 }

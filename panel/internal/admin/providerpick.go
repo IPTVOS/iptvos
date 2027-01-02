@@ -26,7 +26,7 @@ import (
 //	     {titles: [{provider_id, key, title, year, poster, quality, language, group, seasons, episodes, in_library}],
 //	      total, providers: [{id, name, loaded, fetched_at}]}
 //	POST /api/admin/titles/pick {kind, picks: [{provider_id, key}], category_id, library_id}
-//	     {movies, series, episodes, already, gone, rejected, library_kept}
+//	     {movies, streams, series, series_had, episodes, already, gone, rejected, library_kept}
 //
 // The search reads the playlists the panel holds in memory (provider.Cached):
 // nothing is downloaded for it, and a provider whose playlist is not loaded
@@ -196,12 +196,12 @@ func pickBest(hits []pickHit, limit int) []pickHit {
 }
 
 // pickCache keeps the index of each playlist in memory, and for a minute
-// which addresses the library has.
+// which addresses the panel has.
 type pickCache struct {
 	mu    sync.Mutex
 	index map[int64]pickCached
 	seed  maphash.Seed
-	links map[uint64]struct{}
+	links map[uint64]bool // address → only a VOD stream has it, no title of the library
 	at    time.Time
 }
 
@@ -231,8 +231,10 @@ func (h *Handler) pickIndexOf(id int64) (*pickIndex, *provider.Playlist) {
 	return idx, pl
 }
 
-// pickInLibrary says which of the addresses the library plays already.
-func (h *Handler) pickInLibrary(ctx context.Context) (func(url string) bool, error) {
+// pickInLibrary says which of the addresses the panel plays already: as a
+// title of the library, or a film as a VOD stream (some stay one, keepReason).
+// An episode that is a VOD stream can still be picked: its series takes it in.
+func (h *Handler) pickInLibrary(ctx context.Context, series bool) (func(url string) bool, error) {
 	h.pick.mu.Lock()
 	defer h.pick.mu.Unlock()
 	if h.pick.links == nil || time.Since(h.pick.at) > pickLinksTTL {
@@ -240,15 +242,25 @@ func (h *Handler) pickInLibrary(ctx context.Context) (func(url string) bool, err
 		if err != nil {
 			return nil, err
 		}
+		streams, err := h.st.VODStreamURLs(ctx, nil)
+		if err != nil {
+			return nil, err
+		}
 		h.pick.seed = maphash.MakeSeed()
-		links := make(map[uint64]struct{}, len(urls))
+		links := make(map[uint64]bool, len(urls)+len(streams))
+		for _, u := range streams {
+			links[maphash.String(h.pick.seed, u)] = true
+		}
 		for _, u := range urls {
-			links[maphash.String(h.pick.seed, u)] = struct{}{}
+			links[maphash.String(h.pick.seed, u)] = false
 		}
 		h.pick.links, h.pick.at = links, time.Now()
 	}
 	links, seed := h.pick.links, h.pick.seed
-	return func(u string) bool { _, ok := links[maphash.String(seed, u)]; return ok }, nil
+	return func(u string) bool {
+		stream, ok := links[maphash.String(seed, u)]
+		return ok && !(stream && series)
+	}, nil
 }
 
 // pickKeep drops the index of a provider that is gone.
@@ -328,7 +340,7 @@ func (h *Handler) pickSearch(w http.ResponseWriter, r *http.Request) {
 	hits = pickBest(hits, limit)
 	titles := make([]map[string]any, 0, len(hits))
 	if len(hits) > 0 {
-		has, err := h.pickInLibrary(ctx)
+		has, err := h.pickInLibrary(ctx, kind == "series")
 		if err != nil {
 			h.fail(w, r, err)
 			return
@@ -360,7 +372,9 @@ type pickRequest struct {
 // pickResult is what an addition did.
 type pickResult struct {
 	Movies      int `json:"movies"`
-	Series      int `json:"series"`
+	Streams     int `json:"streams"`    // those of the movies that stay VOD streams, as after an import (keepReason)
+	Series      int `json:"series"`     // new to the library
+	SeriesHad   int `json:"series_had"` // in the library already: they got these episodes and the category
 	Episodes    int `json:"episodes"`
 	Already     int `json:"already"`      // in the library already
 	Gone        int `json:"gone"`         // not in the playlist any more (it was loaded again since the search)
@@ -551,7 +565,20 @@ func (h *Handler) pickFrom(ctx context.Context, providerID int64, keys []string,
 				}
 			}
 		}
-		res.Rejected += len(plan.create) - len(placed)
+		// what is no title is there as a VOD stream: a film for adults, one whose address needs a user agent …
+		rest := slices.DeleteFunc(urls, func(u string) bool { _, ok := placed[u]; return ok })
+		streams, err := h.st.VODStreamURLs(ctx, rest)
+		if err != nil {
+			return err
+		}
+		for _, u := range rest {
+			if slices.Contains(streams, u) {
+				res.Movies++
+				res.Streams++
+			} else {
+				res.Rejected++
+			}
+		}
 	}
 	res.Already += plan.skipped
 	if series && len(plan.series) > 0 {
@@ -571,7 +598,12 @@ func (h *Handler) pickFrom(ctx context.Context, providerID int64, keys []string,
 			return err
 		}
 		h.dropMoved(ctx, plan.moved, stored)
-		res.Series += ir.Series
+		// a series that was there keeps its categories and is in the chosen one as well
+		if _, err := h.st.ChangeItemsCategory(ctx, ir.SeriesIDs, cat.ID, store.CategoryAdd); err != nil {
+			return err
+		}
+		res.Series += ir.SeriesCreated
+		res.SeriesHad += ir.Series - ir.SeriesCreated
 		res.Episodes += ir.Episodes
 		res.Rejected += ir.Rejected
 	}

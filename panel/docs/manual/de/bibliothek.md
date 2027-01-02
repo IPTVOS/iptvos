@@ -799,7 +799,12 @@ Playlist-Import verwendet), und klicke dann auf die Schaltfläche, die nennt,
 wie viele du angehakt hast (**3 hinzufügen**). Die Titel
 kommen so herein, wie ein Import sie hinzufügt: eine Serie mit allen Folgen,
 die die Playlist für sie hat, die Details von TMDB gleich danach. Was schon in
-der Bibliothek ist, wird nicht noch einmal hinzugefügt. Dein Konto braucht dafür
+der Bibliothek ist, wird nicht noch einmal hinzugefügt. Ein Film, den du in eine
+Kategorie für Erwachsene legst oder dessen Adresse einen User-Agent oder Referer
+braucht, bleibt ein VOD-Stream, wie nach einem Import: Die Meldung sagt es, und
+**In der Bibliothek** zählt ihn mit. Eine Serie, die du schon hast und aus einer
+anderen Gruppe auswählst, bekommt die Folgen dieser Gruppe und ist zusätzlich in
+der gewählten Kategorie. Dein Konto braucht dafür
 das Recht, Kanäle und Provider zu ändern. Ist für den Provider **Automatisch
 ergänzen** an, werden neue Einträge einer Gruppe, aus der du ausgewählt hast,
 von da an ergänzt, wie nach einem Import.

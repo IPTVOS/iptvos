@@ -276,6 +276,16 @@ func (s *Store) RemoteFileURLs(ctx context.Context) ([]string, error) {
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
+// VODStreamURLs are the addresses of the VOD streams: films that stayed one
+// (and episodes not moved yet). of: only these (nil: all).
+func (s *Store) VODStreamURLs(ctx context.Context, of []string) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `SELECT source_url FROM streams WHERE stream_type = 'vod' AND ($1::text[] IS NULL OR source_url = ANY($1))`, of)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
 // TitleOfURLs maps the URLs that a film or episode of the library plays (or has
 // from its playlist) to its title. A link the playlist gave to another film, or
 // no longer has, is no title's.

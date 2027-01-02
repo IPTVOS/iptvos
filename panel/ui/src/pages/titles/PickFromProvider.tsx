@@ -13,7 +13,7 @@ interface PickTitle {
   seasons?: number; episodes?: number; in_library: boolean;
 }
 interface PickAnswer { titles: PickTitle[]; total: number; providers: { id: number; name: string; loaded: boolean }[] }
-interface PickResult { movies: number; series: number; episodes: number; already: number; gone: number; rejected: number; library_kept: number }
+interface PickResult { movies: number; streams: number; series: number; series_had: number; episodes: number; already: number; gone: number; rejected: number; library_kept: number }
 
 const idOf = (x: PickTitle) => `${x.provider_id}:${x.key}`;
 
@@ -54,9 +54,15 @@ export function PickFromProviderModal({ kind, onClose }: { kind: Kind; onClose: 
     });
     for (const key of ['titles', 'titles-stats', 'titles-pick', 'categories', 'libraries']) qc.invalidateQueries({ queryKey: [key] });
     const left = r.already + r.gone + r.rejected;
-    toast(t(kind === 'series' ? 'admin.pick_done_series' : 'admin.pick_done_movies', { n: kind === 'series' ? r.series : r.movies, episodes: r.episodes })
-      + (left > 0 ? ` ${t('admin.pick_done_left', { already: r.already, gone: r.gone, rejected: r.rejected })}` : '')
-      + (r.library_kept > 0 ? ` ${t('admin.pick_done_library', { n: r.library_kept })}` : ''));
+    const said = [
+      kind === 'movie' && t('admin.pick_done_movies', { n: r.movies }),
+      r.streams > 0 && t('admin.pick_done_streams', { n: r.streams }),
+      kind === 'series' && (r.series > 0 || !r.series_had) && t('admin.pick_done_series', { n: r.series, episodes: r.episodes }),
+      r.series_had > 0 && t('admin.pick_done_series_had', { n: r.series_had }),
+      left > 0 && t('admin.pick_done_left', { already: r.already, gone: r.gone, rejected: r.rejected }),
+      r.library_kept > 0 && t('admin.pick_done_library', { n: r.library_kept }),
+    ];
+    toast(said.filter(Boolean).join(' '));
   };
   return (
     <FormModal onClose={onClose} width={760} title={t('admin.pick_titles')} description={t(kind === 'series' ? 'admin.pick_sub_series' : 'admin.pick_sub_movies')}
