@@ -10017,5 +10017,8 @@
   "error.watch_changed": "Otra persona ha cambiado este Watch Folder mientras tanto. La lista ya está actualizada, vuelva a hacer su cambio.",
   "error.line_other_home": "Esta línea se está usando en otra dirección. Solo funciona en una dirección a la vez.",
   "error.line_taken_over": "Todas las conexiones de esta línea están en uso: otro dispositivo acaba de ocupar esta. Espere medio minuto antes de volver a intentarlo.",
-  "error.line_format": "Esta línea no se puede reproducir en este formato o reproductor."
+  "error.line_format": "Esta línea no se puede reproducir en este formato o reproductor.",
+  "error.access_text": "El texto es demasiado largo o contiene caracteres que no son texto. Máximo {max} caracteres.",
+  "admin.at_default": "Servidor: {server}\nUsuario: {username}\nContraseña: {password}\nLista (M3U): {m3u}\nPortal: {portal}\nVálido hasta: {expiry}\nPaquete: {package}\n{apps}",
+  "admin.at_example_package": "Paquete de ejemplo"
 }

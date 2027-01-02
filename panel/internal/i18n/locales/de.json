@@ -10017,5 +10017,8 @@
   "error.watch_changed": "Dieser Watch Folder wurde inzwischen von jemand anderem geändert. Die Liste ist jetzt aktuell, bitte nehmen Sie Ihre Änderung erneut vor.",
   "error.line_other_home": "Diese Line wird gerade an einer anderen Adresse genutzt. Sie läuft immer nur an einer Adresse.",
   "error.line_taken_over": "Alle Verbindungen dieser Line sind belegt: Ein anderes Gerät hat diese gerade übernommen. Warten Sie eine halbe Minute, bevor Sie es erneut versuchen.",
-  "error.line_format": "Diese Line kann in diesem Format oder Player nicht abgespielt werden."
+  "error.line_format": "Diese Line kann in diesem Format oder Player nicht abgespielt werden.",
+  "error.access_text": "Der Text ist zu lang oder enthält Zeichen, die kein Text sind. Höchstens {max} Zeichen.",
+  "admin.at_default": "Server: {server}\nBenutzername: {username}\nPasswort: {password}\nPlaylist (M3U): {m3u}\nPortal: {portal}\nGültig bis: {expiry}\nPaket: {package}\n{apps}",
+  "admin.at_example_package": "Beispielpaket"
 }

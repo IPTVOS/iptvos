@@ -36,6 +36,7 @@ var areaOfPrefix = map[string][]string{
 	"start-passes": {"channels"}, // the progress of "start channels"
 	"plans":        {"billing"}, "account-plans": {"billing"},
 	"status-page": {"settings"},
+	"access-text": {"settings"}, // the text "Copy access" gives for a line
 	"audit":       {"audit"},
 }
 

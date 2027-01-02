@@ -29,12 +29,13 @@ CREATE INDEX users_prefer_server ON users (prefer_server) WHERE prefer_server IS
 ALTER TABLE users ALTER COLUMN package_rules SET DEFAULT '{countries,apps,isp_lock,vpn,server,formats,conn_rule}';
 UPDATE users SET package_rules = package_rules || '{server,formats,conn_rule}'::text[];
 
--- The text "Copy access" gives for a line (Settings › Access text): one per
--- language; account_id NULL is the panel's, a reseller can have its own.
+-- The text "Copy access" gives for a line (Settings › Playlist › Access
+-- text): one per language. account_id NULL is the panel's, a reseller can
+-- have its own. lang 'apps' is the panel's app links (the placeholder {apps}).
 CREATE TABLE access_texts (
     account_id BIGINT REFERENCES admins (id) ON DELETE CASCADE,
     lang       TEXT NOT NULL,
     body       TEXT NOT NULL,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    UNIQUE NULLS NOT DISTINCT (account_id, lang)
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE UNIQUE INDEX access_texts_key ON access_texts (COALESCE(account_id, 0), lang);

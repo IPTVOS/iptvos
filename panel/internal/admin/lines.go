@@ -1199,6 +1199,12 @@ func (h *Handler) lineAccess(w http.ResponseWriter, r *http.Request) {
 		if !v.StbPortalPerLine {
 			out["portal_shared"] = v.MagPortalBase(base) + "/c/"
 		}
+		if portal, _ := out["portal"].(string); portal != "" { // who reads the portal URL gets the text to pass on
+			if out["text"], err = h.lineAccessText(r, u, map[string]string{"server": base, "portal": portal}); err != nil {
+				h.fail(w, r, err)
+				return
+			}
+		}
 		httpx.JSON(w, http.StatusOK, out)
 		return
 	}
@@ -1229,6 +1235,15 @@ func (h *Handler) lineAccess(w http.ResponseWriter, r *http.Request) {
 		out["playlist_enabled"] = v.PlaylistEnabled
 		out["links_plain"] = v.PlaylistLinks == "legacy" // a stored password means SECRET_KEY is set: the links can be sealed
 		out["devices"] = listformat.DeviceLinks(listformat.Vars{Server: v.ServerName, User: u.Username}, q)
+		// the text to pass on carries the password: only here
+		vals := map[string]string{"server": base, "username": u.Username, "password": pw}
+		if v.PlaylistEnabled {
+			vals["m3u"] = q("m3u_plus")
+		}
+		if out["text"], err = h.lineAccessText(r, u, vals); err != nil {
+			h.fail(w, r, err)
+			return
+		}
 	}
 	httpx.JSON(w, http.StatusOK, out)
 }

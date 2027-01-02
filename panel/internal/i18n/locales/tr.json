@@ -10017,5 +10017,8 @@
   "error.watch_changed": "Bu Watch Folder bu arada başka biri tarafından değiştirildi. Liste artık güncel, lütfen değişikliğinizi yeniden yapın.",
   "error.line_other_home": "Bu hat başka bir adreste kullanılıyor. Aynı anda yalnızca tek bir adreste oynatılır.",
   "error.line_taken_over": "Bu hattın tüm bağlantıları kullanımda: başka bir cihaz az önce bu bağlantıyı aldı. Yeniden denemeden önce yarım dakika bekleyin.",
-  "error.line_format": "Bu hat bu biçimde ya da bu oynatıcıda oynatılamaz."
+  "error.line_format": "Bu hat bu biçimde ya da bu oynatıcıda oynatılamaz.",
+  "error.access_text": "Metin çok uzun ya da metin olmayan karakterler içeriyor. En fazla {max} karakter.",
+  "admin.at_default": "Sunucu: {server}\nKullanıcı adı: {username}\nParola: {password}\nOynatma listesi (M3U): {m3u}\nPortal: {portal}\nGeçerlilik: {expiry}\nPaket: {package}\n{apps}",
+  "admin.at_example_package": "Örnek paket"
 }

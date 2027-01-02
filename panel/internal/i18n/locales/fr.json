@@ -10017,5 +10017,8 @@
   "error.watch_changed": "Ce Watch Folder a été modifié entre-temps par quelqu’un d’autre. La liste est maintenant à jour, veuillez refaire votre modification.",
   "error.line_other_home": "Cette ligne est utilisée à une autre adresse. Elle ne fonctionne qu'à une seule adresse à la fois.",
   "error.line_taken_over": "Toutes les connexions de cette ligne sont utilisées : un autre appareil vient de prendre celle-ci. Patientez une demi-minute avant de réessayer.",
-  "error.line_format": "Cette ligne ne peut pas être lue dans ce format ou ce lecteur."
+  "error.line_format": "Cette ligne ne peut pas être lue dans ce format ou ce lecteur.",
+  "error.access_text": "Le texte est trop long ou contient des caractères qui ne sont pas du texte. {max} caractères au maximum.",
+  "admin.at_default": "Serveur : {server}\nNom d'utilisateur : {username}\nMot de passe : {password}\nPlaylist (M3U) : {m3u}\nPortail : {portal}\nValable jusqu'au : {expiry}\nForfait : {package}\n{apps}",
+  "admin.at_example_package": "Forfait d'exemple"
 }
