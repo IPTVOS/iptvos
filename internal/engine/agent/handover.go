@@ -528,7 +528,7 @@ func (a *Agent) Freeze(f Freezing) (FreezeResult, error) {
 		st.Slots, st.Routes = a.slots.export(), a.relay.export()
 	}
 	a.pushP.Load().close()
-	a.recr().close()
+	a.recr().end(f.Past)
 	a.closeVOD()
 	chs := a.runningChannels()
 	for _, c := range chs { // a channel whose worker is let go ends by itself: its viewers still read to its end

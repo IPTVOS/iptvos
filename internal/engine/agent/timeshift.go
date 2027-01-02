@@ -345,9 +345,16 @@ func (r *recorder) delayed(id string) *recChan {
 }
 
 // close stops the recordings (the open GOP is kept).
-func (r *recorder) close() {
+func (r *recorder) close() { r.end(false) }
+
+// end is close; leaves: the next process goes on with the recordings and gets
+// what the channels' buffers hold.
+func (r *recorder) end(leaves bool) {
 	if r == nil {
 		return
+	}
+	if leaves && r.store != nil {
+		r.store.Leave()
 	}
 	r.mu.Lock()
 	r.closed = true
@@ -357,6 +364,17 @@ func (r *recorder) close() {
 	}
 	r.cancel()
 	r.wg.Wait()
+}
+
+// upTo is how far channel id's archive reaches. A start point is read a
+// moment after it came, so the one the archive ends at may be a little older.
+func (r *recorder) upTo(id string) time.Time {
+	if a := r.store.Lookup(id); a != nil {
+		if _, last, ok := a.Span(); ok {
+			return time.UnixMilli(last).Add(-100 * time.Millisecond)
+		}
+	}
+	return time.Now()
 }
 
 // run keeps one channel recorded: the channel is held running (it does not
@@ -410,7 +428,7 @@ func (r *recorder) run(ctx context.Context, c *recChan) {
 		c.mu.Lock()
 		c.pause = yielded
 		c.mu.Unlock()
-		rd, err := ch.Tap(rctx, r.a.StartWait)
+		rd, err := ch.TapSince(rctx, r.a.StartWait, r.upTo(c.id))
 		if err != nil {
 			release()
 			yielded()

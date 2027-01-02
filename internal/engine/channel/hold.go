@@ -45,6 +45,12 @@ func (c *Channel) Tap(ctx context.Context, wait time.Duration) (*buffer.Reader, 
 	return c.tap(ctx, wait, c.buf.NewReader)
 }
 
+// TapSince is Tap for an output that has everything up to t already
+// (buffer.NewReaderSince).
+func (c *Channel) TapSince(ctx context.Context, wait time.Duration, t time.Time) (*buffer.Reader, error) {
+	return c.tap(ctx, wait, func() (*buffer.Reader, bool) { return c.buf.NewReaderSince(t) })
+}
+
 // TapFirst is Tap for an output that goes on where the process before an
 // update of the agent ended: from the channel's very first packet.
 func (c *Channel) TapFirst(ctx context.Context, wait time.Duration) (*buffer.Reader, error) {

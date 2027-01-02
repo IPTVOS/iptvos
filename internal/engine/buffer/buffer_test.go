@@ -156,6 +156,10 @@ func TestReadMarkedStopsAtStartPoints(t *testing.T) {
 	check := func(first, want int, mark Mark) {
 		t.Helper()
 		n, m, err := r.ReadMarked(context.Background(), dst, time.Second)
+		if m.Start == m.At.IsZero() {
+			t.Fatalf("mark %+v", m)
+		}
+		m.At = time.Time{}
 		if err != nil || n/ts.PacketSize != want || seqOf(dst) != first || m != mark {
 			t.Fatalf("read from %d: %d packets, first %d, mark %+v, err %v", first, n/ts.PacketSize, seqOf(dst), m, err)
 		}

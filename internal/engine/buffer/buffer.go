@@ -505,6 +505,23 @@ func (b *Buffer) NewReader() (*Reader, bool) {
 	return &Reader{b: b, seq: b.starts[len(b.starts)-1].seq}, true
 }
 
+// NewReaderSince is NewReader for an output that holds everything up to t
+// already: it returns a reader at the oldest start point that came after
+// that, or else at the newest one.
+func (b *Buffer) NewReaderSince(t time.Time) (*Reader, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.starts) == 0 || b.closed || b.awaits {
+		return nil, false
+	}
+	for _, s := range b.starts {
+		if !s.at.Before(t) {
+			return &Reader{b: b, seq: s.seq}, true
+		}
+	}
+	return &Reader{b: b, seq: b.starts[len(b.starts)-1].seq}, true
+}
+
 // NewReaderBack returns a reader back start points before the newest one;
 // ok is false when the buffer does not hold that many. It is for a look at
 // the output that holds nothing (a picture of the channel): Skips tells when
@@ -587,8 +604,9 @@ func (r *Reader) Read(ctx context.Context, dst []byte, idle time.Duration) (int,
 
 // Mark describes the first packet of a ReadMarked result.
 type Mark struct {
-	Start bool // it is a start point
-	Joint bool // the start point is a joint (see MarkJoint)
+	Start bool      // it is a start point
+	Joint bool      // the start point is a joint (see MarkJoint)
+	At    time.Time // when the start point came
 }
 
 // ReadMarked is Read that never reads past a start point: the packets
@@ -623,7 +641,7 @@ func (r *Reader) read(ctx context.Context, dst []byte, idle time.Duration, marke
 			for _, s := range r.b.starts {
 				switch {
 				case s.seq == r.seq:
-					mark = Mark{Start: true, Joint: s.joint}
+					mark = Mark{Start: true, Joint: s.joint, At: s.at}
 				case s.seq > r.seq && s.seq < limit:
 					limit = s.seq
 				}

@@ -91,7 +91,10 @@ func TestChaosService(t *testing.T) {
 					if got := unitProp(t, "MainPID"); got != strconv.Itoa(pid) || unitProp(t, "NRestarts") != "0" {
 						t.Errorf("the service has process %s and %s restarts, not %d", got, unitProp(t, "NRestarts"), pid)
 					}
-					files := func() []string { l, _ := filepath.Glob(filepath.Join(r.hlsDir, "*.p"+strconv.Itoa(pid)+".*")); return l }
+					files := func() []string {
+						l, _ := filepath.Glob(filepath.Join(r.hlsDir, "*.p"+strconv.Itoa(pid)+".*"))
+						return l
+					}
 					if len(files()) == 0 {
 						t.Fatal("no HLS files to begin with")
 					}
