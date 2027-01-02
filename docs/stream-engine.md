@@ -1599,8 +1599,8 @@ is personal, so one picture serves everybody.
   keyframes more than 5 s apart gets no card (`keys`). A server that was too slow
   (`slow`) is not asked for this channel again for 15 minutes. An agent that is
   replaced (upgrade) takes its viewers back to the channel first.
-  Measured with FFmpeg 8 (`TestCardFaults`, `TestCardTracks`, `TestCardsAtTheLimit`;
-  the source sends every 0.11 s): the picture pauses for 0.23 to 0.29 s where a
+  Measured with FFmpeg 7.1 (`TestCardFaults`, `TestCardTracks`, `TestCardsAtTheLimit`;
+  the source sends every 0.11 s): the picture pauses for 0.23 to 0.31 s where a
   card begins, for up to 0.39 s with a fault on a busy computer, and the sound never
   longer than without a card. Most of it is the decoder: with B-frames a
   keyframe comes out when the fourth picture after it begins (`TestVariantDelay`).
