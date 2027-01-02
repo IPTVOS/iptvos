@@ -316,15 +316,24 @@ func TestMoveMain(t *testing.T) {
 	if _, err := a.st.Pool().Exec(a.ctx, `UPDATE engine_servers SET protocol = $2 WHERE id = $1`, lb.id, MovedProtocol-1); err != nil {
 		t.Fatal(err)
 	}
-	a.e.mu.Lock()
-	s := a.e.servers[lb.id]
-	s.Protocol = MovedProtocol - 1
-	a.e.servers[lb.id] = s
-	if l, ok := a.e.live[lb.id]; ok {
-		l.rep.Protocol = MovedProtocol - 1
+	// A refresh that read the row before may still put the old number back:
+	// it is set until it holds.
+	code, body := 0, ""
+	for i := 0; i < 20 && code != http.StatusGone; i++ {
+		if i > 0 {
+			time.Sleep(200 * time.Millisecond)
+		}
+		a.e.mu.Lock()
+		s := a.e.servers[lb.id]
+		s.Protocol = MovedProtocol - 1
+		a.e.servers[lb.id] = s
+		if l, ok := a.e.live[lb.id]; ok {
+			l.rep.Protocol = MovedProtocol - 1
+		}
+		a.e.mu.Unlock()
+		code, body = control()
 	}
-	a.e.mu.Unlock()
-	if code, body := control(); code != http.StatusGone || strings.Contains(body, uplink.MsgMainMoved) {
+	if code != http.StatusGone || strings.Contains(body, uplink.MsgMainMoved) {
 		t.Fatalf("a protocol 23 agent at A: %d %s", code, body)
 	}
 }
