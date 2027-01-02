@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **Own encoder** (**Source type** in the channel editor): send a channel yourself from OBS, a hardware encoder or FFmpeg to its stream server, over SRT (with encryption, if you like) or RTMP. The card **Own encoder** shows the address, the channel's key with **New key**, whether the server is **Receiving** with codec, resolution and bit rate, and the last refused attempt. Backup sources play while the encoder does not send, and the channel returns to it by itself. The stream servers use the ports 8890/udp and 1935/tcp for it; **Update agent** first (**Servers**). Settings for OBS and FFmpeg are in the manual, chapter **Own encoder**.
 - **Your own channel logos:** **Choose or upload a logo** in the channel editor and for custom channels takes a PNG or JPEG. The panel makes large pictures smaller and serves them from your server.
 - **Prometheus:** `GET /api/admin/engine/metrics` gives the state and load of all stream servers and the running channels, read with an API key. The stream servers open no port for it.
 - **Renewal reminders in several steps:** besides the first e-mail, **And again** sends further ones 7, 3 or 1 day before the expiry. Reminders sent before the update count, so nobody gets one twice.
