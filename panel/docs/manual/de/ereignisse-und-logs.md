@@ -112,7 +112,7 @@ Provider, nicht einer deiner Server.
 
 ## 3. Alarmschwellen
 
-Der Reiter **Alarmschwellen** enthält acht Schwellen. Nach dem Update sind alle
+Der Reiter **Alarmschwellen** enthält neun Schwellen. Nach dem Update sind alle
 aus: Das Panel sendet, was es bisher gesendet hat, die Meldungen aus
 **Einstellungen › Benachrichtigungen**. Eine Schwelle, die du einschaltest, fügt
 ihre eigene Meldung hinzu.
@@ -127,6 +127,7 @@ ihre eigene Meldung hinzu.
 | **Festplatte** | die vollste Festplatte eines Servers so voll ist | 90 Prozent, für 5 Minuten |
 | **Datenverkehr** | die Netzwerkkarte eines Servers so stark ausgelastet ist, gemessen an ihrer Geschwindigkeit | 90 Prozent, für 10 Minuten |
 | **Zertifikat läuft ab** | ein Zertifikat, das ein Stream-Server ausliefert, höchstens noch so viele Tage gültig ist | 14 Tage |
+| **Ein Netz kommt nicht an** | **Überwachung › Erreichbarkeit** stellt fest, dass die Zuschauer eines Netzes nicht mehr bei einem Server ankommen, die anderen aber schon (Kapitel [Server](./server.md), Abschnitt 11) | wie unter **Einstellungen › Streaming › Erreichbarkeit beobachten** eingestellt |
 
 Jede Schwelle hat einen Schalter, ihre Zahl, wo es passt **Für Minuten**, und
 **Geht an**. Lass **Geht an** leer, damit sie an jeden Benachrichtigungskanal
@@ -168,6 +169,9 @@ Die Meldung sagt, was das Panel weiß:
 - Solange ein Stream-Server nichts meldet, weiß niemand, wie es seinen Kanälen
   geht: Ihre Meldungen bleiben offen, bis er wieder meldet oder du ihn
   entfernst. Die Meldungen zu Kanälen auf anderen Servern laufen normal weiter.
+- Ein Netz „kommt wieder an“, wenn seine Lines fünf Minuten lang angekommen sind.
+  Wurde eine Stunde lang niemand daraus dorthin geschickt, sagt die Meldung, dass
+  es nicht bekannt ist.
 - Gibt es das nicht mehr, worum es ging (einen Kanal, einen Server, das Limit
   eines Providers), schließt sich der Vorfall ohne Meldung.
 

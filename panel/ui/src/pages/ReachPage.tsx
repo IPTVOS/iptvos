@@ -110,7 +110,8 @@ export function ReachPage() {
         {missing.length > 0 && <Alert tone="info">{t('admin.re_not_counted', { servers: missing.join(', ') })}</Alert>}
 
         <Card>
-          <CardHeader icon={<Radar />} title={t('admin.re_now')} description={t('admin.re_now_sub')} />
+          <CardHeader icon={<Radar />} title={t('admin.re_now')} description={t('admin.re_now_sub')}
+            actions={can('settings', 'read') && <Link to="/events?view=alerts" className="text-[13px] font-medium text-primary hover:underline">{t('admin.ev_tab_alerts')}</Link>} />
           {open.length === 0 ? <EmptyState icon={<CircleCheck />} title={t('admin.re_none')} description={d ? t('admin.re_none_sub', { n: d.min_lines }) : undefined} /> : (
             <ul className="divide-y divide-border">
               {open.map((f) => (

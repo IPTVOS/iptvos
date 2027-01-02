@@ -832,6 +832,11 @@ Ein Befund endet, wenn das Netz fünf Minuten lang wieder ankommt, oder wenn ein
 Stunde lang niemand daraus dorthin geschickt wurde. Danach steht er 30 Tage unter
 **Frühere Befunde**.
 
+Willst du es gemeldet bekommen, schalte unter **Streams › Ereignisse ›
+Alarmschwellen** **Ein Netz kommt nicht an** ein: eine Meldung je Befund, etwa
+„Netz Example Telecom (ES) kommt seit 20:05 nicht bei LB Frankfurt an (41
+Lines).“, und eine, wenn es vorbei ist.
+
 ### 11.2 Server und Netze
 
 **Server** vergleicht die letzte Stunde jedes Servers mit seinen letzten sieben

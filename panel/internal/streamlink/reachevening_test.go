@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
+	"github.com/IPTVOS/iptvos/panel/internal/events"
 )
 
 // Simulated evenings: viewers of several networks zap on two servers, the
@@ -203,8 +204,8 @@ func TestEveningNetworkStops(t *testing.T) {
 	ev.run(from)
 	ev.want("before")
 	ev.run(15 * time.Minute)
-	// what it opened as depends on how many of the last ten minutes are gone
-	if len(ev.found) != 1 || ev.found[0].ASN != 64500 || ev.found[0].Server != 1 || ev.found[0].Country != "ES" {
+	// "gone" from the start: the starts of before in the window do not count
+	if len(ev.found) != 1 || ev.found[0].State != ReachGone || ev.found[0].ASN != 64500 || ev.found[0].Server != 1 || ev.found[0].Country != "ES" {
 		t.Fatalf("found: %+v", ev.found)
 	}
 	f := ev.found[0]
@@ -224,6 +225,13 @@ func TestEveningNetworkStops(t *testing.T) {
 	if len(open.others) != 1 || open.others[0].Server != 2 || open.others[0].Arrived*10 < open.others[0].Sent*9 {
 		t.Errorf("the other server: %+v", open.others)
 	}
+	// what the alert thresholds see of it
+	ev.e.reach.finds.loaded, open.id = true, 1
+	var facts events.Facts
+	ev.e.reachFacts(&facts, map[uint32]string{1: "edge"})
+	if x := facts.Reach; !facts.ReachRead || len(x) != 1 || x[0].Whose != "1/64500/ES" || x[0].Server != "edge" || x[0].Network != "Example Net 64500 (ES)" || !x[0].Gone || x[0].Lines != len(open.lines) || !x[0].Since.Equal(f.Since) {
+		t.Errorf("for the alert: %+v", facts)
+	}
 	// hours of it do not become the usual
 	ev.run(to - ev.at())
 	ev.want("while it lasts")
@@ -232,6 +240,10 @@ func TestEveningNetworkStops(t *testing.T) {
 	}
 	ev.run(30 * time.Minute)
 	ev.want("it came back", "64500 over at 1: recovered")
+	facts = events.Facts{}
+	if ev.e.reachFacts(&facts, nil); len(facts.Reach) != 0 || facts.ReachEnds["1/64500/ES"] != "recovered" {
+		t.Errorf("for the alert's end: %+v", facts)
+	}
 }
 
 // Of ten viewers seven do not arrive: worse, not gone.

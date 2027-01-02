@@ -29,6 +29,8 @@ import (
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/IPTVOS/iptvos/panel/internal/events"
 )
 
 // States of a network at a server.
@@ -48,7 +50,7 @@ const (
 	reachFindLines  = 2000             // lines named in a finding at most
 	reachDiagEvery  = 15 * time.Minute // the play addresses of an open finding are looked at again
 	reachMaxOpen    = 500              // open findings at most
-	reachToldFor    = time.Hour        // how a finding ended is remembered this long (the alert's end)
+	reachToldFor    = 24 * time.Hour   // how a finding ended is remembered this long (the alert's end, also after quiet hours)
 )
 
 // reachCase is what a judgement is made from, in lines.
@@ -185,6 +187,13 @@ func (p *reachPair) troubleSince() int64 {
 	return first[len(first)/10]
 }
 
+// stateSince is how the lines sent since from (Unix seconds) arrive.
+func (p *reachPair) stateSince(from int64, s ReachSettings) string {
+	var c reachCase
+	c.sent, c.failed = p.window(from)
+	return c.share(s)
+}
+
 // reachLook is what a check changed.
 type reachLook struct {
 	opened, changed []*reachOpen
@@ -241,7 +250,11 @@ func (r *reachState) look(now time.Time, conf ReachSettings, servers map[uint32]
 			continue
 		}
 		delete(streak, k)
-		f := &reachOpen{key: k, network: r.names[k.net.asn], state: st, since: time.Unix(r.pairs[k].troubleSince(), 0).UTC(), found: now,
+		since := r.pairs[k].troubleSince()
+		if s := r.pairs[k].stateSince(since, conf); s != ReachFine { // the window still holds starts of before
+			st = s
+		}
+		f := &reachOpen{key: k, network: r.names[k.net.asn], state: st, since: time.Unix(since, 0).UTC(), found: now,
 			sent: w.sent, arrived: w.sent - w.failed, lines: map[uint64]struct{}{}, lastStart: now}
 		for line, m := range r.pairs[k].marks {
 			if m.failing() {
@@ -279,7 +292,7 @@ func (r *reachState) look(now time.Time, conf ReachSettings, servers map[uint32]
 		case c.fresh && c.sent > 0:
 			f.good = 0
 			// what it says follows the numbers, not whether it would open now
-			if st := c.share(conf); c.sent >= conf.MinStarts && st != ReachFine && st != f.state {
+			if st := r.pairs[k].stateSince(max(from, f.since.Unix()), conf); c.sent >= conf.MinStarts && st != ReachFine && st != f.state {
 				f.state, f.dirty = st, true
 			}
 		}
@@ -387,6 +400,37 @@ func (e *Engine) reachJudge(ctx context.Context, now time.Time, conf ReachSettin
 		}
 	}
 	e.reachDiagnose(ctx, now)
+}
+
+// whose names a network at a server in the key of its alert.
+func (k reachPairKey) whose() string {
+	return strconv.FormatUint(uint64(k.lb), 10) + "/" + strconv.FormatInt(k.net.asn, 10) + "/" + k.net.cc
+}
+
+// reachFacts are the open findings and how the others ended, for the alert
+// thresholds (events.Rules.Reach); names: the servers'.
+func (e *Engine) reachFacts(f *events.Facts, names map[uint32]string) {
+	r := &e.reach
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	f.ReachRead = r.finds.loaded
+	for k, x := range r.finds.open {
+		if x.id == 0 { // not saved yet
+			continue
+		}
+		n := x.network
+		if n == "" {
+			n = "AS" + strconv.FormatInt(k.net.asn, 10)
+		}
+		if k.net.cc != "" {
+			n += " (" + k.net.cc + ")"
+		}
+		f.Reach = append(f.Reach, events.ReachFinding{Whose: k.whose(), Server: names[k.lb], Network: n, Gone: x.state == ReachGone, Since: x.since, Lines: len(x.lines)})
+	}
+	f.ReachEnds = make(map[string]string, len(r.finds.over))
+	for k, o := range r.finds.over {
+		f.ReachEnds[k.whose()] = o.why
+	}
 }
 
 // ReachFindingRow is a finding as the database keeps it.

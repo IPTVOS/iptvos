@@ -106,7 +106,7 @@ are on every server, so the cause is the provider, not a server of yours.
 
 ## 3. Alert thresholds
 
-The tab **Alert thresholds** holds eight thresholds. All of them are off after
+The tab **Alert thresholds** holds nine thresholds. All of them are off after
 the update: the panel sends what it sent before, the alerts of **Settings ›
 Notifications**. A threshold you switch on adds its own alert.
 
@@ -120,6 +120,7 @@ Notifications**. A threshold you switch on adds its own alert.
 | **Disk** | a server's fullest disk is this full | 90 percent, for 5 minutes |
 | **Traffic** | a server's network card is this busy, measured against its speed | 90 percent, for 10 minutes |
 | **Certificate running out** | a certificate a stream server serves is valid for no more than this many days | 14 days |
+| **A network does not arrive** | **Monitor › Reach** finds that the viewers of a network no longer arrive at a server while the others do (chapter [Servers](./servers.md), section 11) | as set under **Settings › Streaming › Reach watch** |
 
 Each threshold has a switch, its number, where it applies **For minutes**, and
 **Sent to**. Leave **Sent to** empty to send it to every notification channel
@@ -160,6 +161,9 @@ The message says what the panel knows:
 - While a stream server does not report, nobody knows how its channels do:
   their alerts stay open until it reports again or you remove it. The alerts of
   channels on other servers go on as usual.
+- A network "reaches" the server "again" when its lines arrived for five minutes.
+  When nobody of it was sent there for an hour, the message says that it is not
+  known.
 - When what an alert was about is gone (a channel, a server, a provider's
   limit), the incident closes without a message.
 

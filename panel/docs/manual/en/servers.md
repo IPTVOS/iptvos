@@ -782,6 +782,11 @@ A finding ends when the network arrives again for five minutes, or when nobody
 of it was sent there for an hour. It is then under **Earlier findings** for 30
 days.
 
+To be told, switch on **A network does not arrive** under **Streams › Events ›
+Alert thresholds**: one message per finding, such as "Network Example Telecom
+(ES) has not reached LB Frankfurt since 20:05 (41 lines).", and one when it is
+over.
+
 ### 11.2 Servers and networks
 
 **Servers** compares the last hour of each server with its last seven days, all
