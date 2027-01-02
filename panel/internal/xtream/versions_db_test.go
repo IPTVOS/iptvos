@@ -95,6 +95,7 @@ type versionsAnswer struct {
 		}
 		Default, Current bool
 		Adult            string `json:"is_adult"`
+		AgeLock          string `json:"age_lock"`
 		Episodes         map[string][]struct {
 			Num int `json:"episode_num"`
 			ID  string
@@ -513,6 +514,66 @@ func TestVersionPIN(t *testing.T) {
 	each := r.perWorkLine("nopin", "fr-FR", r.all)
 	if got := r.listed(each); !sameIDs(got, []int64{r.fr, r.alone}) {
 		t.Errorf("no PIN: listed %v", got)
+	}
+}
+
+// TestVersionAgeLock: a version the line's age lock holds stays apart from the
+// others like an adult one behind the PIN, and a player that cannot ask for
+// the PIN is not offered it where the line leaves such titles out.
+func TestVersionAgeLock(t *testing.T) {
+	r := newWorkRig(t)
+	r.exec(`UPDATE vod_items SET age = 6 WHERE id = ANY($1)`, []int64{r.de, r.en, r.alone})
+	r.exec(`UPDATE vod_items SET age = 16 WHERE id = $1`, r.fr)
+	r.fresh()
+	u := r.perWorkLine("age", "fr-FR", r.all) // wants French, which is rated 16
+	if got := r.listed(u); !sameIDs(got, []int64{r.fr, r.alone}) {
+		t.Errorf("no age lock: listed %v", got)
+	}
+	u.AgePin = 12
+	for _, m := range r.h.libraryVODStreams(r.ctx, "", u, "", 0) {
+		id := m["stream_id"].(int64) - movieOffset
+		others, _ := m["other_versions"].([]int64)
+		if want := map[bool]string{true: "1", false: "0"}[id == r.fr]; m["age_lock"] != want {
+			t.Errorf("listed %d: age_lock %v, want %s", id, m["age_lock"], want)
+		}
+		if id == r.de && !slices.Equal(others, []int64{movieOffset + r.en}) || id == r.fr && others != nil {
+			t.Errorf("listed %d: other_versions %v", id, others)
+		}
+	}
+	if got := r.listed(u); !sameIDs(got, []int64{r.de, r.fr, r.alone}) {
+		t.Errorf("listed %v, want %v", got, []int64{r.de, r.fr, r.alone})
+	}
+	key := func(id int64) string { return "movie:" + strconv.FormatInt(movieOffset+id, 10) }
+	for i, id := range []int64{r.de, r.fr} { // the held one was watched last
+		if err := r.st.SaveProgress(r.ctx, u.ID, key(id), 100, 6000); err != nil {
+			t.Fatal(err)
+		}
+		r.exec(`UPDATE line_progress SET at = now() - make_interval(mins => $3) WHERE user_id = $1 AND key = $2`, u.ID, key(id), 10-5*i)
+	}
+	a := r.info(u, r.de, "")
+	if !sameIDs(a.ids(), []int64{r.de, r.en, r.fr}) || a.def() != r.de {
+		t.Errorf("versions of the German title: %+v", a)
+	}
+	for _, v := range a.Versions {
+		if want := map[bool]string{true: "1", false: "0"}[v.StreamID == movieOffset+r.fr]; v.AgeLock != want {
+			t.Errorf("version %d: age_lock %q, want %q", v.StreamID-movieOffset, v.AgeLock, want)
+		}
+	}
+	rec := httptest.NewRecorder()
+	r.h.lineProgress(rec, httptest.NewRequest("GET", "http://panel.example/api/line/progress", nil), u)
+	var got map[string]progressEntry
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err, rec.Body.String())
+	}
+	if len(got) != 2 || got[key(r.de)].Pos != 100 || got[key(r.fr)].Latest != "" || got[key(r.fr)].WorkKey != "" {
+		t.Errorf("positions: %+v", got)
+	}
+	u.AgeLeaveOut = true // this request's player does not say that it asks for the PIN
+	if got := r.listed(u); !sameIDs(got, []int64{r.de, r.alone}) {
+		t.Errorf("left out: listed %v", got)
+	}
+	if a := r.info(u, r.de, ""); !sameIDs(a.ids(), []int64{r.de, r.en}) {
+		t.Errorf("left out: versions %v", a.ids())
 	}
 }
 
