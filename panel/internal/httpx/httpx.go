@@ -75,10 +75,9 @@ type statusRecorder struct {
 }
 
 // private keeps an answer that names no caching of its own out of every
-// shared cache. A CDN told to cache everything keeps an answer without
-// Cache-Control for hours and hands it to the next visitor: a line's
-// playlist, an API answer, a redirect with a viewer's token in it. Files that
-// may be cached say so themselves.
+// shared cache (Cache-Control: no-store): an answer belongs to the one who
+// asked, also behind a CDN that is told to cache everything. Files that may
+// be cached say so themselves.
 func (s *statusRecorder) private() {
 	if !s.wrote {
 		s.wrote = true

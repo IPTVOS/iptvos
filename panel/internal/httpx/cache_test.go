@@ -10,9 +10,8 @@ import (
 )
 
 // TestNoSharedCacheByDefault: an answer that says nothing about caching is
-// kept out of every cache (a CDN told to cache everything would hand it to
-// the next visitor), however the handler writes it; one that names its own
-// caching keeps it.
+// kept out of every shared cache, however the handler writes it; one that
+// names its own caching keeps it.
 func TestNoSharedCacheByDefault(t *testing.T) {
 	b, err := i18n.Load("en")
 	if err != nil {
