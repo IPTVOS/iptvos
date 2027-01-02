@@ -66,7 +66,8 @@ const packageSelect = `SELECT p.id, p.name, p.duration_days, p.max_connections, 
 	COALESCE((SELECT array_agg(bouquet_id ORDER BY bouquet_id) FROM package_bouquets pb WHERE pb.package_id = p.id), '{}'),
 	(SELECT count(*) FROM users u WHERE u.package_id = p.id), p.price_cents, p.in_shop, p.shop_category_id, p.featured, p.features,
 	p.extra_conn_cents, p.extra_conn_max, p.translations, p.trial_hours, p.badge, p.tagline, p.compare_cents, p.first_only, p.renew_only, p.prices, p.min_prices,
-	p.allowed_countries, p.allowed_uas, p.isp_lock, p.allow_vpn, p.line_kinds
+	p.allowed_countries, p.allowed_uas, p.isp_lock, p.allow_vpn, p.line_kinds,
+	COALESCE(p.prefer_server, 0), p.out_formats, p.conn_rule
 	FROM packages p`
 
 func scanPackage(row interface{ Scan(...any) error }) (*Package, error) {
@@ -74,7 +75,8 @@ func scanPackage(row interface{ Scan(...any) error }) (*Package, error) {
 	var b []int32
 	if err := row.Scan(&p.ID, &p.Name, &p.DurationDays, &p.MaxConnections, &p.Credits, &p.IsTrial, &p.Enabled,
 		&p.SortOrder, &p.CreatedAt, &b, &p.LineCount, &p.PriceCents, &p.InShop, &p.ShopCategoryID, &p.Featured, &p.Features, &p.ExtraConnCents, &p.ExtraConnMax, &p.Translations, &p.TrialHours, &p.Badge, &p.Tagline, &p.CompareCents, &p.FirstOnly, &p.RenewOnly, &p.Prices, &p.MinPrices,
-		&p.Rules.AllowedCountries, &p.Rules.AllowedUAs, &p.Rules.ISPLock, &p.Rules.AllowVPN, &p.LineKinds); err != nil {
+		&p.Rules.AllowedCountries, &p.Rules.AllowedUAs, &p.Rules.ISPLock, &p.Rules.AllowVPN, &p.LineKinds,
+		&p.Rules.PreferServer, &p.Rules.OutFormats, &p.Rules.ConnRule); err != nil {
 		return nil, mapErr(err)
 	}
 	if p.Prices == nil {
@@ -142,6 +144,10 @@ type PackageInput struct {
 	ISPLock          *bool
 	AllowVPN         *bool
 	LineKinds        *string
+	// … and of how they are served (linedelivery.go).
+	PreferServer *int // 0 = none
+	OutFormats   *[]string
+	ConnRule     *string
 }
 
 // SavePackage creates (id == 0) or updates a package.
@@ -193,6 +199,13 @@ func (s *Store) SavePackage(ctx context.Context, id int, in PackageInput) (*Pack
 		if _, err := tx.Exec(ctx, `UPDATE packages SET allowed_countries = COALESCE($2::text[], allowed_countries),
 			allowed_uas = COALESCE($3::text[], allowed_uas), isp_lock = COALESCE($4, isp_lock), allow_vpn = COALESCE($5, allow_vpn),
 			line_kinds = COALESCE($6, line_kinds) WHERE id = $1`, id, in.AllowedCountries, in.AllowedUAs, in.ISPLock, in.AllowVPN, in.LineKinds); err != nil {
+			return nil, mapErr(err)
+		}
+	}
+	if in.PreferServer != nil || in.OutFormats != nil || in.ConnRule != nil {
+		if _, err := tx.Exec(ctx, `UPDATE packages SET prefer_server = CASE WHEN $2::int IS NULL THEN prefer_server ELSE NULLIF($2, 0) END,
+			out_formats = COALESCE($3::text[], out_formats), conn_rule = COALESCE($4, conn_rule) WHERE id = $1`,
+			id, in.PreferServer, in.OutFormats, in.ConnRule); err != nil {
 			return nil, mapErr(err)
 		}
 	}

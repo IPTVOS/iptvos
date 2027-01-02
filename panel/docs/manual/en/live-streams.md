@@ -273,6 +273,11 @@ channel at "Second Provider" is the spare.
    resolution, video, audio and bitrate, or the error, under **Stream info**.
    **Sort by quality** moves the best working source to the top.
 
+Instead of an address, row 1 can be your **own encoder**: pick
+**Own encoder (SRT)** or **Own encoder (RTMP)** under **Source type** and send
+the stream from OBS, a hardware encoder or FFmpeg to the stream server. The
+chapter [Own encoder](./own-encoder.md) has the steps and the encoder settings.
+
 Allowed are addresses with `http(s)://`, `rtsp(s)://`, `rtmp(s)://`, `srt://`,
 `udp://` and `rtp://`. An address the stream servers cannot read is refused on saving,
 with the reason. Only saved rows can be scanned; every scan uses a provider

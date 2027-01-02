@@ -127,7 +127,8 @@ function StreamsTab() {
       </Toolbar>
       <MatchBar n={rows.length} selected={count} onAll={() => setSelected(new Set(rows.map((s) => s.id)))} onNone={clearSelection} />
       <DataTable rows={streams.data ? rows : undefined} columns={columns} rowKey={(s) => s.id} loading={streams.isLoading} selection={selection} />
-      <BulkActions kind="streams" ids={selectedIds} onClear={clearSelection} onSelect={select} />
+      <BulkActions kind="streams" ids={selectedIds} onClear={clearSelection} onSelect={select}
+        encoders={(streams.data ?? []).filter((s) => s.source_url.startsWith('ingest:') && selectedIds.includes(s.id)).length} />
     </Card>
   );
 }

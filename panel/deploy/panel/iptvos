@@ -831,7 +831,8 @@ main_enroll() {
 
 # main_firewall: an install whose firewall the installer set up (its 443 rule
 # is there) opens the load balancers' ports too: the control port (8444) and
-# the relays from this server's agent (8445). Others are left alone.
+# the relays from this server's agent (8445). Others are left alone: the
+# ports of own encoders only on request (iptvos firewall encoders on).
 main_firewall() {
   command -v ufw >/dev/null || return 0
   local added
@@ -2521,11 +2522,32 @@ ufw_allows() {
     END { exit !open }' <<< "$(ufw status verbose 2>/dev/null)"
 }
 
+# firewall_encoders on|off: the ports own encoders send to (SRT 8890/udp,
+# RTMP 1935/tcp), let in or closed again. Only ever on this request: no
+# install and no update opens them, and none brings back a rule that was
+# removed.
+firewall_encoders() {
+  case "$1" in on | off) ;; *) die "usage: iptvos firewall encoders on|off" ;; esac
+  case "$(ufw_state)" in
+    none) warn "ufw is not installed: nothing to change here. A firewall of your hosting provider is opened there (8890/udp for SRT, 1935/tcp for RTMP)."; return 0 ;;
+    inactive) warn "ufw is off: every listening port is reachable, nothing to change"; return 0 ;;
+  esac
+  if [ "$1" = on ]; then
+    if ! ufw allow 8890/udp >/dev/null || ! ufw allow 1935/tcp >/dev/null; then die "ufw refused the rules"; fi
+    say "Own encoders are let in: 8890/udp (SRT) and 1935/tcp (RTMP)"
+  else
+    ufw delete allow 8890/udp >/dev/null 2>&1 || true
+    ufw delete allow 1935/tcp >/dev/null 2>&1 || true
+    say "Own encoders are no longer let in (8890/udp, 1935/tcp)"
+  fi
+}
+
 cmd_firewall() {
   need_root firewall
   case "${1:-status}" in
     status) ;;
-    *) die "usage: iptvos firewall status" ;;
+    encoders) firewall_encoders "${2:-}"; return ;;
+    *) die "usage: iptvos firewall status | encoders on|off" ;;
   esac
   local st p desc
   st="$(ufw_state)"
@@ -2540,8 +2562,9 @@ cmd_firewall() {
     p="${line%%:*}"; desc="${line#*:}"
     if [ "$st" != active ]; then printf '  %-10s %-8s %s\n' "$p" "-" "$desc"
     elif ufw_allows "$p"; then printf '  %-10s %s%-8s%s %s\n' "$p" "$C_G" yes "$C_0" "$desc"
+    elif [ "${desc#own encoders}" != "$desc" ]; then printf '  %-10s %-8s %s\n' "$p" no "$desc – to let them in: sudo iptvos firewall encoders on"
     else printf '  %-10s %s%-8s%s %s\n' "$p" "$C_R" NO "$C_0" "$desc"; fi
-  done < <(printf '%s\n' "80/tcp:HTTP (ACME, redirect)" "443/tcp:HTTPS (panel, customer area, players)" "8444/tcp:the stream servers' control link" "8445/tcp:relays from load balancers to Main's agent")
+  done < <(printf '%s\n' "80/tcp:HTTP (ACME, redirect)" "443/tcp:HTTPS (panel, customer area, players)" "8444/tcp:the stream servers' control link" "8445/tcp:relays from load balancers to Main's agent" "8890/udp:own encoders over SRT" "1935/tcp:own encoders over RTMP")
   if [ "$st" = active ]; then echo; ufw status verbose 2>/dev/null | sed 's/^/  /'; fi
 }
 
@@ -2943,7 +2966,8 @@ EOF
 
 ${C_B}diagnostics${C_0}
   iptvos doctor                     every check of this server and the panel, with the next step for each problem
-  iptvos firewall status            ufw and the panel's ports (80, 443, 8444, 8445)
+  iptvos firewall status            ufw and the panel's ports (80, 443, 8444, 8445, own encoders)
+  iptvos firewall encoders on|off   let own encoders in (SRT 8890/udp, RTMP 1935/tcp), or not
   iptvos ports                      what listens on this server and whether it is reachable from outside
   iptvos support-bundle             logs and settings without secrets in one file to send
 

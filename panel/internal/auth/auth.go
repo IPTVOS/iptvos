@@ -34,6 +34,12 @@ var (
 	ErrMagOnly            = errors.New("line works only on its set-top boxes")
 	ErrSTBSession         = errors.New("set-top box session expired")
 	ErrSuspended          = errors.New("the provider of the line is suspended")
+	// How a line is served (store/linedelivery.go): the line is in use at
+	// another home, another device took its connection a moment ago, it may
+	// not be played in the format that was asked for.
+	ErrOtherHome = errors.New("the line is in use at another address")
+	ErrTakenOver = errors.New("another device took the line's connection")
+	ErrFormat    = errors.New("the line may not be played in this format")
 )
 
 // SuspendedOwner reports whether the lines of an account do not play (its
@@ -67,6 +73,12 @@ func MessageKey(err error) string {
 		return "error.line_suspended"
 	case errors.Is(err, ErrMaxConnections):
 		return "error.max_connections"
+	case errors.Is(err, ErrOtherHome):
+		return "error.line_other_home"
+	case errors.Is(err, ErrTakenOver):
+		return "error.line_taken_over"
+	case errors.Is(err, ErrFormat):
+		return "error.line_format"
 	case errors.Is(err, ErrIPNotAllowed):
 		return "error.line_ip"
 	case errors.Is(err, ErrCountryNotAllowed):
@@ -348,6 +360,12 @@ func denialReason(err error) string {
 		return "not_in_package"
 	case errors.Is(err, ErrMaxConnections):
 		return "max_connections"
+	case errors.Is(err, ErrOtherHome):
+		return "other_home"
+	case errors.Is(err, ErrTakenOver):
+		return "taken_over"
+	case errors.Is(err, ErrFormat):
+		return "format"
 	case errors.Is(err, ErrTokenIP):
 		return "token_ip"
 	case errors.Is(err, ErrMagOnly):

@@ -49,7 +49,7 @@ appear as tabs above the page.
 | | **Integrations** | All external services at a glance | 4 |
 | | **IPTV OS account** | Link the panel to an account on iptv-os.com (owner only) | 15 |
 | **Streams and devices** | **Streaming** | Stream servers, output format, play certificate, stream health, title sync, status videos | 6 |
-| | **Playlist & API** | Messages to customers, playlist links, limits | 7 |
+| | **Playlist & API** | Messages to customers, playlist links, limits, access text | 7 |
 | | **Set-top boxes** | MAG portal and box security | 10 |
 | | **Logos** | Logo library, chapter [EPG & logos](./epg-and-logos.md) | – |
 | | **Transcoding** | The transcoding profiles, chapter [Live Streams](./live-streams.md), section 5.6, Transcoding | – |
@@ -574,6 +574,36 @@ an old password locks no line and gets no address banned.
 `epg` and `player_api` cannot be chosen as a new access code. A panel whose
 access code already is one of them keeps it, and it goes on opening the panel;
 the address of the same name then cannot be used on that panel.
+
+### 7.3 Access text
+
+"What Copy access on a line gives to pass on to the customer, one text per
+language of the line. Resellers can write their own. The panel sends nothing."
+
+| Field | Meaning |
+|---|---|
+| **Language** | The language you write the text for. "A line gets the text of its own language." A language without a text of yours uses the built-in text. |
+| **Text** | Plain text, up to 2000 characters, with the placeholders below. |
+| **App links** | Up to 500 characters. "What {apps} stands for in every text, also in the resellers' own." |
+| **Preview** | The text "Filled in for a line that does not exist." It follows what you type. |
+
+| Placeholder | Stands for |
+|---|---|
+| `{server}` | The address the customer connects to (a reseller's DNS for its lines). |
+| `{username}`, `{password}` | The line's login. Empty on MAG lines. |
+| `{m3u}` | The M3U Plus link. Empty on MAG lines and while playlists are off. |
+| `{portal}` | The portal address of a MAG line. Empty on other lines. |
+| `{expiry}` | The day the line ends. Empty on a line that never expires. |
+| `{package}` | The name of the line's package. |
+| `{apps}` | The **App links**. |
+
+A row of the text whose placeholders are all empty for a line is left out, so one
+text serves lines with a login and MAG lines. **Use the built-in text** empties
+the field; **Save** then goes back to the built-in text for that language.
+
+The text is used by **Copy access** and **Share** in a line's **Access** dialog
+(chapter [Lines](./lines.md), section 4). A reseller writes its own under **My
+Account › Access text**; without one, its lines use yours.
 
 ---
 

@@ -50,7 +50,7 @@ dieselben Einträge als Tabs über der Seite.
 | | **Integrationen** | Alle externen Dienste auf einen Blick | 4 |
 | | **IPTV-OS-Konto** | Das Panel mit einem Konto auf iptv-os.com verknüpfen (nur Inhaber) | 15 |
 | **Streams und Geräte** | **Streaming** | Stream-Server, Ausgabeformat, Wiedergabe-Zertifikat, Stream-Zustand, Titel-Abgleich, Status-Videos | 6 |
-| | **Playlist & API** | Nachrichten an Kunden, Playlist-Links, Limits | 7 |
+| | **Playlist & API** | Nachrichten an Kunden, Playlist-Links, Limits, Zugangstext | 7 |
 | | **Set-Top-Boxen** | MAG-Portal und Box-Sicherheit | 10 |
 | | **Logos** | Logo-Bibliothek, Kapitel [EPG & Logos](./epg-und-logos.md) | – |
 | | **Transcoding** | Die Transcoding-Profile, Kapitel [Live-Streams](./live-streams.md), Abschnitt 5.6, Transcoding | – |
@@ -591,6 +591,39 @@ anfragt, sperrt keine Line und lässt keine Adresse sperren.
 `epg` und `player_api` lassen sich nicht als neuer Zugangscode wählen. Ein Panel,
 dessen Zugangscode schon einer davon ist, behält ihn, und er öffnet weiter das
 Panel; die gleichnamige Adresse lässt sich auf diesem Panel dann nicht nutzen.
+
+### 7.3 Zugangstext
+
+„Was Zugang kopieren an einer Line zum Weitergeben an den Kunden liefert, ein
+Text je Sprache der Line. Reseller können eigene schreiben. Das Panel verschickt
+nichts.“
+
+| Feld | Bedeutung |
+|---|---|
+| **Sprache** | Die Sprache, für die du den Text schreibst. „Eine Line bekommt den Text ihrer eigenen Sprache.“ Eine Sprache ohne eigenen Text nutzt den eingebauten Text. |
+| **Text** | Reiner Text, bis zu 2000 Zeichen, mit den Platzhaltern unten. |
+| **App-Links** | Bis zu 500 Zeichen. „Wofür {apps} in jedem Text steht, auch in den eigenen der Reseller.“ |
+| **Vorschau** | Der Text, „Ausgefüllt für eine Line, die es nicht gibt.“ Sie folgt dem, was du tippst. |
+
+| Platzhalter | Steht für |
+|---|---|
+| `{server}` | Die Adresse, mit der sich der Kunde verbindet (bei Lines eines Resellers dessen DNS). |
+| `{username}`, `{password}` | Der Login der Line. Leer bei MAG-Lines. |
+| `{m3u}` | Der M3U-Plus-Link. Leer bei MAG-Lines und solange Playlists aus sind. |
+| `{portal}` | Die Portal-Adresse einer MAG-Line. Leer bei anderen Lines. |
+| `{expiry}` | Der Tag, an dem die Line endet. Leer bei einer Line, die nie abläuft. |
+| `{package}` | Der Name des Pakets der Line. |
+| `{apps}` | Die **App-Links**. |
+
+Eine Zeile des Textes, deren Platzhalter für eine Line alle leer sind, wird
+weggelassen; so passt ein Text für Lines mit Login und für MAG-Lines.
+**Eingebauten Text verwenden** leert das Feld; **Speichern** stellt dann für
+diese Sprache den eingebauten Text wieder her.
+
+Den Text nutzen **Zugang kopieren** und **Teilen** im Dialog **Zugriff** einer
+Line (Kapitel [Lines](./lines.md), Abschnitt 4). Ein Reseller schreibt seinen
+eigenen unter **Mein Konto › Zugangstext**; ohne eigenen nutzen seine Lines
+deinen.
 
 ---
 

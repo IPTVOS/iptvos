@@ -194,4 +194,22 @@ func TestImportStreamServers(t *testing.T) {
 	if l, _ := list(b); !slices.Equal(l, []int{a1, a2}) {
 		t.Fatalf("B after SetChannelStreamServers: %v", l)
 	}
+
+	// a channel fed by the operator's own encoder: an import that names it
+	// leaves its source, and its servers, which are where the encoder sends to
+	if _, err := pool.Exec(ctx, `UPDATE streams SET source_url = 'ingest:srt' WHERE id = $1`, b); err != nil {
+		t.Fatal(err)
+	}
+	up, err = s.Import(ctx, nil, ImportOptions{Updates: []ImportUpdate{
+		{ID: b, URL: src("b2"), Name: "Other", SetServers: true, Delivery: &ImportDelivery{ServerIDs: []int{a2}}},
+	}})
+	if err != nil || up.Updated != 0 {
+		t.Fatalf("an import over an own encoder: %+v %v", up, err)
+	}
+	if st, err := s.StreamByID(ctx, b); err != nil || st.SourceURL != "ingest:srt" || st.Name == "Other" {
+		t.Fatalf("the channel of an own encoder after an import: %+v %v", st, err)
+	}
+	if l, _ := list(b); !slices.Equal(l, []int{a1, a2}) {
+		t.Fatalf("the servers of an own encoder after an import: %v", l)
+	}
 }

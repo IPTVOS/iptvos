@@ -451,3 +451,34 @@ func TestNoPictureGoesToNext(t *testing.T) {
 		t.Errorf("%+v", st)
 	}
 }
+
+// PrimaryNow brings a primary back whose breaker is open and whose turn by
+// the clock is an hour away: beside the backup that plays, and for a channel
+// that waits with every breaker open.
+func TestPrimaryNow(t *testing.T) {
+	var up atomic.Bool
+	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !up.Load() {
+			w.WriteHeader(404) // dead: its breaker opens at once
+			return
+		}
+		tstest.Serve(&tstest.Gen{Base: 9_000_000}, -1, 4*time.Millisecond)(w, r)
+	}))
+	defer primary.Close()
+	backup := httptest.NewServer(tstest.Serve(&tstest.Gen{Base: 100}, -1, 4*time.Millisecond))
+	defer backup.Close()
+	for _, sources := range [][]source.Spec{{{URL: primary.URL}, {URL: backup.URL}}, {{URL: primary.URL}}} {
+		up.Store(false)
+		c := Start(context.Background(), Config{ID: "t", Sources: sources}, fast(), source.NewReader(), nil)
+		release := c.Hold()
+		waitFor(t, "the primary's breaker", func() bool { return c.Status().BreakerOpen[0] })
+		if len(sources) > 1 {
+			waitFor(t, "the backup", func() bool { return c.Status().ActiveSource == 1 })
+		}
+		up.Store(true)
+		c.PrimaryNow()
+		waitFor(t, "the primary", func() bool { return c.Status().ActiveSource == 0 })
+		release()
+		c.Stop()
+	}
+}
