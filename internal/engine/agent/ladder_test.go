@@ -182,3 +182,50 @@ func TestQualitiesAlwaysReady(t *testing.T) {
 		}
 	}
 }
+
+// A line's viewer is one session whatever quality his player fetches, and
+// the report names the one he gets.
+func TestQualityOfAViewer(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "ffmpeg")
+	if err := os.WriteFile(f, []byte("#!/bin/sh\nexec cat\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m := newTestMain(t)
+	r := newLBRig(t, m, 7, uplink.Policy{}, func(a *Agent) {
+		a.ff.FFmpeg, a.ff.Dir, a.ff.RlimitAS = f, t.TempDir(), 0
+		cfg := a.tab().configs["demo"]
+		cfg.Qualities = []string{"480p"}
+		a.ApplyChannels([]channel.Config{cfg})
+	})
+	waitUntil(t, "connected", 5*time.Second, connected(r))
+	base := r.srv.URL + "/live/101.m3u8"
+	_, b := get(t, noRedirect, base+"?t="+m.token(7, 6, testNum, "127.0.0.1"))
+	list, _, _ := uris(b)
+	if len(list) != 2 {
+		t.Fatalf("master\n%s", b)
+	}
+	fetch := func(variant string) {
+		media := resolve(t, base, variant)
+		_, b := get(t, noRedirect, media)
+		segs, _, _ := uris(b)
+		if len(segs) == 0 {
+			t.Fatalf("list\n%s", b)
+		}
+		if c := status(t, resolve(t, media, segs[len(segs)-1])); c != http.StatusOK {
+			t.Fatalf("segment: %d", c)
+		}
+	}
+	gets := func(q string) func() bool {
+		return func() bool {
+			fetch(list[map[string]int{"": 0, "480p": 1}[q]])
+			rep, _ := m.lastReport(7)
+			if len(rep.Sessions) > 1 {
+				t.Fatalf("one viewer, %d sessions", len(rep.Sessions))
+			}
+			return len(rep.Sessions) == 1 && rep.Sessions[0].Line == 6 && rep.Sessions[0].Quality == q
+		}
+	}
+	waitUntil(t, "the channel itself", 10*time.Second, gets(""))
+	waitUntil(t, "the lower quality", 10*time.Second, gets("480p"))
+	waitUntil(t, "the channel again", 10*time.Second, gets(""))
+}
