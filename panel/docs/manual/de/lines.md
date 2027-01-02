@@ -500,8 +500,10 @@ Löschdialog sagt dir dann, wie viele Credits zurückgehen.
 
 Hat eine Line eine Set-Top-Box, öffnet **Set-Top-Box…** im Menü **Aktionen** der
 Line, oben auf der Seite der Line und neben der Box unter **Geräte** im Formular
-der Line ein Fenster für alles, was du ihr senden kannst. Oben steht, ob
-**Die Box ist an**. Wähle unter **Was gesendet wird**:
+der Line ein Fenster für alles, was du ihr senden kannst. Oben steht
+**Die Box ist an**, wenn die Box in den letzten 3 Minuten beim Panel
+nachgefragt hat, sonst **Kein Lebenszeichen der Box in den letzten 3 Minuten**.
+Wähle unter **Was gesendet wird**:
 
 | Was gesendet wird | Was passiert | Wo es funktioniert |
 |---|---|---|
@@ -512,9 +514,20 @@ der Line ein Fenster für alles, was du ihr senden kannst. Oben steht, ob
 
 Ein Befehl wartet 15 Minuten auf die Box. Eine Box, die später eingeschaltet
 wird, bekommt ihn nicht mehr: Eine Box, die nächste Woche angeht, startet also
-nicht neu. Jeder Befehl wird einmal ausgegeben, derselbe Befehl kann nicht
-zweimal warten, und eine Box wird höchstens einmal in 10 Minuten neu gestartet,
-egal wer sendet. Eine eingeschaltete Box fragt alle ein bis zwei Minuten nach.
+nicht neu. Eine eingeschaltete Box fragt alle ein bis zwei Minuten nach. Damit
+niemand eine Box beschäftigt halten kann:
+
+- Jeder Befehl wird einmal ausgegeben, und pro Line wartet immer nur ein
+  Befehl. Sende den nächsten, wenn die Box den ersten abgeholt hat, oder zieh
+  ihn zurück.
+- Dieselbe Art Befehl kommt erst nach einer Pause wieder, egal wer sendet:
+  **Box neu starten** nach 10 Minuten, **Portal neu laden** nach 2 Minuten,
+  **Kanal öffnen** nach 10 Sekunden.
+- Solange eine Nachricht auf dem Bildschirm steht, bekommt die Box keinen
+  Befehl: Der Zuschauer liest erst, dann startet die Box neu.
+
+**Zurückziehen** neben einem wartenden Befehl nimmt ihn zurück, solange keine
+Box ihn abgeholt hat.
 
 Unter **Bisher gesendet** siehst du, was aus jeder Nachricht und jedem Befehl
 wurde:
@@ -526,9 +539,15 @@ wurde:
 | **Bestätigt** | Die Box hat gemeldet, dass sie es getan hat. Das Portal des Panels meldet das immer, andere Clients nicht immer. |
 | **Nicht online** | In der Wartezeit hat keine Box gefragt. |
 | **Zu alt** | Die Box hat gemeldet, dass sie das nicht kann, oder sie zeigt noch eine Portal-Seite von vor dieser Funktion: Schalte sie einmal aus und ein. |
+| **Kanal fehlt** | Der Kanal ist nicht mehr in der Liste der Box (seither aus der Line entfernt oder dort gesperrt). |
+| **Zurückgezogen** | Du hast ihn zurückgenommen, bevor eine Box ihn abgeholt hat. |
 
-Jedes Konto kann 120 Befehle pro Stunde senden; ein Befehl an viele Lines zählt
-als einer. Nach 30 Tagen verschwinden die Einträge.
+Boxen, die nicht das Portal des Panels nutzen, sondern ihre eigene Oberfläche
+oder eine App (Protokoll-Modus), bestätigen Befehle nicht: **Gesendet** ist der
+letzte Stand, den du siehst, und das Fenster sagt das.
+
+Jedes Konto kann pro Stunde Befehle an 20.000 Lines senden; jede Line einer
+Massenaktion zählt. Nach 30 Tagen verschwinden die Einträge.
 
 Unter **Die Line** hat das Fenster außerdem **Deaktivieren** oder **Aktivieren**
 (damit eine Box nichts mehr abspielt) und **Live-Verbindungen** (um zu beenden,
@@ -583,7 +602,11 @@ mit Set-Top-Box. Die anderen werden übersprungen, das Ergebnis zählt sie. Die
 Boxen holen einen Befehl der Reihe nach ab, zehn pro Sekunde, damit nicht viele
 Boxen im selben Moment laden oder neu starten. Bei **Kanal öffnen** wählst du
 unter den Kanälen der ersten gewählten Line; Lines ohne ihn stehen unter den
-fehlgeschlagenen.
+fehlgeschlagenen. **Box neu starten** fragt vorher nach und nennt die Zahl der
+Boxen. Ein Befehl an viele Lines läuft im Hintergrund; sein Fenster hat
+**Wartende Befehle zurückziehen**: Das hält ihn an und nimmt zurück, was noch
+keine Box abgeholt hat. Boxen, die den Befehl schon abgeholt hatten, führen ihn
+aus.
 
 **Zugriff einschränken** setzt **Erlaubte Länder**, **Erlaubte IPs / Netze**,
 **Erlaubte Apps (User-Agent)**, **ISP-Sperre** und, für das Team, **VPN

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Antenna, Network, RefreshCcw, CalendarClock, Clock, CirclePause, ShieldAlert, CirclePlay, Eye, EyeOff, FolderTree, MoreHorizontal, Package as PackageIcon, RotateCcw, TimerReset, Trash2, UserCog, Users, Power, Square, History, Link2, MonitorCog, MonitorSmartphone, SlidersHorizontal } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
-import { BULK_SYNC_MAX, OWN_PACKAGE, startBulkJob, useAccounts, useBouquets, useBulk, useBulkJobs, useCategories, useInvalidateBulk, useLineQuote, usePackages, useProviders, type BoxChannel, type BulkJob, type BulkResult, type StartPassState } from '../lib/queries';
+import { BULK_SYNC_MAX, OWN_PACKAGE, startBulkJob, useAccounts, useBouquets, useBulk, useBulkJobs, useCategories, useInvalidateBulk, useLineQuote, usePackages, useProviders, boxCount, type BoxChannel, type BulkJob, type BulkResult, type StartPassState } from '../lib/queries';
 import { BulkJobModal, UnclearNote } from './BulkJob';
 import { api, noAnswer } from '../lib/api';
 import { BoxActionFields, BoxMessageFields, WAIT_DEFAULT, type BoxAction } from './BoxMessages';
@@ -175,8 +175,9 @@ export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selecti
       return j;
     }
   };
-  const run = async (action: string, extra: Record<string, unknown> = {}) => {
-    if (ids.length > BULK_SYNC_MAX && action !== 'start') {
+  // asJob: in the background whatever the size, so that its window can take it back (commands to boxes)
+  const run = async (action: string, extra: Record<string, unknown> = {}, asJob = false) => {
+    if ((ids.length > BULK_SYNC_MAX || asJob) && action !== 'start') {
       setStarting(true);
       try {
         const j = await answerOf(() => startJob(action, extra));
@@ -255,7 +256,22 @@ export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selecti
   };
   const valueDialog = (title: string, render: (set: (v: Record<string, unknown>) => void) => ReactNode, action: string) => {
     let extra: Record<string, unknown> = {};
-    setDialog({ title, body: render((v) => { extra = v; }), submit: () => { const { __action, ...rest } = extra; return run((__action as string) ?? action, rest); } });
+    setDialog({
+      title, body: render((v) => { extra = v; }),
+      submit: async () => {
+        const { __action, ...rest } = extra;
+        if (__action !== 'box_command') return run((__action as string) ?? action, rest);
+        // a restart takes every box away for a minute: ask first, with the number of boxes among the selection
+        if (rest.command === 'restart') {
+          setStarting(true);
+          let boxes = 0;
+          try { boxes = (await boxCount(ids)).boxes; } finally { setStarting(false); }
+          if (!(await confirm({ title: t('admin.box_restart_bulk_title', { n: boxes }), description: t('admin.box_restart_bulk_desc'),
+            confirmLabel: t('admin.box_action_restart'), cancelLabel: t('admin.cancel'), danger: true }))) return;
+        }
+        return run('box_command', rest, true);
+      },
+    });
   };
 
   // Mass Edit › Servers (#143; tree #146): the stream servers of many live channels at once (replace, add, remove)

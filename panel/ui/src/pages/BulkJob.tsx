@@ -1,8 +1,8 @@
-import { useEffect, useRef } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '../lib/i18n';
-import { bulkJobStatus, type BulkJob } from '../lib/queries';
-import { Alert, Button, Modal } from '../components/ui';
+import { bulkJobStatus, withdrawBulkJob, type BulkJob } from '../lib/queries';
+import { Alert, Button, Modal, useToast } from '../components/ui';
 
 /** What a bulk action is called on the bar (the raw action for those without a label). */
 const ACTION_LABELS: Record<string, string> = {
@@ -47,9 +47,21 @@ export function BulkJobModal({ kind, id, kept, onClose, onFinished }: { kind: 'l
   const running = !j || j.state === 'running';
   const pct = j && j.total > 0 ? Math.min(100, Math.round((j.done / j.total) * 100)) : 0;
   const key = j ? actionKey(j.action) : '';
+  // commands to boxes are handed out in turns: what no box has taken yet can be taken back, also after the job is through
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [withdrawing, setWithdrawing] = useState(false);
+  const withdraw = async () => {
+    setWithdrawing(true);
+    try { qc.setQueryData(['bulk-job', kind, id], await withdrawBulkJob(id)); } catch (e) { toast((e as Error).message, 'error'); } finally { setWithdrawing(false); }
+  };
+  const commands = j?.action === 'box_command';
   return (
     <Modal open onClose={onClose} title={t('admin.bulkjob_title')} description={j && (key ? t(key) : j.action)}
-      footer={<Button variant={running ? 'secondary' : 'primary'} onClick={onClose}>{running ? t('admin.bulkjob_close_runs_on') : t('admin.close')}</Button>}>
+      footer={<>
+        {commands && j.withdrawn === undefined && <Button loading={withdrawing} onClick={() => { void withdraw(); }}>{t('admin.box_withdraw_all')}</Button>}
+        <Button variant={running ? 'secondary' : 'primary'} onClick={onClose}>{running ? t('admin.bulkjob_close_runs_on') : t('admin.close')}</Button>
+      </>}>
       <div className="space-y-4">
         {q.error && <Alert tone="danger">{(q.error as Error).message}</Alert>}
         <div>
@@ -62,6 +74,8 @@ export function BulkJobModal({ kind, id, kept, onClose, onFinished }: { kind: 'l
           </div>
         </div>
         {running && <p className="text-[13px] text-muted">{t('admin.bulkjob_running')}</p>}
+        {commands && j.withdrawn === undefined && <p className="text-[13px] text-muted">{t('admin.box_withdraw_hint')}</p>}
+        {commands && j.withdrawn !== undefined && <Alert tone="info">{t('admin.box_withdrawn_n', { n: n(j.withdrawn) })}</Alert>}
         {j?.error && <Alert tone="danger">{t('admin.bulkjob_stopped', { message: j.error.message || `HTTP ${j.status}` })}</Alert>}
         {j && !running && <UnclearNote kind={kind} ids={j.unclear_ids} />}
         {j && !running && !j.error && (j.failed_count === 0

@@ -482,7 +482,9 @@ it, the reseller gets the credits back. How long that works is set under
 If a line has a set-top box, **Set-top box…** in the line's **Actions** menu, at
 the top of the line's page and next to the box under **Devices** in the line's
 form opens one window for everything you can send to it. At the top
-it says whether **The box is on**. Choose under **What to send**:
+it says **The box is on** when the box asked the panel within the last 3
+minutes, otherwise **No sign of the box in the last 3 minutes**. Choose under
+**What to send**:
 
 | What to send | What happens | Where it works |
 |---|---|---|
@@ -492,10 +494,19 @@ it says whether **The box is on**. Choose under **What to send**:
 | **Open a channel** | The box switches to the **Channel** you choose in full screen. Only the line's own channels; adult channels cannot be opened from the panel. | The panel's portal and boxes in protocol mode, which are told the channel's number; most apps ignore it. |
 
 A command waits 15 minutes for the box. A box that is switched on later does
-not get it, so a box turned on next week does not restart. Every command is
-handed out once, the same command cannot wait twice, and a box is restarted
-once in 10 minutes at most, whoever sends it. A box that is on asks every one
-to two minutes.
+not get it, so a box turned on next week does not restart. A box that is on
+asks every one to two minutes. So that nobody can keep a box busy:
+
+- Every command is handed out once, and only one command waits per line at a
+  time. Send the next one when the box has taken the first, or withdraw it.
+- The same kind of command comes again only after a pause, whoever sends it:
+  **Restart the box** after 10 minutes, **Reload the portal** after 2 minutes,
+  **Open a channel** after 10 seconds.
+- While a message is on the screen, the box gets no command: the viewer reads
+  first, then the box restarts.
+
+**Withdraw** next to a waiting command takes it back as long as no box has
+taken it.
 
 Under **Sent so far** you see what became of each message and command:
 
@@ -506,9 +517,15 @@ Under **Sent so far** you see what became of each message and command:
 | **Confirmed** | The box said it did it. The panel's portal always says so, other clients not always. |
 | **Not online** | No box asked while the command waited. |
 | **Too old** | The box said it cannot do this, or it still shows a portal page from before this function: switch it off and on once. |
+| **Channel gone** | The channel is no longer in the list of the box (removed from the line since, or locked there). |
+| **Withdrawn** | You took it back before a box had taken it. |
 
-Each account can send 120 commands an hour; a command to many lines counts as
-one. Entries disappear after 30 days.
+Boxes that do not use the panel's portal but their own interface or an app
+(protocol mode) do not confirm commands: **Sent** is the last state you will
+see, and the window says so.
+
+Each account can send commands to 20,000 lines an hour; every line of a mass
+action counts. Entries disappear after 30 days.
 
 Under **The line** the window also has **Deactivate** or **Activate** (to keep a
 box from playing) and **Live Connections** (to end what it plays right now).
@@ -558,6 +575,10 @@ set-top box. The others are passed over, and the result counts them. The boxes
 take a command in turns, ten a second, so that many boxes do not load or
 restart in the same moment. For **Open a channel** you choose among the channels
 of the first selected line; lines that do not have it are listed as failed.
+**Restart the box** asks first and names the number of boxes. A command to
+many lines runs in the background; its window has **Withdraw waiting
+commands**, which stops it and takes back what no box has taken yet. Boxes that
+had taken the command already carry it out.
 
 **Restrict access** sets **Allowed countries**, **Allowed IPs / networks**,
 **Allowed apps (user agent)**, **ISP lock** and, for the team, **Allow VPN** for

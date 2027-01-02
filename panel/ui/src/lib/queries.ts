@@ -1168,11 +1168,19 @@ export function useSendBoxMessage() {
 /** A command sent to the set-top box of a line; too_old: the box cannot do it, or its portal page knows no commands. */
 export interface BoxCommand {
   id: number; kind: 'reload' | 'restart' | 'channel'; stream_id: number | null; label: string; sent_by: string; created_at: string; not_before: string;
-  expires_at: string; taken_at: string | null; taken_by: string; done_at: string | null; old_at: string | null;
-  state: 'waiting' | 'sent' | 'confirmed' | 'offline' | 'too_old';
+  expires_at: string; taken_at: string | null; taken_by: string; done_at: string | null; old_at: string | null; cancelled_at: string | null;
+  state: 'waiting' | 'sent' | 'confirmed' | 'offline' | 'too_old' | 'gone' | 'cancelled';
 }
+/** online: the box gave a sign of life in the last minutes; mode: how it asked last (the panel's portal, or a protocol client's events). */
 export const useBoxCommands = (id: number) =>
-  useQuery({ queryKey: ['box-commands', id], queryFn: () => api<{ online: boolean; commands: BoxCommand[] }>('GET', `/api/admin/lines/${id}/box-commands`), refetchInterval: 15_000 });
+  useQuery({ queryKey: ['box-commands', id], queryFn: () => api<{ online: boolean; mode: '' | 'portal' | 'events'; commands: BoxCommand[] }>('GET', `/api/admin/lines/${id}/box-commands`), refetchInterval: 15_000 });
+/** Withdraws a command no box has taken yet. */
+export function useCancelBoxCommand() {
+  const invalidate = useInvalidate('box-commands', 'audit');
+  return useMutation({ mutationFn: ({ line, id }: { line: number; id: number }) => api<void>('DELETE', `/api/admin/lines/${line}/box-commands/${id}`), onSettled: invalidate });
+}
+/** How many of the lines have a set-top box. */
+export const boxCount = (ids: number[]) => api<{ boxes: number }>('POST', '/api/admin/lines/box-count', { ids });
 export function useSendBoxCommand() {
   const invalidate = useInvalidate('box-commands', 'audit');
   return useMutation({
@@ -1305,6 +1313,8 @@ export type BulkJob = {
   id: string; kind: 'lines' | 'streams'; action: string; key?: string; state: 'running' | 'done';
   total: number; done: number; ok: number; failed_count: number; failed: BulkResult['failed'];
   disconnected?: number; restarting?: number; never_expires?: number; no_box?: number; unchanged?: number; starting?: BulkResult['starting'];
+  /** a mass action of box commands that was withdrawn: how many no box had taken */
+  withdrawn?: number;
   /** once done: every record it did not change – failed, or not reached when it stopped */
   failed_ids?: number[];
   /** once done: changes that broke off without an answer, made or not – not in failed_ids */
@@ -1318,6 +1328,8 @@ export const BULK_SYNC_MAX = 1000;
 export const startBulkJob = (kind: 'lines' | 'streams', body: { ids: number[]; action: string } & Record<string, unknown>) =>
   api<{ id: string; total: number }>('POST', `/api/admin/${kind}/bulk/jobs`, body);
 export const bulkJobStatus = (kind: 'lines' | 'streams', id: string) => api<BulkJob>('GET', `/api/admin/${kind}/bulk/jobs/${id}`);
+/** Stops a mass action of box commands and withdraws what no box has taken yet. */
+export const withdrawBulkJob = (id: string) => api<BulkJob>('POST', `/api/admin/lines/bulk/jobs/${id}/withdraw`);
 /** The caller's jobs of a kind, newest first, read when a page opens: it finds a job still running. */
 export const useBulkJobs = (kind: 'lines' | 'streams', enabled = true) =>
   useQuery({ queryKey: ['bulk-jobs', kind], queryFn: () => api<BulkJob[]>('GET', `/api/admin/${kind}/bulk/jobs`), enabled, staleTime: 0, refetchOnWindowFocus: false });

@@ -4,7 +4,7 @@ import { CirclePause, CirclePlay, MonitorCog, Radio } from 'lucide-react';
 import type { User } from '../lib/types';
 import { useI18n } from '../lib/i18n';
 import { dateTime } from '../lib/format';
-import { searchBoxChannels, useBoxCommands, useBoxMessages, useBulk, useSendBoxCommand, useSendBoxMessage, type BoxChannel, type BoxCommand, type BoxMessage } from '../lib/queries';
+import { searchBoxChannels, useBoxCommands, useBoxMessages, useBulk, useCancelBoxCommand, useSendBoxCommand, useSendBoxMessage, type BoxChannel, type BoxCommand, type BoxMessage } from '../lib/queries';
 import { Alert, Badge, Button, ComboBox, EmptyState, Field, Modal, Select, Skeleton, Textarea, buttonClass, useConfirm, useToast, type Tone } from '../components/ui';
 
 export const BOX_MESSAGE_MAX = 500;
@@ -12,7 +12,7 @@ const WAIT_DAYS = [1, 3, 7, 14, 30];
 export const WAIT_DEFAULT = 7;
 
 const TONES: Record<BoxMessage['state'], Tone> = { pending: 'info', delivered: 'success', expired: 'neutral' };
-const COMMAND_TONES: Record<BoxCommand['state'], Tone> = { waiting: 'info', sent: 'info', confirmed: 'success', offline: 'neutral', too_old: 'warning' };
+const COMMAND_TONES: Record<BoxCommand['state'], Tone> = { waiting: 'info', sent: 'info', confirmed: 'success', offline: 'neutral', too_old: 'warning', gone: 'warning', cancelled: 'neutral' };
 
 /** What a box can be sent: a message for its screen, or a command. */
 export type BoxAction = 'message' | BoxCommand['kind'];
@@ -70,6 +70,8 @@ function commandFate(c: BoxCommand, t: (k: string, v?: Record<string, string | n
     case 'sent': return t(c.taken_by === 'events' ? 'admin.box_fate_events' : 'admin.box_fate_portal', { time: dateTime(c.taken_at!) });
     case 'confirmed': return t('admin.box_fate_done', { time: dateTime(c.done_at!) });
     case 'offline': return t('admin.box_fate_offline', { time: dateTime(c.expires_at) });
+    case 'gone': return t('admin.box_fate_gone', { time: dateTime(c.done_at!) });
+    case 'cancelled': return t('admin.box_fate_cancelled', { time: dateTime(c.cancelled_at!) });
     default: return c.done_at ? t('admin.box_fate_cannot', { time: dateTime(c.done_at) }) : t('admin.box_fate_old', { time: dateTime(c.old_at!) });
   }
 }
@@ -83,6 +85,7 @@ export function BoxActionsModal({ line, canLock, onClose }: { line: User; canLoc
   const commands = useBoxCommands(line.id);
   const sendMessage = useSendBoxMessage();
   const sendCommand = useSendBoxCommand();
+  const cancelCommand = useCancelBoxCommand();
   const bulk = useBulk('lines');
   const [action, setAction] = useState<BoxAction>('message');
   const [text, setText] = useState('');
@@ -107,6 +110,8 @@ export function BoxActionsModal({ line, canLock, onClose }: { line: User; canLoc
       toast(t(r.online ? 'admin.box_command_queued' : 'admin.box_command_queued_off'));
     } catch (e) { setError((e as Error).message); }
   };
+  const withdraw = (c: BoxCommand) => cancelCommand.mutateAsync({ line: line.id, id: c.id })
+    .then(() => toast(t('admin.box_command_withdrawn')), (e) => toast((e as Error).message, 'error'));
   const lock = async (on: boolean) => {
     if (!on && !(await confirm({ title: t('admin.line_deactivate_title', { name: line.username }), description: t('admin.line_deactivate_desc'),
       confirmLabel: t('admin.bulk_deactivate'), cancelLabel: t('admin.cancel'), danger: true }))) return;
@@ -125,6 +130,7 @@ export function BoxActionsModal({ line, canLock, onClose }: { line: User; canLoc
       footer={<><Button onClick={onClose}>{t('admin.close')}</Button><Button type="submit" variant="primary" loading={busy} disabled={!ready}>{t('admin.box_message_send')}</Button></>}>
       {error && <Alert tone="danger">{error}</Alert>}
       {commands.data && <div><Badge tone={commands.data.online ? 'success' : 'neutral'} dot>{t(commands.data.online ? 'admin.box_online' : 'admin.box_offline')}</Badge></div>}
+      {commands.data?.mode === 'events' && <Alert tone="info">{t('admin.box_mode_events')}</Alert>}
       <BoxActionFields action={action} onAction={setAction} channelsOf={line.id} channel={channel} onChannel={setChannel} />
       {action === 'message' && <BoxMessageFields text={text} days={days} onText={setText} onDays={setDays} />}
       <section className="space-y-3 border-t border-border pt-5">
@@ -164,7 +170,10 @@ export function BoxActionsModal({ line, canLock, onClose }: { line: User; canLoc
                     {' · '}{commandFate(c, t)}
                   </div>
                 </div>
-                <Badge tone={COMMAND_TONES[c.state]} dot>{t(`admin.box_command_${c.state}`)}</Badge>
+                <div className="flex shrink-0 flex-col items-end gap-1.5">
+                  <Badge tone={COMMAND_TONES[c.state]} dot>{t(`admin.box_command_${c.state}`)}</Badge>
+                  {c.state === 'waiting' && <Button size="sm" variant="ghost" loading={cancelCommand.isPending && cancelCommand.variables?.id === c.id} onClick={() => { void withdraw(c); }}>{t('admin.box_command_withdraw')}</Button>}
+                </div>
               </li>
             ))}
           </ul>
