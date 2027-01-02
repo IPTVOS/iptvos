@@ -1378,6 +1378,23 @@ type PlayFile struct {
 	HLS           bool   // its stream server has it as HLS too, with the subtitles
 }
 
+// MeasuredMS is the file's length as it was read from the file itself (its
+// header analysis); 0 when there is none. DurationMS may be a runtime a
+// provider or a metadata source said, which is not the file's: what depends
+// on the file's true bitrate (the pace films are sent at) uses this.
+func (f *PlayFile) MeasuredMS() int64 {
+	if len(f.Media) == 0 {
+		return 0
+	}
+	var m struct {
+		DurationMS int64 `json:"duration_ms"`
+	}
+	if json.Unmarshal(f.Media, &m) != nil || m.DurationMS <= 0 {
+		return 0
+	}
+	return m.DurationMS
+}
+
 // PlayNode is a load balancer that can pass a remote title on (remote_mode servers).
 type PlayNode struct {
 	ID        int

@@ -33,8 +33,9 @@ type RemoteTitle struct {
 	Servers   []int  // its stream servers (0: the panel itself)
 	Provider  int64  // whose connections it uses (0: nobody's)
 	Container string // mkv, mp4, m3u8, … ("": not known)
-	// DurationMS: its length (0: not known); what it is paced by.
-	DurationMS int64
+	// MeasuredMS: its length as measured on the file itself (0: not known,
+	// or only a runtime somebody said); what it is paced by.
+	MeasuredMS int64
 	Source     func(context.Context) (vodremote.Source, error)
 }
 
@@ -190,9 +191,9 @@ func (e *Engine) onVODSource(ctx context.Context, lb uint32, req uplink.VODSourc
 		return none, err
 	}
 	if !pooled {
-		return uplink.VODSource{Source: src, DurationMS: t.DurationMS}, nil
+		return uplink.VODSource{Source: src, DurationMS: t.MeasuredMS}, nil
 	}
-	return uplink.VODSource{Source: src, Holder: holder, Provider: t.Provider, Account: acct, DurationMS: t.DurationMS}, nil
+	return uplink.VODSource{Source: src, Holder: holder, Provider: t.Provider, Account: acct, DurationMS: t.MeasuredMS}, nil
 }
 
 func (e *Engine) remoteGrant(lb uint32, req uplink.VODSourceRequest, now time.Time) bool {

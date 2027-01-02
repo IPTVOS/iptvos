@@ -135,9 +135,10 @@ func Score(sig Signals, hosting func(ip string) (bool, string)) (int, []Reason) 
 	if oneStream {
 		reasons = append(reasons, Reason{"one_stream", 60, strings.TrimSpace(trim(longest.Name, 60) + " · " + strconv.Itoa(longest.Minutes/60) + " h")})
 	}
-	// Far more of the library than its screens can show: it is copied.
+	// Far more of the library than its screens can show: a hint that it is
+	// copied, which alone does not notify the team (fetch.go).
 	if sig.Copy.Suspect() {
-		reasons = append(reasons, Reason{"library", 60, sig.Copy.detail()})
+		reasons = append(reasons, Reason{"library", copyPoints, sig.Copy.detail()})
 	}
 	// Server addresses: restreams run in data centres, viewers at home.
 	var nets []string

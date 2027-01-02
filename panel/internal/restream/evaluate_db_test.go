@@ -122,7 +122,7 @@ func TestEvaluateCopy(t *testing.T) {
 	defer pool.Exec(ctx, `DELETE FROM vod_libraries WHERE id = $1`, lib)
 	const size = 1 << 30
 	var films []int64
-	for i := 0; i < 12; i++ {
+	for i := 0; i < 24; i++ {
 		var id int64
 		name := "copy-" + tag + "-" + string(rune('a'+i))
 		if err := pool.QueryRow(ctx, `INSERT INTO vod_items (library_id, kind, folder, title) VALUES ($1, 'movie', $2, $2) RETURNING id`, lib, name).Scan(&id); err != nil {
@@ -145,16 +145,18 @@ func TestEvaluateCopy(t *testing.T) {
 		}
 		return uid
 	}
-	copier, viewer, looker := line("copier"), line("viewer"), line("looker")
+	copier, viewer, looker, looper := line("copier"), line("viewer"), line("looker"), line("looper")
 	now := time.Now()
 	fs := &fetchedStore{got: map[int64][]cache.Fetched{}}
 	for i, id := range films {
 		title := fetchTitle(id, 0)
-		at := now.Add(-time.Hour + time.Duration(i)*5*time.Minute)
-		fs.got[copier] = append(fs.got[copier], cache.Fetched{Title: title, Bytes: size * 9 / 10, Size: size, First: at, Last: at.Add(4 * time.Minute)})
-		at = now.Add(-23*time.Hour + time.Duration(i)*110*time.Minute)
-		fs.got[viewer] = append(fs.got[viewer], cache.Fetched{Title: title, Bytes: size, Size: size, First: at, Last: at.Add(90 * time.Minute)})
-		fs.got[looker] = append(fs.got[looker], cache.Fetched{Title: title, Bytes: size / 5, Size: size, First: at, Last: at.Add(time.Minute)})
+		at := now.Add(-2*time.Hour + time.Duration(i)*5*time.Minute)
+		fs.got[copier] = append(fs.got[copier], cache.Fetched{Title: title, Bytes: size * 9 / 10, Size: size, Parts: 1<<58 - 1, First: at, Last: at.Add(4 * time.Minute)})
+		// the same bytes, but the first tenth of the file read nine times: not fetched
+		fs.got[looper] = append(fs.got[looper], cache.Fetched{Title: title, Bytes: size * 9 / 10, Size: size, Parts: 1<<7 - 1, First: at, Last: at.Add(4 * time.Minute)})
+		at = now.Add(-23*time.Hour + time.Duration(i)*55*time.Minute)
+		fs.got[viewer] = append(fs.got[viewer], cache.Fetched{Title: title, Bytes: size, Size: size, Parts: ^uint64(0), First: at, Last: at.Add(50 * time.Minute)})
+		fs.got[looker] = append(fs.got[looker], cache.Fetched{Title: title, Bytes: size / 5, Size: size, Parts: 1<<13 - 1, First: at, Last: at.Add(time.Minute)})
 	}
 	st := store.New(pool)
 	s := New(st, noHosting{}, &fakeWatch{}, nil, func() *time.Location { return time.UTC })
@@ -172,11 +174,11 @@ func TestEvaluateCopy(t *testing.T) {
 		case copier:
 			found = true
 			var rs []Reason
-			if err := json.Unmarshal(x.Reasons, &rs); err != nil || x.Score != 60 || len(rs) != 1 ||
-				rs[0] != (Reason{Key: "library", Points: 60, Detail: "12 titles, 18 h of film in 1 h"}) {
+			if err := json.Unmarshal(x.Reasons, &rs); err != nil || x.Score != copyPoints || len(rs) != 1 ||
+				rs[0] != (Reason{Key: "library", Points: copyPoints, Detail: "24 titles, 36 h of film in 2 h"}) {
 				t.Errorf("the copier: %d %s", x.Score, x.Reasons)
 			}
-		case viewer, looker:
+		case viewer, looker, looper:
 			t.Errorf("a viewer is a suspect: %d %s", x.Score, x.Reasons)
 		}
 	}

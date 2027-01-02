@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/pace"
+	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
@@ -54,7 +56,7 @@ type titleViewer struct {
 
 // Fetches counts what the lines fetch of the library (restream.Fetches).
 type Fetches interface {
-	Add(line, itemID, episodeID, n, size int64)
+	Add(line, itemID, episodeID, n, size int64, parts uint64)
 }
 
 // SetFetches plugs in the count of the titles the panel passes on.
@@ -63,46 +65,49 @@ func (h *Handler) SetFetches(f Fetches) { h.fetches = f }
 // VODPacer is the engine's setting for the films' pace (streamlink.Engine).
 type VODPacer interface{ VODPace() int }
 
-// filmAnswer is a library title on its way to a line's viewer: sent at
-// about watching speed (package pace), and counted.
-type filmAnswer struct {
-	*pace.Writer
-	count func(n, size int64)
-	size  int64
-}
-
-// SetSize is told the file's size once its source said it.
-func (f *filmAnswer) SetSize(n int64) {
-	f.size = n
-	f.Writer.SetSize(n)
-}
-
-func (f *filmAnswer) Write(b []byte) (int, error) {
-	n, err := f.Writer.Write(b)
-	if f.count != nil && n > 0 {
-		f.count(int64(n), f.size)
-	}
-	return n, err
-}
-
-// film paces a library title by the setting the stream servers follow too,
-// and counts what goes out of it. A viewer is the line at an address on a
-// title, as on the stream servers. Restream lines are sold to fetch films:
-// never paced.
-func (h *Handler) film(r *http.Request, w http.ResponseWriter, u *store.User, f *store.PlayFile, itemID, episodeID int64) *filmAnswer {
-	t := pace.Title{}
+// film sends a library title the panel passes on at about watching speed
+// (package pace), by the setting the stream servers follow too, and counts
+// what goes out of it. A viewer is the line at an address on a title, as on
+// the stream servers; tag is its session. Only a title whose length was read
+// from the file itself is paced, and never the pieces of an HLS title: a
+// runtime a provider said can be far from the file's. Restream lines are
+// sold to fetch films: never paced and not counted. The caller calls done
+// when the answer is over.
+func (h *Handler) film(r *http.Request, w http.ResponseWriter, u *store.User, f *store.PlayFile, itemID, episodeID int64, tag string) (out *pace.Writer, done func()) {
+	t, mult := pace.Title{}, func() int { return 0 }
 	if p, ok := h.engine2.(VODPacer); ok && u.Kind != "restream" {
-		t.Multiple = p.VODPace()
+		mult = p.VODPace
 	}
-	if r.URL.Query().Get("u") == "" { // not a piece of an HLS title: its size says nothing about the title's bitrate
-		t.DurationMS = f.DurationMS
+	if r.URL.Query().Get("u") == "" {
+		t.DurationMS = f.MeasuredMS()
 	}
-	key := strconv.FormatInt(u.ID, 10) + "/" + strconv.FormatInt(itemID, 10) + "/" + strconv.FormatInt(episodeID, 10) + "/" + httpx.ClientIP(r)
-	out := &filmAnswer{Writer: h.pace.Writer(r.Context(), w, key, t)}
-	if h.fetches != nil {
-		out.count = func(n, size int64) { h.fetches.Add(u.ID, itemID, episodeID, n, size) }
+	viewer := httpx.ClientIP(r)
+	if ip, err := netip.ParseAddr(viewer); err == nil {
+		viewer = pace.Viewer(ip)
 	}
-	return out
+	key := strconv.FormatInt(u.ID, 10) + "/" + strconv.FormatInt(itemID, 10) + "/" + strconv.FormatInt(episodeID, 10) + "/" + viewer
+	out = h.pace.Writer(r.Context(), w, key, tag, t, mult)
+	done = out.End
+	if h.fetches != nil && u.Kind != "restream" {
+		// counted a megabyte at a time, not with every piece that goes out
+		var n int64
+		var parts uint64
+		flush := func() {
+			if n > 0 {
+				h.fetches.Add(u.ID, itemID, episodeID, n, out.Size(), parts)
+			}
+			n, parts = 0, 0
+		}
+		out.Sent = func(off int64, k int) {
+			n += int64(k)
+			parts |= uplink.FileParts(out.Size(), off, int64(k))
+			if n >= 1<<20 {
+				flush()
+			}
+		}
+		done = func() { flush(); out.End() }
+	}
+	return out, done
 }
 
 // SetTitleSources plugs in the providers.
@@ -211,7 +216,9 @@ func (h *Handler) vodRelay(w http.ResponseWriter, r *http.Request) {
 			go h.countPlay(u.ID, itemID, episodeID)
 		}
 	}
-	h.relayTitle(h.film(r, w, u, f, itemID, episodeID), r, strconv.Itoa(int(t.Kind))+"/"+strconv.FormatInt(t.ID, 10), f.SourceURL, f.SourceRequest, f.ProviderID,
+	out, done := h.film(r, w, u, f, itemID, episodeID, tag)
+	defer done()
+	h.relayTitle(out, r, strconv.Itoa(int(t.Kind))+"/"+strconv.FormatInt(t.ID, 10), f.SourceURL, f.SourceRequest, f.ProviderID,
 		titleViewer{u.ID, tag, uint64(t.Kind)<<60 | uint64(t.ID)},
 		r.URL.Query().Get("u"), func(sealed, ext string) string { return "video" + ext + "?u=" + sealed })
 }
@@ -257,7 +264,7 @@ func (h *Handler) relayTitle(w http.ResponseWriter, r *http.Request, id, rawURL 
 	last := time.Now()
 	rc := http.NewResponseController(w)
 	var size func(int64)
-	if f, ok := w.(*filmAnswer); ok {
+	if f, ok := w.(*pace.Writer); ok {
 		size = f.SetSize
 	}
 	err := h.relay.Serve(deadlined{w, rc}, r, vodremote.Request{Source: src, ID: id, Sealed: sealed, Link: link, Size: size, Sent: func(n int) bool {

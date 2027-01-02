@@ -1,6 +1,7 @@
 package streamlink
 
 import (
+	"slices"
 	"strconv"
 	"time"
 
@@ -12,8 +13,9 @@ import (
 // (package restream, fetch.go).
 
 // VODFetch is told what the lines fetch of the library's titles: the bytes
-// a session has been sent so far. size is the title's size (0: not known).
-type VODFetch func(session string, started time.Time, line, itemID, episodeID, bytes, size int64)
+// a session has been sent so far and the parts of the file they are from
+// (uplink.FileParts). size is the title's size (0: not known).
+type VODFetch func(session string, started time.Time, line, itemID, episodeID, bytes, size int64, parts uint64)
 
 // SetVODFetch plugs in the count of what the lines fetch.
 func (e *Engine) SetVODFetch(f VODFetch) {
@@ -22,13 +24,17 @@ func (e *Engine) SetVODFetch(f VODFetch) {
 	e.vodFetch = f
 }
 
-// fetchReport passes a report's sessions on titles on (e.mu held).
+// fetchReport passes a report's sessions on titles on (e.mu held). Restream
+// lines are sold to fetch films: they are not counted.
 func (e *Engine) fetchReport(lb uint32, sessions []uplink.ReportSession) {
 	if e.vodFetch == nil {
 		return
 	}
 	for _, s := range sessions {
 		if s.Channel&uplink.VODChannel(0) == 0 || s.Line == PreviewLine || s.Bytes <= 0 {
+			continue
+		}
+		if _, free := slices.BinarySearch(e.vodFree, s.Line); free {
 			continue
 		}
 		num := s.Channel &^ uplink.VODChannel(0)
@@ -47,6 +53,6 @@ func (e *Engine) fetchReport(lb uint32, sessions []uplink.ReportSession) {
 			size = f.Size
 		}
 		e.vod.mu.Unlock()
-		e.vodFetch(strconv.FormatUint(uint64(lb), 10)+"/"+s.Session, s.Started, int64(s.Line), item, episode, s.Bytes, size)
+		e.vodFetch(strconv.FormatUint(uint64(lb), 10)+"/"+s.Session, s.Started, int64(s.Line), item, episode, s.Bytes, size, s.Parts)
 	}
 }

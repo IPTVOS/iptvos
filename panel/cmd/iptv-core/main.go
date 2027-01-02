@@ -599,7 +599,7 @@ func run() error {
 			if err != nil {
 				return streamlink.RemoteTitle{}, err
 			}
-			return streamlink.RemoteTitle{ItemID: f.ItemID, Servers: f.ServerIDs, Provider: f.ProviderID, Container: f.Container, DurationMS: max(0, f.DurationMS),
+			return streamlink.RemoteTitle{ItemID: f.ItemID, Servers: f.ServerIDs, Provider: f.ProviderID, Container: f.Container, MeasuredMS: f.MeasuredMS(),
 				Source: func(ctx context.Context) (vodremote.Source, error) {
 					return providers.TitleSource(ctx, f.SourceURL, f.SourceRequest, f.ProviderID)
 				}}, nil

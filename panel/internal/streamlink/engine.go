@@ -235,9 +235,9 @@ type Engine struct {
 	noRace      bool                 // settingRace is off
 	noPoor      bool                 // settingPoor is off
 	pics        picMain              // live pictures (pictures.go)
-	vodPace     int                  // settingPace
+	vodPace     atomic.Int32         // settingPace
 	vodFree     []uint64             // the lines that are never paced, sorted (vodpace.go)
-	vodFetch    VODFetch             // what the lines fetch of the titles (vodpace.go)
+	vodFetch    VODFetch             // what the lines fetch of the titles (vodfetch.go)
 	provOff     []ChannelRef         // live channels whose sources are all of disabled providers: they do not run (sources.go), but on agents before backupsProtocol
 	noServer    []int64              // live channels with no server in their list: they do not run (#188, plan.go)
 	snapshot    map[int64]lineInfo   // the lines of the last build
@@ -686,8 +686,8 @@ func (e *Engine) refresh(ctx context.Context) error {
 		e.bridge = bridge
 		e.policyChanged = true
 	}
-	if e.vodPace != pace {
-		e.vodPace = pace
+	if int(e.vodPace.Load()) != pace {
+		e.vodPace.Store(int32(pace))
 		e.policyChanged = true
 	}
 	return nil
@@ -809,7 +809,7 @@ func (e *Engine) policyMsg() uplink.Message {
 	unit := cmp.Or(e.o.BridgeUnit, time.Minute)
 	sec := int(time.Duration(e.bridge) * unit / time.Second)
 	return uplink.Message{Type: uplink.MsgPolicy, BridgeSeconds: &sec, MainVersion: e.releaseTarget(),
-		VODPace: &uplink.VODPace{Multiple: e.vodPace, Free: e.vodFree}}
+		VODPace: &uplink.VODPace{Multiple: int(e.vodPace.Load()), Free: e.vodFree}}
 }
 
 // sendPolicy sends a changed bridge or pace to every connected server (the main
@@ -2255,7 +2255,7 @@ func (e *Engine) GetSettings() Settings {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return Settings{Distribution: e.dist, LinkURL: e.mainURL, BridgeMinutes: e.bridge, EarlyBackup: !e.noRace, LeavePoor: !e.noPoor,
-		LivePictures: !e.pics.off, VODPace: e.vodPace}
+		LivePictures: !e.pics.off, VODPace: int(e.vodPace.Load())}
 }
 
 // SetSettings changes the settings; a new bridge reaches every connected
