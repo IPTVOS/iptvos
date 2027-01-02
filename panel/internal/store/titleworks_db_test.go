@@ -403,12 +403,20 @@ func TestWorkSplitAndMerge(t *testing.T) {
 	if _, err := s.pool.Exec(ctx, `UPDATE vod_files SET source_name = 'EN | Quiet Valley' WHERE item_id = $1 AND source_name = ''`, b); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.pool.Exec(ctx, `UPDATE vod_items SET age = 16, age_text = 'FSK 16 (DE)' WHERE id = $1`, b); err != nil {
+		t.Fatal(err)
+	}
 	made, err := s.SplitTitle(ctx, b, func(u string) string { return u })
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(made) != 1 {
 		t.Fatal("split made", made)
+	}
+	var age int
+	var ageText string
+	if err := s.pool.QueryRow(ctx, `SELECT COALESCE(age, -1), age_text FROM vod_items WHERE id = $1`, made[0]).Scan(&age, &ageText); err != nil || age != 16 || ageText != "FSK 16 (DE)" {
+		t.Fatalf("the split title's age rating: %d %q %v", age, ageText, err)
 	}
 	if w2, hand := workOf(t, s, ctx, made[0]); w2 != w || hand != "" {
 		t.Fatalf("the split title: work %d (want %d), %q", w2, w, hand)
