@@ -271,13 +271,30 @@ func pathInt(r *http.Request, name string) (int64, bool) {
 // catalog is what storefront f may refer to (its owner's packages only, when
 // a reseller owns it).
 func (s *Service) catalog(ctx context.Context, f *store.Storefront) (catalog, error) {
-	cat := catalog{cur: s.bill.Currencies(ctx), langs: s.b.Supported(), pkgs: map[int]*store.Package{}, restream: map[int]bool{}, cats: map[int]bool{}}
+	cat := catalog{cur: s.bill.Currencies(ctx), langs: s.b.Supported(), pkgs: map[int]*store.Package{}, restream: map[int]bool{}, cats: map[int]bool{},
+		addons: map[int]*store.Package{}}
+	var owner *store.Admin
 	if f != nil && f.OwnerID != nil {
 		seller, err := s.st.SellerPrices(ctx, *f.OwnerID)
 		if err != nil {
 			return cat, err
 		}
 		cat.seller = seller
+		// a missing account sells nothing: a role no add-on is listed for
+		if owner, err = s.st.AdminByID(ctx, *f.OwnerID); errors.Is(err, store.ErrNotFound) {
+			owner = nil
+		} else if err != nil {
+			return cat, err
+		}
+	}
+	if f == nil || f.OwnerID == nil || owner != nil {
+		addons, err := s.st.AddonsFor(ctx, owner, store.TrialDefaults{})
+		if err != nil {
+			return cat, err
+		}
+		for i := range addons {
+			cat.addons[addons[i].ID] = &addons[i]
+		}
 	}
 	pkgs, err := s.st.ListPackages(ctx, false)
 	if err != nil {

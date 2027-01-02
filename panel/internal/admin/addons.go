@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
+	"github.com/IPTVOS/iptvos/panel/internal/billing"
 	"github.com/IPTVOS/iptvos/panel/internal/credit"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
@@ -79,6 +80,11 @@ func (h *Handler) saveAddon(w http.ResponseWriter, r *http.Request, id int) {
 		Credits        *credit.Amount `json:"credits"` // a month, for resellers; 0 = free
 		BouquetIDs     *[]int         `json:"bouquet_ids"`
 		FitsPackageIDs *[]int         `json:"fits_package_ids"` // empty = every package
+		// The shop: a month in the base currency (0 = not sold there), a
+		// price per further currency, the lowest a reseller may ask.
+		PriceCents *int           `json:"price_cents"`
+		Prices     map[string]int `json:"prices"`
+		MinPrices  map[string]int `json:"min_prices"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		h.badRequest(w, r, err.Error())
@@ -121,9 +127,37 @@ func (h *Handler) saveAddon(w http.ResponseWriter, r *http.Request, id int) {
 		}
 		in.FitsPackageIDs = &fits
 	}
+	if in.PriceCents != nil && (*in.PriceCents < 0 || *in.PriceCents > 100_000_00) {
+		h.badRequest(w, r, "price_cents: out of range")
+		return
+	}
+	if in.Prices != nil || in.MinPrices != nil { // as a package's (savePackage)
+		base := "EUR"
+		if cfg, err := h.st.BillingConfig(r.Context()); err == nil {
+			base = cfg.Currencies().Base
+		}
+		var err error
+		if in.Prices != nil {
+			if in.Prices, err = billing.ValidPrices(in.Prices, base); err != nil {
+				h.badRequest(w, r, "prices: "+err.Error())
+				return
+			}
+		}
+		if in.MinPrices != nil {
+			min, own := in.MinPrices, in.MinPrices[base]
+			if in.MinPrices, err = billing.ValidPrices(min, base); err != nil || own < 0 || own > 100_000_00 {
+				h.badRequest(w, r, "min_prices: out of range")
+				return
+			}
+			if own > 0 {
+				in.MinPrices[base] = own // the minimum in the base currency counts too
+			}
+		}
+	}
 	month := store.AddonMonthDays
 	a, err := h.st.SavePackage(r.Context(), id, store.PackageInput{Addon: true, Name: in.Name, DurationDays: &month,
-		Enabled: in.Enabled, Credits: in.Credits, BouquetIDs: in.BouquetIDs, FitsPackageIDs: in.FitsPackageIDs})
+		Enabled: in.Enabled, Credits: in.Credits, BouquetIDs: in.BouquetIDs, FitsPackageIDs: in.FitsPackageIDs,
+		PriceCents: in.PriceCents, Prices: in.Prices, MinPrices: in.MinPrices})
 	if err != nil {
 		h.fail(w, r, err)
 		return

@@ -5,7 +5,11 @@ import type { Package, User } from './types';
 /** An add-on: a package of the kind "add-on" (extra bouquets for a price a month), with the names of its bouquets. */
 export type Addon = Package & { bouquets: { id: number; name: string }[] };
 
-export type AddonInput = { name: string; enabled: boolean; credits: number; bouquet_ids: number[]; fits_package_ids: number[] };
+/** price_cents, prices, min_prices: a month in the shop, as a package has them (0 = not sold there). */
+export type AddonInput = {
+  name: string; enabled: boolean; credits: number; bouquet_ids: number[]; fits_package_ids: number[];
+  price_cents: number; prices: Record<string, number>; min_prices: Record<string, number>;
+};
 
 /** An add-on a line has: ends_at when it was left out of a renewal (else it runs to the line's end); refund: what comes back if it is removed now. */
 export interface LineAddon { id: number; name: string; added_at: string; ends_at: string | null; refund: number }

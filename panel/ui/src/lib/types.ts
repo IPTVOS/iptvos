@@ -532,7 +532,7 @@ export type OrderStatus = 'pending' | 'paid' | 'expired' | 'invalid' | 'failed';
 export interface Order {
   id: number;
   ref: string;
-  kind: 'credits' | 'renew' | 'line';
+  kind: 'credits' | 'renew' | 'line' | 'line_addons'; // line_addons: add-ons for a line (not the restream add-on of a checkout)
   status: OrderStatus;
   account_id: number | null;
   user_id: number | null;

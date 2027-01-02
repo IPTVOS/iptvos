@@ -2,7 +2,9 @@ import { useMemo, useState } from 'react';
 import { Pencil, Plus, Puzzle, Trash2 } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
-import { useBouquets, usePackages } from '../lib/queries';
+import { useBillingSetup, useBouquets, usePackages } from '../lib/queries';
+import { centsInput, fmtMoney, priceOf } from '../lib/money';
+import { CurrencyPrices, pricesInput, pricesValue } from './Currencies';
 import {
   useAddLineAddons, useAddons, useDeleteAddon, useLineAddons, useRemoveLineAddon, useSaveAddon, type Addon, type LineAddon,
 } from '../lib/addons';
@@ -27,8 +29,9 @@ const BLOCKS: Record<string, string> = {
 
 /** Add-ons: extra bouquets for a price a month, put on lines that have a package (Packages → Add-ons). */
 export function AddonsTab() {
-  const { t } = useI18n();
-  const { canWrite } = useAuth();
+  const { t, lang } = useI18n();
+  const { canWrite, isStaff } = useAuth();
+  const currency = useBillingSetup(isStaff).data?.currency ?? 'EUR';
   const list = useAddons();
   const packages = usePackages();
   const del = useDeleteAddon();
@@ -41,6 +44,10 @@ export function AddonsTab() {
       cell: (a) => <div className="flex items-center gap-2"><span className="font-medium">{a.name}</span>{!a.enabled && <Badge>{t('admin.disabled_flag')}</Badge>}</div>,
     },
     { key: 'credits', header: t('admin.addon_col_month'), align: 'right', sortValue: (a) => a.credits, cell: (a) => (a.credits === 0 ? <span className="text-muted">{t('admin.free')}</span> : <span className="tabular">{a.credits}</span>) },
+    ...(isStaff ? [{
+      key: 'shop', header: t('admin.addon_col_shop'), align: 'right', hideBelow: 'sm', sortValue: (a) => a.price_cents,
+      cell: (a) => (a.price_cents > 0 ? <span className="tabular">{fmtMoney(a.price_cents, currency, lang)}</span> : <span className="text-muted">{t('admin.addon_not_in_shop')}</span>),
+    } satisfies Column<Addon>] : []),
     {
       key: 'bouquets', header: t('admin.nav_bouquets'), hideBelow: 'md',
       cell: (a) => <span title={a.bouquets.map((b) => b.name).join(', ')}><Badge tone="info">{t(a.bouquets.length === 1 ? 'admin.pkg_bouquets_count_one' : 'admin.pkg_bouquets_count', { n: a.bouquets.length })}</Badge></span>,
@@ -83,12 +90,19 @@ function AddonDialog({ addon, onClose }: { addon?: Addon; onClose: () => void })
   const [enabled, setEnabled] = useState(addon?.enabled ?? true);
   const [bouquetIds, setBouquetIds] = useState<number[]>(addon?.bouquet_ids ?? []);
   const [fits, setFits] = useState<number[]>(addon?.fits_package_ids ?? []);
+  const currency = useBillingSetup().data?.currency ?? 'EUR';
+  const [price, setPrice] = useState(centsInput(addon?.price_cents ?? 0));
+  const [prices, setPrices] = useState(() => pricesInput(addon?.prices));
+  const [minPrices, setMinPrices] = useState(() => pricesInput(addon?.min_prices));
+  const priceCents = priceOf(price);
   const all = fits.length === 0;
   const choices = (packages.data ?? []).filter((p) => !p.is_trial);
   const submit = async () => {
     if (!name.trim()) throw new Error(t('admin.required'));
     if (bouquetIds.length === 0) throw new Error(t('error.addon_needs_bouquet'));
-    await save.mutateAsync({ id: addon?.id, body: { name: name.trim(), enabled, credits, bouquet_ids: bouquetIds, fits_package_ids: fits } });
+    const priceList = pricesValue(prices), minList = pricesValue(minPrices);
+    if (Number.isNaN(priceCents) || !priceList || !minList) throw new Error(t('admin.price_invalid'));
+    await save.mutateAsync({ id: addon?.id, body: { name: name.trim(), enabled, credits, bouquet_ids: bouquetIds, fits_package_ids: fits, price_cents: priceCents, prices: priceList, min_prices: minList } });
   };
   return (
     <FormModal onClose={onClose} onSubmit={submit} saving={save.isPending} width={520} title={addon ? addon.name : t('admin.addon_new')} description={t('admin.addons_about')}>
@@ -96,6 +110,10 @@ function AddonDialog({ addon, onClose }: { addon?: Addon; onClose: () => void })
       <Field label={t('admin.addon_price_month')} hint={t('admin.addon_price_hint')}>
         {(id) => <CreditInput id={id} min={0} max={1_000_000} value={credits} onChange={(v) => setCredits(v ?? 0)} className="tabular w-28!" />}
       </Field>
+      <Field label={t('admin.addon_shop_price', { currency })} hint={t('admin.addon_shop_price_hint')}>
+        {(id) => <Input id={id} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="–" className="tabular w-32!" />}
+      </Field>
+      <CurrencyPrices base={currency} baseCents={priceCents || 0} prices={prices} onPrices={setPrices} minPrices={minPrices} onMinPrices={setMinPrices} />
       <Field label={t('admin.addon_fits')} hint={t('admin.addon_fits_hint')}>
         {() => (
           <div className="space-y-2">

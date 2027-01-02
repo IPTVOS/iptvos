@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { Boxes, CalendarRange, CreditCard, Gift, Percent, Radio, RotateCcw, Tags } from 'lucide-react';
+import { Boxes, CalendarRange, CreditCard, Gift, Percent, Puzzle, Radio, RotateCcw, Tags } from 'lucide-react';
 import { useI18n } from '../../lib/i18n';
 import { centsInput, fmtMoney, parseMoney } from '../../lib/money';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Input, NumberInput, MultiSelect, Skeleton, Switch } from '../../components/ui';
-import { sfApi, type OfferPackage, type OfferPeriod, type OfferRestream } from './api';
+import { sfApi, type OfferAddon, type OfferPackage, type OfferPeriod, type OfferRestream } from './api';
 import type { EditorApi } from './shared';
 
 // Offer: which packages (line and restream), periods, categories and trials
@@ -109,6 +109,29 @@ export function OfferTab({ ed }: { ed: EditorApi }) {
           )}
         <CardBody className="border-t border-border text-[13px] text-muted">{t(own ? 'admin.sf_offer_credits_hint' : 'admin.sf_offer_periods_hint')}</CardBody>
       </Card>
+
+      {(o.line_addons ?? []).length > 0 && (
+        <Card>
+          <CardHeader icon={<Puzzle />} title={t('admin.sf_offer_addons')} description={t(own ? 'admin.sf_offer_addons_sub_reseller' : 'admin.sf_offer_addons_sub', { currency: cur })} />
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-surface-2 text-left text-xs text-muted">
+                <tr>
+                  <th className={head}>{t('admin.sf_offer_addon')}</th>
+                  {own && <th className={`${head} text-right`}>{t('admin.sf_offer_addon_credits')}</th>}
+                  {own && <th className={`${head} text-right`}>{t('admin.sf_offer_min')}</th>}
+                  <th className={`${head} text-right`}>{t('admin.sf_offer_panel_price')}</th>
+                  <th className={head}>{t('admin.sf_offer_addon_own')}</th>
+                  <th className={`${head} text-right`}>{t('admin.sf_offer_addon_here')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {(o.line_addons ?? []).map((a) => <AddonRow key={a.id} ed={ed} a={a} currency={cur} own={own} />)}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
 
       {!own && restream.length > 0 && (
         <Card>
@@ -221,6 +244,41 @@ export function OfferTab({ ed }: { ed: EditorApi }) {
         </CardBody>
       </Card>
     </div>
+  );
+}
+
+/** An add-on's row: what a month costs here – the storefront's own price, else the panel's (a reseller's never under the minimum). */
+function AddonRow({ ed, a, currency, own }: { ed: EditorApi; a: OfferAddon; currency: string; own: boolean }) {
+  const { t, lang } = useI18n();
+  const stored = ed.sf.periods?.line_addons?.[String(a.id)]?.[currency] ?? 0;
+  const [text, setText] = useState(stored > 0 ? centsInput(stored) : '');
+  const cents = text.trim() === '' ? 0 : parseMoney(text);
+  const error = Number.isNaN(cents) ? t('admin.sf_offer_price_bad') : cents > 0 && cents < a.min_cents ? t('admin.sf_offer_price_low', { min: fmtMoney(a.min_cents, currency, lang) }) : null;
+  const change = (v: string) => {
+    setText(v);
+    const c = v.trim() === '' ? 0 : parseMoney(v);
+    if (Number.isNaN(c) || (c > 0 && c < a.min_cents)) return;
+    const all = { ...(ed.sf.periods?.line_addons ?? {}) };
+    const byCur = { ...(all[String(a.id)] ?? {}) };
+    if (c > 0) byCur[currency] = c; else delete byCur[currency];
+    if (Object.keys(byCur).length > 0) all[String(a.id)] = byCur; else delete all[String(a.id)];
+    ed.patch({ periods: { ...ed.sf.periods, line_addons: all } });
+  };
+  const money = (c: number) => fmtMoney(c, currency, lang);
+  const here = stored > 0 ? Math.max(stored, a.min_cents) : a.auto_cents;
+  return (
+    <tr>
+      <td className="min-w-40 px-3 py-2 align-top font-medium text-text">{a.name}</td>
+      {own && <td className="tabular px-3 py-2 text-right align-top">{a.credits}</td>}
+      {own && <td className="tabular px-3 py-2 text-right align-top">{a.min_cents > 0 ? money(a.min_cents) : '–'}</td>}
+      <td className="tabular px-3 py-2 text-right align-top">{a.operator_cents > 0 ? money(a.operator_cents) : '–'}</td>
+      <td className="px-3 py-2 align-top">
+        <Input aria-label={t('admin.sf_offer_addon_own_of', { name: a.name })} inputMode="decimal" disabled={ed.ro} className="w-28!" value={text} aria-invalid={!!error}
+          placeholder={a.auto_cents > 0 ? centsInput(a.auto_cents) : ''} onChange={(e) => change(e.target.value)} trailing={<span className="pr-2 text-xs text-muted">{currency}</span>} />
+        {error && <p className="mt-1 text-xs text-danger">{error}</p>}
+      </td>
+      <td className="tabular px-3 py-2 text-right align-top">{here > 0 ? money(here) : <span className="text-muted">{t('admin.sf_offer_addon_unsold')}</span>}</td>
+    </tr>
   );
 }
 
