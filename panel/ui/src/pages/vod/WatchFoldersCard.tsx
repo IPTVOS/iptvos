@@ -24,7 +24,7 @@ interface ScanResult {
   files: ScanFile[]; more?: boolean; error?: string; detail?: string; emptied?: boolean;
 }
 interface WatchFolder {
-  id: number; server_id: number; server_name: string; path: string; kind: Kind; library_id: number | null; category_id: number | null;
+  id: number; server_id: number; server_name: string; path: string; kind: Kind; library_id: number | null; category_id: number | null; /** all of them, the main one first */ category_ids: number[];
   bouquet_ids: number[]; language: string; enabled: boolean; updated_at: string; config: boolean; agent: number;
   state: 'watching' | 'off' | 'refused' | 'waiting' | 'offline' | 'no_library' | 'old_agent'; refused?: string; scanning: boolean;
   last: ScanResult | null; dry: ScanResult | null;
@@ -101,15 +101,16 @@ function FolderModal({ data, folder, takeOver, onClose }: { data: WatchList; fol
   const [kind, setKind] = useState<Kind>(fixed?.kind ?? 'movie');
   const libs = data.libraries.filter((l) => l.kind === kind);
   const [library, setLibrary] = useState(String(folder?.library_id ?? ''));
-  const [category, setCategory] = useState(String(folder?.category_id ?? ''));
+  const [categories, setCategories] = useState<number[]>(folder?.category_ids ?? []); // the main one first
   const [bouquets, setBouquets] = useState<number[]>(folder?.bouquet_ids ?? []);
   const [language, setLanguage] = useState(folder?.language ?? '');
   const lib = libs.some((l) => String(l.id) === library) ? library : String(libs[0]?.id ?? '');
   const cats = data.categories.filter((c) => c.kind === kind);
-  const cat = cats.some((c) => String(c.id) === category) ? category : '';
+  const chosen = categories.filter((id) => cats.some((c) => c.id === id));
+  const cat = chosen.length > 0;
   const srv = data.servers.find((s) => String(s.id) === server);
   const submit = async () => {
-    const defaults = { library_id: Number(lib), category_id: cat ? Number(cat) : null, bouquet_ids: cat ? bouquets : [], language };
+    const defaults = { library_id: Number(lib), category_id: chosen[0] ?? null, category_ids: chosen, bouquet_ids: cat ? bouquets : [], language };
     if (folder) {
       // updated_at: the folder as this dialog shows it; the panel refuses the change when it is another one by now
       try { await api('PUT', `/api/admin/vod/watch-folders/${folder.id}`, { ...defaults, updated_at: folder.updated_at }); }
@@ -150,10 +151,9 @@ function FolderModal({ data, folder, takeOver, onClose }: { data: WatchList; fol
         </Select>}
       </Field>
       <Field label={t('admin.wf_category')} hint={t('admin.wf_category_hint')}>
-        {(id) => <Select id={id} value={cat} onChange={(e) => setCategory(e.target.value)}>
-          <option value="">{t('admin.wf_category_none')}</option>
-          {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </Select>}
+        {() => <MultiSelect primary options={cats.map((c) => ({ id: c.id, label: c.name }))} value={chosen} onChange={setCategories}
+          placeholder={t('admin.wf_category_none')} emptyLabel={t('admin.no_results')} removeLabel={t('admin.remove')}
+          primaryLabel={t('admin.primary_category')} makePrimaryLabel={t('admin.make_primary')} />}
       </Field>
       <Field label={t('admin.nav_bouquets')} hint={t(cat ? 'admin.wf_bouquets_hint' : 'admin.wf_bouquets_need')}>
         {() => <MultiSelect options={data.bouquets.map((b) => ({ id: b.id, label: b.name }))} value={cat ? bouquets : []} onChange={setBouquets} disabled={!cat} />}

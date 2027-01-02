@@ -505,13 +505,18 @@ in it: the import makes its own copy in the server's library.
    episode in their name (`Sample Show S01E02.mkv`), as for every import.
 5. **Library**: "New titles from this folder are added to this library." A
    library with the source "URLs" of the same kind.
-6. **Category** (optional): "New titles are also put into this category of your
-   own."
-7. **Bouquets** (optional, with a category only): "The category is kept in
+6. **Categories** (optional): "New titles are also put into these categories of
+   your own. The first one is their primary category." Choose one or several;
+   **Make primary** on a chosen one puts it first. A file that belongs to a
+   title you placed in a category already leaves that title where it is.
+7. **Bouquets** (optional, with a category only): "The categories are kept in
    these bouquets, so lines with them see the new titles." A bouquet holds
    categories, not single titles; that is why the field needs a category.
-8. **Content language** (optional): "The language new titles get their details
-   in." Without it the library's language counts.
+8. **Content language** (optional): "The language of new titles: their details
+   are loaded in it, and a title that is there in another language gets a
+   version in this one." Without it the library's language counts. A folder
+   with the German files and one with the English files of the same movies so
+   give one movie in two versions (section 5.5).
 9. **Add Watch Folder**. The server checks the path itself and scans the folder
    at once.
 

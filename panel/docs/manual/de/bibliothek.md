@@ -537,13 +537,19 @@ Servers an.
    Folge im Namen (`Sample Show S01E02.mkv`), wie bei jedem Import.
 5. **Bibliothek**: „Neue Titel aus diesem Ordner kommen in diese Bibliothek.“
    Eine Bibliothek mit der Quelle „URLs“ derselben Art.
-6. **Kategorie** (optional): „Neue Titel kommen zusätzlich in diese eigene
-   Kategorie.“
-7. **Bouquets** (optional, nur mit Kategorie): „Die Kategorie bleibt in diesen
+6. **Kategorien** (optional): „Neue Titel kommen zusätzlich in diese eigenen
+   Kategorien. Die erste ist ihre primäre Kategorie.“ Wähle eine oder mehrere;
+   **Als primär festlegen** an einer gewählten setzt sie an die erste Stelle.
+   Eine Datei, die zu einem Titel gehört, den du schon in eine Kategorie gelegt
+   hast, lässt diesen Titel, wo er ist.
+7. **Bouquets** (optional, nur mit Kategorie): „Die Kategorien bleiben in diesen
    Bouquets, damit Lines mit ihnen die neuen Titel sehen.“ Ein Bouquet enthält
    Kategorien, keine einzelnen Titel; deshalb braucht das Feld eine Kategorie.
-8. **Inhaltssprache** (optional): „Die Sprache, in der neue Titel ihre Details
-   bekommen.“ Ohne sie gilt die Sprache der Bibliothek.
+8. **Inhaltssprache** (optional): „Die Sprache neuer Titel: Ihre Details werden
+   in ihr geladen, und ein Titel, den es in einer anderen Sprache gibt, bekommt
+   eine Version in dieser.“ Ohne sie gilt die Sprache der Bibliothek. Ein Ordner
+   mit den deutschen und einer mit den englischen Dateien derselben Filme
+   ergeben so einen Film in zwei Versionen (Abschnitt 5.5).
 9. **Watch Folder hinzufügen**. Der Server prüft den Pfad selbst und durchsucht
    den Ordner sofort.
 
