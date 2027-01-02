@@ -81,6 +81,9 @@ func (h *Handler) linePage(w http.ResponseWriter, r *http.Request, scope []int64
 		x := extras[u.ID]
 		v := h.view(u, x.Bouquets, lq.Active[u.ID])
 		v.CustomerEmail = x.Email
+		if len(x.Addons) > 0 {
+			v.AddonIDs = x.Addons
+		}
 		if len(x.MACs) > 0 {
 			v.MACs = x.MACs
 		}

@@ -348,7 +348,7 @@ func (h *Handler) selfWhitelist(w http.ResponseWriter, r *http.Request, _ *sessi
 // selfBouquetOrder: the customer orders the bouquets of the line (what comes
 // first in the apps); without an own order the provider's order applies.
 func (h *Handler) selfBouquetOrder(w http.ResponseWriter, r *http.Request, _ *session, u *store.User) {
-	ids, err := h.st.LineBouquetOrder(r.Context(), u.ID)
+	ids, err := h.st.LineOwnBouquetOrder(r.Context(), u.ID)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		return

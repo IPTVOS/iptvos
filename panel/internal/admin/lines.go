@@ -144,6 +144,9 @@ type lineView struct {
 	// PackageRules: the access rules the line has from its package, not set
 	// on the line itself (countries, apps, isp_lock, vpn; store/linerules.go).
 	PackageRules []string `json:"package_rules"`
+	// AddonIDs: the add-ons the line has now (addons.go); their bouquets are
+	// not among bouquet_ids, which are the line's own.
+	AddonIDs []int `json:"addon_ids"`
 }
 
 // view shows a line with its bouquets and open connections.
@@ -161,7 +164,7 @@ func (h *Handler) view(u *store.User, ids []int, active int) lineView {
 		Kind: u.Kind, MACs: []string{}, CustomerID: u.CustomerID,
 		ISPLock: u.ISPLock, ISPASN: u.ISPASN, ISPName: u.ISPName, AllowVPN: u.AllowVPN, PlayScheme: u.PlayScheme, ParentPinSet: u.ParentPin != "",
 		VODLanguage: u.VODLanguage, VODListing: u.VODListing,
-		ExternalRef: u.ExternalRef, StartHours: u.StartHours, PackageRules: nonNil(u.PackageRules),
+		ExternalRef: u.ExternalRef, StartHours: u.StartHours, PackageRules: nonNil(u.PackageRules), AddonIDs: []int{},
 		Paused: u.OwnerID != nil && auth.SuspendedOwner != nil && auth.SuspendedOwner(*u.OwnerID),
 	}
 }
@@ -176,6 +179,9 @@ func seesPins(r *http.Request) bool {
 func (h *Handler) viewOne(r *http.Request, u *store.User) lineView {
 	ids, _ := h.st.LineBouquetIDs(r.Context(), u.ID)
 	v := h.view(u, ids, h.auth.ActiveConnections(r.Context(), u.ID))
+	if addons, err := h.st.AddonIDs(r.Context(), []int64{u.ID}); err == nil && addons[u.ID] != nil {
+		v.AddonIDs = addons[u.ID]
+	}
 	if seesPins(r) {
 		v.ParentPin = &u.ParentPin
 	}
@@ -269,6 +275,11 @@ func (h *Handler) listLines(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	addons, err := h.st.AddonIDs(r.Context(), nil)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	active := h.activeCounts(r.Context())
 	pins := seesPins(r)
 	out := make([]lineView, 0, len(users))
@@ -299,6 +310,9 @@ func (h *Handler) listLines(w http.ResponseWriter, r *http.Request) {
 		}
 		if m := macs[users[i].ID]; m != nil {
 			v.MACs = m
+		}
+		if a := addons[users[i].ID]; a != nil {
+			v.AddonIDs = a
 		}
 		if users[i].CustomerID != nil {
 			v.CustomerEmail = emails[*users[i].CustomerID]
@@ -1075,15 +1089,23 @@ func (h *Handler) deleteLine(w http.ResponseWriter, r *http.Request) {
 // errNeverExpires: a line without an end date is not extended.
 const errNeverExpires = "error.line_never_expires"
 
-// extendedLine is the line after a renewal and the credits it cost.
+// extendedLine is the line after a renewal and the credits it cost: Charged
+// for the line itself, AddonsCharged for its add-ons renewed with it
+// (Addons); AddonsEnded are those that were not renewed and when they end.
 type extendedLine struct {
 	lineView
-	Charged credit.Amount `json:"charged"`
+	Charged       credit.Amount      `json:"charged"`
+	AddonsCharged credit.Amount      `json:"addons_charged"`
+	Addons        []store.PaidAddon  `json:"addons"`
+	AddonsEnded   []store.EndedAddon `json:"addons_ended"`
 }
 
 // extendLine adds the days of a package (staff and unlimited plans: any
 // number of days). A bigger package applies at once: besides its price it
 // costs the difference for the time the line still has (store.Renewal).
+// The line's add-ons are renewed with it for the same time and charged in the
+// same step; addon_ids names those to renew instead (an empty list: none),
+// the others run to the old end. Too few credits for all of it: nothing happens.
 func (h *Handler) extendLine(w http.ResponseWriter, r *http.Request) {
 	u0, _, ok := h.scopedLine(w, r)
 	if !ok {
@@ -1093,6 +1115,8 @@ func (h *Handler) extendLine(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		PackageID *int `json:"package_id"`
 		Days      int  `json:"days"` // staff and unlimited plans: any length (without package, or instead of its duration)
+		// AddonIDs: the add-ons to renew with the line (absent: all it has).
+		AddonIDs *[]int `json:"addon_ids"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		h.badRequest(w, r, err.Error())
@@ -1146,18 +1170,33 @@ func (h *Handler) extendLine(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	u, err := h.st.ExtendUser(r.Context(), u0.ID, days, pkg, charge)
+	addons, ok := h.addonRenewal(w, r, p, plan != nil, in.AddonIDs)
+	if !ok {
+		return
+	}
+	u, err := h.st.ExtendUserWith(r.Context(), u0.ID, days, pkg, charge, addons)
 	if err != nil {
 		h.failCredits(w, r, err)
 		return
 	}
-	h.creditsCharged(r.Context(), charge)
+	if addons.Charged > 0 && charge != nil && charge.Credits > 0 {
+		// one notice for the whole renewal: the balance after the add-ons
+		charge.Credits, charge.Balance = charge.Credits+addons.Charged, addons.Balance
+		h.creditsCharged(r.Context(), charge)
+		charge.Credits -= addons.Charged
+	} else {
+		h.creditsCharged(r.Context(), charge)
+		h.addonsCharged(r, &addons.AddonPayer, addons.Charged)
+	}
 	_ = h.c.DropUser(r.Context(), u)
 	h.c.FlushAccessCache(r.Context())
-	ld := webhooks.LineData(u)
+	ld := h.lineData(r, u)
 	ld["days"] = days
 	h.hooks.Publish(r.Context(), "line.extended", u.OwnerID, ld)
-	out := extendedLine{lineView: h.viewOne(r, u)}
+	out := extendedLine{lineView: h.viewOne(r, u), AddonsCharged: addons.Charged, Addons: nonNilAddons(addons.Renewed), AddonsEnded: addons.Ended}
+	if out.AddonsEnded == nil {
+		out.AddonsEnded = []store.EndedAddon{}
+	}
 	if charge != nil {
 		out.Charged = charge.Credits
 	}

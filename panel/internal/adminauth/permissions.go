@@ -16,7 +16,7 @@ var Areas = []string{"lines", "channels", "vod", "support", "connections", "serv
 var areaOfPrefix = map[string][]string{
 	"dashboard": {"monitor"}, "stats": {"monitor"}, "statistics": {"monitor"}, "health": {"monitor"}, "inbox": {"monitor"},
 	"features": {"monitor"}, "docs": {"monitor"}, // the plan's features and the release notes: read by every page
-	"lines": {"lines"}, "packages": {"lines"}, "customers": {"lines"}, "restream": {"lines"},
+	"lines": {"lines"}, "packages": {"lines"}, "addons": {"lines"}, "customers": {"lines"}, "restream": {"lines"},
 	"newsletters": {"lines"}, "newsletter-templates": {"lines"}, // the newsletter goes to the customers
 	"streams": {"channels"}, "categories": {"channels"}, "bouquets": {"channels"}, "catalog": {"channels"}, "providers": {"channels"},
 	"epg": {"channels"}, "logos": {"channels"}, "import": {"channels"},
@@ -54,7 +54,7 @@ var alsoReads = map[string][]string{
 
 // areaOfV1 maps /api/v1/<prefix>/… (Reseller API v1) to areas.
 var areaOfV1 = map[string][]string{
-	"ping": {"monitor"}, "credits": {"monitor"}, "lines": {"lines"}, "packages": {"lines"},
+	"ping": {"monitor"}, "credits": {"monitor"}, "lines": {"lines"}, "packages": {"lines"}, "addons": {"lines"},
 	"whmcs-module": {"lines"}, "storefront": {"storefronts", "billing"}, "sso": {"lines"},
 	"resellers": {"accounts"}, "connections": {"connections"},
 	"channels": {"channels"}, "bouquets": {"channels", "lines"}, "categories": {"channels", "vod", "lines"},

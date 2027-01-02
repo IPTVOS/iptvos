@@ -369,12 +369,13 @@ func (s *Service) rightsBody(r *http.Request, a *store.Admin) (map[string]any, e
 		return nil, err
 	}
 	type named struct {
-		ID   int    `json:"id"`
-		Name string `json:"name"`
+		ID    int    `json:"id"`
+		Name  string `json:"name"`
+		Addon bool   `json:"addon,omitempty"` // an add-on: handed on like a package
 	}
 	gs := make([]named, 0, len(groups))
 	for _, g := range groups {
-		gs = append(gs, named{g.ID, g.Name})
+		gs = append(gs, named{ID: g.ID, Name: g.Name})
 	}
 	pkgs, err := s.st.PackagesFor(ctx, p.Admin, s.TrialDefaults())
 	if err != nil {
@@ -383,8 +384,16 @@ func (s *Service) rightsBody(r *http.Request, a *store.Admin) (map[string]any, e
 	ps := []named{}
 	for _, pk := range pkgs {
 		if !pk.IsTrial {
-			ps = append(ps, named{pk.ID, pk.Name})
+			ps = append(ps, named{ID: pk.ID, Name: pk.Name})
 		}
+	}
+	// add-ons are handed on with the same permission, after the packages
+	addons, err := s.st.AddonsFor(ctx, p.Admin, s.TrialDefaults())
+	if err != nil {
+		return nil, err
+	}
+	for _, pk := range addons {
+		ps = append(ps, named{ID: pk.ID, Name: pk.Name, Addon: true})
 	}
 	body["groups"], body["packages"] = gs, ps
 	// own: what its group and override give it before the account above caps
@@ -631,6 +640,7 @@ type priceRow struct {
 	ListCredits  credit.Amount  `json:"list_credits"`
 	ParentPrice  credit.Amount  `json:"parent_credits"`
 	Credits      *credit.Amount `json:"credits"`
+	Addon        bool           `json:"addon"` // an add-on: the price is for a month
 }
 
 func (s *Service) accountPrices(w http.ResponseWriter, r *http.Request) {
@@ -661,6 +671,18 @@ func (s *Service) accountPrices(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
+	// the add-ons it may sell, after the packages: priced the same way
+	addons, err := s.st.AddonsFor(ctx, a, s.TrialDefaults())
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	allAddons, err := s.st.ListAddons(ctx, true)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	pkgs, all = append(pkgs, addons...), append(all, allAddons...)
 	list := map[int]store.Package{}
 	for _, p := range all {
 		list[p.ID] = p
@@ -672,7 +694,7 @@ func (s *Service) accountPrices(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		own := list[p.ID]
-		row := priceRow{ID: p.ID, Name: p.Name, DurationDays: p.DurationDays, ListCredits: own.Credits, ParentPrice: own.Credits}
+		row := priceRow{ID: p.ID, Name: p.Name, DurationDays: p.DurationDays, ListCredits: own.Credits, ParentPrice: own.Credits, Addon: p.IsAddon}
 		if above != nil {
 			if row.ParentPrice, err = s.st.PriceFor(ctx, above.ID, &own); err != nil {
 				s.internal(w, r, err)
