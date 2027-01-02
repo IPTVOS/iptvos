@@ -95,6 +95,7 @@ Welche Punkte du siehst, hängt von deinen Berechtigungen ab:
 | **Tickets** | alle |
 | **Anfragen** | alle |
 | **Problemmeldungen** | alle |
+| **Erinnerung an die Verlängerung** | mit der Berechtigung **Eigene Erinnerung an die Verlängerung** (dein Text und deine Adresse in der Erinnerung, die deine Lines vor ihrem Ende auf dem Bildschirm sehen; ohne deine Adresse sehen sie keine, außer der Betreiber zeigt seine; ob und wann sie gezeigt wird, legt der Betreiber fest) |
 | **Mein Konto** (unten im Menü: dein Name) | alle |
 
 ---

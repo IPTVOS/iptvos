@@ -902,6 +902,24 @@ problems; per channel `iptvos_channel_up` and its viewers. Channels nobody
 watches are only counted. With very many running channels, add
 `params: {channels: ["0"]}` to leave the single channels out.
 
+### Messages over the picture, for apps of your own
+
+An app that plays live channels can draw the [on-screen
+messages](./lines.md) itself, as the web player does. It asks with the login of
+the line, a few seconds after a channel starts and then once a minute:
+
+```
+GET /api/line/cards?username=…&password=…&channel=<id of the channel>
+{"card": {"id": 4, "text": "Maintenance on Sunday", "seconds": 10, "position": "bottom"}}
+```
+
+`card` is `null` when there is nothing to show. With a renewal address there is
+also `address`. `position` is `bottom`, `top`, `center`, `bottom-left`,
+`bottom-right`, `top-left` or `top-right`. A message is handed out once and then
+counts as seen. Ask only if the app shows it: while a line's app asks, the
+stream servers put no message into that line's picture, except for
+announcements for chosen servers.
+
 ## 15. Who may do what?
 
 In the panel:

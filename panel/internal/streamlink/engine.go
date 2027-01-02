@@ -255,6 +255,7 @@ type Engine struct {
 	noPoor      bool                 // settingPoor is off
 	startBuf    string               // settingStart
 	pics        picMain              // live pictures (pictures.go)
+	cardsM      cardMain             // cards over the picture (cards.go)
 	vodPace     atomic.Int32         // settingPace
 	vodFree     []uint64             // the lines that are never paced, sorted (vodpace.go)
 	vodFetch    VODFetch             // what the lines fetch of the titles (vodfetch.go)
@@ -1041,6 +1042,7 @@ func (e *Engine) onReport(rep uplink.Report) {
 	e.qualityReport(rep.LB, rep, now)
 	e.noteReport(rep.LB, now)
 	e.fetchReport(rep.LB, rep.Sessions)
+	e.cardReport(rep, now)
 	for _, o := range rep.Overshares { // an agent before protocol 21 (K-251) that admitted by share
 		key := strconv.FormatUint(o.Outage, 10) + "/" + o.Session
 		if _, seen := l.overshares[key]; seen {
@@ -1671,37 +1673,41 @@ func (e *Engine) PlayURL(ctx context.Context, lineID int64, maxConn int, ip stri
 	if _, err := netip.ParseAddr(ip); err != nil {
 		return "", false, ErrBadIP
 	}
+	var lb uint32
 	e.untilFree(ctx, lineID, maxConn, ip, uint64(ch), func() bool {
-		dest, limited, err = e.playURL(ctx, lineID, maxConn, ip, ch, hls)
+		dest, lb, limited, err = e.playURL(ctx, lineID, maxConn, ip, ch, hls)
 		return limited
 	})
 	if errors.Is(err, ErrProviderFull) {
 		e.untilProvider(ctx, lineID, maxConn, ip, ch, func() {
-			dest, limited, err = e.playURL(ctx, lineID, maxConn, ip, ch, hls)
+			dest, lb, limited, err = e.playURL(ctx, lineID, maxConn, ip, ch, hls)
 		})
 	}
 	if errors.Is(err, ErrNoServer) {
 		e.untilPlace(ctx, lineID, ip, ch, func() bool {
-			dest, limited, err = e.playURL(ctx, lineID, maxConn, ip, ch, hls)
+			dest, lb, limited, err = e.playURL(ctx, lineID, maxConn, ip, ch, hls)
 			return errors.Is(err, ErrNoServer)
 		})
+	}
+	if err == nil && !limited && !hls && !playscheme.IsProbe(ctx) {
+		dest += e.cardBefore(ctx, lb, lineID, ip, ch)
 	}
 	return dest, limited, err
 }
 
-func (e *Engine) playURL(ctx context.Context, lineID int64, maxConn int, ip string, ch int64, hls bool) (string, bool, error) {
+func (e *Engine) playURL(ctx context.Context, lineID int64, maxConn int, ip string, ch int64, hls bool) (string, uint32, bool, error) {
 	now := time.Now()
 	others := e.panelConnections(ctx, lineID, maxConn, ip)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if maxConn > 0 && others >= maxConn { // titles the panel passes on, on other devices
-		return "", true, nil
+		return "", 0, true, nil
 	}
 	free := maxConn - others
 	// a delayed channel plays from its recording on the timeshift server
 	only, refuse := e.delayTarget(chanID(ch), now)
 	if refuse {
-		return "", false, ErrNoServer
+		return "", 0, false, ErrNoServer
 	}
 	lb, tok, _, limited, err := e.issue(lineID, free, ip, ch, only, now)
 	if errors.Is(err, ErrNoServer) && only != 0 && e.chanInfo[chanID(ch)].Rec.Fallback != "stop" {
@@ -1712,7 +1718,7 @@ func (e *Engine) playURL(ctx context.Context, lineID int64, maxConn int, ip stri
 		if limited && !playscheme.IsProbe(ctx) {
 			e.zapRefused(lineAt{uint64(lineID), netip.MustParseAddr(ip).Unmap()}, uint64(ch), now)
 		}
-		return "", limited, err
+		return "", 0, limited, err
 	}
 	ext := ".ts"
 	if hls {
@@ -1721,14 +1727,14 @@ func (e *Engine) playURL(ctx context.Context, lineID int64, maxConn int, ip stri
 	base, ok := e.playBase(ctx, lb, e.viewerOf(lineID, netip.MustParseAddr(ip).Unmap(), hls), now)
 	if !ok {
 		e.notSent()
-		return "", false, ErrNoServer
+		return "", 0, false, ErrNoServer
 	}
 	if !playscheme.IsProbe(ctx) {
 		e.takePlace(lineID, free, netip.MustParseAddr(ip).Unmap(), ch, playscheme.Agent(ctx), now)
 	} else {
 		e.notSent()
 	}
-	return base + "/live/" + strconv.FormatInt(ch, 10) + ext + "?t=" + url.QueryEscape(tok), false, nil
+	return base + "/live/" + strconv.FormatInt(ch, 10) + ext + "?t=" + url.QueryEscape(tok), lb, false, nil
 }
 
 // PreviewLine is the line of a staff preview's token: no line has id 0.

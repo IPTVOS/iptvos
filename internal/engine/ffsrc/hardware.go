@@ -146,6 +146,9 @@ type conv struct {
 	// measured: cpu is of a time after measuredAfter, not of none or of the
 	// quiet beginning
 	measured bool
+	// variant: a card's short copy of the channel (StartVariant), no channel's
+	// own conversion. It gives way to those.
+	variant bool
 	// extra: a lower quality beside a channel (rung.go). It gives way to the
 	// conversion a channel needs to be as its profile says.
 	extra bool
@@ -644,11 +647,13 @@ func (j *conv) load() float64 {
 // others is the load of every channel but channel and how many of them are
 // converted (h.mu is held). A channel counts once: the session that ends and
 // the one that takes its place are one conversion. A lower quality has a name
-// of its own and counts as another one; not without extras.
+// of its own and counts as another one; not without extras. The variants of
+// cards do not count: they end within seconds, and go first when there is too
+// much.
 func (h *hardware) others(channel string, extras bool) (load float64, n int) {
 	by := map[string]float64{}
 	for o := range h.jobs {
-		if o.channel == channel || o.enc == "" || o.extra && !extras {
+		if o.channel == channel || o.enc == "" || o.variant || o.extra && !extras {
 			continue
 		}
 		by[o.channel] = max(by[o.channel], o.load())
@@ -657,6 +662,43 @@ func (h *hardware) others(channel string, extras bool) (load float64, n int) {
 		load += v
 	}
 	return load, len(by)
+}
+
+// admitVariant takes j, a card's variant of a channel, when it fits into the
+// limits beside every conversion and every other variant; unlike a channel's
+// conversion it does not start alone when its estimate is above the limit.
+func (r *Runner) admitVariant(j *conv, p Profile) bool {
+	r.sample(time.Now(), false)
+	cores := r.coreCount()
+	h := &r.hw
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	load, n := h.others("", true)
+	for o := range h.jobs {
+		if o.variant {
+			load, n = load+o.load(), n+1
+		}
+	}
+	limit := float64(h.limits.CPU)
+	if limit <= 0 {
+		limit = DefaultCPULimit
+	}
+	j.enc, j.variant = EncCPU, true
+	j.key = "variant " + p.learntKey(EncCPU) // its encoder is set for speed: measured on its own
+	var known bool
+	if j.est, known = h.learnt[j.key]; !known {
+		j.est = p.estimate(EncCPU, cores)
+	}
+	if h.limits.Channels > 0 && n >= h.limits.Channels || load+j.est > limit {
+		return false
+	}
+	if h.jobs == nil {
+		h.jobs = map[*conv]struct{}{}
+	}
+	h.seq++
+	j.seq, j.codec = h.seq, p.codec()
+	h.jobs[j] = struct{}{}
+	return true
 }
 
 // sessions is how many other channels encode on c (h.mu is held).
@@ -952,7 +994,13 @@ func (r *Runner) sample(now time.Time, force bool) {
 				last = j
 			}
 		}
-		if last != nil {
+		if last != nil && last.variant {
+			h.overAt = time.Time{}
+			r.Log.Warn("the conversions take more of the processor than the server's limit: a card over the picture ends early", "channel", last.channel, "percent", int(total), "limit", int(limit))
+			if last.stop != nil {
+				go last.stop()
+			}
+		} else if last != nil {
 			h.overAt = time.Time{}
 			r.Log.Warn("the conversions take more of the processor than the server's limit: the one that started last ends", "channel", last.channel, "percent", int(total), "limit", int(limit))
 			h.drop(last)
@@ -972,10 +1020,13 @@ func (r *Runner) sample(now time.Time, force bool) {
 }
 
 // goesBefore tells whether a ends before b when the conversions take too much:
-// a lower quality first, then one the processor encodes (a card's frees
-// little), then the one that started last.
+// a card's variant first (it is over in seconds), then a lower quality, then
+// one the processor encodes (a graphics card's frees little), then the one
+// that started last.
 func goesBefore(a, b *conv) bool {
 	switch {
+	case a.variant != b.variant:
+		return a.variant
 	case a.extra != b.extra:
 		return a.extra
 	case (a.enc == EncCPU) != (b.enc == EncCPU):
@@ -1017,6 +1068,9 @@ func (r *Runner) State(now time.Time) State {
 		s.Cards = append(s.Cards, c.Card)
 	}
 	for j := range h.jobs {
+		if j.variant { // says nothing about its channel; its time is in CPU
+			continue
+		}
 		js, seen := s.Jobs[j.channel]
 		if !seen || js.Encoder == "" { // a session beside the playing one: the one that converts counts
 			js.Encoder, js.Note, js.Detail = j.enc, j.note, j.detail
