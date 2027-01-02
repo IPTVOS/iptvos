@@ -32,6 +32,15 @@
 // answer of which issues a new token for its segments). These routes write
 // no events.
 //
+// Live MPEG-DASH (tstest.DASH; fMP4 of the same kind, picture and sound in
+// segments of their own, two qualities): /dash/number/<n>/manifest.mpd
+// (segments counted by the clock), /dash/time/<n>/manifest.mpd (a timeline),
+// /dash/periods/<n>/manifest.mpd (a new period every five segments),
+// /dash/edge/<n>/manifest.mpd (404 at the live edge),
+// /dash/token/<n>/manifest.mpd (a redirect to addresses that run out after
+// -token-ttl), /dash/drm/<n>/manifest.mpd (names an encryption: refused) and
+// /dash/static/<n>/manifest.mpd (an ended presentation). No events either.
+//
 // GET /events?since=<seq> lists what happened (connect, close, silent, end,
 // jump) per channel with the wall clock, for the bench collector to match the
 // agent's stall detection and recovery against.
@@ -66,6 +75,7 @@ func main() {
 
 	frame := *kbps * 1000 / 8 / 25 // bytes per frame at 25 fps
 	s := &server{
+		frame:    frame / 3, // (the second quality's pictures are three times the first one's)
 		channels: *channels,
 		every:    *every,
 		events:   newEventLog(100_000),
@@ -97,10 +107,12 @@ func (s *server) routes(tokenTTL time.Duration) *http.ServeMux {
 	mux.HandleFunc("GET /flaky/{n}", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) })
 	mux.HandleFunc("GET /events", s.events.serve)
 	(&tstest.Faults{Gen: s.gen, TokenTTL: tokenTTL}).Register(mux)
+	(&tstest.DASH{TokenTTL: tokenTTL, Frame: s.frame}).Register(mux)
 	return mux
 }
 
 type server struct {
+	frame    int // bytes of a picture of the DASH routes' first quality
 	channels int
 	every    time.Duration
 	events   *eventLog
