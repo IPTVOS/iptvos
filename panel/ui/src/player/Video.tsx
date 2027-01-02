@@ -13,7 +13,7 @@ import { SPEEDS, stepSpeed } from './titles';
 import { choiceLabel, langCode, languageChoices, shortLang, type LangChoice, type Version } from './versions';
 
 /** hls: the film's HLS address, when url is a plain file (used when tracks.hls says there is one). */
-export interface Source { url: string; hls?: string; live: boolean; title: string; subtitle?: string; startAt?: number; /** another number: asked for again, the same film plays on or from startAt 0 */ play?: number; /** poster or logo, for the lock screen */ image?: string }
+export interface Source { url: string; hls?: string; live: boolean; title: string; subtitle?: string; startAt?: number; /** another number: asked for again, the same film plays on or from startAt 0 */ play?: number; /** poster or logo, for the lock screen */ image?: string; /** a radio station: its logo stands where the picture would be */ radio?: boolean }
 export interface VideoHandle { toggleFullscreen(): void; toggleMute(): void; togglePlay(): void; seek(delta: number): void; toggleStats(): void; speed(dir: 1 | -1): void; /** where the film is, in seconds */ position(): number }
 
 const fmtTime = (s: number) => {
@@ -378,6 +378,11 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
           ))}
         </video>
 
+        {src?.radio && src.image && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-10">
+            <img src={src.image} alt="" className="max-h-[45%] max-w-[45%] object-contain" />
+          </div>
+        )}
         {!src && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center text-white/60">
             <span className="text-sm">{t('ui.select_stream')}</span>

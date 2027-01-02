@@ -61,6 +61,8 @@ interface Form {
   logo: string;
   epg: string;
   epgOffset: number; // guide shift in minutes
+  epgLanguage: string; // the guide language ('' = the category's)
+  radio: boolean; // a radio station (live channels)
   sort: number;
   enabled: boolean;
   providerId: number;
@@ -108,7 +110,7 @@ const toKbps = (bps?: number | null) => (bps ? Math.round(bps / 1000) : 0);
 
 const fromStream = (s?: Stream, defType: 'live' | 'vod' = 'live'): Form => ({
   name: s?.name ?? '', slug: s?.stream_slug ?? '', source: s?.source_url ?? '', type: s?.stream_type ?? defType,
-  categoryIds: s?.category_ids ?? [], logo: s?.logo_url ?? '', epg: s?.epg_channel_id ?? '', epgOffset: s?.epg_offset ?? 0, sort: s?.sort_order ?? 0,
+  categoryIds: s?.category_ids ?? [], logo: s?.logo_url ?? '', epg: s?.epg_channel_id ?? '', epgOffset: s?.epg_offset ?? 0, epgLanguage: s?.epg_language ?? '', radio: !!s?.radio, sort: s?.sort_order ?? 0,
   enabled: s?.enabled ?? true, providerId: s?.provider_id ?? 0, notes: s?.notes ?? '', bouquetIds: [], backups: [], hlsMax: toKbps(s?.source_hls_max_bandwidth), archiveDays: s?.archive_days ?? 0,
   delivery: s?.delivery ?? {},
   headers: { ua: s?.source_user_agent ?? '', referer: s?.source_referer ?? '', extra: headerLines(s?.source_headers) }, nameSync: s?.name_sync ?? false, restart: normalizeRestart(s?.restart_schedule),
@@ -409,11 +411,12 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
       name: f.name.trim(), source_url: f.source.trim(), stream_type: f.type, category_ids: f.categoryIds,
       logo_url: f.logo.trim(), epg_channel_id: f.epg.trim(), sort_order: f.sort, provider_id: f.providerId, notes: f.notes, archive_days: f.archiveDays,
     };
+    if (f.type === 'live' && (f.radio !== initial.radio || !edit)) body.radio = f.radio;
     if (!same(f.delivery, initial.delivery)) body.delivery = f.delivery;
     if (f.nameSync !== initial.nameSync) body.name_sync = f.nameSync;
     if (f.type === 'live' && !same(f.restart, initial.restart)) body.restart_schedule = f.restart;
-    const encBody: StreamInput = { epg_offset: f.epgOffset };
-    const encChanged = f.epgOffset !== initial.epgOffset;
+    const encBody: StreamInput = { epg_offset: f.epgOffset, epg_language: f.epgLanguage };
+    const encChanged = f.epgOffset !== initial.epgOffset || f.epgLanguage !== initial.epgLanguage;
     if (!same(f.headers, initial.headers)) Object.assign(encBody, { source_user_agent: f.headers.ua.trim(), source_referer: f.headers.referer.trim(), source_headers: parseHeaderLines(f.headers.extra) });
     if (f.hlsMax !== initial.hlsMax) encBody.source_hls_max_bandwidth = f.hlsMax * 1000;
     if (f.type === 'live' && !same(f.opts, initial.opts)) encBody.engine_options = { ...f.opts, custom_sid: f.opts.custom_sid.trim() };
@@ -613,6 +616,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
 
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border pt-4">
               {edit && <Switch checked={f.enabled} onChange={(v) => set('enabled', v)} disabled={!canWrite} label={t('admin.f_enabled')} description={t('admin.enabled_desc')} />}
+              {f.type === 'live' && <Switch checked={f.radio} onChange={(v) => set('radio', v)} disabled={!canWrite} label={t('admin.f_radio')} description={t('admin.f_radio_desc')} />}
               {edit && <span className="flex items-center gap-1.5 text-xs text-muted">{f.type === 'vod' ? <Film className="size-3.5" /> : <Radio className="size-3.5" />}{t(f.type === 'vod' ? 'admin.type_vod' : 'admin.type_channel')}</span>}
               {edit && stream!.is_adult && <span className="flex items-center gap-1.5 text-xs text-muted"><Badge tone="danger">18+</Badge>{t('admin.ed_adult')}</span>}
               <button type="button" className="ml-auto inline-flex items-center gap-1.5 text-[13px] font-medium text-text-2 hover:text-text" aria-expanded={moreOpen}
@@ -816,7 +820,8 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
         <div className="min-w-0 space-y-4 xl:col-start-1 xl:row-start-2">
           {/* 6. EPG */}
           {!isPlayout && <Section id="epg">
-            <EPGPanel channelName={f.name} value={f.epg} onChange={(v) => set('epg', v)} offset={f.epgOffset} onOffset={(v) => set('epgOffset', v)} disabled={!canWrite} />
+            <EPGPanel channelName={f.name} value={f.epg} onChange={(v) => set('epg', v)} offset={f.epgOffset} onOffset={(v) => set('epgOffset', v)}
+              language={f.epgLanguage} onLanguage={(v) => set('epgLanguage', v)} disabled={!canWrite} />
           </Section>}
 
           {/* 7. Catch-up */}
