@@ -86,7 +86,7 @@ export function PickFromProviderModal({ kind, onClose }: { kind: Kind; onClose: 
                 <li key={idOf(x)} className="flex items-center gap-3 px-3 py-2">
                   <Checkbox checked={!!picked[idOf(x)]} disabled={x.in_library} onChange={(on) => toggle(x, on)}
                     label={<span className="sr-only">{x.title}</span>} />
-                  <Poster item={x} className="w-9 shrink-0" />
+                  <Poster item={{ poster: x.poster, title: '' }} className="w-9 shrink-0" />
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-medium text-text">{x.title}{x.year > 0 && <span className="font-normal text-muted"> ({x.year})</span>}</div>
                     <div className="truncate text-xs text-muted">

@@ -3824,7 +3824,7 @@
   "admin.pick_titles_no_providers": "There is no provider yet.",
   "admin.pick_type": "Type at least two characters.",
   "admin.pick_nothing": "No title with this name.",
-  "admin.pick_seasons": "{seasons} seasons, {episodes} episodes",
+  "admin.pick_seasons": "Seasons: {seasons}, episodes: {episodes}",
   "admin.pick_in_library": "In the library",
   "admin.pick_more": "The first {shown} of {total}. Type more of the name to narrow it.",
   "admin.pick_category_hint": "The apps list the new titles in it.",

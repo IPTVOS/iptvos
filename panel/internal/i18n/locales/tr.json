@@ -3824,7 +3824,7 @@
   "admin.pick_titles_no_providers": "Henüz sağlayıcı yok.",
   "admin.pick_type": "En az iki karakter yazın.",
   "admin.pick_nothing": "Bu adla başlık yok.",
-  "admin.pick_seasons": "{seasons} sezon, {episodes} bölüm",
+  "admin.pick_seasons": "Sezon: {seasons}, bölüm: {episodes}",
   "admin.pick_in_library": "Kütüphanede",
   "admin.pick_more": "{total} sonucun ilk {shown} tanesi. Daraltmak için adın devamını yazın.",
   "admin.pick_category_hint": "Uygulamalar yeni başlıkları bu kategoride listeler.",
