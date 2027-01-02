@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"math/rand"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -22,6 +23,9 @@ import (
 // (agent/sourceproxies.go), without streams.
 type simServer struct {
 	id uplink.Identity
+	// channels with a proxy it was told of, and those of them that came
+	// before the proxy's own entry
+	routed, early atomic.Int32
 
 	mu     sync.Mutex
 	pool   *srcproxy.Pool
@@ -53,6 +57,9 @@ func (s *simServer) boot(ctx context.Context) {
 	p, id := srcproxy.NewPool(), s.id
 	c := &uplink.Client{ID: &id, ReportEvery: 300 * time.Millisecond, Silence: 2 * time.Second, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		OnMessage: func(m uplink.Message) {
+			if m.Type == uplink.MsgChannels {
+				s.channels(m.Channels, p)
+			}
 			if m.Type != uplink.MsgSourceProxies {
 				return
 			}
@@ -81,6 +88,23 @@ func (s *simServer) boot(ctx context.Context) {
 	s.life, s.crash = context.WithCancel(ctx)
 	s.pool, s.client = p, c
 	s.connect()
+}
+
+func (s *simServer) channels(list []uplink.Channel, p *srcproxy.Pool) {
+	table, _ := p.Table()
+	for _, c := range list {
+		for _, src := range c.Sources {
+			if src.Via == nil {
+				continue
+			}
+			s.routed.Add(1)
+			for _, id := range src.Via.Proxies {
+				if !slices.ContainsFunc(table, func(x srcproxy.Proxy) bool { return x.ID == id }) {
+					s.early.Add(1)
+				}
+			}
+		}
+	}
 }
 
 func (s *simServer) connect() {
@@ -213,4 +237,21 @@ func simulate(t *testing.T, limit int, d time.Duration, faults ...string) {
 	})
 	t.Logf("limit %d, faults %v: %d starts got a connection, %d were refused, %d at once, the slowest start took %v; all on one server after %v",
 		limit, faults, got.Load(), full.Load(), peak.Load(), time.Duration(slowest.Load()).Round(time.Millisecond), time.Since(began).Round(100*time.Millisecond))
+}
+
+// TestProxyEntryBeforeItsChannels: a server is told of a proxy before the
+// first channel that goes through it, whether the channel or the server was
+// there first. (Its pool would not read such a channel directly either, but
+// the first start would fail.)
+func TestProxyEntryBeforeItsChannels(t *testing.T) {
+	g := newProxyRig(t, srcproxy.KindHTTP, 0, true)
+	first := g.simServer("first")
+	waitUntil(t, "connected", 10*time.Second, func() bool { return g.servers()[first.id.LB].Connected })
+	g.message(g.channel(0, `{}`))
+	for _, s := range []*simServer{first, g.simServer("second")} {
+		waitUntil(t, "the channel on the server", 15*time.Second, func() bool { return s.routed.Load() > 0 })
+		if n := s.early.Load(); n > 0 {
+			t.Fatalf("%d channels came before their proxy", n)
+		}
+	}
 }
