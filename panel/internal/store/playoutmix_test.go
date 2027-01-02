@@ -152,7 +152,7 @@ func TestPlayoutLanguage(t *testing.T) {
 		t.Fatalf("copies %v, want %v", before, want)
 	}
 	for name, f := range map[string][]playoutCopy{"one language": mixFile(3, "h264", "aac:de"), "another codec": mixFile(3, "h264", "dts:de"), "no sound": mixFile(3, "h264")} {
-		after := slices.DeleteFunc(keys(mixPlan(opts, nil, false, append(files[:2:2], f)...)), func(k string) bool { return k[0] == '3' })
+		after := slices.DeleteFunc(keys(mixPlan(opts, nil, false, f, files[0], files[1])), func(k string) bool { return k[0] == '3' })
 		if !slices.Equal(after, before) {
 			t.Errorf("%s joins: the others need %v, before %v", name, after, before)
 		}
