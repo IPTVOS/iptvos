@@ -95,6 +95,7 @@ type Handoff struct {
 	mu    sync.Mutex
 	leave func() bool // ends the session's reading at once; nil: the source cannot be handed
 	asked bool
+	went  bool
 	out   *Handed
 }
 
@@ -152,6 +153,23 @@ func (h *Handoff) give(out *Handed) {
 	h.mu.Unlock()
 }
 
+// Continued tells whether the session goes on with From, from its first data
+// on. false: it opened the source anew.
+func (h *Handoff) Continued() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.went
+}
+
+// Drop closes From when no session took it.
+func (h *Handoff) Drop() {
+	h.mu.Lock()
+	from := h.From
+	h.From = nil
+	h.mu.Unlock()
+	from.Close()
+}
+
 // take is the source the process before handed over when it is spec; another
 // one is closed: its connection must be gone before a new one is opened.
 func (h *Handoff) take(spec string) *Handed {
@@ -177,6 +195,9 @@ func (h *Handoff) take(spec string) *Handed {
 		from.Close()
 		return nil
 	}
+	h.mu.Lock()
+	h.went = true
+	h.mu.Unlock()
 	return from
 }
 

@@ -253,6 +253,13 @@ type Channel struct {
 	lastFailIx int
 	input      Input // the meter's last second
 
+	from     *Carried        // of the process before, for the first session (carry.go; run's goroutine)
+	within   *norm.Session   // where that session's output goes on, until its first data (run's goroutine)
+	entering *source.Handoff // … and the session
+	carried  *Carried        // for the next process, after done
+	leave    chan struct{}   // HandOver
+	leaves   sync.Once
+
 	restart chan struct{} // Restart: the sources are read again
 	changed chan struct{} // SetSources: the source list changed
 
@@ -269,10 +276,10 @@ type Runner interface {
 
 // Start begins a channel.
 func Start(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logger) *Channel {
-	return start(ctx, cfg, t, rd, log, nil, nil)
+	return start(ctx, cfg, t, rd, log, nil, nil, nil)
 }
 
-func start(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logger, tl *norm.Timeline, mem *Failures) *Channel {
+func start(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logger, tl *norm.Timeline, from *Carried, mem *Failures) *Channel {
 	t = t.withDefaults()
 	if log == nil {
 		log = slog.Default()
@@ -283,7 +290,7 @@ func start(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logge
 	}
 	c := &Channel{cfg: cfg, orig: orig, t: t, rd: rd, mem: mem, log: log.With("channel", cfg.ID),
 		buf: buffer.New(t.Window, t.MaxBufferBytes), src: make([]sourceState, len(cfg.Sources)),
-		done: make(chan struct{}), started: time.Now(), restart: make(chan struct{}, 1), changed: make(chan struct{}, 1)}
+		done: make(chan struct{}), started: time.Now(), restart: make(chan struct{}, 1), changed: make(chan struct{}, 1), leave: make(chan struct{})}
 	c.buf.Lag(t.Behind, t.Spare)
 	c.buf.Prebuffer(cfg.StartKeep())
 	c.q = newQualityMeter(cfg.DirectSource)
@@ -326,6 +333,10 @@ func start(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logge
 	c.left()
 	ctx, c.cancel = context.WithCancel(ctx)
 	c.recall()
+	if from != nil {
+		c.buf.KeepFirst(firstFor)
+		c.goOn(from)
+	}
 	go c.run(ctx)
 	return c
 }
@@ -636,6 +647,9 @@ func (c *Channel) run(ctx context.Context) {
 		if !c.halted.Load() { // Halt leaves the buffer for its readers to finish (carry.go)
 			c.buf.Close()
 		}
+		if c.from != nil {
+			c.from.Handed.Close()
+		}
 	}()
 	if len(c.cfg.Sources) == 0 {
 		return
@@ -776,6 +790,8 @@ func (c *Channel) sleep(ctx context.Context, d time.Duration) (ok, again bool) {
 		select {
 		case <-ctx.Done():
 			return false, false
+		case <-c.leave:
+			return false, false
 		case <-t.C:
 			return true, false
 		case <-c.restart:
@@ -825,6 +841,7 @@ type sess struct {
 	start  time.Time
 	ended  bool         // done was received
 	won    *atomic.Bool // the backup of a race: set once it plays (RaceLost)
+	h      *source.Handoff
 
 	in      source.Counters // what its reader finds wrong with the packets
 	data    atomic.Bool     // it sent something
@@ -858,9 +875,14 @@ func (c *Channel) open(ctx context.Context, idx int, beside bool) *sess {
 	c.mu.Unlock()
 	sctx, cause := context.WithCancelCause(ctx)
 	cancel := func() { cause(nil) }
-	s := &sess{src: src, ev: make(chan []byte, 64), done: make(chan error, 1), cancel: cancel, lose: func() { cause(ErrLostRace) }, start: time.Now(), only: only, patient: patient, won: won}
+	s := &sess{src: src, ev: make(chan []byte, 64), done: make(chan error, 1), cancel: cancel, lose: func() { cause(ErrLostRace) }, start: time.Now(), only: only, patient: patient, won: won, h: &source.Handoff{}}
+	if !beside && c.from != nil {
+		s.h.From = c.from.Handed
+		c.from = nil
+	}
 	go func() {
-		err := c.rd.Run(source.WithCounters(sctx, &s.in), spec, func() time.Duration { return c.stallTime(s) }, func(b []byte) {
+		defer s.h.Drop()
+		err := c.rd.Run(source.WithHandoff(source.WithCounters(sctx, &s.in), s.h), spec, func() time.Duration { return c.stallTime(s) }, func(b []byte) {
 			s.data.Store(true)
 			select {
 			case s.ev <- b:
@@ -915,6 +937,9 @@ type result struct {
 }
 
 func (c *Channel) write(b []byte) {
+	if c.within != nil {
+		c.goWithin()
+	}
 	if len(b) == 0 { // a new stream inside the session (the next playout file): joined like a new session
 		c.shape.NewSession()
 		c.q.joint()
@@ -961,11 +986,20 @@ func (c *Channel) drain(s *sess) {
 // goes idle. While a lower source plays, the primary is tried in the background
 // and takes over at its first keyframe (given up after PrimaryKeyWait).
 func (c *Channel) session(ctx context.Context) result {
+	goesOn := c.from != nil && c.from.Handed != nil
+	c.within = nil
+	if goesOn {
+		c.within = c.from.Session
+	}
 	act := c.open(ctx, 0, false)
+	if c.within != nil {
+		c.entering = act.h
+	} else {
+		c.shape.NewSession()
+	}
 	if c.primaryAt.IsZero() {
 		c.primaryAt = time.Now().Add(c.t.PrimaryRetry)
 	}
-	c.shape.NewSession()
 	c.starts = 0
 	c.q.restart()
 	if c.fps != nil {
@@ -995,7 +1029,7 @@ func (c *Channel) session(ctx context.Context) result {
 	var candKey bool
 	var candScan *norm.Normalizer
 	var switchAt <-chan time.Time
-	rc := race{on: c.races()}
+	rc := race{on: c.races() && !goesOn}
 	raceT := time.NewTimer(c.t.RaceAfter)
 	defer raceT.Stop()
 	waits := false // the primary's last attempt found no provider connection
@@ -1091,6 +1125,7 @@ func (c *Channel) session(ctx context.Context) result {
 			retry.Reset(c.t.PrimaryRetry)
 		}
 		act.abandon()
+		c.within = nil
 		c.shape.NewSession()
 		c.starts = 0
 		c.q.restart()
@@ -1136,6 +1171,9 @@ func (c *Channel) session(ctx context.Context) result {
 		select {
 		case <-ctx.Done():
 			act.abandon()
+			return result{stop: true}
+		case <-c.leave:
+			c.handOver(act)
 			return result{stop: true}
 		case <-c.restart:
 			act.abandon()

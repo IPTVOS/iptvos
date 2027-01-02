@@ -387,3 +387,48 @@ func TestReadIdleEveryCall(t *testing.T) {
 		t.Fatalf("after the idle reads: %d bytes, %v", n, err)
 	}
 }
+
+// TestFirstReader: what was kept from the first packet on can be read from
+// there, for its time and within its part of the limit.
+func TestFirstReader(t *testing.T) {
+	now := time.Now()
+	fill := func(n int, d time.Duration) *Buffer {
+		b := New(time.Second, 80*PagePackets*ts.PacketSize) // an eighth: 10 pages
+		b.now = func() time.Time { return now }
+		if d > 0 {
+			b.KeepFirst(d)
+		}
+		if _, ok := b.NewFirstReader(); ok {
+			t.Fatal("a reader without output")
+		}
+		for i := range n {
+			b.Append(pkt(i), i%1000 == 500)
+		}
+		return b
+	}
+	first := func(b *Buffer) int64 {
+		r, ok := b.NewFirstReader()
+		if !ok {
+			t.Fatal("no reader")
+		}
+		return r.seq
+	}
+	if got := first(fill(300, time.Second)); got != 0 { // no start point yet
+		t.Fatalf("begins at %d", got)
+	}
+	if got := first(fill(2400, time.Second)); got != 0 {
+		t.Fatalf("begins at %d", got)
+	}
+	if got := first(fill(5400, time.Second)); got == 0 { // beyond its part
+		t.Fatal("the limit does not hold")
+	}
+	if got := first(fill(2400, 0)); got != 1500 {
+		t.Fatalf("without KeepFirst it begins at %d", got)
+	}
+	b := fill(2400, time.Second)
+	now = now.Add(2 * time.Second)
+	b.Append(pkt(0), false)
+	if got := first(b); got != 1500 {
+		t.Fatalf("after its time it begins at %d", got)
+	}
+}

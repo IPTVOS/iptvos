@@ -51,6 +51,7 @@ type Buffer struct {
 	window   time.Duration
 	maxBytes int
 	holdMore bool          // HoldUntilStart
+	firstTo  time.Time     // KeepFirst
 	prebuf   time.Duration // Prebuffer
 
 	woken   int64       // next at the last wake
@@ -233,8 +234,37 @@ func (b *Buffer) StartAt(seq int64) bool {
 	return true
 }
 
+// KeepFirst keeps the output from its very first packet for d, within an
+// eighth of the byte limit: for readers that go on where the buffer begins
+// (NewFirstReader). Call it before the first Append.
+func (b *Buffer) KeepFirst(d time.Duration) {
+	b.mu.Lock()
+	b.firstTo = b.now().Add(d)
+	b.mu.Unlock()
+}
+
+// NewFirstReader is a reader at the very first packet, also when that is no
+// start point. When it is gone, or nothing was kept, it is NewReader; ok is
+// false while there is no output.
+func (b *Buffer) NewFirstReader() (*Reader, bool) {
+	b.mu.Lock()
+	first := !b.closed && !b.firstTo.IsZero() && b.first == 0
+	waits := first && b.next == 0
+	b.mu.Unlock()
+	switch {
+	case waits:
+		return nil, false
+	case first:
+		return &Reader{b: b}, true
+	}
+	return b.NewReader()
+}
+
 // evict drops what is older than the window and the byte limit.
 func (b *Buffer) evict() {
+	if !b.firstTo.IsZero() && b.first == 0 && int(b.next)*ts.PacketSize <= b.maxBytes/8 && b.now().Before(b.firstTo) {
+		return
+	}
 	if len(b.starts) == 0 {
 		// no start point: keep one page before the newest packet (with
 		// HoldUntilStart more, so a start point found late is still held)
