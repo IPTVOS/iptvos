@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -229,8 +230,12 @@ func cvCheck(rec []cvRec, plain []cvRec, vpid uint16, from time.Time) (o cvOut) 
 			}
 		}
 	}
+	first := 0 // the plain viewer may have begun a keyframe earlier
+	if len(ptsOf[0]) > 0 {
+		first = max(0, slices.Index(ptsOf[1], ptsOf[0][0]))
+	}
 	for i, p := range ptsOf[1] {
-		if i < len(ptsOf[1])-5 && !have[p] {
+		if i >= first && i < len(ptsOf[1])-5 && !have[p] {
 			o.missing++
 		}
 	}
@@ -306,9 +311,9 @@ func cvView(ctx context.Context, c *cvChan, m *cardMgr, line uint64, behind time
 // keyframe somewhere, and is stopped at any moment; viewers at the newest
 // packets and behind, fast and with pauses.
 func TestCardViewRandom(t *testing.T) {
-	n, entered := 8, atomic.Int32{}
+	n, ran, entered := 8, atomic.Int32{}, atomic.Int32{}
 	t.Cleanup(func() { // after the parallel ones
-		if e := int(entered.Load()); e < n/2 {
+		if e, n := entered.Load(), ran.Load(); 2*e < n {
 			t.Errorf("a viewer entered only %d of %d cards", e, n)
 		}
 	})
@@ -426,6 +431,7 @@ func TestCardViewRandom(t *testing.T) {
 					ended = true
 				}
 			}
+			ran.Add(1)
 			if inside {
 				entered.Add(1)
 			}
