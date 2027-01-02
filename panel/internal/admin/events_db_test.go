@@ -116,6 +116,67 @@ func TestEventsLogsBundleRights(t *testing.T) {
 		}
 	}
 
+	// a sub-reseller reaches as little as the reseller above it, and an API key as
+	// much as its account does within the key's scopes
+	idOf := func(as string) (id int64) {
+		t.Helper()
+		if err := h.st.Pool().QueryRow(ctx, `SELECT id FROM admins WHERE username = $1`, who[as]).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	above := idOf("reseller")
+	sub, err := h.st.CreateAdmin(ctx, store.NewAdmin{Username: "esub" + sfx, Email: "esub" + sfx + "@example.com", PasswordHash: "x", Role: "reseller", Lang: "en", ParentID: &above})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = h.st.Pool().Exec(ctx, `DELETE FROM admins WHERE id = $1`, sub.ID) })
+	withKey := func(account int64, method, path string, scopes ...string) int {
+		t.Helper()
+		key := "ipk_" + secure.RandomToken(32)
+		if _, err := h.st.CreateAPIKey(ctx, store.APIKey{AdminID: account, Name: "k", Prefix: key[:8], Hash: secure.HashToken(key), Scopes: scopes}); err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest(method, path, strings.NewReader("{"))
+		r.Header.Set("Authorization", "Bearer "+key)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code == http.StatusUnauthorized {
+			t.Fatalf("%s %s with a key: %d %s", method, path, w.Code, w.Body)
+		}
+		return w.Code
+	}
+	for _, c := range []struct{ method, path, scope string }{
+		{"GET", "/api/admin/events", "account:read"}, {"GET", "/api/admin/alert-rules", "account:read"}, {"PUT", "/api/admin/alert-rules", "account:admin"},
+		{"GET", "/api/admin/server-logs/sources", "account:read"}, {"GET", "/api/admin/server-logs?source=panel", "account:read"},
+		{"GET", "/api/admin/connections/quality", "account:read"}, {"POST", "/api/admin/support-bundle", "account:admin"},
+		{"GET", "/api/admin/support-bundle/x/download", "account:read"},
+	} {
+		if code := withKey(sub.ID, c.method, c.path, adminauth.AllScopes...); code != http.StatusForbidden {
+			t.Errorf("%s %s with a sub-reseller's key: %d", c.method, c.path, code)
+		}
+		if code := withKey(idOf("owner"), c.method, c.path, "lines:read", "lines:write", "packages:read", "credits:read"); code != http.StatusForbidden {
+			t.Errorf("%s %s with the owner's key for lines: %d", c.method, c.path, code)
+		}
+		if c.scope == "account:admin" {
+			if code := withKey(idOf("owner"), c.method, c.path, "account:read"); code != http.StatusForbidden {
+				t.Errorf("%s %s with a reading key: %d", c.method, c.path, code)
+			}
+		}
+		if code := withKey(idOf("owner"), c.method, c.path, c.scope); code == http.StatusForbidden {
+			t.Errorf("%s %s with the owner's key for %s: refused", c.method, c.path, c.scope)
+		}
+	}
+	who["sub"] = "esub" + sfx
+	if err := c.KVSet(ctx, "as:"+secure.HashToken(who["sub"]), strconv.FormatInt(sub.ID, 10), time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/api/admin/events", "/api/admin/alert-rules", "/api/admin/server-logs/sources", "/api/admin/server-logs", "/api/admin/connections/quality", "/api/admin/support-bundle/x/download"} {
+		if code := call("sub", "GET", path, "").Code; code != http.StatusForbidden {
+			t.Errorf("GET %s as a sub-reseller: %d", path, code)
+		}
+	}
+
 	// the logs: never access data; the addresses only for who may see the connections
 	for as, sees := range map[string]bool{"owner": true, "admin": true, "srvconn": true, "viewer": false, "servers": false} {
 		body := call(as, "GET", "/api/admin/server-logs?source=panel", "").Body.String()
