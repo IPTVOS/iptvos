@@ -285,7 +285,7 @@ func start(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logge
 		buf: buffer.New(t.Window, t.MaxBufferBytes), src: make([]sourceState, len(cfg.Sources)),
 		done: make(chan struct{}), started: time.Now(), restart: make(chan struct{}, 1), changed: make(chan struct{}, 1)}
 	c.buf.Lag(t.Behind, t.Spare)
-	c.buf.Prebuffer(cfg.StartBehind())
+	c.buf.Prebuffer(cfg.StartKeep())
 	c.q = newQualityMeter(cfg.DirectSource)
 	c.q.span = t.qualityWindow
 	tap := c.q.packet
@@ -384,7 +384,7 @@ func (c *Channel) setSources(cfg Config, relayed bool) bool {
 	c.cfg.LeavePoor, c.orig.LeavePoor = cfg.LeavePoor, cfg.LeavePoor
 	if c.cfg.StartBuffer != cfg.StartBuffer { // for the next viewer
 		c.cfg.StartBuffer, c.orig.StartBuffer = cfg.StartBuffer, cfg.StartBuffer
-		c.buf.Prebuffer(cfg.StartBehind())
+		c.buf.Prebuffer(cfg.StartKeep())
 	}
 	if reflect.DeepEqual(list, old) {
 		return true

@@ -55,8 +55,8 @@ type Options struct {
 	// StartBuffer: a new viewer of the running channel begins at a keyframe
 	// this many seconds behind live and gets them at once, so a player that
 	// buffers before it plays shows the picture without waiting
-	// (buffer.NewReaderBehind). StartAuto: AutoStartBuffer, and nothing for
-	// the players that need none (the agent's table). 0: as before it.
+	// (buffer.NewReaderBehind). StartAuto: AutoStartBuffer, and more or
+	// nothing for the players of the agent's table. 0: as before it.
 	StartBuffer int `json:"start_buffer,omitempty"`
 }
 
@@ -65,6 +65,7 @@ const (
 	StartAuto       = -1
 	MaxStartBuffer  = 30 // seconds
 	AutoStartBuffer = 3 * time.Second
+	LongStartBuffer = 5 * time.Second // on StartAuto, for players that read five seconds before they play
 )
 
 // StartBehind is the channel's start buffer as a time.
@@ -73,6 +74,15 @@ func (o Options) StartBehind() time.Duration {
 		return AutoStartBuffer
 	}
 	return time.Duration(o.StartBuffer) * time.Second
+}
+
+// StartKeep is what the channel keeps for its next viewers: the longest start
+// buffer one of them gets.
+func (o Options) StartKeep() time.Duration {
+	if o.StartBuffer == StartAuto {
+		return LongStartBuffer
+	}
+	return o.StartBehind()
 }
 
 // LLOD modes.

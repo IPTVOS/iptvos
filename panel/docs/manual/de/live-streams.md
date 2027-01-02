@@ -626,7 +626,7 @@ Die Einstellung für alle Kanäle steht unter **Einstellungen › Streaming**
 | Auswahl | Wirkung |
 |---|---|
 | **Wie unter Einstellungen › Streaming** | Der Kanal folgt der Einstellung des Panels. Nur im Kanal-Editor. |
-| **Automatisch** | 3 Sekunden, die Vorgabe. Player, die ab dem ersten Bild abspielen oder höchstens eine Sekunde vorhalten, bekommen keine und starten wie bei **Aus**: die, deren User-Agent VLC, mpv oder FFmpeg nennt. |
+| **Automatisch** | Die Vorgabe: 3 Sekunden. Player auf FFmpeg-Basis lesen bis zu fünf Sekunden, bevor sie ein Bild zeigen, und bekommen 5 (der User-Agent nennt Lavf oder mpv). VLC hält eine Sekunde vor und startet wie bei **Aus**. |
 | **Aus** | Ein Zuschauer startet beim neuesten Keyframe, oder bei dem davor, solange der neueste jünger als eine Sekunde ist. |
 | **2**, **3**, **5**, **8 Sekunden** | So viele Sekunden für jeden Player. |
 

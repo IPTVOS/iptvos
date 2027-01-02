@@ -8035,7 +8035,7 @@
   "admin.es_poor": "Quelle wechseln, wenn das Bild steht",
   "admin.es_poor_hint": "Steht bei einem laufenden Kanal etwa eine halbe Minute lang das Bild oder fehlt der Ton, wird die nächste Quelle daneben geöffnet. Sie übernimmt nur, wenn sich ihr Bild bewegt und sie Ton hat. Nur wenn beim Anbieter dafür eine Verbindung frei ist. Dasselbe gilt für eine Quelle, die dauernd beschädigte Daten liefert (in 10 von 60 Sekunden): Die nächste übernimmt nur, wenn ihre Daten deutlich sauberer sind.",
   "admin.es_start_buffer": "Startpuffer",
-  "admin.es_start_buffer_hint": "Ein neuer Zuschauer eines laufenden Kanals bekommt so viele Sekunden auf einmal. Ein Player, der vor dem Abspielen erst seinen Puffer füllt, zeigt das Bild dadurch sofort und behält diese Reserve. Der Zuschauer bleibt etwa so weit hinter dem Live-Bild. Automatisch: 3 Sekunden, und keine für Player, die keine brauchen (VLC, mpv, FFmpeg). Aus: Ein Zuschauer startet beim neuesten Keyframe. Ein Kanal kann in seinen erweiterten Optionen einen eigenen Wert haben. Aktualisiere dafür deine Stream-Server.",
+  "admin.es_start_buffer_hint": "Ein neuer Zuschauer eines laufenden Kanals bekommt so viele Sekunden auf einmal. Ein Player, der vor dem Abspielen erst seinen Puffer füllt, zeigt das Bild dadurch sofort und behält diese Reserve. Der Zuschauer bleibt etwa so weit hinter dem Live-Bild. Automatisch: 3 Sekunden, 5 für Player auf FFmpeg-Basis, keine für VLC. Aus: Ein Zuschauer startet beim neuesten Keyframe. Ein Kanal kann in seinen erweiterten Optionen einen eigenen Wert haben. Aktualisiere dafür deine Stream-Server.",
   "admin.start_buffer_auto": "Automatisch",
   "admin.start_buffer_seconds": "{n} Sekunden",
   "admin.es_pictures": "Live-Bilder",

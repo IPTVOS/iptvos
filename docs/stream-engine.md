@@ -34,18 +34,20 @@ newest GOP and then the live stream has to wait until those seconds have arrived
   where keyframes are that rare the viewer begins at the newest one. Where it begins depends only on what the buffer
   holds, so a player that connects twice (a probe, then the play) is as far behind the second time as the first.
 - **Memory.** The buffer keeps the start point the next viewer would get and everything after it
-  (`buffer.Prebuffer`): the start buffer plus up to one GOP, at 8 Mbit/s and 3 s three to five megabytes where it was
-  two to three. It stays within the channel's cap (32 MB), what does not fit is less, and it counts in admission like
+  (`buffer.Prebuffer`): the start buffer plus up to one GOP, at 8 Mbit/s and a GOP of 2 s three to five megabytes
+  with 3 s and five to seven with Automatic, where it was two to three. It stays within the channel's cap (32 MB), what does not fit is less, and it counts in admission like
   the rest of the buffer. A viewer that takes its seconds slowly keeps its place by the rule of viewers that are
-  behind (12 s, `Lag`).
+  behind (12 s on top of the start buffer, `Lag`).
 - **Cold start.** A channel that is not running starts as before: the source race, the first keyframe to every
   waiting viewer at once. Nothing waits for the buffer to fill; the first viewers get what there is. A channel that
   is kept running (`keep_running`) is warm for its first viewer.
 - **Automatic** (`-1`, the panel's default) is 3 s: the smallest of the panel's choices with which a player that wants
-  2.5 s plays at once whatever the GOP length (bench, below). On Automatic the players of one small table get none
-  and begin as with `0` (`agent/startbuffer.go`, by User-Agent: VLC, mpv, FFmpeg's reader; they play from the first
-  keyframe or hold one second, which the GOP before the newest gives them already). An unknown player gets the 3 s; a
-  fixed number of seconds is for every player.
+  2.5 s plays at once whatever the GOP length (bench, below). One small table has other players on Automatic
+  (`agent/startbuffer.go`, by User-Agent): FFmpeg's reader, which many apps play with, and mpv, which uses it, get 5 s,
+  because that reader takes up to five seconds of a stream before it gives the first picture ([bench.md](bench.md),
+  "FFmpeg players"); VLC holds one second, which the GOP before the newest gives it already, and gets none. The
+  buffer of a channel on Automatic keeps 5 s (`Options.StartKeep`). An unknown player gets the 3 s; a fixed number of
+  seconds is for every player.
 - **Who gets none.** Relays between servers (`Attach`), recorders (`Tap`), Minute Delay (its viewers read the recording), the
   FFmpeg encode of a visible fingerprint and its viewers (their copy has its own buffer), a viewer that an upgrade
   hands over (it goes on where it was), and a restreamer's line: Main adds `edge=1` to its MPEG-TS address and the

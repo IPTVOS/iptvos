@@ -8035,7 +8035,7 @@
   "admin.es_poor": "Görüntü donunca kaynağı değiştir",
   "admin.es_poor_hint": "Açık bir kanalın görüntüsü yaklaşık yarım dakika donarsa ya da sesi kaybolursa sıradaki kaynak yanında açılır. Yalnızca görüntüsü hareketliyse ve sesi varsa onun yerine geçer. Yalnızca sağlayıcıda bunun için boş bağlantı varsa. Sürekli hasarlı veri gönderen bir kaynak için de aynısı geçerlidir (60 saniyenin 10'unda): sıradaki kaynak yalnızca verisi belirgin biçimde daha temizse onun yerine geçer.",
   "admin.es_start_buffer": "Başlangıç arabelleği",
-  "admin.es_start_buffer_hint": "Çalışan bir kanalın yeni izleyicisi bu kadar saniyeyi tek seferde alır. Oynatmadan önce arabelleğini dolduran bir oynatıcı böylece görüntüyü hemen gösterir ve bu payı korur. İzleyici canlı görüntünün yaklaşık bu kadar gerisinde kalır. Otomatik: 3 saniye; buna ihtiyacı olmayan oynatıcılara (VLC, mpv, FFmpeg) verilmez. Kapalı: izleyici en yeni anahtar kareden başlar. Bir kanalın gelişmiş seçeneklerinde kendi değeri olabilir. Bunun için yayın sunucularınızı güncelleyin.",
+  "admin.es_start_buffer_hint": "Çalışan bir kanalın yeni izleyicisi bu kadar saniyeyi tek seferde alır. Oynatmadan önce arabelleğini dolduran bir oynatıcı böylece görüntüyü hemen gösterir ve bu payı korur. İzleyici canlı görüntünün yaklaşık bu kadar gerisinde kalır. Otomatik: 3 saniye, FFmpeg tabanlı oynatıcılara 5 saniye, VLC'ye verilmez. Kapalı: izleyici en yeni anahtar kareden başlar. Bir kanalın gelişmiş seçeneklerinde kendi değeri olabilir. Bunun için yayın sunucularınızı güncelleyin.",
   "admin.start_buffer_auto": "Otomatik",
   "admin.start_buffer_seconds": "{n} saniye",
   "admin.es_pictures": "Canlı görüntüler",

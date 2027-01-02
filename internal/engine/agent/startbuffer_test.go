@@ -81,8 +81,8 @@ func (g *startRig) behind(id, query, userAgent string) time.Duration {
 }
 
 // The start buffer: a new player of a running channel gets the seconds at
-// once; a line that passes the channel on, the players of the table on
-// Automatic and a channel with the setting off begin as before. A change of
+// once; a line that passes the channel on, VLC on Automatic and a channel with
+// the setting off begin as before, FFmpeg's reader gets more. A change of
 // the setting reaches the running channel without a restart.
 func TestStartBuffer(t *testing.T) {
 	srcs := map[string]string{}
@@ -117,22 +117,23 @@ func TestStartBuffer(t *testing.T) {
 	time.Sleep(6 * time.Second) // the buffers fill
 
 	// the source has a keyframe every 0.48 s: as before a viewer begins 0.48
-	// to 0.96 s back, with 2 s 2 to 2.48 s, with Automatic 3 to 3.48 s
-	const player, much, little = "SomePlayer/1.0", 1700 * time.Millisecond, 1400 * time.Millisecond
+	// to 0.96 s back, with 2 s 2 to 2.48 s, with Automatic 3 to 3.48 s,
+	// FFmpeg's reader 5 to 5.48 s
+	const player, much, little, most = "SomePlayer/1.0", 1700 * time.Millisecond, 1400 * time.Millisecond, 4 * time.Second
 	for _, c := range []struct {
 		what, id, query, ua string
-		much                bool
+		from, to            time.Duration
 	}{
-		{"a player, 2 s", "fixed", "", player, true},
-		{"a player, automatic", "auto", "", player, true},
-		{"a player, off", "off", "", player, false},
-		{"a line that passes the channel on", "fixed", "?edge=1", player, false},
-		{"VLC, automatic", "auto", "", "VLC/3.0.20 LibVLC/3.0.20", false},
-		{"FFmpeg, automatic", "auto", "", "Lavf/60.16.100", false},
-		{"VLC, 2 s: a number is for everybody", "fixed", "", "VLC/3.0.20 LibVLC/3.0.20", true},
+		{"a player, 2 s", "fixed", "", player, much, most},
+		{"a player, automatic", "auto", "", player, much, most},
+		{"a player, off", "off", "", player, 0, little},
+		{"a line that passes the channel on", "fixed", "?edge=1", player, 0, little},
+		{"VLC, automatic", "auto", "", "VLC/3.0.20 LibVLC/3.0.20", 0, little},
+		{"FFmpeg, automatic", "auto", "", "Lavf/60.16.100", 4600 * time.Millisecond, 6 * time.Second},
+		{"VLC, 2 s: a number is for everybody", "fixed", "", "VLC/3.0.20 LibVLC/3.0.20", much, most},
 	} {
 		d := g.behind(c.id, c.query, c.ua)
-		if c.much && d < much || !c.much && d > little || d > 4*time.Second {
+		if d < c.from || d > c.to {
 			t.Errorf("%s: begins %v behind live", c.what, d)
 		}
 	}
@@ -168,13 +169,13 @@ func TestStartBuffer(t *testing.T) {
 	}
 }
 
-func TestPlainStart(t *testing.T) {
-	for ua, want := range map[string]bool{
-		"VLC/3.0.20 LibVLC/3.0.20": true, "Lavf/60.16.100": true, "libmpv": true, "mpv 0.37": true,
-		"": false, "Mozilla/5.0 (Linux; Android 13) ExoPlayerLib/2.19": false, "AppleCoreMedia/1.0.0": false, "SomeBox 2.20": false,
+func TestAutoStart(t *testing.T) {
+	for ua, want := range map[string]time.Duration{
+		"VLC/3.0.20 LibVLC/3.0.20": 0, "Lavf/60.16.100": channel.LongStartBuffer, "libmpv": channel.LongStartBuffer, "mpv 0.37": channel.LongStartBuffer,
+		"": channel.AutoStartBuffer, "Mozilla/5.0 (Linux; Android 13) ExoPlayerLib/2.19": channel.AutoStartBuffer, "AppleCoreMedia/1.0.0": channel.AutoStartBuffer, "SomeBox 2.20": channel.AutoStartBuffer,
 	} {
-		if plainStart(ua) != want {
-			t.Errorf("%q: %v", ua, !want)
+		if d := autoStart(ua); d != want {
+			t.Errorf("%q: %v, want %v", ua, d, want)
 		}
 	}
 }

@@ -92,6 +92,8 @@ const behindEvery = 100 * time.Millisecond
 // Lag has the buffer keep what a reader that holds its place (Reader.Hold)
 // has still to read, up to d behind and within the byte limit and spare
 // (nil: no limit of its own). It costs nothing while every reader keeps up.
+// Where readers begin behind live (Prebuffer) that comes on top: a player on a
+// slow line has the whole of d left.
 // Call it before the first Append.
 func (b *Buffer) Lag(d time.Duration, spare *Spare) {
 	b.mu.Lock()
@@ -141,7 +143,7 @@ func (b *Buffer) keepBehind(keep int) int {
 	}
 	base := b.starts[keep].seq
 	old := keep
-	for old > 0 && b.starts[old].seq > b.behind && now.Sub(b.starts[old-1].at) <= b.lag &&
+	for old > 0 && b.starts[old].seq > b.behind && now.Sub(b.starts[old-1].at) <= b.lag+b.prebuf &&
 		int(b.next-b.starts[old-1].seq)*ts.PacketSize <= b.maxBytes {
 		old--
 	}

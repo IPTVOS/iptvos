@@ -158,8 +158,25 @@ delivers whole frames every 40 ms (`-pieces 1`) there is nothing to save and not
 before, 15.3 and 17.1 s after, at 1,000 viewers. The times to the first byte and to "plays" are the same in all
 three columns.
 
-Not measured: real players and devices (the model is one player with one rule), a network between agent and viewer,
-and the list of players that get no start buffer on Automatic, which follows their documented defaults.
+**FFmpeg players** (ffplay and ffmpeg 7.1 with their defaults against a running channel, 2.5 Mbit/s, MPEG-TS, six
+starts each at any phase of the GOP; time until ffplay's clock runs, median / worst in ms):
+
+| Picture, keyframe every | Off | 2 s | 3 s | 5 s | 8 s |
+|---|---|---|---|---|---|
+| H.264, 1 s | 3,852 / 4,320 | 2,859 / 3,170 | 2,010 / 2,639 | 235 / 280 | 181 / 259 |
+| H.264, 2 s | 3,327 / 4,282 | 2,399 / 3,047 | 1,791 / 2,264 | 200 / 261 | 180 / 251 |
+| H.264, 4 s | 2,204 / 4,697 | 2,000 / 3,976 | 756 / 2,452 | 224 / 367 | 204 / 276 |
+| H.264, 8 s | 3,581 / 4,964 | 1,793 / 3,304 | 3,091 / 4,498 | 369 / 2,179 | 190 / 230 |
+| HEVC, 1 s | 3,732 / 4,207 | 2,833 / 3,162 | 1,735 / 2,175 | 202 / 1,421 | |
+| HEVC, 2 s | 3,722 / 5,343 | 2,536 / 3,272 | 1,743 / 3,385 | 174 / 213 | |
+| HEVC, 4 s | 1,715 / 3,458 | 2,428 / 4,028 | 1,392 / 2,500 | 170 / 513 | |
+| HEVC, 8 s | 1,688 / 2,536 | 2,677 / 4,858 | 550 / 4,078 | 161 / 1,379 | |
+
+FFmpeg's reader learns what is in a stream from up to five seconds of it; a player that sets a shorter analysis needs
+less. This is why it gets 5 s on Automatic.
+
+Not measured: other real players and devices (the model is one player with one rule) and a network between agent and
+viewer. VLC's place in the list of players follows its documented default, mpv's that it reads with FFmpeg.
 
 ## Where the reports go
 

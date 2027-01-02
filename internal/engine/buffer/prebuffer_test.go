@@ -1,6 +1,8 @@
 package buffer
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -195,5 +197,31 @@ func TestPrebufferChanges(t *testing.T) {
 	g.run(10 * time.Millisecond)
 	if held := g.b.next - g.b.first; held > 400 {
 		t.Fatalf("%d packets still held after it was switched off", held)
+	}
+}
+
+// A viewer that begins some seconds behind live has the whole Lag on top of
+// them: on a line half as fast again as the channel it keeps its place.
+func TestReaderBehindOnASlowLine(t *testing.T) {
+	const d, gop = 8 * time.Second, 4 * time.Second
+	for phase := range 20 {
+		g := newPreRig(t, d, gop, 1<<30)
+		g.b.Lag(12*time.Second, NewSpare(1<<30))
+		g.run(40*time.Second + time.Duration(phase)*gop/20)
+		r, _ := g.b.NewReaderBehind(d)
+		done := r.Hold()
+		dst := make([]byte, ts.PacketSize)
+		for i := range 2000 { // 20 s; three packets in the time the channel gives two
+			g.run(10 * time.Millisecond)
+			for range 1 + i%2 {
+				if _, err := r.Read(context.Background(), dst, time.Microsecond); err != nil && !errors.Is(err, ErrIdle) {
+					t.Fatal(err)
+				}
+			}
+		}
+		if r.Skips > 0 {
+			t.Fatalf("phase %d: jumped to live", phase)
+		}
+		done()
 	}
 }

@@ -600,7 +600,7 @@ buffer**); a channel's own is in the card **Advanced**, **Output**:
 | Choice | Effect |
 |---|---|
 | **As in Settings › Streaming** | The channel follows the panel's setting. Only in the channel editor. |
-| **Automatic** | 3 seconds, the default. Players that play from the first picture or hold one second at most get none and start as with **Off**: those whose user agent names VLC, mpv or FFmpeg. |
+| **Automatic** | The default: 3 seconds. Players built on FFmpeg read up to five seconds before they show a picture and get 5 (the user agent names Lavf or mpv). VLC holds one second and starts as with **Off**. |
 | **Off** | A viewer starts at the newest keyframe, or at the one before it while the newest is younger than a second. |
 | **2**, **3**, **5**, **8 seconds** | This many seconds for every player. |
 

@@ -20,26 +20,34 @@ import (
 // the channel in other ways and begin as before. A line that passes the
 // channel on says so itself: Main adds edge=1 to its address.
 
-// plainStarts are the players that get no start buffer on Automatic,
-// by a word of their User-Agent in lower case. They play from the first
-// keyframe or hold one second at most, which every viewer has in hand at
-// once as before (buffer.NewEarlyReader); seconds more would only put them
-// behind live. These are the players' documented defaults. A player that is
-// not here gets the buffer, and a fixed number of seconds is for everybody.
-var plainStarts = []string{
-	"vlc",  // VLC and LibVLC with their own User-Agent: 1 s of network caching
-	"lavf", // FFmpeg's reader (ffplay, tools that copy or probe a stream): no buffer of its own
-	"mpv",  // mpv: plays as soon as it has a picture
+// autoStarts are the players with a start buffer of their own on Automatic, by
+// a word of their User-Agent in lower case. A player that is not here gets
+// channel.AutoStartBuffer, and a fixed number of seconds is for everybody.
+var autoStarts = []struct {
+	word string
+	d    time.Duration
+}{
+	// VLC and LibVLC with their own User-Agent hold one second (network
+	// caching), which every viewer has in hand at once as before
+	// (buffer.NewEarlyReader); more would only put them behind live.
+	{"vlc", 0},
+	// FFmpeg's reader, which many apps play with: it reads up to five seconds
+	// of the stream to learn what is in it before it gives the first picture.
+	// Measured with ffplay (docs/bench.md): 0.2 s with these five seconds, 2
+	// to 4 s without.
+	{"lavf", channel.LongStartBuffer},
+	{"mpv", channel.LongStartBuffer}, // plays with FFmpeg's reader under its own name
 }
 
-func plainStart(userAgent string) bool {
+// autoStart is the start buffer of a player on Automatic.
+func autoStart(userAgent string) time.Duration {
 	ua := strings.ToLower(userAgent)
-	for _, w := range plainStarts {
-		if strings.Contains(ua, w) {
-			return true
+	for _, p := range autoStarts {
+		if strings.Contains(ua, p.word) {
+			return p.d
 		}
 	}
-	return false
+	return channel.AutoStartBuffer
 }
 
 // edgeParam marks a viewer that begins at the newest keyframe whatever the
@@ -60,8 +68,8 @@ func (a *Agent) startBehind(id string, r *http.Request) time.Duration {
 	if cfg.StartBuffer == 0 || r.URL.Query().Get(edgeParam) != "" {
 		return 0
 	}
-	if cfg.StartBuffer == channel.StartAuto && plainStart(r.UserAgent()) {
-		return 0
+	if cfg.StartBuffer == channel.StartAuto {
+		return autoStart(r.UserAgent())
 	}
 	return cfg.StartBehind()
 }

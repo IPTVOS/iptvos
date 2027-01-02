@@ -8035,7 +8035,7 @@
   "admin.es_poor": "Change source when the picture freezes",
   "admin.es_poor_hint": "When the picture of a running channel stands still or its sound is gone for about half a minute, the next source is opened beside it. It takes over only when its picture moves and it has sound. Only when the provider has a free connection for it. The same goes for a source that delivers damaged data all the time (in 10 of 60 seconds): the next one takes over only when its data is clearly cleaner.",
   "admin.es_start_buffer": "Start buffer",
-  "admin.es_start_buffer_hint": "A new viewer of a running channel gets this many seconds at once, so a player that fills its buffer before it plays shows the picture right away and keeps that reserve. The viewer stays about that far behind live. Automatic: 3 seconds, and none for players that need none (VLC, mpv, FFmpeg). Off: a viewer starts at the newest keyframe. A channel can have its own value in its advanced options. Update your stream servers for this.",
+  "admin.es_start_buffer_hint": "A new viewer of a running channel gets this many seconds at once, so a player that fills its buffer before it plays shows the picture right away and keeps that reserve. The viewer stays about that far behind live. Automatic: 3 seconds, 5 for players built on FFmpeg, none for VLC. Off: a viewer starts at the newest keyframe. A channel can have its own value in its advanced options. Update your stream servers for this.",
   "admin.start_buffer_auto": "Automatic",
   "admin.start_buffer_seconds": "{n} seconds",
   "admin.es_pictures": "Live pictures",
