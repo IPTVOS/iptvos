@@ -643,6 +643,29 @@ Portal-URL**; die Adresse für eine Box findest du dann an ihrer Line (Kapitel
 
 Logo und Farbe nutzen auch die E-Mail-Vorlagen und der Newsletter.
 
+#### Suche, Einstellungen und Tonspuren im Portal
+
+Die Startseite des Portals hat neben Live-TV, Filmen, Serien und Favoriten
+**Suche** und **Einstellungen**.
+
+- **Suche** findet Kanäle, Filme und Serien nach dem Namen. Der Zuschauer tippt
+  auf einer Tastatur auf dem Bildschirm (die Ziffern der Fernbedienung tippen
+  auch, die rote Taste löscht); ab zwei Zeichen kommen die Ergebnisse beim
+  Tippen. Erwachseneninhalte erscheinen nur bei Lines, die sie ohne PIN sehen.
+- **Einstellungen** gehören zur Box und liegen auf deinem Panel, sie sind also
+  nach einem Neustart noch da: **Sprache**, **Bevorzugte Tonsprache**,
+  **Bevorzugte Untertitel**, **Kanalliste** (**Normal** oder **Groß**), **Uhr**
+  (**24 Stunden** oder **12 Stunden**), **Zeitzone** (**Der Box** oder **Des
+  Anbieters**, das ist die deines Panels), **Bild** (**Einpassen**, **Zoom**,
+  **Optimal**, **Strecken**) und, bei Lines mit PIN-geschützten
+  Erwachseneninhalten, **PIN für Inhalte ab 18** zum Ändern.
+- Während etwas läuft, öffnet die blaue Taste **Ton, Untertitel, Bild**: die
+  Tonspur und die Untertitel unter denen, die der Stream hat, und das Bild.
+
+Die Wahl von Ton und Untertiteln und **Bild** nutzen den Player einer
+MAG-kompatiblen Box; in einem Emulator oder Browser hängen sie davon ab, was er
+anbietet.
+
 #### Emulatoren und ältere Boxen
 
 Emulatoren und Apps melden sich genauso an wie eine MAG-Box: mit der

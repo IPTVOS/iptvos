@@ -192,7 +192,7 @@ else changed this in the meantime."; run the mass edit for it again.
 | **Expiry date** | "Every selected line expires at the end of this day." |
 | **Bouquets** | **Add**, **Remove** or **Replace**. |
 | **18+** | **Show**, **Lock with PIN** or **Hide completely**. |
-| **Send message** | A message on the screen of the set-top boxes. Lines without a box are passed over and counted. |
+| **Set-top box** | A message on the screen of the set-top boxes, or a command: reload the portal, restart, open a channel. Lines without a box are passed over and counted; the boxes take a command in turns, ten a second. |
 | **Owner** | Moves the lines to a reseller. |
 | **Delete** | Removes lines and connections for good. Credits charged within the refund window go back to the account. |
 

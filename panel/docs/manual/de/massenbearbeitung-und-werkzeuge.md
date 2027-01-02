@@ -200,7 +200,7 @@ erneut aus.
 | **Ablaufdatum** | „Jede ausgewählte Line läuft am Ende dieses Tages ab.“ |
 | **Bouquets** | **Hinzufügen**, **Entfernen** oder **Ersetzen**. |
 | **18+** | **Anzeigen**, **Mit PIN sperren** oder **Komplett ausblenden**. |
-| **Nachricht senden** | Eine Nachricht auf den Bildschirm der Set-Top-Boxen. Lines ohne Box werden übersprungen und gezählt. |
+| **Set-Top-Box** | Eine Nachricht auf den Bildschirm der Set-Top-Boxen oder ein Befehl: Portal neu laden, neu starten, Kanal öffnen. Lines ohne Box werden übersprungen und gezählt; die Boxen holen einen Befehl der Reihe nach ab, zehn pro Sekunde. |
 | **Besitzer** | Verschiebt die Lines zu einem Reseller. |
 | **Löschen** | Entfernt Lines und Verbindungen endgültig. Credits, die innerhalb der Erstattungsfrist berechnet wurden, gehen zurück auf das Konto. |
 

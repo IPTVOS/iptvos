@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### Added
+- **Commands to a set-top box** (**Set-top box…** on a line, next to its box and for a selection of lines): besides the message on the screen, **Reload the portal**, **Restart the box** and **Open a channel**, each with what became of it (**Waiting**, **Sent**, **Confirmed**, **Not online**, **Too old**). A command waits 15 minutes and is handed out once, and a box is restarted once in 10 minutes at most; for many lines the boxes take it in turns. Resellers can use it for their own lines. Restart needs a MAG-compatible box; apps in protocol mode may ignore commands.
+- **Portal for set-top boxes:** **Search** over channels, movies and series with a keyboard for the remote, **Settings** kept per box (language, preferred audio and subtitles, large channel list, clock, time zone, picture, the PIN for adult content), and the audio track, subtitles and picture while something plays (blue key).
 - **Your own channel logos:** **Choose or upload a logo** in the channel editor and for custom channels takes a PNG or JPEG. The panel makes large pictures smaller and serves them from your server.
 - **Prometheus:** `GET /api/admin/engine/metrics` gives the state and load of all stream servers and the running channels, read with an API key. The stream servers open no port for it.
 - **Renewal reminders in several steps:** besides the first e-mail, **And again** sends further ones 7, 3 or 1 day before the expiry. Reminders sent before the update count, so nobody gets one twice.
