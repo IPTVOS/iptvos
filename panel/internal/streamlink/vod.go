@@ -907,7 +907,7 @@ func (e *Engine) vodPublish(ctx context.Context, files []VODFile, srv map[uint32
 		}
 		msg := &uplink.VOD{Full: true, Files: []uplink.VODFile{}, Lines: modes, LinesFull: true, Popular: popIDs}
 		for _, f := range ready {
-			vf := uplink.VODFile{ID: *f.FileID, Size: f.Size, ETag: f.ETag, NeedsVariant: f.NeedsVariant, HLS: f.HLS,
+			vf := uplink.VODFile{ID: *f.FileID, Size: f.Size, ETag: f.ETag, NeedsVariant: f.NeedsVariant, HLS: f.HLS, DurationMS: int64(f.Duration * 1000),
 				WantMedia: f.Media == nil && f.Home != nil && *f.Home == id,
 				Pinned:    s.st.Cache && (containsLB(f.Mirrors, id) || pinned[f.ID])}
 			if current[f.ID] {

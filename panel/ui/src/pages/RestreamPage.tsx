@@ -18,6 +18,12 @@ interface Suspect {
 
 const tone = (score: number): Tone => (score >= 60 ? 'danger' : 'warning');
 
+/** A reason's detail as the team reads it: the library reason's three numbers become a sentence. */
+function reasonDetail(r: Reason, t: (key: string, vars?: Record<string, string | number>) => string): string {
+  const n = r.key === 'library' ? r.detail.match(/\d+/g) : null;
+  return n?.length === 3 ? t('admin.rs_d_library', { n: n[0], film: n[1], hours: n[2] }) : r.detail;
+}
+
 /** The settings of this page: how many server addresses a restream line may list (whitelist). */
 function RestreamSettingsCard() {
   const { t } = useI18n();
@@ -114,7 +120,7 @@ export function RestreamSuspects() {
             <li key={r.key} className="text-[13px]">
               <span className="font-medium text-text">{t(`admin.rs_r_${r.key}`)}</span>
               <span className="text-muted"> +{r.points}</span>
-              {r.detail && <span className="block truncate text-xs text-muted" title={r.detail}>{r.detail}</span>}
+              {r.detail && <span className="block truncate text-xs text-muted" title={reasonDetail(r, t)}>{reasonDetail(r, t)}</span>}
             </li>
           ))}
         </ul>

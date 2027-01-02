@@ -38,6 +38,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   {s: 'streaming', l: 'admin.es_settings'},
   {s: 'streaming', l: 'admin.es_distribution'},
   {s: 'streaming', l: 'admin.es_bridge'},
+  {s: 'streaming', l: 'admin.es_pace'},
   {s: 'streaming', l: 'admin.es_early'},
   {s: 'streaming', l: 'admin.es_poor'},
   {s: 'streaming', l: 'admin.es_pictures'},
