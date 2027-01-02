@@ -9,7 +9,8 @@
 //     (without a session of MinPlay in between) that span at least
 //     BreakerAfter open the breaker: a short outage never does
 //   - when every breaker is open and viewers are attached, the soonest source
-//     is tried every ViewerRetry instead of waiting out the breaker
+//     is tried every ViewerRetry instead of waiting out the breaker; a held
+//     channel (recorded, kept running) tries all of them every RecorderRetry
 //   - breaker: BreakerFirst the first time, BreakerNext after that
 //   - while a lower source plays, the primary source is tried every
 //     PrimaryRetry in the background; the switch back happens at its first
@@ -109,7 +110,7 @@ type Timing struct {
 	MinPlay        time.Duration // 10 s: a session this long counts as a success
 	BreakerAfter   time.Duration // 2 min: transient failures open the breaker only after failing this long
 	ViewerRetry    time.Duration // 30 s: with viewers attached and every breaker open, the soonest source is tried this often
-	RecorderRetry  time.Duration // 2 min: the same with a recorder and no viewer
+	RecorderRetry  time.Duration // 30 s: the same for a channel that is held without a viewer (recorded, kept running): every source of it
 	Backoff        time.Duration // 1 s: pause after a round of sources without data (×1, 2, 5, 10)
 	Remember       time.Duration // 5 min: how long a source that brought nothing is passed over when the channel starts anew (Failures)
 	FPSWindow      time.Duration // 10 s: the window of the FPS drop detector (Options.FPSRestart)
@@ -148,7 +149,7 @@ func (t Timing) withDefaults() Timing {
 	d(&t.MinPlay, 10*time.Second)
 	d(&t.BreakerAfter, 2*time.Minute)
 	d(&t.ViewerRetry, 30*time.Second)
-	d(&t.RecorderRetry, 2*time.Minute)
+	d(&t.RecorderRetry, 30*time.Second)
 	d(&t.Backoff, time.Second)
 	d(&t.Remember, 5*time.Minute)
 	d(&t.FPSWindow, 10*time.Second)
@@ -620,6 +621,25 @@ func (c *Channel) halfOpen() {
 	c.cur = first
 }
 
+// closeBreakers gives every source that rests one more try, the first of
+// them first.
+func (c *Channel) closeBreakers() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now, first := time.Now(), -1
+	for j := range c.src {
+		if now.Before(c.src[j].breakerUntil) {
+			c.src[j].breakerUntil = time.Time{}
+			if first < 0 {
+				first = j
+			}
+		}
+	}
+	if first >= 0 {
+		c.cur = first
+	}
+}
+
 // primaryDue: a lower source plays and the primary's breaker is closed.
 func (c *Channel) primaryDue() bool {
 	c.mu.Lock()
@@ -659,15 +679,22 @@ func (c *Channel) run(ctx context.Context) {
 		return
 	}
 	quick := 0          // failed sessions in a row without data
-	var tried time.Time // when a source was last read
+	round := time.Now() // when every source was last free to be tried, or one played
 	backoff := []time.Duration{c.t.Backoff, 2 * c.t.Backoff, 5 * c.t.Backoff, 10 * c.t.Backoff}
 	for ctx.Err() == nil {
+		// a channel that is held (it is recorded or kept running) has to come
+		// back by itself, for ever: while none plays, no source rests for
+		// longer than RecorderRetry, also when another one still fails its way
+		// to its breaker
+		if c.holds.Load() > 0 && time.Since(round) >= c.t.RecorderRetry {
+			c.closeBreakers()
+			round = time.Now()
+		}
 		if ok, until := c.pick(); !ok {
 			// every breaker is open. Without viewers the channel waits (and
 			// stops when idle); with viewers waiting, the soonest source is
 			// tried again every ViewerRetry: a short outage must not cost
-			// them the whole breaker time. A recorder waits too, but
-			// nobody looks at it: every RecorderRetry
+			// them the whole breaker time. (A held channel: above)
 			// the wait goes in steps, so a viewer who arrives during a long
 			// breaker wait gets a retry within one step
 			d, probe := time.Until(until), false
@@ -682,13 +709,12 @@ func (c *Channel) run(ctx context.Context) {
 				quick = 0
 				continue
 			}
-			if probe && (c.viewers.Load() > 0 || c.holds.Load() > 0 && time.Since(tried) >= c.t.RecorderRetry) {
+			if probe && c.viewers.Load() > 0 && c.holds.Load() == 0 {
 				c.halfOpen()
 			}
 			continue
 		}
 		res := c.session(ctx)
-		tried = time.Now()
 		if res.stop {
 			return
 		}
@@ -715,7 +741,7 @@ func (c *Channel) run(ctx context.Context) {
 		c.lastFail, c.lastFailAt, c.lastFailIx = st.lastErr, time.Now(), idx
 		if res.played >= c.t.MinPlay && !res.fpsDrop {
 			st.fails, st.retried, st.breakerOpens = 0, false, 0
-			quick = 0
+			quick, round = 0, time.Now()
 		}
 		if res.played == 0 && !errors.Is(res.err, ErrBusy) {
 			c.mem.failed(c.cfg.ID, c.cfg.Sources[idx], st.lastErr, time.Now())

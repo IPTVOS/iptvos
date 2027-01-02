@@ -396,6 +396,10 @@ func (e *Engine) onSlot(lb uint32, req uplink.SlotRequest) (uplink.SlotGrant, er
 		return uplink.SlotGrant{}, errPoolNotReady
 	}
 	acct, u, ok := e.pickAccount(req.Provider, req.Channel, req.URL)
+	if !ok && req.Holder == prefix {
+		e.slotFollows(lb, req, now)
+		acct, u, ok = e.pickAccount(req.Provider, req.Channel, req.URL)
+	}
 	if !ok && returnHolder(req.Holder, prefix) { // the channel plays on its backup and asks again
 		return uplink.SlotGrant{}, uplink.ErrSlotFull
 	}

@@ -456,13 +456,14 @@ func (e *Engine) route(ctx context.Context) {
 	e.mu.Lock()
 	pushes := e.planPushes(plans, orders, carry, up, now)
 	// kept: the channels to keep running now; keeping: those a server gets the order for
-	kept, keeping := e.keptNow(list, chans, now), map[string]bool{}
 	keeper := func(ch string) uint32 { // the source server, while no plan is in force the one before
 		if id, ok := sources[ch]; ok {
 			return id
 		}
 		return e.sources[ch]
 	}
+	kept, waits := e.keptNow(list, chans, func(ch string) bool { return keepsOn(e.live[keeper(ch)]) }, now)
+	keeping, idle := map[string]bool{}, e.idleForLive(waits, now)
 	for id, c := range carry {
 		l := e.live[id]
 		if l == nil || e.hmac[id] == nil {
@@ -515,9 +516,12 @@ func (e *Engine) route(ctx context.Context) {
 	}
 	e.orders, e.dists, e.sources, e.planView, e.fellBack = orders, dists, sources, plans, fellBack
 	e.srcNeed = nil // the source proxies each server needs follow the servers of the channels (sourceproxies.go)
-	e.kept = keeping
+	e.kept, e.keepWait = keeping, waits
 	e.noServer = noServer
 	e.mu.Unlock()
+	for _, c := range idle {
+		e.hub.Send(c.lb, uplink.Message{Type: uplink.MsgControl, Controls: []uplink.ChannelControl{{Channel: c.ch, Action: uplink.ControlYield}}})
+	}
 	e.sourceProxyTick(now) // ahead of the channels that go through them
 	sort.Slice(sends, func(i, j int) bool { return sends[i].id < sends[j].id })
 	sendRoutes := func(s send, rs []uplink.Route) bool {

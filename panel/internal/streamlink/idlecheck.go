@@ -118,7 +118,7 @@ func (e *Engine) CheckIdle(ctx context.Context, id int64) (res IdleCheck, done b
 // for want of a provider connection (the agent's words: errProviderFull,
 // errSlotUnavailable), or the provider wants fewer requests.
 func noVerdict(msg string) bool {
-	return strings.Contains(msg, "provider are in use") || strings.Contains(msg, "no provider connection") ||
+	return providerBusy(msg) || strings.Contains(msg, "no provider connection") ||
 		failureReason(msg) == store.StartProviderRateLimit
 }
 
@@ -129,7 +129,7 @@ func (e *Engine) idleTarget(key string, now time.Time) uint32 {
 		return 0
 	}
 	running, target := e.carriers(key, now)
-	if len(running) > 0 {
+	if len(running) > 0 || e.kept[key] || e.keepWait[key] { // its server starts it by itself
 		return 0
 	}
 	return target

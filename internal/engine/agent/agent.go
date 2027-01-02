@@ -479,19 +479,7 @@ func (a *Agent) channel(id string) (*channel.Channel, error) {
 			return c, nil
 		}
 	}
-	u := admission.Usage{}
-	for _, c := range a.running {
-		select {
-		case <-c.Done():
-			continue
-		default:
-		}
-		u.Channels++
-		// what is kept for viewers that are behind refuses no channel: it has
-		// its own limit and is gone within seconds
-		u.BufferBytes += max(int64(c.BufferBytes()-c.HeldBytes()), a.adm.PerChannel())
-	}
-	if err := a.adm.Admit(u); err != nil {
+	if err := a.adm.Admit(a.usage()); err != nil {
 		a.refused.Add(1)
 		return nil, err
 	}
@@ -513,6 +501,34 @@ func (a *Agent) channel(id string) (*channel.Channel, error) {
 		}
 	}()
 	return c, nil
+}
+
+// usage is what the running channels use of the server (a.mu held).
+func (a *Agent) usage() admission.Usage {
+	u := admission.Usage{}
+	for _, c := range a.running {
+		select {
+		case <-c.Done():
+			continue
+		default:
+		}
+		u.Channels++
+		// what is kept for viewers that are behind refuses no channel: it has
+		// its own limit and is gone within seconds
+		u.BufferBytes += max(int64(c.BufferBytes()-c.HeldBytes()), a.adm.PerChannel())
+	}
+	return u
+}
+
+// roomFor tells why channel id could not start now for want of room (nil: it
+// runs, or there is room).
+func (a *Agent) roomFor(id string) error {
+	if a.runningChannel(id) != nil {
+		return nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.adm.Admit(a.usage())
 }
 
 var readBufs = sync.Pool{New: func() any { b := make([]byte, 348*ts.PacketSize); return &b }}
