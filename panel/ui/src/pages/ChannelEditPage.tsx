@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Link, useNavigate, useParams } from 'react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  Activity, Antenna, CalendarClock, Pencil, ArrowDown, ArrowLeft, ArrowUp, ArrowUpToLine, ChevronDown, ChevronLeft, ChevronRight, CircleAlert,
+  Activity, Antenna, CalendarClock, CalendarPlus, Pencil, ArrowDown, ArrowLeft, ArrowUp, ArrowUpToLine, ChevronDown, ChevronLeft, ChevronRight, CircleAlert,
   CircleCheck, Copy, Film, Fingerprint, Gauge, History, Image, ImageOff, Images, Info, Monitor, Play, Plus, Radar, Radio, RotateCw, Server, Square,
   Trash2, Video, Volume2, X,
 } from 'lucide-react';
@@ -144,7 +144,7 @@ export function ChannelEditPage() {
 
 function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
   const { t, lang } = useI18n();
-  const { canWrite, isStaff } = useAuth();
+  const { canWrite, isStaff, can } = useAuth();
   const nav = useNavigate();
   const toast = useToast();
   const confirm = useConfirm();
@@ -832,6 +832,13 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
                     </Select>
                   } />
                 {!recordable(f.opts) && <CardBody><p className="text-[13px] text-muted">{t('admin.adv_catchup_off')}</p></CardBody>}
+                {/* a programme that has not begun: planned on the Recordings page, with or without catch-up */}
+                {stream && recordable(f.opts) && can('servers', 'write') && (
+                  <CardBody className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="min-w-0 text-[13px] text-muted">{t('admin.rec_channel_hint')}</p>
+                    <Button icon={<CalendarPlus />} onClick={() => nav(`/recordings?channel=${stream.id}&name=${encodeURIComponent(stream.name)}`)}>{t('admin.rec_new')}</Button>
+                  </CardBody>
+                )}
                 {f.archiveDays > 0 && (
                   <CardBody className="space-y-4">
                     {/* the stream servers record on the channel's timeshift server */}
