@@ -8,6 +8,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -204,6 +205,59 @@ type xProgramme struct {
 	Subs     []string `xml:"sub-title"`
 	Descs    []string `xml:"desc"`
 	Category []string `xml:"category"`
+	Episodes []struct {
+		System string `xml:"system,attr"`
+		Value  string `xml:",chardata"`
+	} `xml:"episode-num"`
+	New        *struct{} `xml:"new"`
+	Premiere   *struct{} `xml:"premiere"`
+	Previously *struct{} `xml:"previously-shown"`
+}
+
+var onscreenEpisode = regexp.MustCompile(`(?i)\bs(?:eason)?\s*(\d{1,3})\s*[.,:-]?\s*e(?:p(?:isode)?)?\s*(\d{1,4})\b`)
+
+// episode is the season and number a programme names (0: not named): the
+// xmltv_ns form counts from zero ("1.4." is season 2, episode 5), the
+// onscreen form is what a viewer reads ("S02E05").
+func (p xProgramme) episode() (season, number int) {
+	for _, e := range p.Episodes {
+		v := strings.TrimSpace(e.Value)
+		switch e.System {
+		case "xmltv_ns":
+			parts := strings.Split(v, ".")
+			if len(parts) < 2 {
+				continue
+			}
+			n := func(s string) int { // "4/12": the fourth of twelve
+				s, _, _ = strings.Cut(strings.TrimSpace(s), "/")
+				v, err := strconv.Atoi(strings.TrimSpace(s))
+				if err != nil || v < 0 || v > 9998 {
+					return -1
+				}
+				return v
+			}
+			if ep := n(parts[1]); ep >= 0 {
+				return min(n(parts[0])+1, 999), ep + 1
+			}
+		case "onscreen", "":
+			if m := onscreenEpisode.FindStringSubmatch(v); m != nil {
+				season, _ = strconv.Atoi(m[1])
+				number, _ = strconv.Atoi(m[2])
+			}
+		}
+	}
+	return season, number
+}
+
+// shown tells whether the guide calls the programme new or a repeat.
+func (p xProgramme) shown() int {
+	switch {
+	case p.Previously != nil:
+		return store.EPGRepeat
+	case p.New != nil || p.Premiere != nil:
+		return store.EPGNew
+	}
+	return 0
 }
 
 func first(v []string) string {
@@ -381,8 +435,9 @@ func ParseEach(r io.Reader, from, to time.Time, emit func([]store.EPGChannel, []
 				waiting[id] = len(chans)
 				chans = append(chans, store.EPGChannel{ChannelID: id, Name: id})
 			}
+			season, episode := p.episode()
 			progs = append(progs, store.EPGProgramme{
-				ChannelID: id, Start: start, Stop: stop, Open: open,
+				ChannelID: id, Start: start, Stop: stop, Open: open, Season: season, Episode: episode, Shown: p.shown(),
 				Title: clip(first(p.Titles), 500), SubTitle: clip(first(p.Subs), 500),
 				Description: clip(first(p.Descs), 4000), Category: clip(first(p.Category), 200),
 			})

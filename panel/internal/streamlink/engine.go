@@ -270,6 +270,7 @@ type Engine struct {
 	planView      map[string]*seed.Plan // the plans in force
 	fellBack      map[string][]uint32   // per channel: servers cut off from the tree that read the provider (#188)
 	vod           vodMain               // VOD on the stream servers (vod.go); its own lock
+	plan          planState             // planned recordings (planned.go)
 	recAl         recAlarms             // recording alarms (recording.go)
 	alarmsRead    bool                  // those open from before the restart are known (Start, then the main loop)
 	remoteTitles  RemoteTitles          // the library's titles of playlists (vodremote.go); set before Start
@@ -766,6 +767,7 @@ func (e *Engine) tick(ctx context.Context) {
 	e.pictureTick(now)
 	e.fingerprintTick(ctx, now)
 	e.vodTick(ctx, now)
+	e.planTick(ctx, now)
 	if e.alarmsRead {
 		e.recordTick(now)
 	}
@@ -1022,6 +1024,17 @@ func (e *Engine) Build(ctx context.Context) error {
 	chans, stopped, err := e.d.channels(ctx)
 	if err != nil {
 		return err
+	}
+	recording, err := e.d.recordingPlans(ctx)
+	if err != nil {
+		return err
+	}
+	if planned := plannedOf(recording); len(planned) > 0 {
+		for i := range chans {
+			if chans[i].Opts.Recorded() && !isPlayout(chans[i].Source) {
+				chans[i].Plan = planned[chans[i].ID]
+			}
+		}
 	}
 	confs, err := e.d.channelConfs(ctx)
 	if err != nil {
