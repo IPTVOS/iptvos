@@ -118,6 +118,16 @@ export interface ChannelState {
   loops?: number; // timestamp resets in the last 10 min
   low_bitrate?: boolean;
   transcode_slow?: boolean; // its server converts it more slowly than it plays
+  input?: DamagedInput; // the source's packets were damaged in the last minute
+}
+
+/** What a stream server counted wrong in the packets of a channel's source in the last 60 seconds. */
+export interface DamagedInput {
+  seconds: number; // seconds of them in which a packet was missing or broken
+  lost: number;
+  dropped: number;
+  flagged: number;
+  realigned: number;
 }
 
 /** A running channel's quality problem (stream_quality; only channels with a problem have one). */

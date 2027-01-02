@@ -17,6 +17,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/internal/engine/logsafe"
 	"github.com/IPTVOS/iptvos/internal/engine/source"
+	"github.com/IPTVOS/iptvos/internal/engine/ts"
 )
 
 // File names in a worker's directory.
@@ -70,6 +71,8 @@ type Server struct {
 	QueueBatches int
 	// BatchPackets is the source batch size. Default 16 (3 KB).
 	BatchPackets int
+
+	counts atomic.Bool // the agent that said hello last reads counts packets
 
 	mu       sync.Mutex
 	ctl      *Conn
@@ -240,6 +243,7 @@ func (s *Server) attachCtl(ctx context.Context, c *Conn) {
 func (s *Server) handle(c *Conn, m Msg) {
 	switch m.Op {
 	case OpHello:
+		s.counts.Store(m.Counts)
 		_ = c.Send(s.hello())
 	case OpOpen:
 		if err := s.open(m); err != nil {
@@ -418,37 +422,52 @@ func (ws *wsession) run() {
 	case <-ws.started:
 		wdone := make(chan struct{})
 		go ws.write(wdone)
-		err = s.Reader.Run(ws.ctx, ws.spec, func() time.Duration { return time.Duration(ws.stall.Load()) * time.Millisecond },
+		push := func(b []byte) {
+			if ws.conn() == nil {
+				ws.dropped.Add(1)
+				source.PutBatch(b)
+				return
+			}
+			qb := qbatch{b, ws.gen.Load()}
+			select {
+			case ws.q <- qb:
+				return
+			default:
+			}
+			// one read of a keyframe's burst is more batches than the
+			// queue holds: wait for the writer a little (the source's TCP
+			// window holds the rest) before dropping, which would cut the
+			// keyframe
+			t := time.NewTimer(queueWait)
+			defer t.Stop()
+			select {
+			case ws.q <- qb:
+			case <-t.C:
+				ws.dropped.Add(1)
+				source.PutBatch(b)
+			case <-ws.ctx.Done():
+				ws.dropped.Add(1)
+				source.PutBatch(b)
+			}
+		}
+		// what the reader finds wrong with the source's packets follows the
+		// data as a packet of its own (source.InputMark): the counts since
+		// the last one, so an agent that attaches later starts at nothing
+		// (and one that does not read them gets none; what was counted
+		// meanwhile is told to the next that does)
+		var in source.Counters
+		var told ts.Faults
+		err = s.Reader.Run(source.WithCounters(ws.ctx, &in), ws.spec, func() time.Duration { return time.Duration(ws.stall.Load()) * time.Millisecond },
 			func(b []byte) {
 				if len(b) == 0 { // a joint: a packet on the byte stream (source.JoinMark)
 					source.PutBatch(b)
 					b = source.JoinMark()
 				}
-				if ws.conn() == nil {
-					ws.dropped.Add(1)
-					source.PutBatch(b)
-					return
-				}
-				qb := qbatch{b, ws.gen.Load()}
-				select {
-				case ws.q <- qb:
-					return
-				default:
-				}
-				// one read of a keyframe's burst is more batches than the
-				// queue holds: wait for the writer a little (the source's TCP
-				// window holds the rest) before dropping, which would cut the
-				// keyframe
-				t := time.NewTimer(queueWait)
-				defer t.Stop()
-				select {
-				case ws.q <- qb:
-				case <-t.C:
-					ws.dropped.Add(1)
-					source.PutBatch(b)
-				case <-ws.ctx.Done():
-					ws.dropped.Add(1)
-					source.PutBatch(b)
+				plainNulls(b)
+				push(b)
+				if f := in.Load(); f != told && s.counts.Load() {
+					push(source.InputMark(f.Sub(told)))
+					told = f
 				}
 			})
 		close(ws.q)
@@ -469,4 +488,19 @@ func (ws *wsession) run() {
 	s.mu.Unlock()
 	s.Log.Info("session ended", "session", ws.id, "channel", ws.channel, "err", redactErr(err), "dropped", ws.dropped.Load())
 	s.sendCtl(endMsg(ws.id, err))
+}
+
+// plainNulls empties null packets of the source that look like a counts
+// packet: only the worker itself says what it counted.
+func plainNulls(b []byte) {
+	for i := 0; i+ts.PacketSize <= len(b); i += ts.PacketSize {
+		if b[i+1] != 0x1F || b[i+2] != 0xFF {
+			continue
+		}
+		if _, mark := source.IsInputMark(b[i:]); mark {
+			for j := i + 4; j < i+ts.PacketSize; j++ {
+				b[j] = 0xFF
+			}
+		}
+	}
 }

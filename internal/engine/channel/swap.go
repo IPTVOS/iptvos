@@ -7,9 +7,10 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/source"
 )
 
-// A source that goes on sending, but with a picture that stands still or
-// without the sound it had (Config.LeavePoor): neither a stall nor an error,
-// so without this the viewers would stay on it. After Timing.PoorFor the
+// A source that goes on sending, but with a picture that stands still,
+// without the sound it had or with damaged packets all the time (input.go)
+// (Config.LeavePoor): neither a stall nor an error, so without this the
+// viewers would stay on it. After Timing.PoorFor the
 // next source is opened beside it, with a free provider connection only, and
 // judged for a while (Timing.JudgeFor). It takes over when its own picture
 // moves and its sound is there. When it is no better – the broadcast itself
@@ -36,7 +37,13 @@ func (c *Channel) poor(now time.Time) string {
 	if c.q.lastAudio.Load() != 0 {
 		c.heard = true
 	}
-	return poorOf(q, c.heard)
+	if why := poorOf(q, c.heard); why != "" {
+		return why
+	}
+	if c.in.poor() && !c.guard().server() {
+		return whyInput
+	}
+	return ""
 }
 
 // poorOf: silence is left alone (it may be meant), and so is a channel that
@@ -104,10 +111,17 @@ func (c *Channel) mainWasPoor() bool {
 	return c.cfg.LeavePoor && !c.src[0].poorAt.IsZero()
 }
 
+// mainWasDamaged: … because its input was damaged.
+func (c *Channel) mainWasDamaged() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.cfg.LeavePoor && !c.src[0].poorAt.IsZero() && c.src[0].poorInput
+}
+
 // leftPoor notes why source idx was left (c.mu held).
 func (c *Channel) leftPoor(idx int, why string) {
 	st := &c.src[idx]
-	st.poorAt, st.lastErr = time.Now(), why
+	st.poorAt, st.poorInput, st.lastErr = time.Now(), why == whyInput, why
 	c.lastFail, c.lastFailAt, c.lastFailIx = why, time.Now(), idx
 	c.failures.Add(1)
 	c.mem.failed(c.cfg.ID, c.cfg.Sources[idx], why, time.Now())
@@ -121,7 +135,7 @@ func (c *Channel) plays() {
 		return
 	}
 	c.mu.Lock()
-	c.src[c.cur].poorAt = time.Time{}
+	c.src[c.cur].poorAt, c.src[c.cur].poorInput = time.Time{}, false
 	c.mu.Unlock()
 }
 

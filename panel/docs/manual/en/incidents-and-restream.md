@@ -300,6 +300,7 @@ all its sources have failed. That takes a few seconds, at most 40.
 | **Frozen picture** | The picture has not changed for 10 seconds, or no new picture for 8 seconds while the sound goes on | yes, at most once an hour |
 | **Looping ({n}×)** | The timestamps jump, or the same pictures come again in the same order | from 3 loops in 10 minutes |
 | **No audio** | The channel has no sound track, its sound stopped for 10 seconds, or it sends only silence | no |
+| **Damaged input** | The source's data had missing or broken packets in 3 or more of the last 60 seconds | no |
 | **Low bitrate** | A channel with a picture below 200 kbit/s | no |
 
 The panel only detects **Frozen picture**, **Looping**, **No audio** and **Low
