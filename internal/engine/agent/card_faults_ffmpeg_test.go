@@ -174,8 +174,10 @@ func showCard(t *testing.T, r *lbRig, seconds int, lines ...uint64) {
 func insideCard(t *testing.T, r *lbRig) (job *cardJob) {
 	t.Helper()
 	waitUntil(t, "a viewer sees the card", 30*time.Second, func() bool {
-		if res := cardResults(r); len(res) > 0 && (res[0].Reason == card.Slow || res[0].Reason == "") {
+		if res := cardResults(r); len(res) > 0 && res[0].Reason == card.Slow {
 			t.Skipf("this computer is too slow for a card now: %+v", res)
+		} else if len(res) > 0 {
+			t.Fatalf("nobody saw the card: %+v", res)
 		}
 		r.a.cards.mu.Lock()
 		defer r.a.cards.mu.Unlock()

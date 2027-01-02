@@ -43,7 +43,7 @@ type cardView struct {
 	asked  time.Time
 	job    *cardJob  // he reads its variant
 	pair   card.Pair // and the last start point of it he came by
-	past   *cardJob  // the show he saw, or gave up
+	past   uint64    // the ID of the show he saw, or gave up (not the show: he may watch for days)
 
 	n     int // bytes of the last read, still in the caller's buffer
 	vpid  uint16
@@ -53,7 +53,9 @@ type cardView struct {
 	have bool  // last is set
 	last uint8 // the last counter sent
 	off  uint8 // added to the stream's
+	raw  uint8 // the stream's own at its newest packet
 	turn bool  // the stream changed: off is set anew at its first packet
+	offs ccOff // of PIDs that were the picture's once (another source orders its streams otherwise)
 
 	// the others (card.IsOther): each once
 	idx  int64 // the number of the next one in the stream read
@@ -147,9 +149,11 @@ func (v *cardView) packets(b []byte) int {
 			}
 		}
 		if !pic {
+			v.offs.add(p)
 			keep(p)
 			continue
 		}
+		v.raw = ts.CC(p)
 		clockOnly := func() {
 			if _, clock := ts.PCR(p); clock {
 				card.PCROnly(p)
@@ -166,7 +170,7 @@ func (v *cardView) packets(b []byte) int {
 			if pay {
 				want = (v.last + 1) & 0x0F
 			}
-			v.off = (want - ts.CC(p)) & 0x0F
+			v.off = (want - v.raw) & 0x0F
 			v.turn = false
 		}
 		if ts.PUSI(p) {
@@ -182,7 +186,7 @@ func (v *cardView) packets(b []byte) int {
 			continue
 		}
 		if v.off != 0 {
-			ts.SetCC(p, ts.CC(p)+v.off)
+			ts.SetCC(p, v.raw+v.off)
 		}
 		v.last, v.have = ts.CC(p), true
 		keep(p)
@@ -223,11 +227,51 @@ func (v *cardView) settled() bool {
 	return !v.turn && !v.mute && v.lead == 0 && !v.again && v.idx >= v.sent
 }
 
-// learn notes the picture's counter in packets that went out as they are.
+// pictureOn: the channel's picture is on vpid now. The PID it was on before
+// keeps its offset, whatever is there now.
+func (v *cardView) pictureOn(vpid uint16) {
+	v.have = false
+	if v.vpid == vpid {
+		return
+	}
+	if v.off != 0 {
+		if v.offs == nil {
+			v.offs = ccOff{}
+		}
+		v.offs[v.vpid] = v.off
+	}
+	v.off = v.offs[vpid]
+	delete(v.offs, vpid)
+	v.vpid = vpid
+}
+
+// ccOff is what is added to the continuity counters of some PIDs.
+type ccOff map[uint16]uint8
+
+func (o ccOff) add(p []byte) {
+	if off := o[ts.PID(p)]; off != 0 {
+		ts.SetCC(p, ts.CC(p)+off)
+	}
+}
+
+// offsets are what another reader of the channel has to add so that the
+// viewer's counters go on (an agent upgrade hands him over).
+func (v *cardView) offsets() ccOff {
+	o := ccOff{}
+	for pid, off := range v.offs {
+		o[pid] = off
+	}
+	if off := (v.last - v.raw) & 0x0F; v.have && off != 0 {
+		o[v.vpid] = off
+	}
+	return o
+}
+
+// learn notes the picture's counter in packets that went out.
 func (v *cardView) learn(b []byte) {
 	for ; len(b) >= ts.PacketSize; b = b[ts.PacketSize:] {
 		if p := b[:ts.PacketSize]; ts.PID(p) == v.vpid {
-			v.last, v.have = ts.CC(p), true
+			v.last, v.raw, v.have = ts.CC(p), (ts.CC(p)-v.off)&0x0F, true
 		}
 	}
 }
@@ -240,7 +284,7 @@ func (v *cardView) read(ctx context.Context, b []byte, idle time.Duration) (int,
 }
 
 func (v *cardView) next(ctx context.Context, b []byte, idle time.Duration) (int, error) {
-	for {
+	for ; ; v.n = 0 { // from the second round on b holds something else
 		if v.wait != nil || v.job != nil {
 			read := v.onVariant
 			if v.wait != nil {
@@ -266,7 +310,7 @@ func (v *cardView) next(ctx context.Context, b []byte, idle time.Duration) (int,
 		}
 		var j *cardJob
 		if v.line != 0 {
-			if j = v.m.jobFor(v.id, v.line); j == v.past || j != nil && time.Since(v.since) < v.m.minWatch {
+			if j = v.m.jobFor(v.id, v.line); j != nil && (j.show.ID == v.past || time.Since(v.since) < v.m.minWatch) {
 				j = nil
 			}
 		}
@@ -275,7 +319,7 @@ func (v *cardView) next(ctx context.Context, b []byte, idle time.Duration) (int,
 			if err != nil || !v.track {
 				return n, err
 			}
-			if n = v.packets(b[:n]); v.settled() && v.off == 0 { // in step with the channel again
+			if n = v.packets(b[:n]); v.settled() && v.off == 0 && len(v.offs) == 0 { // in step with the channel again
 				v.track, v.have = false, false
 			}
 			if n == 0 {
@@ -284,8 +328,8 @@ func (v *cardView) next(ctx context.Context, b []byte, idle time.Duration) (int,
 			return n, nil
 		}
 		// a card is there for this viewer: up to a keyframe, then the variant from the same keyframe
-		if v.track = true; !v.have { // the counters go on from what was sent last
-			v.vpid = j.vpid
+		if v.track = true; !v.have || v.vpid != j.vpid { // the counters go on from what was sent last
+			v.pictureOn(j.vpid)
 			v.learn(b[:v.n])
 		}
 		n, mark, err := v.own.ReadMarked(ctx, b, idle)
@@ -327,6 +371,9 @@ func (v *cardView) waiting(ctx context.Context, b []byte, idle time.Duration) (n
 		v.m.a.lb.readsFrom(v.sid, crd)
 		return 0, false, nil
 	case st != card.Have && st != card.Soon || now.Sub(v.asked) > cardEnterWait:
+		if st != card.Have { // the variant's fault, not his connection's
+			j.late.Add(1)
+		}
 		v.noVariant()
 		return 0, false, nil
 	}
@@ -348,7 +395,7 @@ const cardPoll = 10 * time.Millisecond
 // noVariant: the keyframe did not come. The picture goes on from there with
 // the channel's own.
 func (v *cardView) noVariant() {
-	v.past, v.wait = v.wait, nil
+	v.past, v.wait = v.wait.show.ID, nil
 	v.mute, v.turn = false, true
 	if v.own.MoveTo(v.key) {
 		v.idx = 0
@@ -396,7 +443,7 @@ func (v *cardView) leave() {
 	v.base += v.rd.Skips
 	v.unhold()
 	v.job.inside.Add(-1)
-	v.rd, v.unhold, v.past, v.job = v.own, nil, v.job, nil
+	v.rd, v.unhold, v.past, v.job = v.own, nil, v.job.show.ID, nil
 	v.drop = false
 	v.m.a.lb.readsFrom(v.sid, v.own)
 }

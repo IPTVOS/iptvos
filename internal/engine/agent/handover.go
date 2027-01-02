@@ -43,6 +43,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/hls"
 	"github.com/IPTVOS/iptvos/internal/engine/norm"
 	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
+	"github.com/IPTVOS/iptvos/internal/engine/ts"
 	"github.com/IPTVOS/iptvos/internal/engine/upgrade"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/internal/engine/worker"
@@ -209,11 +210,12 @@ type viewerMeta struct {
 	SID     string `json:"sid,omitempty"`
 	Num     uint64 `json:"num,omitempty"`
 	IP      string `json:"ip,omitempty"`
+	CC      ccOff  `json:"cc,omitempty"` // added to the channel's continuity counters, after a card (card_view.go)
 }
 
 // handOffTS takes a TS viewer's connection out of the HTTP server for the
 // new process. Over TLS it cannot: the viewer reconnects.
-func (a *Agent) handOffTS(w http.ResponseWriter, r *http.Request, id string, p playPass) {
+func (a *Agent) handOffTS(w http.ResponseWriter, r *http.Request, id string, p playPass, cc ccOff) {
 	if a.ho.late() {
 		return
 	}
@@ -233,7 +235,7 @@ func (a *Agent) handOffTS(w http.ResponseWriter, r *http.Request, id string, p p
 			return
 		}
 	}
-	a.handOffConn(conn, viewerMeta{Channel: id, Chunked: r.ProtoAtLeast(1, 1), SID: p.sid, Num: p.num, IP: ipString(p.ip)})
+	a.handOffConn(conn, viewerMeta{Channel: id, Chunked: r.ProtoAtLeast(1, 1), SID: p.sid, Num: p.num, IP: ipString(p.ip), CC: cc})
 }
 
 func ipString(ip netip.Addr) string {
@@ -326,6 +328,15 @@ func (a *Agent) serveHanded(conn net.Conn, m viewerMeta) {
 			a.lb.addSent(m.SID, int64(len(b)))
 		}
 		return err
+	}
+	if len(m.CC) > 0 {
+		raw := write
+		write = func(b []byte) error {
+			for p := b; len(p) >= ts.PacketSize; p = p[ts.PacketSize:] {
+				m.CC.add(p[:ts.PacketSize])
+			}
+			return raw(b)
+		}
 	}
 	if v := a.viewerMark(m.Channel, line); v != nil { // the fingerprint (its continuity counters start over here)
 		raw := write

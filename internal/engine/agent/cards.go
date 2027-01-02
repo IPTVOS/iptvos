@@ -109,6 +109,7 @@ type cardJob struct {
 	vpid    uint16
 	encodes atomic.Bool   // its FFmpeg runs: it takes one of the places
 	inside  atomic.Int32  // viewers that read the variant now
+	late    atomic.Int32  // viewers that waited for its keyframe in vain
 	sight   time.Duration // who saw this much saw the card
 
 	mu  sync.Mutex
@@ -491,6 +492,9 @@ func (j *cardJob) run(pw, ph int) {
 		if res.Reason = f.Err(); res.Reason == "" {
 			res.Reason = ended.Error()
 		}
+	}
+	if n := int(j.late.Load()); ended == nil && n > 0 && n >= len(res.Lines) { // made to its end, but too late for most
+		res.State, res.Reason = uplink.CardFailed, card.Slow
 	}
 	if len(res.Lines) > 0 {
 		res.State = uplink.CardShown

@@ -381,7 +381,7 @@ func cardJoints(t *testing.T, startBuffer, lost int, codec string, height int, e
 		}
 		return false
 	})
-	if slow = res.Reason == card.Slow || res.State == uplink.CardShown && !slices.Contains(res.Lines, carded); slow {
+	if slow = res.Reason == card.Slow; slow {
 		time.Sleep(3 * time.Second)
 		stop()
 		wg.Wait()

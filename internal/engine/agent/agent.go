@@ -647,7 +647,7 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 			} else if a.ho.frozen() && r.Context().Err() == nil {
 				cv.home() // out of a card, with all the channel has
 				if drainOut(r.Context(), cv.read, *bp, write) {
-					a.handOffTS(w, r, id, pass)
+					a.handOffTS(w, r, id, pass, cv.offsets())
 				}
 			}
 			return
