@@ -44,6 +44,8 @@ func TestRoundTrip(t *testing.T) {
 	for _, q := range []string{
 		`INSERT INTO settings (key, value) VALUES ('roundtrip', 'ä – "quoted" \n') ON CONFLICT (key) DO NOTHING`,
 		`INSERT INTO settings (key, value) SELECT 'roundtrip_' || g, repeat('x', g) FROM generate_series(1, 300) g ON CONFLICT (key) DO NOTHING`,
+		`INSERT INTO stream_events (kind, severity, stream_id, server_id, detail, hits, first_at, last_at, ended_at, open)
+			SELECT 'down', 'critical', g, 1, 'timeout "' || g || '"', g, now() - interval '1 day', now(), CASE WHEN g % 2 = 0 THEN now() END, g % 2 = 1 FROM generate_series(1, 2000) g`,
 	} {
 		if _, err := pool.Exec(ctx, q); err != nil {
 			t.Fatal(err)
@@ -114,6 +116,15 @@ func TestRoundTrip(t *testing.T) {
 	a, b := tableDigests(ctx, t, pool), tableDigests(ctx, t, pool2)
 	if len(a) < 50 {
 		t.Fatalf("only %d tables in the source", len(a))
+	}
+	// the events come back, the open ones open, and the next one gets a number of its own
+	var events, open int
+	must(t, pool2.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE open) FROM stream_events`).Scan(&events, &open))
+	if events < 2000 || open < 1000 {
+		t.Errorf("events after the restore: %d, %d open", events, open)
+	}
+	if _, err := pool2.Exec(ctx, `INSERT INTO stream_events (kind, severity, first_at, last_at) VALUES ('down', 'critical', now(), now())`); err != nil {
+		t.Errorf("a new event after the restore: %v", err)
 	}
 	for tbl, d := range a {
 		if b[tbl] != d {
