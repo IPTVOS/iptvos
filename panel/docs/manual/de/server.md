@@ -831,14 +831,18 @@ vor 2.1.0 werden erst nach ihrem Update gezählt; die Seite nennt sie.
 ### 11.1 Befunde jetzt
 
 Hier steht ein Netz, wenn viele seiner Lines nicht bei einem Server ankommen.
-Alles davon muss stimmen, zweimal hintereinander im Abstand von einer Minute:
+Das Panel prüft einmal in der Minute. Alles davon muss stimmen:
 
 - mindestens 10 Lines des Netzes wurden in zehn Minuten zum Server geschickt;
 - mindestens die Hälfte kam nicht an, und mindestens 5 Lines. Bei wenigen Lines
   müssen mehr fehlen, damit Zufall kein Befund ist: von zehn Lines sechs;
-- in den letzten sieben Tagen dieses Netzes und in den anderen Netzen des Servers
-  zur selben Zeit fehlten deutlich weniger. Dafür braucht das Netz eine
-  Vergangenheit bei diesem Server und der Server andere Zuschauer.
+- in den letzten sieben Tagen dieses Netzes fehlten deutlich weniger. Dafür
+  braucht das Netz eine Vergangenheit bei diesem Server;
+- andere Netze kommen währenddessen beim Server an, mit mindestens 10 Lines. Das
+  Panel wartet, bis es das mehrmals im Abstand von Minuten gesehen hat.
+
+Am Abend dauert das fünf bis zehn Minuten, in einem kleinen Netz länger. Fallen
+mehrere Netze zugleich aus, etwa alle eines Landes, ist jedes davon ein Befund.
 
 Kein Befund ist deshalb: ein Server, der ausgefallen ist oder gerade
 aktualisiert wird (dort kommt niemand an), eine Nacht mit drei Zuschauern, das
@@ -860,12 +864,19 @@ und IPv6), den Port, das Zertifikat und die Antwort.
 
 | Text | Was du tun kannst |
 |---|---|
-| **Der Server ist nicht erreichbar: Kein Ort bekommt eine Verbindung zu …** | Sieh nach dem Server und seiner Firewall (Abschnitte 2.2 und 6). |
+| **Der Server ist nicht erreichbar: Kein Ort bekommt eine Verbindung zu …** | Sieh nach dem Server und seiner Firewall (Abschnitte 2.2 und 6). Das steht nur da, wenn keine seiner Adressen eine Verbindung annimmt. |
+| **Kein Ort bekommt eine Verbindung zu …; eine andere Adresse des Servers nimmt Verbindungen an.** | Der Server läuft. Sieh nach dieser einen Adresse: ihrem Port in der Firewall, ihrem Proxy, ihrem DNS-Eintrag. |
 | **Der Name lässt sich nicht auflösen: …** | Prüfe den DNS-Eintrag der Wiedergabe-Domain. |
 | **Der Name führt zu einer Adresse, die das Panel nicht als die dieses Servers kennt: …** | Prüfe den DNS-Eintrag, oder trage die Adresse beim Server ein. |
 | **Das Zertifikat ist abgelaufen: …**, **Das Zertifikat gilt für einen anderen Namen: …**, **Dem Zertifikat wird nicht vertraut: …** | Erneuere es (Abschnitt 2.3). |
 | **… ist von 2 von 3 Orten aus in Ordnung, von den anderen nicht.** | Etwas zwischen einigen Netzen und dem Server. Frag den Anbieter des Servers. |
-| **Von 3 anderen Orten aus ist alles in Ordnung; nur … kommt nicht an.** | Server, Name und Zertifikat gehen. Es klemmt zwischen diesem Netz und dem Server. |
+| **Von 3 anderen Orten aus ist alles in Ordnung; … kommt nicht an.** | Server, Name und Zertifikat gehen. Es klemmt zwischen diesem Netz und dem Server. |
+
+Angesehen werden die Adressen, zu denen Zuschauer jetzt geschickt werden. Eine,
+deren eigene Prüfung fehlschlug (etwa **Port nicht erreichbar** in der Liste des
+Servers), wird als „Nicht geprüft“ genannt. Zu
+einer Adresse innerhalb eines Netzwerks (etwa `10.…` oder `192.168.…`) wird nur
+verbunden, wenn das Panel sie als eigene Adresse des Servers kennt.
 
 Die Seite sagt, dass Zuschauer nicht ankommen, nie warum. Sie ändert nichts:
 Wegen eines Befunds kommt niemand auf einen anderen Server.
@@ -878,11 +889,13 @@ Wegen eines Befunds kommt niemand auf einen anderen Server.
   (Kapitel [Statusseite und Wartung](./statusseite.md), Abschnitt 3.3).
 
 Ein Befund endet, wenn das Netz fünf Minuten lang wieder ankommt, oder wenn eine
-Stunde lang niemand daraus dorthin geschickt wurde. Danach steht er 30 Tage unter
+Stunde lang niemand daraus dorthin geschickt wurde. Ist der Server selbst weg,
+wartet der Befund bis zu einem Tag auf ihn. Danach steht er 30 Tage unter
 **Frühere Befunde**.
 
-Willst du es gemeldet bekommen, schalte unter **Streams › Ereignisse ›
-Alarmschwellen** **Ein Netz kommt nicht an** ein: eine Meldung je Befund, etwa
+Gemeldet wird es dir von der Alarmschwelle **Ein Netz kommt nicht an**
+(**Streams › Ereignisse › Alarmschwellen**), die von Anfang an eingeschaltet ist:
+eine Meldung je Befund, etwa
 „Netz Example Telecom (ES) kommt seit 20:05 nicht bei LB Frankfurt an (41
 Lines).“, und eine, wenn es vorbei ist.
 
@@ -893,7 +906,10 @@ Tagen, alle Netze zusammen. **Netze** listet jedes Netz bei jedem Server:
 geschickte Lines, der Anteil, der ankam, der übliche Anteil und die Zeit, bis der
 Zuschauer da war. Jede Line zählt einmal je Viertelstunde. Filtere nach Netz oder
 AS-Nummer, Server, Land und Zeit. Netze mit weniger als drei Lines in einer
-Viertelstunde stehen zusammen unter **Andere Netze**. Die Zahlen bleiben 30 Tage.
+Viertelstunde stehen zusammen unter **Andere Netze**. Die Zahlen bleiben 30 Tage,
+aber höchstens 3 Millionen Zeilen, eine je Netz, Server und Viertelstunde: 15
+Server mit je 200 Netzen füllen das in etwa zehn Tagen, und die ältesten gehen
+zuerst.
 
 Die Grenzen stehen unter **Einstellungen › Streaming › Erreichbarkeit
 beobachten** (Kapitel [Einstellungen](./einstellungen.md), Abschnitt 6.7).

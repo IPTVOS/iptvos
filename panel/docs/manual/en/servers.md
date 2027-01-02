@@ -774,15 +774,20 @@ update; the page names them.
 
 ### 11.1 Findings now
 
-A network is listed here when many of its lines do not arrive at a server. All
-of this must be true, twice in a row, a minute apart:
+A network is listed here when many of its lines do not arrive at a server. The
+panel checks once a minute. All of this must be true:
 
 - at least 10 lines of the network were sent to the server within ten minutes;
 - at least half of them did not arrive, and at least 5 lines. With few lines more
   must be missing, so that chance is no finding: of ten lines, six;
-- in the network's own last seven days, and in the server's other networks in
-  the same minutes, far fewer were missing. For that the network needs a past at
-  this server, and the server other viewers.
+- in the network's own last seven days far fewer were missing. For that the
+  network needs a past at this server;
+- other networks arrive at the server meanwhile, at least 10 lines of them. The
+  panel waits until it has seen that several times, minutes apart.
+
+In the evening that takes five to ten minutes, in a small network longer.
+Several networks that stop at once, such as all of one country, are each a
+finding.
 
 So none of these is a finding: a server that is down or being updated (nobody
 arrives there), a night with three viewers, playlist downloads, apps that only
@@ -803,12 +808,18 @@ the port, the certificate and the answer.
 
 | Text | What to do |
 |---|---|
-| **The server is down: no place gets a connection to …** | Look at the server and its firewall (sections 2.2 and 6). |
+| **The server is down: no place gets a connection to …** | Look at the server and its firewall (sections 2.2 and 6). It is said only when none of its addresses takes a connection. |
+| **No place gets a connection to …; another address of the server takes connections.** | The server works. Look at this one address: its port in the firewall, its proxy, its DNS record. |
 | **The name does not resolve: …** | Check the DNS record of the play domain. |
 | **The name leads to an address the panel does not know as this server's: …** | Check the DNS record, or add the address to the server. |
 | **The certificate has expired: …**, **… is for another name: …**, **… is not trusted: …** | Renew it (section 2.3). |
 | **… is fine from 2 of 3 places and not from the others.** | Something between some networks and the server. Ask the server's provider. |
-| **Everything is fine from 3 other places; only … does not arrive.** | Server, name and certificate work. The trouble is between this network and the server. |
+| **Everything is fine from 3 other places; … does not arrive.** | Server, name and certificate work. The trouble is between this network and the server. |
+
+Looked at are the addresses viewers are sent to now. One whose own check failed
+(such as **Port not reachable** in the server's list) is listed as "Not looked at". To an address inside a network (such as
+`10.…` or `192.168.…`) a connection is made only when the panel knows it as the
+server's own.
 
 The page says that viewers do not arrive, never why. It changes nothing: nobody
 is moved to another server because of a finding.
@@ -821,11 +832,12 @@ is moved to another server because of a finding.
   [Status page and maintenance](./status-page.md), section 3.3).
 
 A finding ends when the network arrives again for five minutes, or when nobody
-of it was sent there for an hour. It is then under **Earlier findings** for 30
+of it was sent there for an hour. While the server itself is away, it waits up
+to a day for it. It is then under **Earlier findings** for 30
 days.
 
-To be told, switch on **A network does not arrive** under **Streams › Events ›
-Alert thresholds**: one message per finding, such as "Network Example Telecom
+You are told by the alert threshold **A network does not arrive** (**Streams ›
+Events › Alert thresholds**), which is on from the start: one message per finding, such as "Network Example Telecom
 (ES) has not reached LB Frankfurt since 20:05 (41 lines).", and one when it is
 over.
 
@@ -836,7 +848,10 @@ networks together. **Networks** lists every network at every server: lines sent,
 share that arrived, the usual share and the time until the viewer was there. Each
 line counts once per quarter of an hour. Filter by network or AS number, server,
 country and time. Networks with fewer than three lines in a quarter of an hour
-are together in **Other networks**. The numbers are kept for 30 days.
+are together in **Other networks**. The numbers are kept for 30 days,
+but at most 3 million rows, one per network, server and quarter of an hour: 15
+servers with 200 networks each fill that in about ten days, and the oldest go
+first.
 
 The limits are under **Settings › Streaming › Reach watch** (chapter
 [Settings](./settings.md), section 6.7).
