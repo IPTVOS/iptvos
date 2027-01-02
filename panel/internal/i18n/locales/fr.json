@@ -4821,7 +4821,7 @@
   "admin.tc_limit_cpu_hint": "0 : la valeur par défaut, {n} %. Au-delà, aucune nouvelle conversion ne démarre, afin que les chaînes que ce serveur ne fait que transmettre gardent leur part. Les conversions tournent de toute façon en priorité basse.",
   "admin.tc_limit_cpu_bad": "0 ou de 10 à 100.",
   "admin.q_lower": "Qualités inférieures",
-  "admin.q_lower_hint": "Jusqu'à 3 images plus petites à côté de la chaîne telle qu'elle arrive (Original). Sur une ligne faible, un lecteur HLS y passe de lui-même ; les spectateurs MPEG-TS gardent l'original. Chacune est une conversion à part sur chaque serveur qui en a besoin et ne tourne que pendant que quelqu'un regarde en HLS. Sur une chaîne en HEVC ou MPEG-2, le lecteur qui la démarre ne reçoit que l'original ; il trouve les qualités inférieures quand il rouvre la chaîne.",
+  "admin.q_lower_hint": "Jusqu'à 3 images plus petites à côté de l'original. Sur une ligne faible, un lecteur HLS y passe de lui-même. Chacune occupe le processeur pendant que quelqu'un regarde en HLS. Sur les chaînes en HEVC et MPEG-2, les lecteurs les trouvent quand la chaîne est rouverte.",
   "admin.q_none": "Aucune : seulement l'original",
   "admin.q_full": "3 au maximum. Retirez-en une pour en choisir une autre.",
   "admin.q_no_more": "Aucun profil correspondant.",

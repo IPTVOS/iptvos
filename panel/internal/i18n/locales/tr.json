@@ -4821,7 +4821,7 @@
   "admin.tc_limit_cpu_hint": "0: varsayılan, % {n}. Bunun üzerinde yeni çevirme başlamaz; sunucunun yalnızca ilettiği kanallar payını korur. Çevirmeler zaten düşük öncelikle çalışır.",
   "admin.tc_limit_cpu_bad": "0 ya da 10 – 100.",
   "admin.q_lower": "Düşük kaliteler",
-  "admin.q_lower_hint": "Kanalın geldiği hâlinin (Orijinal) yanında en fazla 3 daha küçük görüntü. Zayıf bağlantıda HLS oynatıcı kendiliğinden buna geçer; MPEG-TS izleyicileri orijinalde kalır. Her biri, gereken her sunucuda ayrı bir çevirmedir ve yalnızca biri HLS ile izlerken çalışır. HEVC ya da MPEG-2 bir kanalda kanalı başlatan oynatıcı yalnızca orijinali alır; düşük kaliteleri kanalı yeniden açtığında bulur.",
+  "admin.q_lower_hint": "Orijinalin yanında en fazla 3 daha küçük görüntü. Zayıf bağlantıda HLS oynatıcı kendiliğinden birine geçer. Her biri, HLS ile izlenirken işlemci kullanır. HEVC ve MPEG-2 kanallarda oynatıcılar bunları kanal yeniden açıldığında bulur.",
   "admin.q_none": "Yok: yalnızca orijinal",
   "admin.q_full": "En fazla 3. Başkasını seçmek için birini kaldırın.",
   "admin.q_no_more": "Eşleşen profil yok.",

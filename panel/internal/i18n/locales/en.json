@@ -4821,7 +4821,7 @@
   "admin.tc_limit_cpu_hint": "0: the default, {n} %. No new conversion starts above it, so the channels this server only passes on keep their share. Conversions run at a lower priority anyway.",
   "admin.tc_limit_cpu_bad": "0 or 10 to 100.",
   "admin.q_lower": "Lower qualities",
-  "admin.q_lower_hint": "Up to 3 smaller pictures beside the channel as it comes (Original). On a weak line an HLS player switches to one by itself; MPEG-TS viewers keep the original. Each one is a conversion of its own on every server that needs it and runs only while somebody watches over HLS. On a channel in HEVC or MPEG-2 the player that starts it gets only the original; it finds the lower qualities when it opens the channel again.",
+  "admin.q_lower_hint": "Up to 3 smaller pictures beside the original. An HLS player on a weak line switches to one by itself. Each one takes processor while somebody watches over HLS. On HEVC and MPEG-2 channels players find them when the channel is opened again.",
   "admin.q_none": "None: only the original",
   "admin.q_full": "At most 3. Remove one to choose another.",
   "admin.q_no_more": "No matching profile.",
