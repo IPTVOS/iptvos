@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Settings2 } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import type { ChannelOptions } from '../lib/types';
+import { QualitiesPicker } from './ChannelQualities';
 import { TranscodeChoices } from './TranscodeProfiles';
 import { StartBufferOptions } from './EngineSettings';
 import { Card, CardBody, CardHeader, Field, Input, NumberInput, Segmented, Select, Switch } from '../components/ui';
@@ -103,6 +104,17 @@ export function ChannelAdvanced({ value, onChange, engine, disabled, nameSync, o
                 </Select>
               )}
             </Field>
+          )}
+          {engine && (
+            <>
+              <Field label={t('admin.q_lower')} hint={t(delivery === 'normal' ? 'admin.q_lower_hint' : 'admin.adv_transcode_direct')}>
+                {() => <QualitiesPicker value={delivery === 'normal' ? value.qualities : []} disabled={disabled || delivery !== 'normal'} onChange={(v) => set('qualities', v)} />}
+              </Field>
+              {value.qualities.length > 0 && delivery === 'normal' && (
+                <Switch checked={value.qualities_ready} onChange={(v) => set('qualities_ready', v)} disabled={disabled}
+                  label={t('admin.q_ready')} description={t('admin.q_ready_hint')} />
+              )}
+            </>
           )}
         </Group>
 

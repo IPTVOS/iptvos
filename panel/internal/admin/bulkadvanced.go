@@ -154,6 +154,7 @@ const (
 	advNoTranscode = "error.bulk_direct_no_transcode"
 	advNoKeep      = "error.bulk_direct_no_keep"
 	advNoKeepTimes = "error.bulk_keep_times_need_keep"
+	advNoQualities = "error.bulk_ready_needs_qualities"
 	advNotTaken    = "error.bulk_option_not_taken" // {option}
 )
 
@@ -164,6 +165,8 @@ func advNotTakenCode(k string) string {
 		return advNoTranscode
 	case "keep_running":
 		return advNoKeep
+	case "qualities_ready":
+		return advNoQualities
 	case "keep_from", "keep_to":
 		return advNoKeepTimes
 	}
