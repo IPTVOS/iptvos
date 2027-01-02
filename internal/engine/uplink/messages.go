@@ -1,6 +1,7 @@
 package uplink
 
 import (
+	"github.com/IPTVOS/iptvos/internal/engine/reachcheck"
 	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
 	"github.com/IPTVOS/iptvos/internal/engine/vod/ffx"
 	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
@@ -107,6 +108,13 @@ const (
 	// only to agents whose report says Pictures, and an agent sends pictures
 	// only once it was asked.
 	MsgPictures = "pictures"
+	// MsgReachCheck carries ReachCheck: Main asks this server to look at play
+	// addresses of the other servers from where it stands (does the name
+	// resolve, is the port open, is the certificate valid, does it answer);
+	// the agent answers with POST /lb/v1/reach-check. Additive, no protocol
+	// version: Main asks only agents whose report says ReachCheck, and an
+	// agent before it ignores the message.
+	MsgReachCheck = "reach_check"
 	// MsgLogs carries Logs: Main asks for the last lines of the agent's log
 	// (the panel's Logs page); the agent answers with POST /lb/v1/logs.
 	// Additive, no protocol version: Main asks only agents whose report
@@ -142,6 +150,23 @@ const (
 	MaxLogLines = 500
 	MaxLogText  = 2048
 )
+
+// ReachCheckRequest is what Main asks one server to look at (MsgReachCheck):
+// at most reachcheck.MaxTargets play addresses.
+type ReachCheckRequest struct {
+	Ref     string              `json:"ref"` // comes back in the answer
+	Targets []reachcheck.Target `json:"targets"`
+	// Own are internal addresses Main knows as that server's (a panel in one
+	// network); the agent connects to no other internal address.
+	Own []string `json:"own,omitempty"`
+}
+
+// ReachCheckAnswer is the agent's answer (POST /lb/v1/reach-check): one
+// result per target, in the request's order.
+type ReachCheckAnswer struct {
+	Ref     string              `json:"ref"`
+	Results []reachcheck.Result `json:"results"`
+}
 
 // Pictures is what Main asks of one server (MsgPictures). A channel is in the
 // list of one server only. The list starts nothing: a channel that does not
@@ -222,7 +247,8 @@ type Message struct {
 
 	Pictures *Pictures `json:"pictures,omitempty"` // MsgPictures
 
-	Logs *LogsRequest `json:"logs,omitempty"` // MsgLogs
+	ReachCheck *ReachCheckRequest `json:"reach_check,omitempty"` // MsgReachCheck
+	Logs       *LogsRequest       `json:"logs,omitempty"`        // MsgLogs
 
 	Moved *MainMoved `json:"moved,omitempty"` // MsgMainMoved (protocol 24, #147; moved.go)
 }
@@ -1351,6 +1377,14 @@ type Report struct {
 	// operator's proxies (MsgSourceProxies, Source.Via), and what it knows
 	// about them. nil: it does not, and gets neither.
 	SourceProxies *SourceProxyReport `json:"source_proxies,omitempty"`
+	// ReachCheck: the agent answers MsgReachCheck. Additive.
+	ReachCheck bool `json:"reach_check,omitempty"`
+	// Arrivals: the viewer tokens that were shown to the server in the last
+	// seconds (the same one in several reports), so that Main sees which of
+	// the viewers it sent never came. TellsArrivals: the agent reports them;
+	// of an older one Main cannot tell. Additive.
+	TellsArrivals bool      `json:"tells_arrivals,omitempty"`
+	Arrivals      []Arrival `json:"arrivals,omitempty"`
 	// Logs: the agent keeps its last log lines and answers MsgLogs. Additive.
 	Logs bool `json:"logs,omitempty"`
 	// Ingest (protocol 28): the agent takes own encoders (Channel.Ingest):
@@ -1402,6 +1436,12 @@ type ChannelTranscode struct {
 	Note    string  `json:"note,omitempty"`    // why it does not run as its profile says
 	Detail  string  `json:"detail,omitempty"`  // FFmpeg's last line (card_failed, failed)
 	CPUPct  float64 `json:"cpu_pct,omitempty"` // 0–100 of all cores
+}
+
+// Arrival is a viewer token that came to the server.
+type Arrival struct {
+	Nonce uint64 `json:"n"`
+	MS    int64  `json:"ms,omitempty"` // since Main issued it, by the server's clock (0: not known)
 }
 
 // Update states of an agent (UpdateStatus.State).

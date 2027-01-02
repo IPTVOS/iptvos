@@ -152,10 +152,11 @@ func (s *Store) StatusPeriodsSince(ctx context.Context, t time.Time) ([]StatusPe
 	return out, rows.Err()
 }
 
-// PruneStatusHistory drops periods and finished maintenance older than t.
+// PruneStatusHistory drops periods, finished maintenance and notes that ended before t.
 func (s *Store) PruneStatusHistory(ctx context.Context, t time.Time) {
 	_, _ = s.pool.Exec(ctx, `DELETE FROM status_periods WHERE ended_at < $1`, t)
 	_, _ = s.pool.Exec(ctx, `DELETE FROM status_maintenance WHERE state IN ('done', 'cancelled') AND ends_at < $1`, t)
+	_, _ = s.pool.Exec(ctx, `DELETE FROM status_notes WHERE ends_at < $1`, t)
 }
 
 // Maintenance is a maintenance window, announced ahead.

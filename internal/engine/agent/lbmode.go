@@ -111,8 +111,10 @@ type LB struct {
 	readers sync.Map
 	segq    sync.Map
 
-	load       hostMeter   // the server's load in the report (protocol 17, hostload.go)
-	restarting atomic.Bool // an agent_restart from Main runs (protocol 17)
+	load       hostMeter    // the server's load in the report (protocol 17, hostload.go)
+	restarting atomic.Bool  // an agent_restart from Main runs (protocol 17)
+	reachTurn  sync.Mutex   // one reach check for Main at a time (reachcheck.go) …
+	reachWait  atomic.Int32 // … and those that wait for it, with the running one
 
 	// proxy servers (#191, proxyserver.go): Main's `proxy` message and, on
 	// a proxy, its forwarding to the stream servers behind it
@@ -393,6 +395,8 @@ func (l *LB) onMessage(m uplink.Message) {
 		l.applyFingerprint(m.Fingerprint)
 	case uplink.MsgPictures:
 		l.a.pics.ask(m.Pictures)
+	case uplink.MsgReachCheck:
+		l.answerReachCheck(m.ReachCheck)
 	case uplink.MsgLogs:
 		l.answerLogs(m.Logs)
 	case uplink.MsgAgentRestart:
@@ -693,6 +697,11 @@ func (l *LB) report() uplink.Report {
 		l.a.pics.cpu.Store(int64(rep.Host.CPUPct))
 	}
 	rep.Pictures = l.a.pics.available(l.a.ff.FFmpeg)
+	rep.ReachCheck = true
+	rep.TellsArrivals = true
+	for _, a := range l.verify.Arrivals() {
+		rep.Arrivals = append(rep.Arrivals, uplink.Arrival{Nonce: a.Nonce, MS: a.After.Milliseconds()})
+	}
 	rep.Logs = l.a.logRing.Load() != nil
 	l.a.transcodeReport(&rep, time.Now())
 	rep.Ingest = l.a.ingestReport()
