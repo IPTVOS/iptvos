@@ -489,6 +489,9 @@ func (c *Channel) Done() <-chan struct{} { return c.done }
 // BufferBytes is the memory of the channel's buffer.
 func (c *Channel) BufferBytes() int { return c.buf.Bytes() }
 
+// Started is when the channel started.
+func (c *Channel) Started() time.Time { return c.started }
+
 // HeldBytes is the part of it kept only for viewers that are behind.
 func (c *Channel) HeldBytes() int { return c.buf.Held() }
 

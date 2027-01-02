@@ -194,6 +194,7 @@ func (e *Engine) route(ctx context.Context) {
 			delete(e.seen, id)
 		}
 	}
+	full := e.fullServers(now) // (room.go)
 	broken := map[string]map[seed.Hop]bool{}
 	for k := range e.hopSeen {
 		if _, ok := chans[k.ch]; !ok || e.servers[k.lb].Status != StatusActive {
@@ -250,6 +251,7 @@ func (e *Engine) route(ctx context.Context) {
 	plans := map[string]*seed.Plan{}
 	fellBack := map[string][]uint32{} // per channel: detached servers that read the provider (#188)
 	wants := make([]wantPlan, 0, len(list))
+	clock := e.clockNow(now)
 	for _, lc := range list {
 		ch := lc.ID
 		info := chans[ch]
@@ -302,16 +304,23 @@ func (e *Engine) route(ctx context.Context) {
 		if conf.Timeshift != 0 {
 			in.TimeshiftPins = []string{lbID(conf.Timeshift)}
 		}
+		canCarry := func(id uint32) bool {
+			if protos[id] < backupsProtocol {
+				return protos[id] >= needFirst
+			}
+			return protos[id] >= need
+		}
+		var away map[uint32]bool // full servers; what has its own place (an encoder, files, a recording) stays there
+		if !isIngest(info.Source) && !isPlayout(info.Source) && !in.Timeshift {
+			away = roomless(full, ch, info.Opts.KeepsAt(clock), order, func(id uint32) bool { return up[id] && canCarry(id) })
+		}
 		for _, id := range order {
 			in.Order = append(in.Order, lbID(id))
 			// every usable server of the list carries the channel and gets
 			// its route before a viewer comes: a channel starts on demand,
 			// so a route opens nothing by itself
-			ok := protos[id] >= need
-			if protos[id] < backupsProtocol {
-				ok = protos[id] >= needFirst
-			}
-			in.Nodes = append(in.Nodes, seed.Node{ID: lbID(id), Up: up[id] && ok || id == waitsFor, Viewers: 1})
+			ok := canCarry(id)
+			in.Nodes = append(in.Nodes, seed.Node{ID: lbID(id), Up: up[id] && ok && !away[id] || id == waitsFor, Viewers: 1})
 			if legacy[id] && ok {
 				carry[id][ch] = true
 			}
