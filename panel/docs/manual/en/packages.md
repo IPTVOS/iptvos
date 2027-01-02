@@ -22,6 +22,7 @@ In the menu you find everything under **Customers & sales › Packages**.
 | **Credits** | The currency between you and your resellers. A reseller pays a package's credits when it creates or extends a line with it. |
 | **Price** | What your own customers pay in the shop and when they renew, in money. |
 | **Restream package** | A separate offer for customers who relay channels to their own servers (section 6). |
+| **Add-on** | Extra bouquets on top of a line's package, for a price a month (section 7). |
 
 The short version:
 
@@ -31,8 +32,8 @@ The short version:
 
 ## 2. The list
 
-**Customers & sales › Packages** has two tabs: **Line packages** and
-**Restream packages**. The list of line packages shows per package:
+**Customers & sales › Packages** has three tabs: **Line packages**, **Add-ons**
+(section 7) and **Restream packages**. The list of line packages shows per package:
 
 | Column | Content |
 |---|---|
@@ -252,7 +253,81 @@ If restream sales are off, the page tells you. You switch them on under
 
 ---
 
-## 7. Frequently asked questions
+## 7. Add-ons
+
+An **add-on** is a small package on top of a package: extra bouquets such as
+"Sports" or "Kids" for a price a month. A line gets it in addition to the package
+it already has. An add-on is never sold alone, and it never appears where a
+package for a line is chosen.
+
+### Creating an add-on
+
+**Customers & sales › Packages**, tab **Add-ons**, **New add-on**:
+
+| Field | Effect |
+|---|---|
+| **Name** | e.g. `Sports`. Resellers see it when they add it to a line. |
+| **Price a month (credits)** | What a reseller pays for 30 days. 0 = free. You can set another price per reseller account (**Permissions & Prices**, as for packages). |
+| **For which packages** | **All packages**, or only the packages you pick. A line with another package cannot get the add-on. Trial packages are not in the list: test lines take no add-on. |
+| **Enabled** | Off: resellers can no longer add or renew it. Lines that have it keep it until it ends. |
+| **Bouquets** | What the add-on adds. At least one. |
+
+The list shows **Name**, **Credits a month**, **Bouquets**, **For packages** and
+**Lines** (how many lines have it). An add-on that lines have cannot be deleted:
+switch off **Enabled** instead.
+
+Resellers may use an add-on if their permission **Packages** allows it. With
+**All packages** that is every add-on; otherwise tick the add-ons in the same
+list as the packages (they are marked "Add-on").
+
+### What an add-on costs
+
+The rule is the same everywhere, in the panel and over the API:
+
+> **price a month × days ÷ 30, rounded up to 0.1 credit**
+
+- **Days** are the days the line still runs. Every day that has begun counts,
+  in spans of 24 hours from now: 14 days and 1 hour left are 15 days, one hour
+  left is 1 day.
+- A month is always 30 days, whatever the calendar says.
+- The credits are taken at once, and the add-on **ends on the same day as the
+  line**.
+
+Example: "Sports" costs 6 credits a month, the line runs for another 15 days:
+6 × 15 ÷ 30 = 3 credits. With 10 days left: 6 × 10 ÷ 30 = 2 credits.
+
+The team pays no credits, and neither does a reseller with an Unlimited plan.
+
+### Which lines take an add-on
+
+An add-on needs days to be paid for and bouquets to add to. These lines take
+none, and the window says why:
+
+| Line | Why not |
+|---|---|
+| Without a package | An add-on comes on top of a package. |
+| Test line | Renew it with a paid package first. |
+| Switched off or banned | Its days would be paid for and not used. |
+| Expired | Renew it first. |
+| Never expires | There are no days to charge for. Give the line the bouquets themselves. |
+| Activation code nobody has played yet | Its last day is not known yet. |
+| Without bouquets of its own (**All channels**) | It watches every channel already. |
+| Restream line | Restream lines have restream packages. |
+
+How to add, renew and remove an add-on on a line: chapter
+[Lines](./lines.md), section 6.
+
+### What the line watches
+
+The line's own bouquets stay as they are; the add-on's bouquets are kept apart
+and come on top. So nothing that sets a line's bouquets (editing the line, mass
+edit, a package change, an import, turning it into a MAG line) loses an add-on,
+and none stays longer than it is paid for. When you change the bouquets of an
+add-on, all lines that have it follow at once.
+
+---
+
+## 8. Frequently asked questions
 
 **A reseller does not see my new package.**
 Check that it is **Enabled**. Resellers only see enabled packages, and only
