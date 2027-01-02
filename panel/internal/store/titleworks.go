@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/IPTVOS/iptvos/panel/internal/mediainfo"
 	"github.com/IPTVOS/iptvos/panel/internal/vodparse"
@@ -508,8 +509,13 @@ func (s *Store) WorkBatches(ctx context.Context, limit int) ([]WorkBatch, error)
 // StartWorkBatch opens a run. ErrConflict: another run is applying or being undone.
 func (s *Store) StartWorkBatch(ctx context.Context, by string) (int64, error) {
 	var id int64
-	err := s.pool.QueryRow(ctx, `INSERT INTO vod_work_batches (created_by) SELECT $1
-		WHERE NOT EXISTS (SELECT 1 FROM vod_work_batches WHERE state IN ('running', 'undoing')) RETURNING id`, by).Scan(&id)
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockWorks(ctx, tx); err != nil { // two starts at once: the second one sees the first
+			return err
+		}
+		return tx.QueryRow(ctx, `INSERT INTO vod_work_batches (created_by) SELECT $1
+			WHERE NOT EXISTS (SELECT 1 FROM vod_work_batches WHERE state IN ('running', 'undoing')) RETURNING id`, by).Scan(&id)
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, ErrConflict
 	}
@@ -519,8 +525,15 @@ func (s *Store) StartWorkBatch(ctx context.Context, by string) (int64, error) {
 // StartWorkUndo marks a finished run as being undone. ErrConflict: it is not
 // finished, was undone already, or another run is busy.
 func (s *Store) StartWorkUndo(ctx context.Context, batch int64) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE vod_work_batches SET state = 'undoing', error = '' WHERE id = $1 AND state IN ('done', 'failed')
-		AND NOT EXISTS (SELECT 1 FROM vod_work_batches WHERE state IN ('running', 'undoing'))`, batch)
+	var tag pgconn.CommandTag
+	err := s.inTx(ctx, func(tx pgx.Tx) (err error) {
+		if err := lockWorks(ctx, tx); err != nil {
+			return err
+		}
+		tag, err = tx.Exec(ctx, `UPDATE vod_work_batches SET state = 'undoing', error = '' WHERE id = $1 AND state IN ('done', 'failed')
+			AND NOT EXISTS (SELECT 1 FROM vod_work_batches WHERE state IN ('running', 'undoing'))`, batch)
+		return err
+	})
 	if err != nil {
 		return mapErr(err)
 	}

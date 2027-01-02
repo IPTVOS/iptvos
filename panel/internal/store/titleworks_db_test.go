@@ -673,10 +673,11 @@ func TestWorksAtTheSameTime(t *testing.T) {
 	for i, id := range tmdb {
 		ids = append(ids, film(t, s, ctx, lib, "at:a"+strconv.Itoa(i), "de-DE", id), film(t, s, ctx, other, "at:b"+strconv.Itoa(i), "en-US", id))
 	}
-	// two starts at once: one run
-	started := make(chan error, 2)
+	// several starts at once: one run
+	const starts = 8
+	started := make(chan error, starts)
 	var batch atomic.Int64
-	for i := 0; i < 2; i++ {
+	for i := 0; i < starts; i++ {
 		go func() {
 			id, err := s.StartWorkBatch(ctx, "test")
 			if err == nil {
@@ -685,9 +686,16 @@ func TestWorksAtTheSameTime(t *testing.T) {
 			started <- err
 		}()
 	}
-	first, second := <-started, <-started
-	if (first == nil) == (second == nil) || first != nil && !errors.Is(first, ErrConflict) || second != nil && !errors.Is(second, ErrConflict) {
-		t.Fatalf("two starts of the tool at once: %v, %v", first, second)
+	ok := 0
+	for i := 0; i < starts; i++ {
+		if err := <-started; err == nil {
+			ok++
+		} else if !errors.Is(err, ErrConflict) {
+			t.Fatal("a start of the tool:", err)
+		}
+	}
+	if ok != 1 {
+		t.Fatalf("%d starts of the tool at once made %d runs", starts, ok)
 	}
 	t.Cleanup(func() { _, _ = s.pool.Exec(ctx, `DELETE FROM vod_work_batches WHERE id = $1`, batch.Load()) })
 	// the run in small steps, the grouping of imports in the other direction, and decisions by hand
