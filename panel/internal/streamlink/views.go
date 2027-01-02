@@ -40,6 +40,8 @@ type LiveSession struct {
 	UserAgent  string
 	Skips      int  // pieces its connection was too slow for (MPEG-TS)
 	Preview    bool // a staff preview (PreviewLine), not a line's viewer
+	// Quality: how well its connection keeps up (viewquality.go; no verdict: not judged).
+	Quality ViewQuality
 	// NotPreferred: the line prefers another server (linerule.go), and why the
 	// viewer is not there, as far as the panel sees it now: away (that server
 	// is away or takes no viewers), channel (it does not carry the channel),
@@ -94,6 +96,7 @@ func (e *Engine) sessions(now time.Time) []LiveSession {
 			}
 			ls := LiveSession{Server: id, ServerName: name, Session: s.Session, Line: int64(s.Line), IP: s.IP, Started: s.Started,
 				Bytes: s.Bytes, Skips: s.Skips, UserAgent: s.UserAgent, Preview: s.Line == PreviewLine, peer: s.Peer, idle: s.Idle, arch: s.Archive}
+			ls.Quality = e.quality(id, s.Session, now)
 			if s.Channel&uplink.VODChannel(0) != 0 {
 				ls.vod = s.Channel &^ uplink.VODChannel(0)
 				switch n := int64(ls.vod); {
@@ -220,6 +223,10 @@ type ChannelLive struct {
 	Quality uplink.ChannelQuality
 	// TranscodeSlow: a server converts it more slowly than it plays.
 	TranscodeSlow bool
+	// Transcode: how the server that reads its source converts it (nil: it
+	// is not converted, or an agent that does not say), and that server.
+	Transcode       *uplink.ChannelTranscode
+	TranscodeServer string
 	// Input: the playing source's packets were damaged in the last minute
 	// (nil: not worth telling), as the server that reads the provider counts
 	// them; without its word, the worst another server reports.
@@ -295,6 +302,9 @@ func (e *Engine) LiveChannels() map[int64]ChannelLive {
 				c.Quality.Loops = max(c.Quality.Loops, q.Loops)
 			}
 			c.TranscodeSlow = c.TranscodeSlow || cs.TranscodeSlow
+			if cs.Transcode != nil && (c.Transcode == nil || seed) {
+				c.Transcode, c.TranscodeServer = cs.Transcode, e.servers[id].Name
+			}
 			if in := cs.Input; in != nil && cs.State == uplink.ChannelRunning && (seed || !inputBy[sid] && (c.Input == nil || in.Seconds > c.Input.Seconds)) {
 				c.Input = in
 				inputBy[sid] = inputBy[sid] || seed

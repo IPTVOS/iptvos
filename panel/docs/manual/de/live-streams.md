@@ -87,6 +87,7 @@ der Mauszeiger darüber fährt:
 | „Sein Provider ist deaktiviert“ | Jede Quelle des Kanals gehört zu einem Provider, den du deaktiviert hast. |
 | „Er hat Catch-up und läuft nicht“ | Ein Kanal mit Catch-up läuft ständig, gerade führt ihn aber kein Server aus. |
 | „Kein Server kann ihn abspielen“ | Kein Server des Kanals kann Zuschauer annehmen (nicht verbunden, wird geleert oder Agent zu alt). |
+| „Der Agent seines Servers ist für diese Quelle zu alt (Server → Agent aktualisieren)“ | Ein Server des Kanals ist verbunden, aber sein Agent kann diese Art von Quelle noch nicht lesen (zum Beispiel MPEG-DASH). Aktualisiere ihn unter **Server → Agent aktualisieren**. |
 
 **Zuschauer** zählt dann die Zuschauer aller Stream-Server. Die Spalte
 **Quellserver** zeigt, welcher Server die Quelle des Kanals gerade holt. Sie
@@ -300,6 +301,7 @@ jeder Scan belegt für ein paar Sekunden eine Provider-Verbindung.
 |---|---|---|
 | MPEG-TS über HTTP(S) | `http://quelle.example.com/live/123.ts` | Der Normalfall. |
 | HLS | `https://quelle.example.com/live/123.m3u8` | Bei einer Master-Playlist nimmt der Server die Variante mit der höchsten Bandbreite, oder die höchste bis **Max. HLS-Bandbreite** (unten). Eine eigene Tonspur der Playlist wird mitgelesen, AES-128 wird entschlüsselt. Die Segmente dürfen MPEG-TS, fMP4/CMAF (H.264 oder HEVC mit AAC, AC-3, E-AC-3 oder MP3) oder reine Audio-Segmente (z. B. `.aac`) sein. Nicht gelesen werden mit SAMPLE-AES oder DRM verschlüsselte Segmente und andere Codecs in fMP4: Die Quelle gilt dann als ausgefallen, mit dem Grund. |
+| MPEG-DASH | `https://quelle.example.com/live/123/manifest.mpd` | Nur ohne Verschlüsselung. Der Server nimmt die Bildqualität mit der höchsten Bandbreite, oder die höchste bis **Max. DASH-Bandbreite** (unten), und die Haupttonspur und bleibt bei beiden, solange der Kanal läuft. Die Segmente sind fMP4/CMAF (H.264 oder HEVC mit AAC, AC-3, E-AC-3 oder MP3). Nicht gelesen werden verschlüsselte Streams (DRM, ClearKey), WebM und andere Codecs, Untertitel und Live-Streams, die pro Qualität eine einzige Datei nennen: Die Quelle gilt dann als ausgefallen, mit dem Grund. Das Bild liegt drei Segmente hinter der Quelle, oder so weit, wie das Manifest es verlangt (höchstens 30 Sekunden). Endet ein Live-Stream (sein Manifest sagt das), spielt der Kanal den Rest und wechselt zu seiner nächsten Quelle; die Aufzeichnung, die das Manifest danach nennt, wird nicht gespielt, und die Quelle gilt als ausgefallen, bis sie wieder live ist. Ein Manifest, das von Anfang an eine fertige Aufzeichnung ist, wird von vorn bis zum Ende gespielt; danach wechselt der Kanal zu seiner nächsten Quelle, und jedes Mal, wenn er zur Aufzeichnung zurückkommt (sofort, wenn keine andere Quelle läuft), spielt er sie wieder von vorn. Cookies und deine eigenen Anfrage-Header gehen an den Host der Adresse, die du eingetragen hast; Segmente auf einem anderen Host bekommen nur User-Agent und Referer. Aktualisiere dafür deine Stream-Server (**Server → Agent aktualisieren**). |
 | UDP, RTP | `udp://239.1.1.1:5000`, `rtp://239.1.1.1:5000` | Multicast oder Unicast, bei beiden Adressen pur oder in RTP. Die Adresse muss eine IP sein; `?iface=eth1` wählt die Netzwerkkarte für Multicast. |
 | RTSP, RTSPS | `rtsp://kamera.example.com/stream` | Erste Video- (H.264 oder H.265) und erste Tonspur. |
 | RTMP(S), SRT, Dateien über HTTP(S) | `srt://quelle.example.com:9000` | Über FFmpeg, nur umverpackt, nie neu codiert. Dateien enden auf `.mp4`, `.m4v`, `.mov` oder `.flv` und laufen in Echtzeit. |
@@ -308,6 +310,15 @@ Bei einer HLS-Zeile (Adresse auf `.m3u8`) steht unter der URL das Feld **Max.
 HLS-Bandbreite** in kbit/s: „Die Stream-Server nehmen die höchste Variante bis
 zu dieser Bandbreite (die niedrigste, wenn alle darüber liegen). Leer: die
 höchste Variante.“ Das Feld zieht mit, wenn du die Zeile verschiebst.
+
+Bei einer DASH-Zeile (Adresse auf `.mpd`) steht an derselben Stelle das Feld
+**Max. DASH-Bandbreite**: „Für ein DASH-Manifest: Die Stream-Server nehmen die
+höchste Bildqualität bis zu dieser Bandbreite (die niedrigste, wenn alle
+darüber liegen). Leer: die höchste Qualität.“ Ein Scan einer solchen Zeile
+zeigt, was das Manifest nennt (Video, Ton, Auflösung und Bandbreite der
+höchsten Qualität), und lädt ein Segment. Bei einem verschlüsselten Stream
+schlägt der Scan fehl mit „Der DASH-Stream ist verschlüsselt (DRM).
+Verschlüsselte Quellen werden nicht unterstützt.“
 
 Pro Zeile gibt es: **Scannen**, **Aus Providern wählen**, **Als primär
 festlegen** (die Zeile wird Hauptquelle, die alte Hauptquelle erstes Backup),
@@ -714,8 +725,10 @@ Sende nur, woran du die Rechte hast: Plattformen sperren Konten schnell.
 
 Normalerweise geben deine Server Bild und Ton so weiter, wie sie kommen. Mit
 einem **Transcoding-Profil** (Karte **Erweitert**, **Ausgabe**) wandelt
-der Server, der die Quelle liest, den Kanal um: das Bild in H.264, höchstens
-**1080p**, **720p** oder **480p** hoch, den Ton in AAC-Stereo. Das hilft, wenn
+der Server, der die Quelle liest, den Kanal um. Die drei eingebauten Profile
+machen das Bild zu H.264, höchstens **1080p**, **720p** oder **480p** hoch, und
+den Ton zu AAC-Stereo; deine eigenen Profile (unten) machen, was du einstellst.
+Das hilft, wenn
 
 - eine Quelle HEVC (H.265), 4K, MPEG-2 oder ein Tonformat sendet, das Geräte
   deiner Zuschauer nicht abspielen,
@@ -733,16 +746,82 @@ Gut zu wissen:
   (Abschnitt 3).
 - Der Kanal startet etwas später, weil sein Bild erst umgewandelt wird. Das
   Backup wird beim Start nicht früh geöffnet (**Backup früh öffnen**).
-- Eine **Schleife** wird bei einem umgewandelten Kanal nicht erkannt.
+- Eine **Schleife** wird bei einem umgewandelten Kanal erkannt wie bei jedem
+  anderen.
+- Scheitert die Umwandlung selbst (der Speicher des Servers, ein fehlender
+  Encoder, eine Grafikkarte, die verschwunden ist), ist das kein Fehler der
+  Quelle: Der Kanal wechselt nicht auf sein Backup. Er läuft weiter wie unten
+  unter „Wenn es nicht so läuft, wie das Profil sagt“ beschrieben.
 - Ein kleineres Bild wird nicht vergrößert. Aus Halbbildern werden Vollbilder.
   HDR wird nicht umgerechnet: Die Farben wirken blass.
-- Untertitel und Videotext im Stream werden nicht weitergegeben. Mit
+- Ein umgewandelter Kanal trägt keine DVB-Untertitel und keinen Videotext: Was
+  die Quelle davon sendet, entfällt, auch mit **Alle Codecs streamen**. Mit
   **Alle Codecs streamen** wird jede Tonspur umgewandelt, sonst die erste.
 - Alle bekommen den umgewandelten Kanal, auch beim Catch-up. Eine Änderung gilt
   ab dem nächsten Start des Kanals, mit **Neustart beim Bearbeiten** sofort.
 - Nicht mit **Direkte Quelle** oder **Direkter Stream**.
 - Aktualisiere dafür deine Stream-Server (**Server → Agent aktualisieren**); ein
   älterer Agent gibt den Kanal unverändert weiter.
+
+**Eigene Profile** liegen unter **Einstellungen → Transcoding**. Die Liste
+zeigt die eingebauten Profile (**Eingebaut**) und deine, jeweils mit
+**Ausgabe**, **Encoder** und der Zahl der Kanäle, die es nutzen. **Neues
+Profil** legt eins an; **Kopieren** im Menü einer Zeile geht von einem
+vorhandenen aus, auch von einem eingebauten, das sich selbst nicht ändern
+lässt. Jeder Wert ist eine Zahl oder eine Auswahl aus einer Liste:
+
+| Feld | Bedeutung |
+|---|---|
+| **Name** | Bis 60 Zeichen; zwei Profile können nicht gleich heißen. |
+| **Bild-Codec** | **H.264** läuft auf jedem Player und jeder Box. **H.265** liefert das gleiche Bild bei etwa halber Bitrate, aber ältere Boxen und Browser spielen es nicht ab, und es braucht mehr Prozessor. |
+| **Bildgröße** | **Wie die Quelle** oder höchstens 2160p bis 240p. Eine kleinere Quelle wird nie vergrößert. |
+| **Bilder pro Sekunde** | **Wie die Quelle** oder 24, 25, 30, 50 oder 60. |
+| **Höchste Bitrate** | 200 bis 50000 kbit/s. Mehr braucht das Bild nie. |
+| **Qualität** | 16 (das beste Bild, die meisten Daten) bis 35; 23 ist ein guter Anfang. Quick-Sync- und VAAPI-Karten richten sich nur nach der höchsten Bitrate. |
+| **Keyframe alle** | 1 bis 10 Sekunden. Ein Player startet an einem Keyframe: kürzer heißt schnellerer Start und etwas mehr Daten. |
+| **Deinterlacing** | Bilder im Zeilensprung werden progressiv; andere bleiben unberührt. Ist die **Bildgröße** nicht **Wie die Quelle**, geschieht das immer: Ein Bild im Zeilensprung lässt sich nicht sauber skalieren. |
+| **Ton-Codec** | **AAC** läuft überall, **MP2** ist für alte Boxen (Mono oder Stereo), **AC-3** für Receiver und Heimkino. |
+| **Tonkanäle**, **Ton-Bitrate** | **Mono**, **Stereo** oder **5.1** und eine Bitrate, die der Codec daraus machen kann. AC-3 in 5.1 braucht mindestens 192 kbit/s. |
+| **Lautstärke angleichen** | Leise Stellen werden lauter, laute leiser, damit Kanäle ähnlich klingen. Der Server schaut dafür eine halbe Sekunde voraus und hält den Ton etwa eine Viertelsekunde zurück; Bild und Ton bleiben synchron, und das erste Bild kommt so schnell wie ohne. |
+| **Wer das Bild umwandelt** | **Automatisch**: die Grafikkarte des Servers, wenn sie den Codec kann und eine Sitzung frei hat, sonst der Prozessor. **Grafikkarte**: dasselbe, und der Kanal meldet es, wenn er den Prozessor nehmen musste, weil der Server keine Karte hat. **Prozessor**: immer der Prozessor. |
+
+**Logo im Bild**: **Hochladen** nimmt ein PNG (die Transparenz bleibt erhalten)
+oder ein JPEG, 16 bis 4000 Pixel je Seite und höchstens 4 MB; das Panel
+schreibt es neu und verkleinert große Bilder. **Ecke**, **Größe**, **Abstand
+zum Rand** (beide in Prozent der Bildbreite) und **Deckkraft** legen fest, wo
+es sitzt. Das Logo wird auf jeden Kanal des Profils gezeichnet; ein Radiokanal
+bekommt keins. Kanäle mit verschiedenen Logos brauchen je ein Profil:
+**Kopieren** legt schnell eins an.
+
+**Was herauskommt** am Ende des Fensters sagt in einfachen Sätzen, was die
+Werte bedeuten und wie viele Daten ein Zuschauer pro Stunde höchstens braucht.
+
+Ein Profil, das Kanäle nutzen, zeigt „{n} Kanäle nutzen dieses Profil“ mit
+ihren Namen. Beim Speichern starten nur diese Kanäle neu, einer nach dem
+anderen: Sie lesen ihre Quellen neu, ihre Zuschauer bleiben verbunden und sehen
+eine kurze Pause. **Löschen** fragt bei einem Profil in Gebrauch zuerst, was
+seine Kanäle **Stattdessen** bekommen: **Kein Transcoding**, ein eingebautes
+Profil oder ein anderes von dir. Hat jemand anderes das Profil geändert,
+während dein Fenster offen war, meldet **Speichern** das und speichert nichts:
+Lade die Seite neu und nimm deine Änderung erneut vor.
+
+Das **Transcoding-Profil** eines Kanals und von **Erweiterte Optionen** für
+viele Kanäle (Kapitel
+[Massenbearbeitung & Werkzeuge](./massenbearbeitung-und-werkzeuge.md)) bietet
+deine Profile unter den eingebauten an.
+
+**Wenn es nicht so läuft, wie das Profil sagt**, spielt der Kanal trotzdem, und
+seine Karte **Status** (Zeile **Transcoding**) und die Seite des Servers sagen,
+wer ihn umwandelt und warum:
+
+| Anzeige | Bedeutung |
+|---|---|
+| **Prozessor**, **NVIDIA (NVENC)**, **Intel Quick Sync**, **VAAPI** | Wer den Kanal gerade umwandelt, mit seinem Anteil am Prozessor des Servers und dem Namen des Servers. |
+| „Das Profil verlangt eine Grafikkarte, aber dieser Server hat keine, die den Codec kann. Der Prozessor wandelt um.“ | Wähle **Automatisch** oder gib dem Kanal einen Quellserver mit Karte. |
+| „Alle Sitzungen der Grafikkarte sind belegt. Der Prozessor wandelt um.“ | Die Treiber mancher Karten erlauben nur wenige Kodierungen gleichzeitig. Der Kanal geht zurück auf die Karte, wenn er das nächste Mal startet und eine Sitzung frei ist. |
+| „Der Encoder der Grafikkarte ist ausgefallen. Der Prozessor wandelt um.“ | Mit der letzten Zeile des Encoders. Sieh dir Karte und Treiber auf dem Server an. Ein einzelner Kanal, der scheitert, lässt die Karte den anderen und bleibt selbst fünf Minuten beim Prozessor. Scheitert innerhalb von zwei Minuten auch ein Kanal mit einem anderen Profil oder schafft die Karte ihr Testbild nicht mehr, lässt der Server die Karte fünf Minuten in Ruhe. |
+| **Nicht umgewandelt**: „Das Transcoding-Limit des Servers ist erreicht. Der Kanal wird so weitergegeben, wie die Quelle ihn sendet.“ | Der Server wandelt so viele Kanäle um, wie seine Limits erlauben (Kapitel [Server](./server.md), Abschnitt 6.1). Erhöhe das Limit, nutze eine Grafikkarte oder einen anderen Quellserver. Ein Kanal, der startet, zählt mit einer Schätzung, bis der Server ihn gemessen hat. Brauchen die Umwandlungen eine halbe Minute lang mehr als den Anteil des Servers, wird der zuletzt gestartete Kanal weitergegeben, einer nach dem anderen. Er wird wieder umgewandelt, wenn er das nächste Mal startet und Platz ist. |
+| **Nicht umgewandelt**: „Die Umwandlung ist fehlgeschlagen. Der Kanal wird so weitergegeben, wie die Quelle ihn sendet.“ | Weder Karte noch Prozessor konnten ihn umwandeln, mit der letzten Zeile des Encoders. Der Server versucht es wieder, wenn der Kanal das nächste Mal startet. |
 
 #### Startpuffer
 

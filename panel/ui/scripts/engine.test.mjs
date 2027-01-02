@@ -2,7 +2,7 @@
 // The 2.0 dashboard and process view helpers (src/lib/engineStatus.ts, #73).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { channelProblems, countProcStates, dashTableServers, filterProcChannels, fmtBps, reasonKey, serversTile, sourceText } from '../src/lib/engineStatus.ts';
+import { channelProblems, countProcStates, dashTableServers, filterProcChannels, fmtBps, probeError, reasonKey, serversTile, sourceText } from '../src/lib/engineStatus.ts';
 
 const ch = (id, name, state, extra = {}) => ({ id: `c${id}`, stream_id: id, name, state, viewers: 0, source: 0, sources: 1,
   uptime_s: 0, restarts_24h: 0, in_bps: 0, out_bps: 0, ...extra });
@@ -22,6 +22,11 @@ test('source, reason and rate texts', () => {
   assert.deepEqual(sourceText(-1, 2), ['admin.proc_src_none']);
   assert.equal(reasonKey('breaker_open'), 'admin.ch2_reason_breaker_open');
   assert.equal(reasonKey(''), '');
+  assert.equal(reasonKey('update_agent'), 'admin.ch2_reason_update_agent');
+  const t = (k, v) => `${k}(${v?.error})`;
+  assert.equal(probeError({ error: 'HTTP 404 Not Found' }, t), 'HTTP 404 Not Found');
+  assert.equal(probeError({ error: 'the DASH stream is encrypted', error_key: 'admin.chk_err_dash_encrypted' }, t), 'admin.chk_err_dash_encrypted(the DASH stream is encrypted)');
+  assert.equal(probeError({}, t), '');
   assert.equal(fmtBps(null), '–');
   assert.equal(fmtBps(0), '0 kbit/s');
   assert.equal(fmtBps(850_000), '850 kbit/s');

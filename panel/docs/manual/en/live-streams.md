@@ -84,6 +84,7 @@ numbers above the list use the same status. **Down** comes with its reason; with
 | "Its provider is disabled" | Every source of the channel belongs to a provider you disabled. |
 | "It has catch-up and does not run" | A channel with catch-up runs all the time, but no server runs it right now. |
 | "No server can play it" | None of the channel's servers can take viewers (not connected, draining or agent too old). |
+| "Its server's agent is too old for this source (Servers → Update agent)" | A server of the channel is connected, but its agent cannot read this kind of source yet (for example MPEG-DASH). Update it under **Servers → Update agent**. |
 
 **Viewers** then counts the viewers of all stream servers. The column **Source
 server** shows which server reads the channel's source right now. It
@@ -289,6 +290,7 @@ connection for a few seconds.
 |---|---|---|
 | MPEG-TS over HTTP(S) | `http://source.example.com/live/123.ts` | The usual case. |
 | HLS | `https://source.example.com/live/123.m3u8` | For a master playlist the server takes the variant with the highest bandwidth, or the highest up to **Max. HLS bandwidth** (below). A separate audio track of the playlist is read along, AES-128 is decrypted. The segments may be MPEG-TS, fMP4/CMAF (H.264 or HEVC with AAC, AC-3, E-AC-3 or MP3) or audio-only segments (such as `.aac`). Not read: segments encrypted with SAMPLE-AES or DRM, and other codecs in fMP4; the source then counts as down, with the reason. |
+| MPEG-DASH | `https://source.example.com/live/123/manifest.mpd` | Only without encryption. The server takes the video quality with the highest bandwidth, or the highest up to **Max. DASH bandwidth** (below), and the main audio track, and keeps both while the channel runs. The segments are fMP4/CMAF (H.264 or HEVC with AAC, AC-3, E-AC-3 or MP3). Not read: encrypted streams (DRM, ClearKey), WebM and other codecs, subtitles, and live streams that name one file per quality; the source then counts as down, with the reason. The picture is three segments behind the source, or as far as the manifest asks for (at most 30 seconds). When a live stream ends (its manifest says so), the channel plays what is left and goes to its next source; the recording the manifest then names is not played, and the source counts as down until it is live again. A manifest that is a finished recording from the start is played from its beginning to its end; then the channel goes to its next source, and whenever it comes back to the recording (at once when no other source works) it plays it from the beginning again. Cookies and your own request headers go to the host of the address you entered; segments on another host get the user agent and the referer only. Update your stream servers for this (**Servers → Update agent**). |
 | UDP, RTP | `udp://239.1.1.1:5000`, `rtp://239.1.1.1:5000` | Multicast or unicast, plain or in RTP with either address. The address must be an IP; `?iface=eth1` picks the network card for multicast. |
 | RTSP, RTSPS | `rtsp://camera.example.com/stream` | The first video (H.264 or H.265) and the first audio track. |
 | RTMP(S), SRT, files over HTTP(S) | `srt://source.example.com:9000` | Through FFmpeg, only repackaged, never re-encoded. Files end in `.mp4`, `.m4v`, `.mov` or `.flv` and play in real time. |
@@ -297,6 +299,14 @@ An HLS row (an address ending in `.m3u8`) has the field **Max. HLS bandwidth**
 in kbit/s under its URL: "For an HLS master playlist: the stream servers take
 the highest variant at or below this bandwidth (the lowest when every one is
 above). Empty: the highest variant." The field moves with its row.
+
+A DASH row (an address ending in `.mpd`) has the field **Max. DASH bandwidth**
+in the same place: "For a DASH manifest: the stream servers take the highest
+video quality at or below this bandwidth (the lowest when every one is above).
+Empty: the highest quality." A scan of such a row shows what the manifest names
+(video, audio, resolution and bandwidth of the highest quality) and fetches one
+segment. An encrypted stream fails the scan with "The DASH stream is encrypted
+(DRM). Encrypted sources are not supported."
 
 Every row has: **Scan**, **Pick from providers**, **Make primary** (the row
 becomes the main source, the old main source the first backup), **Remove row**
@@ -686,8 +696,9 @@ Send only what you have the rights for: platforms block accounts quickly.
 
 Normally your servers pass picture and sound on as they come. With a
 **Transcoding profile** (card **Advanced**, **Output**) the server that
-reads the source converts the channel: the picture to H.264, at most **1080p**,
-**720p** or **480p** high, the sound to AAC stereo. This helps when
+reads the source converts the channel. The three built-in profiles make the
+picture H.264, at most **1080p**, **720p** or **480p** high, and the sound AAC
+stereo; your own profiles (below) make what you set. This helps when
 
 - a source sends HEVC (H.265), 4K, MPEG-2 or a sound format that some of your
   viewers' devices do not play,
@@ -704,16 +715,78 @@ Good to know:
 - The channel starts a little later, because its picture has to be converted
   first. The backup is not opened early at the start (**Open the backup
   early**).
-- **Looping** is not recognised on a converted channel.
+- **Looping** is recognised on a converted channel as on any other.
+- When the conversion itself fails (the server's memory, a missing encoder, a
+  graphics card that went away), that is not a fault of the source: the channel
+  does not change to its backup. It goes on as described under "When it does not
+  run as the profile says" below.
 - A smaller picture is not enlarged. Interlaced pictures become progressive.
   HDR is not converted: its colours look pale.
-- Subtitles and teletext in the stream are not passed on. With **Stream all codecs**
+- A converted channel carries no DVB subtitles and no teletext: what the source
+  sends of them is left out, also with **Stream all codecs**. With **Stream all codecs**
   every audio track is converted, otherwise the first.
 - Everyone gets the converted channel, also catch-up. A change applies when the
   channel next starts, or at once with **Restart on edit**.
 - Not with **Direct source** or **Direct stream**.
 - Update your stream servers for this (**Servers → Update agent**); an older
   agent passes the channel on as it is.
+
+**Your own profiles** are under **Settings → Transcoding**. The list shows the
+built-in profiles (**Built-in**) and yours, each with its **Output**, its
+**Encoder** and the number of channels that use it. **New profile** makes one;
+**Copy** in a row's menu starts from an existing one, also from a built-in one,
+which cannot be changed itself. Every value is a number or a choice from a list:
+
+| Field | Meaning |
+|---|---|
+| **Name** | Up to 60 characters; two profiles cannot have the same name. |
+| **Picture codec** | **H.264** plays on every player and box. **H.265** gives the same picture at about half the bit rate, but older boxes and browsers cannot play it, and it takes more processor. |
+| **Picture size** | **As the source** or at most 2160p to 240p. A smaller source is never enlarged. |
+| **Frames per second** | **As the source**, or 24, 25, 30, 50 or 60. |
+| **Highest bit rate** | 200 to 50000 kbit/s. The picture never takes more. |
+| **Quality** | 16 (the best picture, the most data) to 35; 23 is a good start. Quick Sync and VAAPI cards go by the highest bit rate only. |
+| **Keyframe every** | 1 to 10 seconds. A player starts at a keyframe: shorter means a quicker start and a little more data. |
+| **Deinterlace** | Interlaced pictures become progressive; others are left alone. When the **Picture size** is not **As the source**, this is always done: an interlaced picture cannot be resized cleanly. |
+| **Sound codec** | **AAC** plays everywhere, **MP2** is for old boxes (mono or stereo), **AC-3** for receivers and home cinema. |
+| **Sound channels**, **Sound bit rate** | **Mono**, **Stereo** or **5.1**, and a bit rate the codec can make of them. AC-3 in 5.1 takes at least 192 kbit/s. |
+| **Even out the loudness** | Quiet passages get louder and loud ones quieter, so channels sound alike. The server looks half a second ahead for it and holds the sound back by about a quarter of a second; picture and sound stay in step, and the first picture comes as quickly as without. |
+| **Who converts the picture** | **Automatic**: the server's graphics card if it has one that can make the codec and has a session free, otherwise the processor. **Graphics card**: the same, and the channel says so when it had to take the processor because the server has no card. **Processor**: always the processor. |
+
+**Logo on the picture**: **Upload** takes a PNG (its transparency is kept) or a
+JPEG, 16 to 4000 pixels a side and at most 4 MB; the panel writes it anew and
+makes large pictures smaller. **Corner**, **Size**, **Distance from the edge**
+(both in percent of the picture's width) and **Opacity** place it. The logo is
+drawn on every channel of the profile; a radio channel gets none. Channels that
+need different logos need a profile each: **Copy** makes one quickly.
+
+**What comes out** at the end of the window says in plain sentences what the
+values mean, and how much data a viewer takes an hour at most.
+
+A profile that channels use shows "{n} channels use this profile" with their
+names. Saving it restarts only these channels, one after another: they read
+their sources again, their viewers stay connected and see a short pause.
+**Delete** of a profile in use asks first what its channels get **Instead**:
+**No transcoding**, a built-in profile or another one of yours. When somebody
+else changed the profile while your window was open, **Save** says so and saves
+nothing: reload the page and make your change again.
+
+The **Transcoding profile** of a channel and of **Advanced options** for many
+channels (chapter
+[Mass edit & tools](./mass-edit-and-tools.md)) offers your profiles below the
+built-in ones.
+
+**When it does not run as the profile says**, the channel still plays, and its
+**Status** card (row **Transcoding**) and the server's page say who converts it
+and why:
+
+| Shown | Meaning |
+|---|---|
+| **Processor**, **NVIDIA (NVENC)**, **Intel Quick Sync**, **VAAPI** | Who converts the channel now, with its share of the server's processor and the server's name. |
+| "The profile asks for a graphics card, but this server has none that can make the codec. The processor converts." | Choose **Automatic**, or give the channel a source server with a card. |
+| "Every session of the graphics card is taken. The processor converts." | Some cards' drivers allow only a few encodes at once. The channel goes back to the card when it next starts and a session is free. |
+| "The graphics card's encoder failed. The processor converts." | With the last line of the encoder. Look at the card and its driver on the server. One channel that fails leaves the card to the others and stays on the processor for five minutes. When a channel of another profile fails too within two minutes, or the card cannot make its test picture any more, the server leaves the card alone for five minutes. |
+| **Not converted**: "The server's transcoding limit is reached. The channel is passed on as its source sends it." | The server converts as many channels as its limits allow (chapter [Servers](./servers.md), section 6.1). Raise the limit, use a graphics card or another source server. A channel that starts is counted with an estimate until the server has measured it. When the conversions take more than the server's share for half a minute, the channel that started last is passed on, one at a time. It is converted again when it next starts and there is room. |
+| **Not converted**: "The conversion failed. The channel is passed on as its source sends it." | Neither the card nor the processor could convert it, with the last line of the encoder. The server tries again when the channel next starts. |
 
 #### Start buffer
 

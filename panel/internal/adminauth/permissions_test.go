@@ -155,6 +155,20 @@ func TestStaffPagesReachTheirRoutes(t *testing.T) {
 		{"servers", "/api/admin/vod/watch-folders/dirs", false, false},
 		{"channels", "/api/admin/vod/watch-folders", false, false},
 		{"lines", "/api/admin/plans", false, false},
+		// the events of all channels and servers: by either right; the logs by the servers' only; the thresholds by the settings'
+		{"channels", "/api/admin/events", true, true},
+		{"servers", "/api/admin/events", true, true},
+		{"lines", "/api/admin/events", false, false},
+		{"connections", "/api/admin/events", false, false},
+		{"servers", "/api/admin/server-logs", true, true},
+		{"servers", "/api/admin/server-logs/sources", true, true},
+		{"channels", "/api/admin/server-logs", false, false},
+		{"settings", "/api/admin/server-logs", false, false},
+		{"settings", "/api/admin/alert-rules", true, true},
+		{"servers", "/api/admin/alert-rules", false, false},
+		{"connections", "/api/admin/connections/quality", true, true},
+		{"servers", "/api/admin/connections/quality", false, false},
+		{"servers", "/api/admin/support-bundle", false, false}, // and the route admits the owner only
 	}
 	for _, c := range cases {
 		perms := map[string]string{c.area: "write"}

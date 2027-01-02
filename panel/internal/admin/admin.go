@@ -30,6 +30,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/analytics"
 	"github.com/IPTVOS/iptvos/panel/internal/mailtpl"
 
+	"github.com/IPTVOS/iptvos/internal/engine/logring"
 	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
 	"github.com/IPTVOS/iptvos/panel/internal/altcha"
@@ -144,6 +145,10 @@ type Handler struct {
 
 	// content: the player API's content of a line, for the modules (modules.go)
 	content modules.LineContent
+
+	openEvents openEvents    // how many problems are open now (events.go)
+	logRing    *logring.Ring // the panel's own last log lines (serverlogs.go)
+	bundle     madeBundle    // the support bundle last made (supportbundle.go)
 }
 
 // SetGeo enables countries in the connection list.
@@ -172,6 +177,7 @@ func New(cfg *config.Config, b *i18n.Bundle, log *i18n.Logger, a *auth.Service, 
 
 func (h *Handler) Register(mux *http.ServeMux) {
 	h.registerLines(mux)
+	h.registerAddons(mux)
 	h.registerLineRules(mux)
 	h.registerAccessText(mux)
 	h.registerLineConvert(mux)
@@ -194,6 +200,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	h.registerWebhooks(mux)
 	h.registerPreview(mux)
 	h.registerPlayout(mux)
+	h.registerTranscodeProfiles(mux)
 	h.registerGeo(mux)
 	h.registerAudit(mux)
 	h.registerNotify(mux)
@@ -236,6 +243,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/system", h.protect(h.system))
 	mux.HandleFunc("GET /api/admin/connections", h.guard.ProtectAny(h.listConnections))
 	mux.HandleFunc("POST /api/admin/connections/{id}/kick", h.guard.ProtectAny(h.kickConnection))
+	mux.HandleFunc("GET /api/admin/connections/quality", h.guard.Protect("viewer", h.connectionQuality))
 	h.registerCatalog(mux)
 	h.registerCatalogTemplates(mux)
 	h.registerProviders(mux)
@@ -243,6 +251,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	h.registerSettingsStatus(mux)
 	h.registerSecurity(mux)
 	h.registerRefusals(mux)
+	h.registerEvents(mux)
+	h.registerServerLogs(mux)
+	h.registerSupportBundle(mux)
 	h.registerDomains(mux)
 	h.registerOrigin(mux)
 	h.registerTrials(mux)

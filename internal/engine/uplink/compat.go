@@ -92,7 +92,9 @@ import "time"
 // Version 28 adds VODImport.Record: a part of a channel's recording becomes a
 // library file. MsgPushes and Report.Pushes: channels sent on to other
 // platforms. Playout.Zone: 24/7 channels with titles at fixed times.
-// Channel.Transcode (an older agent passes the channel on as it is).
+// Channel.Transcode (an older agent passes the channel on as it is), the
+// operator's own profiles and the server's limits (Message.Transcoding) and
+// what a server converts with (Report.Transcode).
 // Channel.KeepRunning (an older agent starts the channel on demand). Main
 // asks only agents of 28 for these. VODFile.SubsRev, SubsURL and SubsAsk,
 // Report.VODSubs: subtitles Main adds to a ready file (an older agent leaves
@@ -117,6 +119,13 @@ import "time"
 // 24/7 channels of titles in several formats and with a chosen sound
 // language (an older agent gets none of it, plays the first sound track and
 // leaves out the titles that differ from the first).
+// MsgLogs and Report.Logs: the panel shows
+// the last lines of an agent's log (an agent that does not say Logs is not
+// asked). ReportSession.LagMS, StartMS, NeedBytes, Late and Missed: how well
+// a viewer's connection keeps up (an older agent sends none).
+// MPEG-DASH sources (an address ending in .mpd): an agent of 28 reads them;
+// Main gives such a source to no older agent, which would read it as
+// MPEG-TS, and says in the channel's state that the agent is too old.
 const ProtocolVersion = 28
 
 // SetLastContact carries the last contact with Main over an agent upgrade,

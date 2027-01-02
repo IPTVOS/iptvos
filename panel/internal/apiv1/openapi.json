@@ -542,7 +542,7 @@
       "post": {
         "operationId": "renewLine",
         "summary": "Renew a line",
-        "description": "Adds the package's days to the expiry (counted from now when it passed) and charges the account's price of the package, in one transaction: 409 `insufficient_credits` changes nothing. A bigger package applies at once, so a line that still has time left also pays the package difference for that time, worked out like `change-package`; `charged` is the whole price. A smaller package applies at once too and refunds nothing. A line without an expiry is not renewed: 409 `line_never_expires`. Without `package_id` the line's own package. Send the Idempotency-Key: a retried renew must not charge twice. Resellers cannot renew with a trial package; a trial line is converted by renewing it with a paid package. A package the reseller may not sell: 403 `package_not_allowed`.",
+        "description": "Adds the package's days to the expiry (counted from now when it passed) and charges the account's price of the package, in one transaction: 409 `insufficient_credits` changes nothing. A bigger package applies at once, so a line that still has time left also pays the package difference for that time, worked out like `change-package`; `charged` is the whole price of the package (period and difference). A smaller package applies at once too and refunds nothing. A line without an expiry is not renewed: 409 `line_never_expires`. Without `package_id` the line's own package. Send the Idempotency-Key: a retried renew must not charge twice. Resellers cannot renew with a trial package; a trial line is converted by renewing it with a paid package. A package the reseller may not sell: 403 `package_not_allowed`. The line's add-ons are renewed with it for the same time (a month of the package: the add-on's price for a month; other terms by their days) and charged in the same transaction: `addons_charged`, on top of `charged`; `charged_total` is the sum of both, what the renewal took from the balance. To renew without them, or with some, send `addon_ids`: then too few credits for the line and the add-ons named change nothing. Without `addon_ids` a balance that covers the line but not its add-ons too renews the line alone: the add-ons end with the end the line had (`addons_ended`, `reason` `credits`), so a client that does not know add-ons keeps renewing. An add-on that was left out of an earlier renewal is renewed again only when `addon_ids` names it.",
         "x-scope": "lines:write",
         "parameters": [
           {
@@ -559,6 +559,13 @@
                   "package_id": {
                     "type": "integer",
                     "description": "Default: the line's package."
+                  },
+                  "addon_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "description": "The add-ons of the line to renew with it. Left out: all it has to its end, if the credits cover them (see above). []: none. One that is not renewed ends with the end the line has now."
                   }
                 }
               },
@@ -617,7 +624,7 @@
       "post": {
         "operationId": "extendLine",
         "summary": "Extend a line by days",
-        "description": "Adds `days` to the expiry (counted from now when it passed) without a package and without a charge. For the team, and for resellers on an unlimited plan; for every other account 400 `bad_request`: it renews with a package (`renew`). A line without an expiry: 409 `line_never_expires`. Send the Idempotency-Key: a retry must not extend twice.",
+        "description": "Adds `days` to the expiry (counted from now when it passed) without a package and without a charge. For the team, and for resellers on an unlimited plan; for every other account 400 `bad_request`: it renews with a package (`renew`). A line without an expiry: 409 `line_never_expires`. Send the Idempotency-Key: a retry must not extend twice. The line's add-ons are renewed with it for the same days, unless `addon_ids` says otherwise (see renew).",
         "x-scope": "lines:write",
         "parameters": [
           {
@@ -638,6 +645,13 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 3660
+                  },
+                  "addon_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "description": "The add-ons of the line to renew with it. Left out: all it has to its end, if the credits cover them (see above). []: none. One that is not renewed ends with the end the line has now."
                   }
                 }
               },
@@ -694,7 +708,7 @@
       "post": {
         "operationId": "changeLinePackage",
         "summary": "Change the package",
-        "description": "Moves the line to another package (its connections and bouquets); the expiry stays. An upgrade charges the difference of the account's prices of the packages per day over the time the line has left, rounded up to the next 0.1 credit – for two packages of the same length `(new price − old price) × remaining days / package days`. A downgrade charges nothing and refunds nothing, an expired line pays nothing, and lines of an account on an unlimited plan or of the team are free. Too few credits: 409 `insufficient_credits`, nothing changes. The same package answers `charged: 0`. Trial lines and trial packages cannot change package (renew instead). A package the reseller may not sell: 403 `package_not_allowed`.",
+        "description": "Moves the line to another package (its connections and bouquets); the expiry stays. An upgrade charges the difference of the account's prices of the packages per day over the time the line has left, rounded up to the next 0.1 credit – for two packages of the same length `(new price − old price) × remaining days / package days`. A downgrade charges nothing and refunds nothing, an expired line pays nothing, and lines of an account on an unlimited plan or of the team are free. Too few credits: 409 `insufficient_credits`, nothing changes. The same package answers `charged: 0`. Trial lines and trial packages cannot change package (renew instead). A package the reseller may not sell: 403 `package_not_allowed`. An add-on that is not for the new package ends at once (`addons_ended`); its credits come back only within the panel's refund time.",
         "x-scope": "lines:write",
         "parameters": [
           {
@@ -1611,7 +1625,7 @@
       "get": {
         "operationId": "getResellerPrices",
         "summary": "Reseller prices",
-        "description": "What the account pays per package it may sell.",
+        "description": "What the account pays per package it may sell, and, in `addon_prices`, per add-on for a month.",
         "x-scope": "account:read",
         "responses": {
           "200": {
@@ -1642,7 +1656,7 @@
       "put": {
         "operationId": "setResellerPrices",
         "summary": "Set reseller prices",
-        "description": "Replaces the account's prices: a package left out costs its own credits again (`list_credits`). A price is at least 0.1 credit (`price_too_low`); one below what the caller pays is allowed.",
+        "description": "Replaces the account's prices: a package left out costs its own credits again (`list_credits`). A price is at least 0.1 credit (`price_too_low`); one below what the caller pays is allowed. `addon_prices` replaces the prices of the add-ons in the same way; without it they stay as they are, so a client that knows only packages changes none of them. An add-on in `prices` or a package in `addon_prices`: 400 `bad_request`.",
         "x-scope": "account:admin",
         "parameters": [
           {
@@ -1674,6 +1688,26 @@
                         "credits": {
                           "type": "number",
                           "description": "One decimal place (2.5)."
+                        }
+                      }
+                    }
+                  },
+                  "addon_prices": {
+                    "type": "array",
+                    "description": "Left out: the add-on prices stay. []: all of them are cleared.",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "addon_id",
+                        "credits"
+                      ],
+                      "properties": {
+                        "addon_id": {
+                          "type": "integer"
+                        },
+                        "credits": {
+                          "type": "number",
+                          "description": "For a month. One decimal place (2.5)."
                         }
                       }
                     }
@@ -2148,6 +2182,249 @@
           "forbidden"
         ]
       }
+    },
+    "/addons": {
+      "get": {
+        "operationId": "listAddons",
+        "summary": "List add-ons",
+        "description": "Add-ons are extra bouquets for a line that has a package, for a price a month. A reseller sees the enabled add-ons its permissions let it sell (the same permission as for packages), and `credits` is its own price for a month.",
+        "x-scope": "packages:read",
+        "responses": {
+          "200": {
+            "description": "The add-ons.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "addons"
+                  ],
+                  "properties": {
+                    "addons": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Addon"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": []
+      }
+    },
+    "/lines/{id}/addons": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/LineID"
+        }
+      ],
+      "get": {
+        "operationId": "getLineAddons",
+        "summary": "A line's add-ons",
+        "description": "What the line has and what it can get, with the price for the days it still runs. The price shown is the price `POST` charges.",
+        "x-scope": "lines:read",
+        "responses": {
+          "200": {
+            "description": "The line's add-ons and offers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineAddons"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "not_found",
+          "plan_overdue"
+        ]
+      },
+      "post": {
+        "operationId": "addLineAddons",
+        "summary": "Add add-ons to a line",
+        "description": "Puts add-ons on the line and charges the account at once: price for a month × days the line still runs ÷ 30, rounded up to 0.1 credit; every day that has begun counts. The add-on ends on the same day as the line. All or nothing: 409 `insufficient_credits`, an add-on that is not for the line's package (409 `addon_no_fit`) or that the account may not sell (403 `addon_not_allowed`) change nothing. A line without a package, a test line, a line that is switched off, expired, without an end, not started yet, or that has every channel takes none: 409 `addon_not_possible`. An add-on the line has already is passed over and not charged, so a repeated call charges once; send the Idempotency-Key all the same.",
+        "x-scope": "lines:write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "addon_ids"
+                ],
+                "properties": {
+                  "addon_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "minItems": 1,
+                    "maxItems": 50
+                  }
+                }
+              },
+              "example": {
+                "addon_ids": [
+                  7
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The line, what was added and the credits charged.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "line",
+                    "added",
+                    "charged"
+                  ],
+                  "properties": {
+                    "line": {
+                      "$ref": "#/components/schemas/Line"
+                    },
+                    "added": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PaidAddon"
+                      }
+                    },
+                    "charged": {
+                      "type": "number",
+                      "description": "Credits charged for all of them."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/IdempotencyKeyReused"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "not_found",
+          "bad_request",
+          "insufficient_credits",
+          "addon_not_possible",
+          "addon_no_fit",
+          "addon_not_allowed",
+          "plan_overdue",
+          "maintenance_read_only"
+        ]
+      }
+    },
+    "/lines/{id}/addons/{addon}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/LineID"
+        },
+        {
+          "name": "addon",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          },
+          "description": "The add-on's id."
+        }
+      ],
+      "delete": {
+        "operationId": "removeLineAddon",
+        "summary": "Remove an add-on from a line",
+        "description": "The add-on ends at once. Its charges come back only when they were booked within the panel's refund time (the rule of a deleted line); otherwise nothing is refunded.",
+        "x-scope": "lines:write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The line and the credits given back.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "line",
+                    "refunded"
+                  ],
+                  "properties": {
+                    "line": {
+                      "$ref": "#/components/schemas/Line"
+                    },
+                    "refunded": {
+                      "type": "number"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/IdempotencyKeyReused"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "not_found",
+          "bad_request",
+          "maintenance_read_only"
+        ]
+      }
     }
   },
   "components": {
@@ -2239,7 +2516,10 @@
           "key_expired",
           "maintenance_read_only",
           "trial_min_credits",
-          "restrictions_off"
+          "restrictions_off",
+          "addon_not_possible",
+          "addon_no_fit",
+          "addon_not_allowed"
         ],
         "description": "Stable error codes of v1: new ones may be added, none is renamed or reused. Unknown codes are handled by their HTTP status."
       },
@@ -2661,6 +2941,13 @@
           "new_password": {
             "type": "string",
             "description": "Only in the answer of the call that set the password (create, change the password), and only for an account whose permissions hide line passwords: the one time it reads it. A repeated call with the same `Idempotency-Key` and the same API key reads it again."
+          },
+          "addon_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "The add-ons on the line now (GET /addons). Added in 2.1: older panels leave it out."
           }
         }
       },
@@ -2677,7 +2964,29 @@
             "properties": {
               "charged": {
                 "type": "number",
-                "description": "Credits charged: the package and, for a bigger one, the difference for the time the line had left (0: a free account). One decimal place (2.5)."
+                "description": "Credits charged: the package and, for a bigger one, the difference for the time the line had left (0: a free account). One decimal place (2.5). Without the add-ons: see addons_charged."
+              },
+              "addons_charged": {
+                "type": "number",
+                "description": "Credits charged for the add-ons renewed with the line, on top of `charged`."
+              },
+              "charged_total": {
+                "type": "number",
+                "description": "`charged` + `addons_charged`: all the renewal took from the balance."
+              },
+              "addons": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PaidAddon"
+                },
+                "description": "The add-ons renewed with the line."
+              },
+              "addons_ended": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/EndedAddon"
+                },
+                "description": "The add-ons that were not renewed: they end with the end the line had before, or ended at once when they are not for the new package."
               }
             }
           }
@@ -2696,6 +3005,13 @@
           "charged": {
             "type": "number",
             "description": "Credits charged (0: a downgrade, the same package, a free account). One decimal place (2.5)."
+          },
+          "addons_ended": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EndedAddon"
+            },
+            "description": "The add-ons that are not for the new package: they ended at once."
           }
         }
       },
@@ -2843,6 +3159,13 @@
               },
               "external_ref": {
                 "type": "string"
+              },
+              "addon_ids": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                },
+                "description": "The add-ons on the line. Only in events about add-ons, renewals and package changes."
               }
             }
           }
@@ -3322,6 +3645,43 @@
                 "parent_credits": {
                   "type": "number",
                   "description": "What the account above pays for it (top level: list_credits)."
+                },
+                "credits": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "The price set for this account; null: it pays list_credits."
+                }
+              }
+            }
+          },
+          "addon_prices": {
+            "type": "array",
+            "description": "The add-ons the account may sell (GET /addons), each with its price for a month. Never among `prices`.",
+            "items": {
+              "type": "object",
+              "required": [
+                "addon_id",
+                "name",
+                "list_credits",
+                "parent_credits",
+                "credits"
+              ],
+              "properties": {
+                "addon_id": {
+                  "type": "integer"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "list_credits": {
+                  "type": "number",
+                  "description": "The add-on's own credits a month. One decimal place (2.5)."
+                },
+                "parent_credits": {
+                  "type": "number",
+                  "description": "What the account above pays for a month (top level: list_credits)."
                 },
                 "credits": {
                   "type": [
@@ -4191,6 +4551,219 @@
                 "format": "date-time"
               }
             }
+          }
+        }
+      },
+      "Addon": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "credits",
+          "enabled",
+          "bouquet_ids",
+          "fits_package_ids"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "credits": {
+            "type": "number",
+            "description": "The price for a month (30 days); a reseller: its own price. One decimal place (2.5). 0: free."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Resellers only see the enabled add-ons they may sell."
+          },
+          "bouquet_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "The bouquets it adds to a line."
+          },
+          "fits_package_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "The packages it can be added to. Empty: every package."
+          }
+        }
+      },
+      "PaidAddon": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "days",
+          "credits"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "days": {
+            "type": "integer",
+            "description": "The days it was paid for."
+          },
+          "credits": {
+            "type": "number",
+            "description": "Credits charged for it: price for a month × days ÷ 30, rounded up to 0.1 (0: a free account)."
+          }
+        }
+      },
+      "EndedAddon": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "ends_at",
+          "refunded"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it ends: the end the line had before the renewal. null: it ended at once."
+          },
+          "refunded": {
+            "type": "number",
+            "description": "Credits given back (only for charges within the panel's refund time)."
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "credits"
+            ],
+            "description": "Only on a renewal without `addon_ids`: `credits` = the balance covered the line but not its add-ons, so this one was not renewed. Absent otherwise."
+          }
+        }
+      },
+      "LineAddons": {
+        "type": "object",
+        "required": [
+          "block",
+          "has",
+          "offers",
+          "days",
+          "free"
+        ],
+        "properties": {
+          "block": {
+            "type": "string",
+            "description": "Why the line takes no add-on now; empty: it does. restream | no_package | trial | off | not_started | no_end | expired | all_channels."
+          },
+          "has": {
+            "type": "array",
+            "description": "The add-ons on the line.",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "added_at",
+                "ends_at",
+                "refund",
+                "fits_package_ids"
+              ],
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "added_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "ends_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "null: it runs to the end of the line. A time: it was left out of a renewal and ends then."
+                },
+                "refund": {
+                  "type": "number",
+                  "description": "Credits that come back if it is removed now."
+                },
+                "fits_package_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "The packages it is for; empty: every package. Renewed with another package the line loses it at once."
+                }
+              }
+            }
+          },
+          "offers": {
+            "type": "array",
+            "description": "The add-ons the account may sell that fit the line's package and are not on it.",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "bouquet_ids",
+                "monthly",
+                "days",
+                "credits"
+              ],
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "bouquet_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                },
+                "monthly": {
+                  "type": "number",
+                  "description": "The account's price for a month."
+                },
+                "days": {
+                  "type": "integer",
+                  "description": "The days it would be paid for."
+                },
+                "credits": {
+                  "type": "number",
+                  "description": "What adding it now costs."
+                }
+              }
+            }
+          },
+          "days": {
+            "type": "integer",
+            "description": "The days the line still runs; every day that has begun counts (spans of 24 hours)."
+          },
+          "free": {
+            "type": "boolean",
+            "description": "The account pays nothing (the team, an unlimited plan)."
           }
         }
       }

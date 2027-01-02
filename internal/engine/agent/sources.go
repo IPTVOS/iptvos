@@ -7,6 +7,8 @@ package agent
 
 import (
 	"context"
+	"reflect"
+	"slices"
 	"sync"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/ffsrc"
 	"github.com/IPTVOS/iptvos/internal/engine/ingest"
 	"github.com/IPTVOS/iptvos/internal/engine/source"
+	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/internal/engine/worker"
 )
 
@@ -54,29 +57,75 @@ func (c *counts) has(id string) bool {
 
 // transcoder converts what a channel's source sends (Options.Transcode). Only
 // the server that reads the source does it: the relays pass its output on.
+// The profile is looked up when a session starts, so a changed profile needs
+// the sources read again (Restart), not another channel.
 type transcoder struct {
 	*sourceRunner
 	a        *Agent
 	id       string
-	profile  ffsrc.Profile
+	name     string // the profile's
 	allAudio bool
+
+	mu    sync.Mutex
+	loops map[string]*channel.LoopMeter // by source
 }
 
 // converted is the runner of channel cfg with its conversion, if it has one.
 func (a *Agent) converted(cfg channel.Config) channel.Runner {
 	rd := a.sourceRunner(cfg.ID)
 	if cfg.Transcode == "" {
+		a.tcs.Delete(cfg.ID)
 		return rd
 	}
-	p, ok := ffsrc.Profiles[cfg.Transcode]
+	a.ff.Detect()
+	t := &transcoder{sourceRunner: rd, a: a, id: cfg.ID, name: cfg.Transcode, allAudio: cfg.EveryStream(), loops: map[string]*channel.LoopMeter{}}
+	a.tcs.Store(cfg.ID, t)
+	return t
+}
+
+// profile is the profile of that name now: an own one of Main's, or a
+// built-in one.
+func (a *Agent) profile(name string) (ffsrc.Profile, bool) {
+	if own := a.profiles.Load(); own != nil {
+		if p, ok := (*own)[name]; ok {
+			return p, true
+		}
+	}
+	p, ok := ffsrc.Profiles[name]
+	return p, ok
+}
+
+// sourceLoops is how often the sources of converted channel id looped (0:
+// not converted here).
+func (a *Agent) sourceLoops(id string, now time.Time) int {
+	v, ok := a.tcs.Load(id)
 	if !ok {
-		a.log.Warn("unknown transcoding profile: the channel is passed on as it is", "channel", cfg.ID, "profile", cfg.Transcode)
-		return rd
+		return 0
 	}
-	return &transcoder{sourceRunner: rd, a: a, id: cfg.ID, profile: p, allAudio: cfg.EveryStream()}
+	t := v.(*transcoder)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	n := 0
+	for _, l := range t.loops {
+		n = max(n, l.Loops(now))
+	}
+	return n
 }
 
 func (t *transcoder) Run(ctx context.Context, spec source.Spec, stall func() time.Duration, sink func([]byte)) error {
+	p, ok := t.a.profile(t.name)
+	if !ok {
+		t.a.log.Warn("unknown transcoding profile: the channel is passed on as it is", "channel", t.id, "profile", t.name)
+		return t.sourceRunner.Run(ctx, spec, stall, sink)
+	}
+	t.mu.Lock()
+	loop := t.loops[spec.URL]
+	if loop == nil {
+		loop = channel.NewLoopMeter()
+		t.loops[spec.URL] = loop
+	}
+	t.mu.Unlock()
+	loop.Restart()
 	behind := false // this session's word; another one may run beside it
 	slow := func(on bool) {
 		if on == behind {
@@ -90,9 +139,91 @@ func (t *transcoder) Run(ctx context.Context, spec source.Spec, stall func() tim
 			t.a.transcodeSlow.add(t.id, -1)
 		}
 	}
-	return t.a.ff.Transcode(ctx, t.profile, t.allAudio, slow, sink, func(ctx context.Context, sink func([]byte)) error {
+	job := ffsrc.Job{Channel: t.id, Profile: p, AllAudio: t.allAudio, Slow: slow, Tap: loop.Packet, Jumps: loop.Jumped}
+	return t.a.ff.Transcode(ctx, job, sink, func(ctx context.Context, sink func([]byte)) error {
 		return t.sourceRunner.Run(ctx, spec, stall, sink)
 	})
+}
+
+// profileGap is the time between two channels that start again because
+// their profile changed: the server does not start all their FFmpeg at once.
+const profileGap = 2 * time.Second
+
+// ApplyTranscoding takes Main's own profiles and limits (nil: none). The
+// running channels of a profile that changed read their sources again with
+// it, one after another; their viewers stay. So do those of a profile this
+// agent hears of for the first time: they ran passed on as they are.
+func (a *Agent) ApplyTranscoding(t *uplink.Transcoding) {
+	a.transcoding.Store(t)
+	next := map[string]ffsrc.Profile{}
+	var limits ffsrc.Limits
+	if t != nil {
+		limits = ffsrc.Limits{Channels: t.MaxChannels, CPU: t.MaxCPU}
+		for _, u := range t.Profiles {
+			p := ffsrc.Profile{Codec: u.Codec, Height: u.Height, FPS: u.FPS, Quality: u.Quality, MaxKbps: u.MaxKbps, Keyframe: u.Keyframe,
+				Deinterlace: u.Deinterlace, AudioCodec: u.AudioCodec, AudioKbps: u.AudioKbps, AudioChannels: u.AudioChannels, Normalize: u.Normalize, Hardware: u.Hardware}
+			if l := u.Logo; l != nil {
+				p.Logo = &ffsrc.Logo{PNG: l.PNG, Corner: l.Corner, Size: l.Size, Margin: l.Margin, Opacity: l.Opacity}
+			}
+			if _, builtin := ffsrc.Profiles[u.ID]; builtin || u.ID == "" {
+				continue
+			}
+			if err := p.Check(); err != nil {
+				a.log.Warn("transcoding profile from Main left out: its channels are passed on as they are", "profile", u.ID, "err", err)
+				continue
+			}
+			next[u.ID] = p
+		}
+	}
+	a.ff.SetLimits(limits)
+	var logos [][]byte
+	for _, p := range next {
+		if p.Logo != nil {
+			logos = append(logos, p.Logo.PNG)
+		}
+	}
+	a.ff.KeepLogos(logos)
+	var changed []string
+	old := map[string]ffsrc.Profile{}
+	if o := a.profiles.Load(); o != nil {
+		old = *o
+	}
+	for id, n := range next {
+		if p, known := old[id]; !known || !reflect.DeepEqual(n, p) {
+			changed = append(changed, id)
+		}
+	}
+	a.profiles.Store(&next)
+	if len(changed) == 0 {
+		return
+	}
+	a.mu.Lock()
+	var ids []string
+	for id, c := range a.running {
+		if slices.Contains(changed, c.Config().Transcode) && !a.relay.pulls(id) {
+			ids = append(ids, id)
+		}
+	}
+	a.mu.Unlock()
+	slices.Sort(ids)
+	if len(ids) == 0 {
+		return
+	}
+	a.log.Info("a transcoding profile changed: its channels read their sources again, one after another", "channels", len(ids))
+	go func() {
+		for i, id := range ids {
+			if i > 0 {
+				select {
+				case <-time.After(a.profileGap):
+				case <-a.ctx.Done():
+					return
+				}
+			}
+			if c := a.runningChannel(id); c != nil && slices.Contains(changed, c.Config().Transcode) {
+				c.Restart()
+			}
+		}
+	}()
 }
 
 func (s *sourceRunner) Run(ctx context.Context, spec source.Spec, stall func() time.Duration, sink func([]byte)) error {

@@ -79,4 +79,22 @@ func TestFaultRoutes(t *testing.T) {
 	if resp, _ := get("/token/0/video.m3u8?tok=0.1", 0); resp.StatusCode != 403 {
 		t.Errorf("/token with an old token: status %d", resp.StatusCode)
 	}
+	for _, mode := range []string{"number", "time", "periods", "edge", "drm", "static"} {
+		resp, b := get("/dash/"+mode+"/0/manifest.mpd", 64)
+		if resp.StatusCode != 200 || !strings.Contains(resp.Header.Get("Content-Type"), "dash+xml") || !strings.Contains(string(b), "<MPD") {
+			t.Errorf("/dash/%s: status %d, %q", mode, resp.StatusCode, resp.Header.Get("Content-Type"))
+		}
+	}
+	if resp, _ := get("/dash/token/0/manifest.mpd", 0); resp.StatusCode != 302 || !strings.HasPrefix(resp.Header.Get("Location"), "/dash/tok-") {
+		t.Errorf("/dash/token: status %d to %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if resp, _ := get("/dash/tok-0.1/0/manifest.mpd", 0); resp.StatusCode != 403 {
+		t.Errorf("/dash with an old token: status %d", resp.StatusCode)
+	}
+	if resp, b := get("/dash/time/0/v2/init.mp4", 8); resp.StatusCode != 200 || string(b[4:8]) != "ftyp" {
+		t.Errorf("/dash init: status %d, %q", resp.StatusCode, b)
+	}
+	if resp, b := get("/dash/number/0/a1/00001.m4s", 8); resp.StatusCode != 200 || string(b[4:8]) != "styp" {
+		t.Errorf("/dash segment: status %d, %q", resp.StatusCode, b)
+	}
 }

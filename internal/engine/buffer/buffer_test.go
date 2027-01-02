@@ -387,3 +387,27 @@ func TestReadIdleEveryCall(t *testing.T) {
 		t.Fatalf("after the idle reads: %d bytes, %v", n, err)
 	}
 }
+
+// Output whose wake is still to come (Flush) when a reader's time is over
+// is read, not taken for silence: an upgrade reads a halted channel to its
+// end this way, and the next process goes on after its last packet.
+func TestReadIdleLooksOnceMore(t *testing.T) {
+	b := New(time.Minute, 1<<20)
+	defer b.Close()
+	b.Append(pkt(0), true)
+	rd, _ := b.NewReader()
+	dst := make([]byte, 10*188)
+	if n, err := rd.Read(context.Background(), dst, time.Second); n != 188 || err != nil {
+		t.Fatal(n, err)
+	}
+	go func() {
+		time.Sleep(20 * time.Millisecond)
+		b.Append(pkt(1), false) // and nobody is woken
+	}()
+	if n, err := rd.Read(context.Background(), dst, 100*time.Millisecond); n != 188 || err != nil {
+		t.Errorf("%d bytes, %v; want the packet that is there", n, err)
+	}
+	if n, err := rd.Read(context.Background(), dst, 20*time.Millisecond); n != 0 || err != ErrIdle {
+		t.Errorf("%d bytes, %v; want ErrIdle", n, err)
+	}
+}
