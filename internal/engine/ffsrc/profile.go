@@ -204,13 +204,17 @@ func (p Profile) videoArgs(enc string) []string {
 	case EncQSV:
 		// these two keep to a bit rate: what "constant quality" is differs
 		// from one driver to the next
-		args = append(args, "-preset", "veryfast", "-b:v", strconv.Itoa(rate*3/4)+"k", "-maxrate", max, "-bufsize", buf, "-forced_idr", "1", "-look_ahead", "0")
+		args = append(args, "-preset", "veryfast", "-b:v", strconv.Itoa(rate*3/4)+"k", "-maxrate", max, "-bufsize", buf, "-forced_idr", "1")
+		if !hevc { // only the H.264 encoder has the option
+			args = append(args, "-look_ahead", "0")
+		}
 	case EncVAAPI:
 		args = append(args, "-b:v", strconv.Itoa(rate*3/4)+"k", "-maxrate", max, "-bufsize", buf)
 	default:
 		// a viewer waits for the first picture: the encoder holds few frames back
 		if hevc { // x265's scale lies about five above x264's for the same picture
-			args = append(args, "-preset", "veryfast", "-x265-params", "log-level=error:rc-lookahead=5:bframes=2", "-crf", strconv.Itoa(q+5), "-maxrate", max, "-bufsize", buf)
+			// forced-idr: x265 makes a forced keyframe a plain I frame otherwise, and no player can start at one
+			args = append(args, "-preset", "veryfast", "-x265-params", "log-level=error:rc-lookahead=5:bframes=2", "-forced-idr", "1", "-crf", strconv.Itoa(q+5), "-maxrate", max, "-bufsize", buf)
 		} else {
 			args = append(args, "-threads", "6", "-preset", "veryfast", "-x264-params", "rc-lookahead=5:sync-lookahead=0:sliced-threads=1", "-profile:v", "high", "-crf", strconv.Itoa(q), "-maxrate", max, "-bufsize", buf)
 		}

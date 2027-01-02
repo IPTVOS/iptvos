@@ -475,7 +475,7 @@ func TestTranscodeArgs(t *testing.T) {
 		}
 	}
 	// a radio channel gets no logo: the graph would name a picture that is not there
-	if a := p.transcodeArgs(EncCPU, "", nil, picture{}, "/run/logo.png"); has(a, "-filter_complex") || !has(a, "-c:v", "libx265") || !has(a, "-crf", "25") {
+	if a := p.transcodeArgs(EncCPU, "", nil, picture{}, "/run/logo.png"); has(a, "-filter_complex") || !has(a, "-c:v", "libx265") || !has(a, "-crf", "25") || !has(a, "-forced-idr", "1") {
 		t.Errorf("%v", a)
 	}
 	// a picture whose size is not known yet: the logo's is that of a 16:9 picture
