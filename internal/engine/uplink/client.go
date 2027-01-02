@@ -418,3 +418,28 @@ func (c *Client) Picture(ctx context.Context, channel string, jpeg []byte) error
 	}
 	return nil
 }
+
+// Logs sends Main the log lines it asked for (MsgLogs).
+func (c *Client) Logs(ctx context.Context, ans LogsAnswer) error {
+	c.init()
+	body, err := json.Marshal(ans)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, c.MainURL()+"/lb/v1/logs", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	hr.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(hr)
+	if err != nil {
+		return errors.New("logs: main not reachable")
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("logs: HTTP %d", resp.StatusCode)
+	}
+	return nil
+}

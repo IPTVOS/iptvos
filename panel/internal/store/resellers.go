@@ -436,6 +436,36 @@ func (s *Store) SetResellerPrices(ctx context.Context, accountID int64, prices m
 	return tx.Commit(ctx)
 }
 
+// SetPricesByKind replaces the account's prices of its packages and, when
+// addons is not nil, of its add-ons; nil leaves the add-on prices as they
+// are (a caller that does not know add-ons). An id of the other kind, or
+// one that does not exist: ErrInvalidRef.
+func (s *Store) SetPricesByKind(ctx context.Context, accountID int64, packages, addons map[int]credit.Amount) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		set := func(prices map[int]credit.Amount, addon bool) error {
+			if _, err := tx.Exec(ctx, `DELETE FROM reseller_prices rp USING packages p
+				WHERE rp.account_id = $1 AND p.id = rp.package_id AND p.is_addon = $2`, accountID, addon); err != nil {
+				return err
+			}
+			for id, credits := range prices {
+				tag, err := tx.Exec(ctx, `INSERT INTO reseller_prices (account_id, package_id, credits)
+					SELECT $1, p.id, $3 FROM packages p WHERE p.id = $2 AND p.is_addon = $4`, accountID, id, credits, addon)
+				if err != nil {
+					return mapErr(err)
+				}
+				if tag.RowsAffected() == 0 {
+					return ErrInvalidRef
+				}
+			}
+			return nil
+		}
+		if err := set(packages, false); err != nil || addons == nil {
+			return err
+		}
+		return set(addons, true)
+	})
+}
+
 // PriceFor is what a line of pkg costs account accountID in credits: the
 // price its parent set, else the package's own credits.
 func (s *Store) PriceFor(ctx context.Context, accountID int64, pkg *Package) (credit.Amount, error) {

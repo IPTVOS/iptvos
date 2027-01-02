@@ -8,10 +8,12 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -548,4 +550,62 @@ func TestHLSThroughOneProxy(t *testing.T) {
 	if st := g.pool.States(); len(st) == 0 || !st[0].Aside || st[0].Open != 0 {
 		t.Fatalf("the proxy that went away: %+v", st)
 	}
+}
+
+// A DASH source goes through the proxy with all it asks for, also when only
+// the answer says that it is a manifest. A time server that its manifest names
+// and the proxy does not go to costs the stream nothing, and is not asked
+// directly.
+func TestDASHThroughProxies(t *testing.T) {
+	var clockAsked atomic.Int32
+	clock := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { clockAsked.Add(1) }))
+	t.Cleanup(clock.Close)
+	for _, kind := range []string{"http", "https", "socks5"} {
+		for _, file := range []string{"manifest.mpd", "live"} {
+			t.Run(kind+" "+file, func(t *testing.T) {
+				t.Parallel()
+				d := &tstest.DASH{}
+				var mu sync.Mutex
+				from := map[string]bool{}
+				src := dashServer(t, d, func(next http.Handler) http.Handler {
+					return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						mu.Lock()
+						from[r.RemoteAddr] = true
+						mu.Unlock()
+						if !strings.HasSuffix(r.URL.Path, "/"+file) {
+							next.ServeHTTP(w, r)
+							return
+						}
+						body := d.Manifest("number")
+						i := strings.Index(body, "<UTCTiming")
+						w.Header().Set("Content-Type", "application/dash+xml")
+						_, _ = io.WriteString(w, body[:i]+`<UTCTiming schemeIdUri="urn:mpeg:dash:utc:http-xsdate:2014" value="`+clock.URL+`/now"/>`+body[i:])
+					})
+				})
+				g := newRig(t, src, kind, kind)
+				g.all[0].Only(strings.TrimPrefix(src.URL, "http://"))
+				route := g.route(1, 2)
+				route.Direct = true
+				p := playDASH(t, g.rd, Spec{URL: src.URL + "/dash/number/1/" + file, Route: route, RouteKey: "c1"}, 4*time.Second)
+				if KindOf(p.err) != KindStopped || len(p.video) == 0 {
+					t.Fatalf("%d pictures, %v", len(p.video), p.err)
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				for addr := range from {
+					if !g.all[0].Carried(addr) {
+						t.Fatalf("a connection from %s did not come through the proxy", addr)
+					}
+				}
+				if aside, _ := g.aside(1); aside || g.refused(1) != 0 || g.all[1].Conns.Load() != 0 {
+					t.Fatalf("states %+v", g.pool.States())
+				}
+			})
+		}
+	}
+	t.Cleanup(func() {
+		if n := clockAsked.Load(); n != 0 {
+			t.Errorf("the time server was asked %d times past the proxy", n)
+		}
+	})
 }

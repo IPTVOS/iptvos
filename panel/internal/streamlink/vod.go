@@ -352,6 +352,9 @@ func (e *Engine) vodTick(ctx context.Context, now time.Time) {
 		switch f.State {
 		case vodQueued, vodImporting:
 			e.vodFollow(ctx, f, srv, rows, known, days, now)
+			if f.State == vodFailed {
+				e.eventImportFailed(f)
+			}
 		case vodDeleting, vodDeleted:
 			e.vodDeleteOn(ctx, f, srv, now)
 		}

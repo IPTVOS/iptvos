@@ -15,6 +15,8 @@ export interface User {
   is_trial: boolean;
   created_at: string;
   bouquet_ids: number[];
+  /** the add-ons the line has now (Packages → Add-ons) */
+  addon_ids?: number[];
   owner_id: number | null;
   package_id: number | null;
   notes: string;
@@ -125,6 +127,7 @@ export interface ChannelState {
   loops?: number; // timestamp resets in the last 10 min
   low_bitrate?: boolean;
   transcode_slow?: boolean; // its server converts it more slowly than it plays
+  transcode?: ChannelTranscode; // how its server converts it now
   input?: DamagedInput; // the source's packets were damaged in the last minute
 }
 
@@ -181,6 +184,16 @@ export interface Connection {
   kind?: 'live' | 'movie' | 'episode';
   item_id?: number; // the movie, or the series of an episode
   episode_id?: number;
+  /** how well the viewer's connection keeps up (absent: not judged) */
+  quality?: ViewQuality;
+}
+
+/** The verdict on a viewer's connection, and what it was made of (the last minute). */
+export interface ViewQuality {
+  verdict: 'good' | 'fair' | 'poor';
+  reason?: 'skips' | 'behind' | 'rate' | 'segments';
+  n?: number;
+  lag_s?: number; skips?: number; rate_pct?: number; sent_kbps?: number; need_kbps?: number; late?: number; missed?: number;
 }
 
 export interface ServiceStats {
@@ -456,6 +469,10 @@ export interface Package {
   enabled: boolean;
   sort_order: number;
   bouquet_ids: number[];
+  /** an add-on (extra bouquets on a line that has a package): credits are its price a month */
+  is_addon?: boolean;
+  /** add-ons: the packages it can be added to (empty = every package) */
+  fits_package_ids?: number[];
   /** names of the package's bouquets (a reseller chooses among them on a line) */
   bouquets?: { id: number; name: string }[];
   line_count: number;
@@ -542,7 +559,7 @@ export type OrderStatus = 'pending' | 'paid' | 'expired' | 'invalid' | 'failed';
 export interface Order {
   id: number;
   ref: string;
-  kind: 'credits' | 'renew' | 'line';
+  kind: 'credits' | 'renew' | 'line' | 'line_addons'; // line_addons: add-ons for a line (not the restream add-on of a checkout)
   status: OrderStatus;
   account_id: number | null;
   user_id: number | null;
@@ -577,7 +594,7 @@ export interface Order {
   delivery_note: string;
 }
 
-export type CreditReason = 'topup' | 'adjust' | 'transfer_in' | 'transfer_out' | 'line_create' | 'line_extend' | 'line_package' | 'line_refund'
+export type CreditReason = 'topup' | 'adjust' | 'transfer_in' | 'transfer_out' | 'line_create' | 'line_extend' | 'line_package' | 'line_addon' | 'line_refund'
   | 'purchase' | 'sale' | 'plan_fee' | 'sub_fee' | 'account_closed' | 'opening';
 
 export interface CreditEntry {
@@ -739,6 +756,7 @@ export interface ImportSavedMapping {
 export interface ProbeResult {
   ok: boolean;
   error?: string;
+  error_key?: string;
   http_status?: number;
   format?: string;
   latency_ms: number;
@@ -874,6 +892,7 @@ export interface SettingsValues {
   watch_history: boolean;
   retain_watch_history_days: number;
   retain_refusals_days: number;
+  retain_events_days: number;
   ua_refuse_empty: boolean;
   country_mode: 'off' | 'allow' | 'block';
   country_list: string; // ISO codes, "AT,DE"
@@ -1392,11 +1411,51 @@ export interface ChannelOptions {
   auto_restart_time: string; // HH:MM, the stream server's local time
   llod: '' | 'v2' | 'v3';
   restart_on_edit: boolean;
-  transcode: '' | '1080p' | '720p' | '480p'; // H.264 and AAC, at most this high
+  transcode: string; // '': off; '1080p', '720p', '480p' (H.264 and AAC, at most this high) or an own profile's key (TranscodeProfile.key)
   keep_running: boolean; // runs without viewers
   keep_from: string; // HH:MM, the panel's time zone; both empty: all day
   keep_to: string;
   start_buffer: '' | StartBuffer; // what a new viewer gets at once; '': as in Settings › Streaming
+}
+
+/** What a transcoding profile converts to (store.TranscodeSpec): numbers and words of short lists only. */
+export interface TranscodeSpec {
+  codec: 'h264' | 'hevc';
+  height: number; // at most; 0: the source's
+  fps: number; // 0: the source's
+  quality: number; // 16 (best) to 35
+  max_kbps: number;
+  keyframe: number; // seconds
+  deinterlace: boolean;
+  audio_codec: 'aac' | 'mp2' | 'ac3';
+  audio_kbps: number;
+  audio_channels: 1 | 2 | 6;
+  normalize: boolean;
+  hardware: 'auto' | 'card' | 'cpu';
+  logo_corner: 'tl' | 'tr' | 'bl' | 'br';
+  logo_size: number; // percent of the picture's width
+  logo_margin: number;
+  logo_opacity: number;
+}
+
+/** An own transcoding profile. */
+export interface TranscodeProfile {
+  id: number;
+  key: string; // what ChannelOptions.transcode names
+  name: string;
+  spec: TranscodeSpec;
+  has_logo: boolean;
+  channels: number; // that use it
+  updated_at: string;
+}
+
+/** How a stream server converts a running channel (ChannelLive.transcode). */
+export interface ChannelTranscode {
+  encoder: '' | 'cpu' | 'nvenc' | 'qsv' | 'vaapi'; // '': passed on as it is
+  note?: 'no_card' | 'card_full' | 'card_failed' | 'limit' | 'failed';
+  detail?: string;
+  cpu_pct: number; // of all the server's cores
+  server: string;
 }
 
 /** The start buffers to choose from (store.StartBuffers): automatic, off or seconds. */

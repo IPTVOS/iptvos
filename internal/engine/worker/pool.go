@@ -98,7 +98,8 @@ type Pool struct {
 	workers map[string]*proc
 	crashes map[string][]time.Time
 	quar    map[string]bool
-	gone    bool // detached or shut down
+	memory  map[string][]byte // by source address: what its last session's reader remembers (Msg.Memory)
+	gone    bool              // detached or shut down
 	stop    chan struct{}
 	stopped sync.Once
 }
@@ -148,7 +149,7 @@ func NewPool(cfg Config, log *slog.Logger) *Pool {
 		}
 	}
 	p := &Pool{cfg: cfg, log: log.With("part", "workers"), workers: map[string]*proc{},
-		crashes: map[string][]time.Time{}, quar: map[string]bool{}, stop: make(chan struct{})}
+		crashes: map[string][]time.Time{}, quar: map[string]bool{}, memory: map[string][]byte{}, stop: make(chan struct{})}
 	go p.janitor()
 	return p
 }
@@ -764,12 +765,13 @@ func (p *Pool) run(ctx context.Context, channel string, spec source.Spec, via *s
 			p.mu.Unlock()
 		}
 		cur := stall()
-		if err := w.ctl.Send(Msg{Op: OpOpen, ID: id, Channel: channel, Spec: &spec, Via: via, Direct: direct, StallMS: cur.Milliseconds()}); err != nil {
+		if err := w.ctl.Send(Msg{Op: OpOpen, ID: id, Channel: channel, Spec: &spec, Via: via, Direct: direct, StallMS: cur.Milliseconds(), Memory: p.remembered(spec.URL)}); err != nil {
 			return &source.Error{Kind: source.KindTransient, Err: fmt.Errorf("worker: %w", err)}
 		}
 		select {
 		case m := <-ev:
 			if m.Op == OpEnded {
+				p.remember(spec.URL, m)
 				return endError(m)
 			}
 		case <-w.ctlDone:
@@ -871,6 +873,7 @@ func (p *Pool) run(ctx context.Context, channel string, spec source.Spec, via *s
 				return &source.Error{Kind: source.KindTransient, Err: errors.New("worker: session end not reported")}
 			}
 		}
+		p.remember(spec.URL, m)
 		return endError(m)
 	case <-w.ctlDone:
 		return p.lost(ctx)
@@ -881,6 +884,29 @@ func (p *Pool) run(ctx context.Context, channel string, spec source.Spec, via *s
 		p.closeSession(w, id)
 		return &source.Error{Kind: source.KindTransient, Err: errors.New("worker: session end not reported")}
 	}
+}
+
+// remember keeps what a session that ended leaves for the source's next one,
+// which may be another worker's.
+func (p *Pool) remember(url string, m Msg) {
+	if len(m.Memory) == 0 {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, known := p.memory[url]; !known && len(p.memory) >= 4096 {
+		for k := range p.memory { // any one: what it loses is a few seconds played again
+			delete(p.memory, k)
+			break
+		}
+	}
+	p.memory[url] = m.Memory
+}
+
+func (p *Pool) remembered(url string) []byte {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.memory[url]
 }
 
 // lost is the end of a session whose worker went away.

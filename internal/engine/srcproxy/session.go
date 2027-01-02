@@ -240,6 +240,23 @@ func (s *Session) later(l *Lease, req *http.Request, f Fault, why string, err er
 	}
 }
 
+// Optional sends requests through the proxy the session has, for what its
+// source can do without (a time server): how they end says nothing about the
+// proxy and does not end the session.
+func (s *Session) Optional() http.RoundTripper { return optional{s} }
+
+type optional struct{ s *Session }
+
+func (o optional) RoundTrip(req *http.Request) (*http.Response, error) {
+	o.s.start.Lock()
+	rt, over := o.s.rt, o.s.closed || o.s.lease == nil
+	o.s.start.Unlock()
+	if over {
+		return nil, errors.New("the source session has no connection")
+	}
+	return rt.RoundTrip(req)
+}
+
 // Remake makes the session's transport anew (Make's settings changed). The
 // proxy stays.
 func (s *Session) Remake() {

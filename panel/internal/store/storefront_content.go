@@ -439,6 +439,6 @@ func (s *Store) StorefrontFunnel(ctx context.Context, storefrontID int64, site s
 		return f, err
 	}
 	err := s.pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE status = 'paid') FROM orders
-		WHERE storefront_id = $1 AND created_at >= $2 AND created_at < $3 AND kind IN ('line', 'renew')`, storefrontID, from, to).Scan(&f.Orders, &f.Paid)
+		WHERE storefront_id = $1 AND created_at >= $2 AND created_at < $3 AND kind IN ('line', 'renew', 'line_addons')`, storefrontID, from, to).Scan(&f.Orders, &f.Paid)
 	return f, err
 }

@@ -43,8 +43,11 @@ function abVariants(): Record<string, string> | undefined {
   }
   return Object.keys(out).length ? out : undefined;
 }
-export interface PriceItem { type: 'plan' | 'extra' | 'upgrade' | 'period_discount' | 'addon' | 'addon_discount' | 'coupon' | 'rewards'; name?: string; n?: number; cents: number }
-export interface CheckoutPrice { items: PriceItem[]; total_cents: number; currency: string; coupon_valid: boolean; months?: number; days?: number }
+/** addon: the VOD restream line bought with a live one; line_addon: an add-on of the line (id), renewed or bought. */
+export interface PriceItem { type: 'plan' | 'extra' | 'upgrade' | 'period_discount' | 'addon' | 'addon_discount' | 'line_addon' | 'coupon' | 'rewards'; id?: number; name?: string; n?: number; cents: number }
+/** An add-on of a line in its renewal: sold = the shop renews it (for cents), picked = it is renewed; ends: when it ends if it is not (none = with this renewal: the line has ended, or unfit: the add-on is not for the package). */
+export interface LineAddonPrice { id: number; name: string; sold: boolean; picked: boolean; unfit: boolean; cents: number; ends?: string }
+export interface CheckoutPrice { items: PriceItem[]; total_cents: number; currency: string; coupon_valid: boolean; months?: number; days?: number; line_addons?: LineAddonPrice[] }
 type Method = '11pay' | 'manual';
 
 const perConn = (p: ShopPlan) => p.price_cents / Math.max(1, p.max_connections);
@@ -621,6 +624,7 @@ export function itemLabel(it: PriceItem, t: T, lang: string): string {
     case 'period_discount': return t('account.co_item_period', { n: it.n ?? 0 });
     case 'addon': return `${it.name} · ${t('account.shop_n_connections', { n: (it.n ?? 0).toLocaleString(lang) })}`;
     case 'addon_discount': return t('account.co_item_addon_discount', { n: it.n ?? 0 });
+    case 'line_addon': return it.name ?? '';
     case 'coupon': return t('account.co_item_coupon', { code: it.name ?? '' });
     case 'rewards': return t('account.co_item_rewards');
   }

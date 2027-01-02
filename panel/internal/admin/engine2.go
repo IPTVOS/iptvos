@@ -3,11 +3,13 @@ package admin
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
+	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"github.com/IPTVOS/iptvos/panel/internal/streamhealth"
 	"github.com/IPTVOS/iptvos/panel/internal/streamlink"
@@ -51,6 +53,12 @@ type StreamEngine interface {
 	// SourceProxyStates: what the panel and each server see of the source
 	// proxies (set aside, connections), by proxy.
 	SourceProxyStates() map[int64][]streamlink.SourceProxyOn
+}
+
+// qualityEngine: the viewers' connection quality per server and network
+// (only: the lines to count; nil: all).
+type qualityEngine interface {
+	QualitySummary(only map[int64]bool) streamlink.QualitySummary
 }
 
 // SetStreamEngine plugs in the stream engine.
@@ -110,6 +118,9 @@ func (h *Handler) engineConnections(ctx context.Context) []connectionView {
 		default:
 			cv.Kind, cv.ItemID, cv.Stream = "movie", s.ItemID, titles[s.ItemID]
 		}
+		if q := s.Quality; q.Verdict != "" {
+			cv.Quality = &q
+		}
 		if s.Preview {
 			cv.Preview = true
 		} else if name, ok := users[s.Line]; ok {
@@ -156,6 +167,9 @@ func engineChannelState(cs *channelState, c streamlink.ChannelLive) {
 		q := streamhealth.QualityOf(c)
 		cs.Frozen, cs.NoAudio, cs.Loops, cs.LowBitrate = q.Frozen, q.NoAudio, q.Loops, q.LowBitrate
 		cs.TranscodeSlow = c.TranscodeSlow
+		if t := c.Transcode; t != nil {
+			cs.Transcode = &channelTranscode{Encoder: t.Encoder, Note: t.Note, Detail: t.Detail, CPUPct: t.CPUPct, Server: c.TranscodeServer}
+		}
 		if in := c.Input; in != nil {
 			cs.Input = &damagedInput{Seconds: in.Seconds, Lost: in.Lost, Dropped: in.Dropped, Flagged: in.Flagged, Realigned: in.Realigned}
 		}
@@ -277,4 +291,17 @@ func (h *Handler) engineStreamID(ctx context.Context, path string) (int64, bool)
 		return 0, false
 	}
 	return ids[slug], true
+}
+
+// connectionQuality sums the viewers' connection quality up per server and
+// per network (GET /api/admin/connections/quality): the team sees every
+// viewer; a reseller's lines are few and say nothing of a server or a
+// network, so resellers get the verdicts in their list only.
+func (h *Handler) connectionQuality(w http.ResponseWriter, r *http.Request) {
+	e, ok := h.engine2.(qualityEngine)
+	if !ok {
+		httpx.JSON(w, http.StatusOK, streamlink.QualitySummary{Servers: []streamlink.QualityGroup{}, Networks: []streamlink.QualityGroup{}})
+		return
+	}
+	httpx.JSON(w, http.StatusOK, e.QualitySummary(nil))
 }

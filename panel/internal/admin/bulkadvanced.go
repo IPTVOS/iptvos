@@ -337,6 +337,9 @@ func (h *Handler) previewBulkStreams(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, err.Error())
 		return
 	}
+	if h.advancedProfileKnown(w, r, c) {
+		return
+	}
 	ids := dedupe(in.IDs)
 	lang := i18n.LangFrom(r.Context())
 	out := advancedPreview{Refused: []refusedRow{}}
@@ -367,4 +370,21 @@ func (h *Handler) previewBulkStreams(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	httpx.JSON(w, http.StatusOK, out)
+}
+
+// advancedProfileKnown refuses a change to a transcoding profile that does
+// not exist: true when the request was answered.
+func (h *Handler) advancedProfileKnown(w http.ResponseWriter, r *http.Request, c advancedChange) bool {
+	raw, named := c.Options["transcode"]
+	if !named {
+		return false
+	}
+	var key string
+	if json.Unmarshal(raw, &key) != nil {
+		return false // not a string: the options' own check says so
+	}
+	if _, own := store.OwnTranscode(key); !own {
+		return false // a built-in one, or no profile's key: each channel's check says so
+	}
+	return h.transcodeKnown(w, r, key)
 }

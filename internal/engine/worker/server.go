@@ -320,6 +320,7 @@ func (s *Server) open(m Msg) error {
 	if s.sessions[m.ID] != nil {
 		return &source.Error{Kind: source.KindTransient, Err: errors.New("worker: session exists")}
 	}
+	s.Reader.Remember(m.Spec.URL, m.Memory)
 	path := filepath.Join(s.Dir, m.ID+".sock")
 	_ = os.Remove(path)
 	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
@@ -508,7 +509,9 @@ func (ws *wsession) run() {
 	delete(s.sessions, ws.id)
 	s.mu.Unlock()
 	s.Log.Info("session ended", "session", ws.id, "channel", ws.channel, "err", redactErr(err), "dropped", ws.dropped.Load())
-	s.sendCtl(endMsg(ws.id, err))
+	m := endMsg(ws.id, err)
+	m.Memory = s.Reader.Memory(ws.spec.URL)
+	s.sendCtl(m)
 }
 
 // plainNulls empties null packets of the source that look like a counts

@@ -356,8 +356,14 @@ func (d db) lines(ctx context.Context) ([]line, map[int64]*int64, error) {
 		CASE WHEN u.kind = 'restream' THEN 0 ELSE u.max_connections END, u.kind, u.exp_date,
 		u.adult_mode = 'hide', u.owner_id,
 		COALESCE((SELECT array_agg(ub.bouquet_id ORDER BY ub.bouquet_id) FROM user_bouquets ub WHERE ub.user_id = u.id), '{}'),
-		u.vod_mode, COALESCE(u.prefer_server, 0), u.conn_rule
-		FROM users u WHERE u.status NOT IN ('disabled', 'banned') AND (u.exp_date IS NULL OR u.exp_date > now())
+		COALESCE(x.ids, '{}'), u.vod_mode, COALESCE(u.prefer_server, 0), u.conn_rule
+		FROM users u
+		-- the bouquets of the lines' add-ons, read once for all lines: the view
+		-- line_bouquets says the same for one line, and costs four times this for all
+		LEFT JOIN (SELECT la.user_id, array_agg(DISTINCT pb.bouquet_id) AS ids
+		             FROM line_addons la JOIN package_bouquets pb ON pb.package_id = la.addon_id
+		            WHERE la.ends_at IS NULL OR la.ends_at > now() GROUP BY la.user_id) x ON x.user_id = u.id
+		WHERE u.status NOT IN ('disabled', 'banned') AND (u.exp_date IS NULL OR u.exp_date > now())
 		ORDER BY u.id`)
 	if err != nil {
 		return nil, nil, err
@@ -368,19 +374,37 @@ func (d db) lines(ctx context.Context) ([]line, map[int64]*int64, error) {
 	for rows.Next() {
 		var l line
 		var owner *int64
-		var bq []int32
+		var bq, extra []int32
 		var prefer int32
-		if err := rows.Scan(&l.ID, &l.User, &l.PassHash, &l.MaxConn, &l.Kind, &l.Expires, &l.HideAdult, &owner, &bq, &l.VODMode, &prefer, &l.Rule); err != nil {
+		if err := rows.Scan(&l.ID, &l.User, &l.PassHash, &l.MaxConn, &l.Kind, &l.Expires, &l.HideAdult, &owner, &bq, &extra, &l.VODMode, &prefer, &l.Rule); err != nil {
 			return nil, nil, err
 		}
-		for _, b := range bq {
-			l.Bouquets = append(l.Bouquets, int(b))
-		}
+		l.Bouquets = watchBouquets(bq, extra)
 		l.Prefer = uint32(prefer)
 		owners[l.ID] = owner
 		out = append(out, l)
 	}
 	return out, owners, rows.Err()
+}
+
+// watchBouquets is what a line may watch: its own bouquets and those of its
+// add-ons, sorted. A line without bouquets of its own has every channel, and
+// an add-on does not narrow that (the view line_bouquets, migration 0330).
+func watchBouquets(own, addons []int32) []int {
+	if len(own) == 0 {
+		return nil
+	}
+	out := make([]int, 0, len(own)+len(addons))
+	for _, b := range own {
+		out = append(out, int(b))
+	}
+	for _, b := range addons {
+		if !slices.Contains(own, b) {
+			out = append(out, int(b))
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // liveChannel is a live channel with its sources.

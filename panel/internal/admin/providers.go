@@ -805,6 +805,7 @@ func (h *Handler) checkStream(w http.ResponseWriter, r *http.Request) {
 	var ua, referer string
 	main := target == "" || target == strings.TrimSpace(s.SourceURL)
 	providerID, row := s.ProviderID, 0 // row: its place in the channel's sources (0 the main one)
+	maxBW := s.SourceHLSMaxBandwidth   // the row's highest bandwidth
 	if !main {
 		if !canSeeSources(r) { // backup URLs are hidden from the viewer role
 			httpx.Error(w, r, h.b, http.StatusForbidden, "error.forbidden")
@@ -818,7 +819,7 @@ func (h *Handler) checkStream(w http.ResponseWriter, r *http.Request) {
 		found := false
 		for i, b := range backups {
 			if strings.TrimSpace(b.URL) == target {
-				found, providerID, row = true, b.ProviderID, i+1
+				found, providerID, row, maxBW = true, b.ProviderID, i+1, b.HLSMaxBandwidth
 				break
 			}
 		}
@@ -847,7 +848,11 @@ func (h *Handler) checkStream(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, http.StatusOK, map[string]any{"ok": true, "running": true})
 		return
 	}
-	res, err := h.prov.Check(r.Context(), p, target, ua, referer, h.checkTimeout()) // stores the result by URL (LastResults)
+	limit := int64(0)
+	if maxBW != nil {
+		limit = *maxBW
+	}
+	res, err := h.prov.CheckSource(r.Context(), p, target, ua, referer, h.checkTimeout(), limit) // stores the result by URL (LastResults)
 	if err != nil {
 		h.checkFailed(w, r, err) // busy / limit: not checked, nothing recorded
 		return

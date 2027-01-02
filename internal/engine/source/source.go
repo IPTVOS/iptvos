@@ -1,6 +1,7 @@
 // Package source reads a channel's source natively, without FFmpeg: HTTP(S)
-// MPEG-TS, HLS (hls.go), RTSP(S) (muxed into MPEG-TS, rtsp.go) and UDP
-// (udp.go). HTTPS and RTSP(S) sources (HLS over https too) run in worker
+// MPEG-TS, HLS (hls.go), MPEG-DASH without encryption (dash.go), RTSP(S)
+// (muxed into MPEG-TS, rtsp.go) and UDP (udp.go). HTTPS and RTSP(S) sources
+// (HLS and DASH over https too) run in worker
 // processes (internal/engine/worker). The sources only FFmpeg reads (RTMP,
 // SRT, MP4/FLV over HTTP, playout lists; ViaFFmpeg) are checked here and run
 // by internal/engine/ffsrc.
@@ -51,7 +52,8 @@ type Spec struct {
 	Playout *Playout `json:"playout,omitempty"`
 	// HLSMaxBandwidth picks the variant of an HLS master playlist: the
 	// highest bandwidth at or below it (bits/s; the lowest when every one is
-	// above). 0: the highest.
+	// above). 0: the highest. The video of a DASH manifest is picked by it
+	// the same way.
 	HLSMaxBandwidth int64 `json:"hls_max_bandwidth,omitempty"`
 
 	// The channel's settings for how its sources are read (plan §8, #102);
@@ -75,6 +77,7 @@ const (
 	KindDead                  // 404, 410, an RTSP source without a usable track: go to the next one
 	KindStall                 // connected, but no packets for the stall time
 	KindStopped               // the caller stopped it
+	KindEnded                 // the source said that it is over (a DASH presentation that ended): the next one; nothing is gained by asking it again at once
 )
 
 func (k Kind) String() string {
@@ -85,6 +88,8 @@ func (k Kind) String() string {
 		return "stall"
 	case KindStopped:
 		return "stopped"
+	case KindEnded:
+		return "ended"
 	}
 	return "transient"
 }
@@ -280,8 +285,10 @@ type Reader struct {
 	hlsOnce sync.Once
 	hlsTr   http.RoundTripper // Client's transport with keep-alive (hls.go)
 	hlsMu   sync.Mutex
-	hlsLast map[string]hlsResume // where a retry of a media playlist continues
-	hlsTLS  map[string]time.Time // HLS sources over HTTP that need a worker (NeedsWorker)
+	hlsLast map[string]hlsResume  // where a retry of a media playlist continues
+	dashMem map[string]dashMemory // what sessions of a DASH source learned (dash.go)
+	quiet   time.Duration         // hlsQuiet of a test
+	hlsTLS  map[string]time.Time  // HLS sources over HTTP that need a worker (NeedsWorker)
 
 	proxyMu sync.Mutex
 	proxied map[string]*http.Client // per proxy (Spec.Proxy)
@@ -493,6 +500,9 @@ func (r *Reader) run(ctx context.Context, spec Spec, stall func() time.Duration,
 	if IsHLS(spec.URL) {
 		return r.runHLS(ctx, spec, stall, sink, batchN, nil, w)
 	}
+	if IsDASH(spec.URL) {
+		return r.runDASH(ctx, spec, stall, sink, batchN, nil, w)
+	}
 	outer := ctx
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -548,6 +558,13 @@ func (r *Reader) run(ctx context.Context, spec Spec, stall func() time.Duration,
 			return &Error{Kind: KindDead, Err: errors.New("the list names no address")}
 		}
 		return r.runHLS(ctx, spec, stall, sink, batchN, &hlsFetched{url: resp.Request.URL, body: body, jar: session.Jar}, w)
+	}
+	if isManifestType(resp.Header.Get("Content-Type")) { // a DASH manifest behind a URL without .mpd
+		body, err := io.ReadAll(io.LimitReader(resp.Body, mpdMaxBytes+1))
+		if err != nil {
+			return &Error{Kind: KindTransient, Err: errors.New("manifest could not be read")}
+		}
+		return r.runDASH(ctx, spec, stall, sink, batchN, &hlsFetched{url: resp.Request.URL, body: body, jar: session.Jar}, w)
 	}
 
 	began := time.Now() // monotonic: a step of the server's clock is no silence

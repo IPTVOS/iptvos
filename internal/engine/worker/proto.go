@@ -89,6 +89,10 @@ type Msg struct {
 	ProxyAnswered bool            `json:"proxy_answered,omitempty"`
 	ProxyFault    string          `json:"proxy_fault,omitempty"`
 	ProxyWhy      string          `json:"proxy_why,omitempty"`
+	// Memory is what a reader remembers of a DASH source for its next session
+	// (source.Reader.Memory): in ended for the agent to keep, in open from
+	// it, as the next session may be another worker's.
+	Memory []byte `json:"memory,omitempty"`
 }
 
 // SessionInfo describes a running session in a hello answer.
@@ -169,6 +173,7 @@ var kindNames = map[string]source.Kind{
 	source.KindDead.String():      source.KindDead,
 	source.KindStall.String():     source.KindStall,
 	source.KindStopped.String():   source.KindStopped,
+	source.KindEnded.String():     source.KindEnded,
 }
 
 // endMsg encodes how a session ended.

@@ -32,6 +32,12 @@ type catalog struct {
 	// a reseller's storefront: the packages its owner may sell (package id →
 	// what a line costs it); nil = no limit
 	seller map[int]credit.Amount
+	// the add-ons (store/addonshop.go) a storefront can price: every one, a
+	// reseller's those its owner may sell
+	addons map[int]*store.Package
+	// the other add-ons there are (switched off, or not the owner's to sell
+	// now): the form does not show them, and a price stored for one stays
+	hiddenAddons map[int]bool
 }
 
 // mayList: a reseller's storefront lists only the packages its owner may sell.
@@ -354,6 +360,32 @@ func cleanPeriods(src store.SFOfferPeriods, cat catalog, reseller bool) (store.S
 				out.Line[key] = map[string]map[string]int{}
 			}
 			out.Line[key][strconv.Itoa(m)] = clean
+		}
+	}
+	for key, byCur := range src.LineAddons {
+		id, err := strconv.Atoi(key)
+		p := cat.addons[id]
+		if err != nil || p == nil && !cat.hiddenAddons[id] {
+			return out, fmt.Errorf("periods: add-on %q does not exist", key)
+		}
+		name := "add-on " + key
+		if p != nil {
+			name = p.Name
+		}
+		clean, err := prices(name, byCur, func(cur string) int {
+			if !reseller || p == nil { // not sold now; when it is again, never under the minimum (StorefrontAddonPrice)
+				return 0
+			}
+			return store.MinPrice(p, cat.cur, cur)
+		})
+		if err != nil {
+			return out, err
+		}
+		if len(clean) > 0 {
+			if out.LineAddons == nil {
+				out.LineAddons = map[string]map[string]int{}
+			}
+			out.LineAddons[key] = clean
 		}
 	}
 	for key, byMonths := range src.Restream {

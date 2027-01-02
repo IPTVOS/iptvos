@@ -34,5 +34,10 @@ func (c *Channel) Halt() {
 	<-c.done
 }
 
+// KeepBuffer has the channel leave its buffer open however it ends from now
+// on. Before its source is taken away (the workers let go): the channel may
+// end by that, before Halt.
+func (c *Channel) KeepBuffer() { c.halted.Store(true) }
+
 // CloseBuffer closes the buffer of a halted channel.
 func (c *Channel) CloseBuffer() { c.buf.Close() }
