@@ -203,6 +203,7 @@ func h264SPS(nal []byte, v *Video) bool {
 		return false
 	}
 	v.Width, v.Height = width, height
+	v.Fields = !frameOnly
 	v.Tag = fmt.Sprintf("avc1.%02X%02X%02X", profile, constraints, level)
 	v.Profile = h264Profiles[profile]
 	switch {

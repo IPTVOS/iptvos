@@ -186,6 +186,63 @@ func ShiftPES(p []byte, off int64) {
 	}
 }
 
+// StampPES sets the PTS and DTS of the PES packet starting in p. One without a
+// DTS, whose picture is shown when it is decoded, gets dts as its PTS: the
+// order of decoding is the one that counts.
+func StampPES(p []byte, pts, dts int64) {
+	pay := Payload(p)
+	pa, da, _ := pesHeader(pay)
+	switch {
+	case da >= 0:
+		pesSetTime(pay[pa:], pts)
+		pesSetTime(pay[da:], dts)
+	case pa >= 0:
+		pesSetTime(pay[pa:], dts)
+	}
+}
+
+// AddDTS gives the PES packet starting in p, which has a PTS alone, the DTS
+// dts. Its header grows by five bytes: they take the place of stuffing in p's
+// adaptation field, or push the payload's last five into another packet, which
+// is returned and belongs behind p (its counter is p's; the caller numbers the
+// packets). Any other packet stays as it is.
+func AddDTS(p []byte, dts int64) (more []byte) {
+	pay := Payload(p)
+	if pa, da, _ := pesHeader(pay); pa != 9 || da >= 0 || len(pay) < 32 {
+		return nil
+	}
+	if af := AdaptationField(p); len(af) >= 6 && af[0]&0x1F == 0 { // flags, and nothing behind them but stuffing
+		p[4] -= 5
+		at := PacketSize - len(pay)
+		pay = p[at-5:]
+		copy(pay, p[at:at+14])
+	} else {
+		more = make([]byte, PacketSize)
+		for i := range more {
+			more[i] = 0xFF
+		}
+		copy(more, p[:4])
+		more[1] &^= 0x40 // nothing starts here
+		more[3] |= 0x30
+		more[4], more[5] = PacketSize-5-5, 0
+		copy(more[PacketSize-5:], pay[len(pay)-5:])
+		copy(pay[19:], pay[14:len(pay)-5])
+	}
+	pay[7] |= 0xC0
+	pay[8] += 5
+	pay[9] = pay[9]&0x0F | 0x30
+	pay[14] = 0x11
+	pay[16], pay[18] = 1, 1 // marker bits
+	pesSetTime(pay[14:], dts)
+	if n := int(pay[4])<<8 | int(pay[5]); n > 0 {
+		if n += 5; n > 0xFFFF {
+			n = 0 // a picture's length may be left open
+		}
+		pay[4], pay[5] = byte(n>>8), byte(n)
+	}
+	return more
+}
+
 // PESData returns the elementary stream bytes in the PUSI packet p (after
 // the PES header), nil when the header is incomplete.
 func PESData(p []byte) []byte {

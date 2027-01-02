@@ -464,6 +464,9 @@ func (a *Agent) serveHLS(w http.ResponseWriter, r *http.Request) {
 		hlsRejoin(w, r, sid, quality)
 		return
 	}
+	if quality == "" && line != 0 && a.serveCardSegment(w, r, id, sid, line, seq, o.out) { // a card shows for the line (hls_cards.go); a lower quality has none
+		return
+	}
 	path, state := o.out.Lookup(seq)
 	if quality != "" {
 		path, state = o.qualitySegment(quality, seq)

@@ -37,11 +37,14 @@ type Rights struct {
 	TrialMinCredits credit.Amount `json:"trial_min_credits"`
 	// SubFee: what creating a sub-reseller costs the account, once.
 	SubFee credit.Amount `json:"sub_fee"`
+	// Cards: may write the renewal reminder's text and address that its
+	// lines see over the picture (no key: no).
+	Cards bool `json:"cards"`
 }
 
 // RightKeys are the keys of Rights (an override uses only these).
 var RightKeys = []string{"create_subs", "sub_groups", "packages", "trials_per_day", "trials_max_active", "brand", "api", "delete_lines",
-	"require_2fa", "see_passwords", "edit_restrictions", "trial_min_credits", "sub_fee"}
+	"require_2fa", "see_passwords", "edit_restrictions", "trial_min_credits", "sub_fee", "cards"}
 
 // Effective are the rights an account actually has.
 type Effective struct {
@@ -63,13 +66,14 @@ type Effective struct {
 	// The higher of its own and those of the accounts above (0 = none).
 	TrialMinCredits credit.Amount `json:"trial_min_credits"`
 	SubFee          credit.Amount `json:"sub_fee"`
+	Cards           bool          `json:"cards"`
 }
 
 // AllRights is what a team account (and the API token) may do.
 func AllRights(d TrialDefaults) Effective {
 	return Effective{CreateSubs: true, SubGroups: []int{}, AllPackages: true, Packages: []int{},
 		TrialsPerDay: d.PerDay, TrialsMaxActive: d.MaxActive, Brand: true, API: true, DeleteLines: true,
-		SeePasswords: true, EditRestrictions: true}
+		SeePasswords: true, EditRestrictions: true, Cards: true}
 }
 
 // MayPackage reports whether the rights allow selling package id.
@@ -173,7 +177,7 @@ func (r Rights) effective(d TrialDefaults) Effective {
 		Brand: r.Brand, API: r.API, DeleteLines: r.DeleteLines,
 		Require2FA: r.Require2FA, SeePasswords: r.SeePasswords == nil || *r.SeePasswords,
 		EditRestrictions: r.EditRestrictions == nil || *r.EditRestrictions,
-		TrialMinCredits:  r.TrialMinCredits, SubFee: r.SubFee}
+		TrialMinCredits:  r.TrialMinCredits, SubFee: r.SubFee, Cards: r.Cards}
 	if e.SubGroups == nil {
 		e.SubGroups = []int{}
 	}
@@ -195,6 +199,7 @@ func capRights(own, up Effective) Effective {
 	own.Brand = own.Brand && up.Brand
 	own.API = own.API && up.API
 	own.DeleteLines = own.DeleteLines && up.DeleteLines
+	own.Cards = own.Cards && up.Cards
 	own.SeePasswords = own.SeePasswords && up.SeePasswords
 	own.EditRestrictions = own.EditRestrictions && up.EditRestrictions
 	// what binds the account above binds the accounts below it
@@ -235,7 +240,7 @@ func CheckRights(in map[string]json.RawMessage, partial bool) string {
 		}
 		var err error
 		switch k {
-		case "create_subs", "brand", "api", "delete_lines", "require_2fa", "see_passwords", "edit_restrictions":
+		case "create_subs", "brand", "api", "delete_lines", "require_2fa", "see_passwords", "edit_restrictions", "cards":
 			var b bool
 			err = strictJSON(v, &b)
 		case "sub_groups", "packages":

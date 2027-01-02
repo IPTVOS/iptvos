@@ -804,7 +804,114 @@ depth. Also:
 
 ---
 
-## 10. Frequently asked questions
+## 10. On-screen messages
+
+Viewers see an on-screen message for a few seconds over the picture of a live
+channel: an announcement you write, or a reminder that their line ends. Movies,
+series and catch-up show none. Everything is off until you switch it on. You
+find the page under **Customers & sales › On-screen messages**; your team needs
+the right **Lines & packages**.
+
+### An announcement
+
+1. Click **New announcement** and give it a **Name**; only you and your team
+   see it.
+2. Write the text, at most 160 characters. **EN**, **TR**, **DE**, **FR** and
+   **ES** are the five languages; a bold one has a text. A line sees its own
+   language, and without a text in it the panel's language. Latin, Greek and
+   Cyrillic letters can be shown, Arabic and Hebrew cannot: the page then names
+   the characters. ₺ appears as TL and ẞ as SS; players that draw the message
+   themselves show both as you wrote them.
+3. Choose the **Position** and check the **Preview**.
+4. Set **Start** and **End** if it is for a limited time, how many
+   **Times a day per line** it may appear (1 to 24) and its **Duration** (5 to
+   30 seconds).
+5. Under **Audience** you choose **Packages**, **Bouquets**, **Resellers**,
+   **Servers**, **Countries** and **Channels**. Left empty, everybody sees it;
+   with several filled in, a line must match all of them.
+6. Switch on **Show this announcement** and click **Save**.
+
+Write nothing personal: everybody in the audience sees the same text. In the
+list, **State** says whether it is **Running**, **Planned**, **Ended** or
+**Off**, and **Viewers** how many lines saw it in the last 90 days, each
+counted once a day. The panel keeps only what it needs for "times a day": which
+line saw which message today and yesterday. A line counts when it saw at least
+three seconds of the message, or half of a shorter one. If you switch an
+announcement off or delete it, it also ends where it is on the screen just now;
+in the web player it stays to the end of its seconds.
+
+### The renewal reminder
+
+**Remind viewers before their line ends** shows a text once a day on the
+**Days before the end** you enter, for example 7, 3 and 1. Leave the text empty
+to use the panel's own ("Your subscription ends in 3 days."); in a text of your
+own, **{days}** becomes the number of days. The **Renewal address** stands below
+it. Viewers type it in, so keep it short.
+
+Customers of a reseller do not see your renewal address: they would renew with
+you instead of with the reseller. They see the reminder without an address, or
+with the reseller's. **Show this address to resellers' customers too** changes
+that for resellers without an address of their own.
+
+Test lines see the reminder only with **Remind test lines too**. Under **No
+reminder for** you leave out packages, resellers and single lines. A reseller
+with the permission **Own renewal reminder** writes its own text and address for
+its own lines. What they wrote is listed for you under **Resellers'
+reminders**. Lines without an end date, lines that are not active and
+activation codes nobody has used yet are never reminded.
+
+### Show on a line now
+
+**Show on a line now…** is for a look on your own device. Open a live channel
+with a line of yours, choose that line and click **Show**. The message appears
+within about a minute, also while it is switched off, and is not counted. Leave
+the window open: it says when the message was shown, and if it cannot be shown
+on this channel or server, why.
+
+### When and where messages appear
+
+- A message comes when a viewer has been on a channel for at least 30 seconds,
+  and a line sees two messages at least ten minutes apart. Changing channels is
+  not slowed down.
+- The web player and the portal for set-top boxes draw the message themselves.
+  Apps can do the same with the address `/api/line/cards` (chapter
+  [API & WHMCS](./api-and-whmcs.md)).
+- For every other app the stream server makes a copy of the channel with the
+  message in the picture, for as long as the message lasts. All viewers of the
+  channel who are to see it share one copy, and it opens no further connection
+  to your provider. At the change into the copy the picture can stand still for
+  a moment, usually 0.3 seconds; the sound plays on. Nothing else of the channel
+  changes: all sound tracks, subtitles and teletext stay as they are.
+- If a copy gets stuck, comes late or the channel's source changes, it ends and
+  the viewer is back on the channel, after a pause of the picture of at most
+  about half a second, on a connection hardly faster than the channel up to one
+  and a half. When a server turns out to be too slow for a channel, the
+  panel leaves that channel alone for 15 minutes.
+- A copy needs processor time. **Copies at the same time per server** (2 unless
+  you change it) is the limit; the copies also count in the limits of the
+  server's **Transcoding** card. Without free capacity the message comes later.
+  If the server gets busy meanwhile, the copy ends and the channels play on.
+- With few copies it takes a while until everybody has seen a message, as each
+  copy serves one channel. An example: 1,000 viewers on 300 channels of one
+  server, 2 copies, 10 seconds. About half of them have seen it after 20 minutes
+  and nearly all after 40. So start an announcement about a maintenance early
+  enough, or allow more copies.
+- Of some channels no copy can be made: MPEG-2 pictures, H.265 on a server with
+  fewer than 8 processor cores, channels with **Direct stream** or
+  **Direct source**, and channels whose keyframes are more than 2 seconds apart. For
+  MPEG-2 and H.265 there is another way. Switch on **Show it before the channel where no copy
+  is possible** and the viewer sees a still picture with the message for about 7
+  seconds the next time it starts the channel. Without the switch these viewers
+  do not see it. Players that use HLS do not get the still picture.
+- Radio channels and restream lines never get messages. A viewer whose player
+  is on one of the channel's **Lower qualities** gets it when the player is back
+  on the full one.
+- Stream servers need the current version and FFmpeg. The page says when some
+  cannot show messages.
+
+---
+
+## 11. Frequently asked questions
 
 **The customer cannot sign in.**
 Check the status in the list (**Expired**, **Disabled**, **Banned**) and

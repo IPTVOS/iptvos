@@ -97,6 +97,7 @@ als das Konto darüber.“
 | **Lines löschen** | „Löscht seine Lines (Credits zurück nach der Erstattungsregel).“ |
 | **Line-Passwörter sehen** | „Liest die Passwörter seiner Lines und die Links, die sie enthalten. Aus: Ein Passwort wird einmal angezeigt, wenn es gesetzt wird.“ |
 | **Line-Einschränkungen ändern** | „Setzt Länder, Apps, IP-Adressen und ISP-Sperre einer Line.“ |
+| **Eigene Erinnerung an die Verlängerung** | „Schreibt Text und Adresse, die seine Lines in der Erinnerung auf dem Bildschirm sehen.“ Ob und wann sie gezeigt wird, legst du fest (Kapitel [Lines](./lines.md), Abschnitt 10). |
 | **Zweiten Faktor verlangen** | „Muss bei der nächsten Anmeldung eine Authenticator-App oder einen Passkey einrichten, vor allem anderen. API-Schlüssel funktionieren weiter.“ |
 
 Was die neueren Berechtigungen im Einzelnen tun:
@@ -175,6 +176,7 @@ Die Vorgaben eines neuen Panels:
 | **Lines löschen** | Ja | Ja | Ja |
 | **Line-Passwörter sehen** | Ja | Ja | Ja |
 | **Line-Einschränkungen ändern** | Ja | Ja | Ja |
+| **Eigene Erinnerung an die Verlängerung** | Nein | Nein | Nein |
 | **Zweiten Faktor verlangen** | Nein | Nein | Nein |
 
 Die Vorgaben verlangen keine Credits vor Testlines und keine Gebühr für einen
