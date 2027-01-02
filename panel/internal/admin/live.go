@@ -214,6 +214,9 @@ type connectionView struct {
 	Country    string `json:"country,omitempty"` // ISO code from GeoIP
 	ISP        string `json:"isp,omitempty"`     // network (ASN organisation)
 	Server     string `json:"server,omitempty"`  // the stream server the viewer is on ("" = the panel's relay)
+	// NotPreferred: the line prefers another stream server; why the viewer is
+	// not on it (away | channel | room | other).
+	NotPreferred string `json:"not_preferred,omitempty"`
 	// Kind: live (a channel) | movie | episode (library titles; Stream is then
 	// the title, ItemID the movie or the series).
 	Kind      string `json:"kind"`

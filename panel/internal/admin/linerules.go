@@ -17,7 +17,8 @@ import (
 //	                                           {lines, change, by_hand, unchanged}
 //	POST /api/admin/packages/{id}/line-rules   applies them: the same counts
 //	POST /api/admin/lines/bulk                 {ids, action: "rules", rules: {allowed_countries?, allowed_uas?, allowed_ips?,
-//	                                           isp_lock?, reset_isp?, allow_vpn?}}: only what is named changes
+//	                                           isp_lock?, reset_isp?, allow_vpn?, prefer_server?, out_formats?,
+//	                                           conn_rule?}}: only what is named changes
 //	POST /api/admin/lines/bulk/preview         the same body → {change, unchanged, refused_count}
 //
 // A mass edit saves each line through the line's own PATCH, so the rights
@@ -70,10 +71,10 @@ func rulesChange(in *bulkIn, staff bool) (rs Restrictions, status int, key, deta
 	if rs.PlayScheme != nil {
 		return rs, http.StatusBadRequest, "error.bad_request", "rules: play_scheme is not an access rule"
 	}
-	if rs.AllowedIPs == nil && rs.AllowedCountries == nil && rs.AllowedUAs == nil && rs.ISPLock == nil && !rs.ResetISP && rs.AllowVPN == nil {
+	if rs.AllowedIPs == nil && rs.AllowedCountries == nil && rs.AllowedUAs == nil && rs.ISPLock == nil && !rs.ResetISP && rs.AllowVPN == nil && !rs.delivery() {
 		return rs, http.StatusBadRequest, "error.bad_request", "rules: nothing to change"
 	}
-	if rs.AllowVPN != nil && !staff { // the exemption from the VPN block is the team's to give
+	if (rs.AllowVPN != nil || rs.delivery()) && !staff { // the exemption from the VPN block and how a line is served are the team's
 		return rs, http.StatusForbidden, "error.reseller_line_fields", ""
 	}
 	if msg := rs.normalize(); msg != "" {
@@ -102,6 +103,9 @@ func (rs Restrictions) changes(l store.LineRuleState) bool {
 		rs.AllowedCountries != nil && !store.SameRules(*rs.AllowedCountries, l.AllowedCountries) ||
 		rs.AllowedUAs != nil && !store.SameRules(*rs.AllowedUAs, l.AllowedUAs) ||
 		lock != l.ISPLock || rs.AllowVPN != nil && *rs.AllowVPN != l.AllowVPN ||
+		rs.PreferServer != nil && *rs.PreferServer != l.PreferServer ||
+		rs.OutFormats != nil && !store.SameRules(*rs.OutFormats, l.OutFormats) ||
+		rs.ConnRule != nil && *rs.ConnRule != l.ConnRule ||
 		rs.ResetISP && lock && l.ISPASN != 0
 }
 
@@ -125,6 +129,15 @@ func (rs Restrictions) body() map[string]any {
 	}
 	if rs.AllowVPN != nil {
 		out["allow_vpn"] = *rs.AllowVPN
+	}
+	if rs.PreferServer != nil {
+		out["prefer_server"] = *rs.PreferServer
+	}
+	if rs.OutFormats != nil {
+		out["out_formats"] = *rs.OutFormats
+	}
+	if rs.ConnRule != nil {
+		out["conn_rule"] = *rs.ConnRule
 	}
 	return out
 }

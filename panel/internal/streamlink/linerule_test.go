@@ -328,7 +328,22 @@ func TestLinePrefersServer(t *testing.T) {
 			t.Errorf("%s: servers %s, want %s", what, got, want)
 		}
 	}
+	// a viewer of the line on server 1, and why he is not on its server
+	e.live[1].rep.Sessions = []uplink.ReportSession{{Session: "s", Line: 7, Channel: 1, IP: viewerLAN, Started: time.Now()}}
+	why := func(what, want string) {
+		t.Helper()
+		if got := e.sessions(time.Now()); len(got) == 0 || got[len(got)-1].Session != "s" && got[0].Session != "s" {
+			t.Fatalf("%s: sessions %+v", what, got)
+		} else {
+			for _, g := range got {
+				if g.Session == "s" && g.NotPreferred != want {
+					t.Errorf("%s: not on its server because %q, want %q", what, g.NotPreferred, want)
+				}
+			}
+		}
+	}
 	check("its server", 7, viewerLAN, "3 3")
+	why("it had room", "room")
 	check("a line without one: in turn", 6, viewerLAN, "1 2")
 	check("a server that is gone", 8, viewerLAN, "3 1")
 	e.full(3, true)
@@ -336,15 +351,18 @@ func TestLinePrefersServer(t *testing.T) {
 	e.full(3, false)
 	e.live[3].connected = false
 	check("away", 7, viewerLAN, "2 1")
+	why("away", "away")
 	e.live[3].connected = true
 	s := e.servers[3]
 	s.Drain = true
 	e.servers[3] = s
 	check("drained", 7, viewerLAN, "2 1")
+	why("drained", "away")
 	s.Drain = false
 	e.servers[3] = s
 	e.live[3].carry = map[string]bool{}
 	check("it does not carry the channel", 7, viewerLAN, "2 1")
+	why("it does not carry the channel", "channel")
 	e.live[3].carry = map[string]bool{"c1": true}
 	e.rule(3, PreferOnly, nil, "DE")
 	check("its own rule keeps the viewer out", 7, viewerTR, "1 2")
