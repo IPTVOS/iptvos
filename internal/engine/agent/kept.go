@@ -431,6 +431,7 @@ func (a *Agent) HandedOver() {
 	s.mu.Unlock()
 	older.close() // the process before this one ends its viewers now
 	a.past.finish()
+	a.ingest.Close()
 	a.startFeeds()
 	if link != nil {
 		go link.run(a)

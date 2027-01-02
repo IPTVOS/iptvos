@@ -281,10 +281,6 @@ func TestChaosZapWorker(t *testing.T) {
 	time.Sleep(time.Second)
 	src.until(100)
 	was, _ := r.zap(t, true, 2, 101)
-	old, err := os.ReadFile(r.cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
 	line := uint64(3)
 	change := func(what string) {
 		t.Helper()
@@ -296,17 +292,28 @@ func TestChaosZapWorker(t *testing.T) {
 			}
 		}
 	}
-	if err := os.WriteFile(r.cfg, []byte(strings.Replace(string(old), r.web, "192.0.2.1:1", 1)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := r.run("upgrade", "-config", r.cfg); err == nil || !strings.Contains(out, "rolled back") {
-		t.Fatalf("upgrade: %v\n%s", err, out)
-	}
+	r.broken(t)
 	change("after an update that failed")
-	if err := os.WriteFile(r.cfg, old, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	src.until(100)
 	r.upgrade(t)
 	change("after the update")
+}
+
+// broken is an update that fails after the new process got everything: one of
+// its ports is taken.
+func (l *lbRig) broken(t *testing.T) {
+	t.Helper()
+	good, err := os.ReadFile(l.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(l.cfg, []byte(strings.Replace(string(good), l.web, "192.0.2.1:1", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := l.run("upgrade", "-config", l.cfg); err == nil || !strings.Contains(out, "rolled back") {
+		t.Fatalf("upgrade: %v\n%s", err, out)
+	}
+	if err := os.WriteFile(l.cfg, good, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }

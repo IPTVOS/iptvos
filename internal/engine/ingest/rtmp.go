@@ -7,11 +7,14 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"os"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/upgrade"
 )
 
 // The RTMP side: a small server for publishers only. The simple handshake,
@@ -58,10 +61,16 @@ func listenRTMP(s *Server, addr string) (listener, error) {
 	if err != nil {
 		return nil, err
 	}
+	return serveRTMP(s, ln), nil
+}
+
+func serveRTMP(s *Server, ln net.Listener) listener {
 	l := &rtmpListener{s: s, ln: ln, conns: map[net.Conn]bool{}, pend: map[*rtmpConn]struct{}{}}
 	go l.accept()
-	return l, nil
+	return l
 }
+
+func (l *rtmpListener) file() (*os.File, error) { return upgrade.File(l.ln) }
 
 func (l *rtmpListener) addr() string { return l.ln.Addr().String() }
 

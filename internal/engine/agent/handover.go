@@ -227,6 +227,8 @@ type connMeta struct {
 	Feed   string `json:"feed,omitempty"`   // the channel whose output the old process wants on it
 	Link   bool   `json:"link,omitempty"`   // the old process's link (keptLink)
 	Past   bool   `json:"past,omitempty"`   // what its channels' buffers held (past.go)
+	Ingest string `json:"ingest,omitempty"` // the protocol whose port for own encoders it is
+	Addr   string `json:"addr,omitempty"`   // … and its address in the settings
 }
 
 func (m connMeta) json() json.RawMessage {
@@ -463,6 +465,8 @@ type Freezing struct {
 	Keep time.Duration
 	// Past: it fetches what the channels' buffers held (CapPast)
 	Past bool
+	// Ingest: it goes on with the ports of the own encoders (CapIngest)
+	Ingest bool
 }
 
 // CapSources is the capability to go on with a source another process read.
@@ -515,6 +519,7 @@ func (a *Agent) Freeze(f Freezing) (FreezeResult, error) {
 	var srcs []upgrade.HandedConn
 	st.Sources, srcs = a.halt(chs, f.Sources)
 	srcs = append(srcs, a.past.hold(chs, f.Past)...)
+	srcs = append(srcs, a.pauseIngest(f.Ingest)...) // an encoder connects again at once
 	for _, o := range outs {
 		o.out.End()
 	}
@@ -590,6 +595,7 @@ func (a *Agent) Thaw() {
 		a.pool = p
 		a.mu.Unlock()
 	}
+	a.ingest.Resume()
 	a.ho.thaw(a.past.back())
 	a.Resume()
 	a.goBack()
@@ -625,11 +631,14 @@ func (a *Agent) ResumeFrom(state json.RawMessage, conns []upgrade.HandedConn) er
 			link = c.File
 		case m.Past && past == nil:
 			past = c.File
+		case m.Ingest != "":
+			a.ingest.Adopt(m.Ingest, m.Addr, c.File) // before the channels: they open the ports
 		default:
 			viewers = append(viewers, c)
 		}
 	}
 	conns = viewers
+	defer a.ingest.Settle()
 	a.ho.mu.Lock()
 	a.ho.tl, a.ho.tlUntil = st.Timelines, time.Now().Add(timelineTTL)
 	a.ho.mu.Unlock()
