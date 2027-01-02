@@ -1182,12 +1182,12 @@ proxy and the worker rule (HTTPS in a worker). The panel sends such a source onl
   redirects, `minimumUpdatePeriod`, `availabilityStartTime`, `timeShiftBufferDepth`,
   `suggestedPresentationDelay`, `presentationTimeOffset`, several periods. A document type declaration (and with
   it every entity of its own) is refused, nothing outside the document is ever fetched for the parser.
-- **Limits**, so that no manifest costs a session or the source check more than some tens of megabytes: 8 MB,
-  32 levels, 200 000 elements, 4096 attributes in one element, 1024 periods, 4096 AdaptationSets and as many
+- **Limits**, so that no manifest costs a session or the source check more than some tens of megabytes: 8 MB, 32
+  levels, 200 000 elements, 4096 attributes in one element, 1024 periods, 4096 AdaptationSets and as many
   representations, ids of 256 bytes, 2 KB for a `BaseURL`, 8 KB for one segment's address (after its template is
-  filled in) and 8 MB for the addresses of one list (`TestDASHMemory` measures them: 55 MB at most). A live list is the newest 64
-  segments, built from the last period back; a static one has at most 50 000 segments over all its periods. The
-  manifest's own words in a reason are cut to 80 bytes. A live manifest is read again after its
+  filled in) and 8 MB for the addresses of one list (`TestDASHMemory` measures them: 55 MB at most). A live list is
+  the newest 64 segments, built from the last period back; a static one has at most 50 000 segments over all its
+  periods. The manifest's own words in a reason are cut to 80 bytes. A live manifest is read again after its
   `minimumUpdatePeriod`, but not more often than 0.8 segment durations or one second for every 512 KB of its size.
 - **Representation:** one per track, chosen at the start and kept for the session: the video with the highest
   `bandwidth`, or with `hls_max_bandwidth` (the source's existing field, bits/s) the highest at or below it, the
@@ -1205,8 +1205,7 @@ proxy and the worker rule (HTTPS in a worker). The panel sends such a source onl
 - **Cookie and headers:** the source's cookie, its `Authorization` and the operator's other headers go to the host
   of the channel's address, its subdomains and the hosts a redirect from there leads to. Any other host the
   manifest names (`BaseURL`, `Location`, absolute segment addresses) gets the user agent and the referer only. A
-  provider whose segments need the cookie on another host is not read (HLS sessions are unchanged: they send the
-  headers to every host of the playlist).
+  provider whose segments need the cookie on another host is not read.
 - **Connections:** a session of a playlist (HLS and DASH) keeps its connections to itself and closes them when it
   ends, so none stays open at the source after a stop (a provider counts them).
 - **Start and delay behind live:** the session starts three segments before the newest one (`hlsLiveSegments`, as
@@ -1236,17 +1235,17 @@ proxy and the worker rule (HTTPS in a worker). The panel sends such a source onl
   s): the request is replaced, twice at most. 404 or 410 at the live edge: the segment is not written yet and is
   asked again for a segment's duration (at least 2 s); then it is left out (a joint), and the third one in a row
   ends the session as a stall with the status. Where the clock counts the segments the wait becomes the clock's
-  distance (at most 30 s; kept for the next sessions of the source for 30 minutes, and it shrinks again by a hundredth
-  of a segment with every segment that was there at once). When the first segment of a session is not there, or the
-  third one in a row, the segments are looked for: single requests back from the newest one the clock counts, every
-  fourth of 64, within 5 s; the newest that is there sets the distance, and the session ends so that the next one
-  starts there (a packager that stood still, or one that caught up). 401 or 403 on a segment: the manifest is asked again at the channel's own address, once per
-  segment and at most every 10 s, and the segment is found again by what names it (period and time or index), as HLS
-  finds its by number. A manifest with a timeline or list that names no new segment in two reloads is a stall; a
-  session of any playlist (HLS too) in which nothing was asked of the source and nothing sent on for 25 s, or twice
-  the stall time, ends as a stall; a list that says the source ended always ends the session, whatever it adds; a
-  hole in a timeline is a joint; an older copy of the manifest keeps the numbers its segments had; numbers never go
-  back.
+  distance (at most 30 s; kept for the next sessions of the source for 30 minutes, and it shrinks again by a
+  hundredth of a segment with every segment that was there at once). When the first segment of a session is not
+  there, or the third one in a row, the segments are looked for: single requests back from the newest one the clock
+  counts, every fourth of 64, within 5 s; the newest that is there sets the distance, and the session ends so that
+  the next one starts there (a packager that stood still, or one that caught up). 401 or 403 on a segment: the
+  manifest is asked again at the channel's own address, once per segment and at most every 10 s, and the segment is
+  found again by what names it (period and time or index), as HLS finds its by number. A manifest with a timeline or
+  list that names no new segment in two reloads is a stall; a session of any playlist (HLS too) in which nothing was
+  asked of the source, came from it or was sent on for 25 s, or twice the stall time, ends as a stall; a list that
+  says the source ended always ends the session, whatever it adds; a hole in a timeline is a joint; an older copy of
+  the manifest keeps the numbers its segments had.
 - **Refused, with the reason in the channel's status and the source check:** any `ContentProtection` (CENC,
   ClearKey, every DRM; no key is ever asked for); WebM and codecs other than H.264, HEVC, AAC, MP3, AC-3, E-AC-3;
   a live stream that names one file per quality (`SegmentBase`); a static presentation of more than 50 000
