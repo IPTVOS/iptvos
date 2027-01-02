@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
 	"github.com/IPTVOS/iptvos/panel/internal/billing"
@@ -39,6 +40,7 @@ type selfPanel struct {
 	h      *Handler
 	mux    *http.ServeMux
 	c      *cache.Cache
+	pool   *pgxpool.Pool
 	u      *store.User
 	ended  endedLines
 	cookie *http.Cookie
@@ -74,7 +76,7 @@ func newSelfPanel(t *testing.T) *selfPanel {
 		t.Fatal(err)
 	}
 	cfg, as := &config.Config{SecretKey: "0123456789abcdef0123456789abcdef"}, auth.NewService(st, c)
-	p := &selfPanel{T: t, c: c, mux: http.NewServeMux()}
+	p := &selfPanel{T: t, c: c, pool: pool, mux: http.NewServeMux()}
 	p.h = New(xtream.New(cfg, b, log, as, st, c, set, nil, nil), cfg, b, log, as, st, c, set)
 	p.h.SetStreamEngine(&p.ended)
 	p.h.Register(p.mux)
@@ -307,5 +309,84 @@ func TestResellerPacksCurrency(t *testing.T) {
 	r = r.WithContext(storefront.With(r.Context(), &store.Storefront{ID: 1, Currency: "USD", Status: "published"}))
 	if got := p.h.resellerOffer(r)["currency"]; got != "EUR" {
 		t.Errorf("credit packs in %v, want EUR", got)
+	}
+}
+
+// The customer sets the content language of the line: a content language or
+// "" (from the provider), nothing else; limited per day, and on record.
+func TestSelfLanguage(t *testing.T) {
+	p := newSelfPanel(t)
+	ctx := context.Background()
+	lang := func() string {
+		u, err := p.h.st.UserByID(ctx, p.u.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u.VODLanguage
+	}
+	var me struct {
+		VODLanguage string `json:"vod_language"`
+		VODListing  string `json:"vod_listing"`
+	}
+	set := func(q string, args ...any) {
+		t.Helper()
+		if _, err := p.pool.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+		_ = p.c.DropUser(ctx, p.u)
+	}
+	// a line that lists every language on its own, and a restream line: the language decides nothing there and is not taken
+	if w := p.do("PUT", p.line("/language"), `{"vod_language":"en-US"}`); w.Code != http.StatusConflict || lang() != "" || !strings.Contains(w.Body.String(), "every language") {
+		t.Fatalf("a line with each language: %d %s, the line has %q", w.Code, w.Body, lang())
+	}
+	if w := p.do("GET", p.line(""), ""); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &me) != nil || me.VODListing != "each" {
+		t.Fatalf("the line's page: %d %s", w.Code, w.Body)
+	}
+	set(`UPDATE users SET vod_listing = 'work', kind = 'restream' WHERE id = $1`, p.u.ID)
+	if w := p.do("PUT", p.line("/language"), `{"vod_language":"en-US"}`); w.Code != http.StatusConflict || lang() != "" {
+		t.Fatalf("a restream line: %d %s, the line has %q", w.Code, w.Body, lang())
+	}
+	// the page offers the language to a line that lists a title once
+	set(`UPDATE users SET kind = 'line' WHERE id = $1`, p.u.ID)
+	if w := p.do("PUT", p.line("/language"), `{"vod_language":"en-US"}`); w.Code != http.StatusOK || lang() != "en-US" {
+		t.Fatalf("set: %d %s, the line has %q", w.Code, w.Body, lang())
+	}
+	if w := p.do("GET", p.line(""), ""); json.Unmarshal(w.Body.Bytes(), &me) != nil || me.VODListing != "work" || me.VODLanguage != "en-US" {
+		t.Fatalf("a line with one per title: %s", w.Body)
+	}
+	for _, bad := range []string{`{"vod_language":"xx"}`, `{"vod_language":"en"}`, `{}`, `{"vod_listing":"work"}`} {
+		if w := p.do("PUT", p.line("/language"), bad); w.Code != http.StatusBadRequest || lang() != "en-US" {
+			t.Errorf("%s: %d, the line has %q", bad, w.Code, lang())
+		}
+	}
+	// another line is not this customer's
+	if w := p.do("PUT", "/api/account/lines/"+strconv.FormatInt(p.u.ID+1, 10)+"/language", `{"vod_language":"de-DE"}`); w.Code != http.StatusNotFound {
+		t.Errorf("another line: %d", w.Code)
+	}
+	if w := p.do("PUT", p.line("/language"), `{"vod_language":""}`); w.Code != http.StatusOK || lang() != "" {
+		t.Fatalf("from the provider: %d %s, the line has %q", w.Code, w.Body, lang())
+	}
+	// on record, with who and what
+	var details string
+	for i := 0; i < 50 && details == ""; i++ {
+		time.Sleep(20 * time.Millisecond)
+		_ = p.pool.QueryRow(ctx, `SELECT details::text FROM audit_log WHERE action = 'lines.vod_language' AND target_id = $1 AND role = 'customer' AND actor = $2
+			ORDER BY id LIMIT 1`, strconv.FormatInt(p.u.ID, 10), "line:"+p.u.Username).Scan(&details)
+	}
+	if !strings.Contains(details, `"to": "en-US"`) {
+		t.Errorf("audit entry: %q", details)
+	}
+	// saving what is set already is no change; twenty changes a day are the limit
+	for i := 0; i < 5; i++ {
+		if w := p.do("PUT", p.line("/language"), `{"vod_language":""}`); w.Code != http.StatusOK {
+			t.Fatalf("the same value again: %d", w.Code)
+		}
+	}
+	code := 0
+	for i := 0; i < 19; i++ {
+		code = p.do("PUT", p.line("/language"), `{"vod_language":"`+[]string{"de-DE", "fr-FR"}[i%2]+`"}`).Code
+	}
+	if code != http.StatusTooManyRequests || lang() != "fr-FR" {
+		t.Errorf("the 21st change: %d, the line has %q", code, lang())
 	}
 }
