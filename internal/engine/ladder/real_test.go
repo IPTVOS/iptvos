@@ -92,13 +92,14 @@ func TestRealAlignment(t *testing.T) {
 			run := ffsrc.New(ffsrc.Config{RuntimeDir: t.TempDir(), RlimitASMB: -1}, slog.Default())
 			t.Cleanup(run.StopAll)
 			r := newRig(t, hls.Options{Window: 100})
-			go r.play(one, 14, 4)
+			played := make(chan struct{})
+			go func() { r.play(one, 14, 4); close(played) }()
 			r.ready()
 			began := time.Now()
 			l := Start(Options{Out: r.out, Runner: run, Channel: "test"}, []Quality{q480(), {Key: "p7", Profile: ffsrc.Profile{Height: 240, MaxKbps: 600}}})
 			t.Cleanup(l.Close)
 			t.Logf("the ladder started in %s", time.Since(began))
-			time.Sleep(4500 * time.Millisecond)
+			<-played
 			if c.pause > 0 {
 				time.Sleep(c.pause)
 			} else {
@@ -115,7 +116,7 @@ func TestRealAlignment(t *testing.T) {
 			for _, key := range []string{"480p", "p7"} {
 				v := l.Variant(key)
 				var all, mine []byte
-				n, worst, lag := 0, int64(0), 0
+				n, worst := 0, int64(0)
 				for seq := uint64(0); seq < newest.Seq; seq++ {
 					path := v.Own(seq)
 					src, ok := r.out.Read(seq)
@@ -125,7 +126,6 @@ func TestRealAlignment(t *testing.T) {
 					if path == "" {
 						if n > 0 {
 							t.Errorf("%s: segment %d is missing", key, seq)
-							lag++
 						}
 						continue
 					}
