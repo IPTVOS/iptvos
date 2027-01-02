@@ -77,7 +77,7 @@ export function AccessTextCard({ className }: { className?: string }) {
         {q.error && <Alert tone="danger">{errorMessage(q.error)}</Alert>}
         {d && (
           <div className="grid items-start gap-x-8 gap-y-4 md:grid-cols-2">
-            <div className="space-y-4">
+            <div className="min-w-0 space-y-4">
               <Field label={t('admin.at_language')} hint={t('admin.at_language_hint')}>
                 {(id) => (
                   <Select id={id} value={lang} onChange={(e) => setLang(e.target.value)}>
@@ -94,7 +94,7 @@ export function AccessTextCard({ className }: { className?: string }) {
                 </Field>
               )}
             </div>
-            <div className="space-y-1.5">
+            <div className="min-w-0 space-y-1.5">
               <div className="text-[13px] font-medium text-text-2">{t('admin.at_preview')}</div>
               <pre className="min-h-40 overflow-auto rounded-md border border-border-strong bg-surface-2 px-3 py-2 font-mono text-[13px] break-words whitespace-pre-wrap text-text">{preview.pre?.text ?? ''}</pre>
               <p className="text-[13px] text-muted">{t('admin.at_preview_hint')}</p>
