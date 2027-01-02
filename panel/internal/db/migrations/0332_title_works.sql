@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS vod_works (
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS vod_works_tmdb_idx ON vod_works (kind, tmdb_id) WHERE tmdb_id IS NOT NULL;
+-- deleting a title asks which works it is the primary version of
+CREATE INDEX IF NOT EXISTS vod_works_primary_idx ON vod_works (primary_item_id) WHERE primary_item_id IS NOT NULL;
 
 -- work_hand: '' the grouping by TMDB id decides; 'joined' and 'separate' were
 -- decided by hand and stay; 'undone' left with its batch (only a new run of

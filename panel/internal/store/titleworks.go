@@ -52,7 +52,18 @@ func (s *Store) GroupWorks(ctx context.Context, ids []int64) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error { return groupWorks(ctx, tx, ids) })
 }
 
+// lockWorks lets one transaction at a time put titles into works: the
+// grouping after a metadata batch, a step of the tool and a decision by hand
+// all change many titles of the same films, each in its own order.
+func lockWorks(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('vod_works'))`)
+	return mapErr(err)
+}
+
 func groupWorks(ctx context.Context, tx pgx.Tx, ids []int64) error {
+	if err := lockWorks(ctx, tx); err != nil {
+		return err
+	}
 	// a title matched anew (Fix match) leaves the work of the film it was taken for
 	if _, err := tx.Exec(ctx, `UPDATE vod_items i SET work_id = NULL, work_batch = NULL FROM vod_works w
 		WHERE i.id = ANY($1) AND i.work_hand = '' AND w.id = i.work_id AND w.tmdb_id IS NOT NULL
@@ -97,6 +108,9 @@ func (s *Store) JoinWork(ctx context.Context, id, other int64) error {
 			kind, hand string
 			adult      bool
 			work       *int64
+		}
+		if err := lockWorks(ctx, tx); err != nil {
+			return err
 		}
 		rows := map[int64]row{}
 		for _, x := range []int64{min(id, other), max(id, other)} { // always locked in the same order
@@ -149,6 +163,31 @@ func (s *Store) SeparateTitle(ctx context.Context, id int64) error {
 		}
 		if _, err := tx.Exec(ctx, `UPDATE vod_items SET work_id = NULL, work_hand = 'separate', work_batch = NULL WHERE id = $1`, id); err != nil {
 			return mapErr(err)
+		}
+		return dropEmptyWorks(ctx, tx, work)
+	})
+}
+
+// AutoWork takes a decision by hand back (Group automatically): the title
+// is grouped by its TMDB id again, like one nobody decided about. A title
+// without a TMDB id is alone afterwards.
+func (s *Store) AutoWork(ctx context.Context, id int64) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockWorks(ctx, tx); err != nil {
+			return err
+		}
+		var work *int64
+		if err := tx.QueryRow(ctx, `SELECT work_id FROM vod_items WHERE id = $1 FOR UPDATE`, id).Scan(&work); err != nil {
+			return mapErr(err)
+		}
+		// out of a work made by hand or of another film; its own film's work stays
+		if _, err := tx.Exec(ctx, `UPDATE vod_items i SET work_hand = '', work_batch = NULL,
+				work_id = (SELECT w.id FROM vod_works w WHERE w.id = i.work_id AND w.tmdb_id = i.tmdb_id AND w.kind = i.kind)
+			WHERE i.id = $1`, id); err != nil {
+			return mapErr(err)
+		}
+		if err := groupWorks(ctx, tx, []int64{id}); err != nil {
+			return err
 		}
 		return dropEmptyWorks(ctx, tx, work)
 	})
@@ -323,6 +362,8 @@ func (s *Store) WorkIndex(ctx context.Context) (*WorkIndex, error) {
 		return nil, err
 	}
 	defer rows.Close()
+	// a panel has few languages and few sets of tracks: each is kept once
+	langs, tracks := map[string]string{}, map[string][]string{}
 	for rows.Next() {
 		var id int64
 		var t WorkTitle
@@ -330,8 +371,18 @@ func (s *Store) WorkIndex(ctx context.Context) (*WorkIndex, error) {
 		if err := rows.Scan(&id, &t.Work, &t.Language, &audio); err != nil {
 			return nil, err
 		}
+		if l, ok := langs[t.Language]; ok {
+			t.Language = l
+		} else {
+			langs[t.Language] = t.Language
+		}
 		if audio != nil && *audio != "" {
-			t.Audio = strings.Split(*audio, ",")
+			a, ok := tracks[*audio]
+			if !ok {
+				a = strings.Split(*audio, ",")
+				tracks[*audio] = a
+			}
+			t.Audio = a
 		}
 		x.Title[id] = t
 	}
@@ -489,6 +540,9 @@ func (s *Store) StartWorkUndo(ctx context.Context, batch int64) error {
 func (s *Store) ApplyWorkBatch(ctx context.Context, batch int64, limit int) (int, error) {
 	n := 0
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockWorks(ctx, tx); err != nil {
+			return err
+		}
 		const next = `(SELECT DISTINCT i.kind, i.tmdb_id FROM (SELECT i.kind, i.tmdb_id FROM vod_items i JOIN vod_libraries l ON l.id = i.library_id
 			WHERE i.work_id IS NULL AND ` + toolWork + ` ORDER BY i.id LIMIT $1) i)`
 		tag, err := tx.Exec(ctx, `WITH k AS MATERIALIZED `+next+`,
@@ -511,23 +565,46 @@ func (s *Store) ApplyWorkBatch(ctx context.Context, batch int64, limit int) (int
 // UndoWorkBatch takes the next titles of a run out of their works again (at
 // most limit); 0: none is left. What was decided by hand since stays.
 func (s *Store) UndoWorkBatch(ctx context.Context, batch int64, limit int) (int, error) {
-	tag, err := s.pool.Exec(ctx, `UPDATE vod_items SET work_id = NULL, work_hand = 'undone', work_batch = NULL
-		WHERE id IN (SELECT id FROM vod_items WHERE work_batch = $1 ORDER BY id LIMIT $2)`, batch, limit)
-	if err != nil {
-		return 0, mapErr(err)
-	}
-	return int(tag.RowsAffected()), nil
+	n := 0
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockWorks(ctx, tx); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE vod_items SET work_id = NULL, work_hand = 'undone', work_batch = NULL
+			WHERE id IN (SELECT id FROM vod_items WHERE work_batch = $1 ORDER BY id LIMIT $2)`, batch, limit)
+		n = int(tag.RowsAffected())
+		return mapErr(err)
+	})
+	return n, err
 }
 
 // FinishWorkBatch closes a run (state done, undone or failed) and removes
 // the works no title is in any more.
 func (s *Store) FinishWorkBatch(ctx context.Context, batch int64, state, errMsg string) error {
-	if _, err := s.pool.Exec(ctx, `DELETE FROM vod_works w WHERE NOT EXISTS (SELECT 1 FROM vod_items i WHERE i.work_id = w.id)`); err != nil {
-		return mapErr(err)
+	for {
+		n, err := s.DropEmptyWorks(ctx, 5000)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			break
+		}
 	}
 	_, err := s.pool.Exec(ctx, `UPDATE vod_work_batches SET state = $2, error = $3, undone_at = CASE WHEN $2 = 'undone' THEN now() ELSE undone_at END WHERE id = $1`,
 		batch, state, errMsg)
 	return mapErr(err)
+}
+
+// DropEmptyWorks removes works no title is in any more (at most limit; how
+// many it removed): deleted titles and libraries leave them behind. One pass
+// over the works with a look into the index on work_id for each.
+func (s *Store) DropEmptyWorks(ctx context.Context, limit int) (int, error) {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM vod_works WHERE id IN (SELECT w.id FROM vod_works w
+		WHERE NOT EXISTS (SELECT 1 FROM vod_items i WHERE i.work_id = w.id) LIMIT $1)`, limit)
+	if err != nil {
+		return 0, mapErr(err)
+	}
+	return int(tag.RowsAffected()), nil
 }
 
 // OpenWorkBatches are the runs a stopped panel left unfinished.

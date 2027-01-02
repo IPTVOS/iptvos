@@ -15,11 +15,15 @@ const (
 	// langChunk: files whose track languages are read in one step.
 	langChunk = 500
 	workPause = 50 * time.Millisecond
+	// emptyEvery: rounds of RunWorks (20 s each) between two looks for works
+	// that were left without titles.
+	emptyEvery = 30
 )
 
-// RunWorks finishes the runs of the tool a stopped panel left open, and
-// keeps the languages of the files' tracks filled: for the files that were
-// there before, in small batches, then for every file that is probed.
+// RunWorks finishes the runs of the tool a stopped panel left open, keeps
+// the languages of the files' tracks filled (for the files that were there
+// before, in small batches, then for every file that is probed) and removes
+// works that were left without titles.
 func (s *Service) RunWorks(ctx context.Context) {
 	if open, err := s.st.OpenWorkBatches(ctx); err == nil {
 		for _, b := range open {
@@ -28,7 +32,10 @@ func (s *Service) RunWorks(ctx context.Context) {
 	}
 	t := time.NewTicker(20 * time.Second)
 	defer t.Stop()
-	for {
+	for round := 0; ; round++ {
+		if round%emptyEvery == 0 {
+			s.dropEmptyWorks(ctx)
+		}
 		changed := false
 		for ctx.Err() == nil {
 			n, err := s.st.FillFileLangs(ctx, langChunk)
@@ -50,6 +57,22 @@ func (s *Service) RunWorks(ctx context.Context) {
 			return
 		case <-t.C:
 		}
+	}
+}
+
+// dropEmptyWorks removes the works whose titles were deleted (a title, a
+// whole library), in steps.
+func (s *Service) dropEmptyWorks(ctx context.Context) {
+	for ctx.Err() == nil {
+		n, err := s.st.DropEmptyWorks(ctx, workChunk)
+		if err != nil {
+			s.log.Warn("log.title_works_failed", "error", err.Error())
+			return
+		}
+		if n < workChunk {
+			return
+		}
+		sleep(ctx, workPause)
 	}
 }
 

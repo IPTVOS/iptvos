@@ -2,9 +2,13 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
+	"strconv"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // worksLibrary is a second library next to editLibrary's.
@@ -533,5 +537,207 @@ func TestFillFileLangs(t *testing.T) {
 	}
 	if got := langs(b); got != "||false" {
 		t.Fatal("a file without media info:", got)
+	}
+}
+
+// TestWorkBackToAutomatic: a decision by hand stays through Fix match and
+// every grouping; only Group automatically takes it back.
+func TestWorkBackToAutomatic(t *testing.T) {
+	s, ctx, lib := editLibrary(t, "movie")
+	cleanWorks(t, s, ctx, 910041, 910042)
+	a, b, c := film(t, s, ctx, lib, "au:a", "de-DE", 910041), film(t, s, ctx, lib, "au:b", "en-US", 910041), film(t, s, ctx, lib, "au:c", "fr-FR", 910042)
+	if err := s.GroupWorks(ctx, []int64{a, b, c}); err != nil {
+		t.Fatal(err)
+	}
+	wa, _ := workOf(t, s, ctx, a)
+	wc, _ := workOf(t, s, ctx, c)
+	// separated, then matched anew to the film it was separated from: still alone
+	if err := s.SeparateTitle(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ResetMetadata(ctx, b, 0, 910041); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveItemMetadata(ctx, b, ItemMetadata{TMDB: 910041, Title: "Quiet Valley au:b"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.GroupWorks(ctx, []int64{a, b}); err != nil {
+		t.Fatal(err)
+	}
+	if w, hand := workOf(t, s, ctx, b); w != 0 || hand != "separate" {
+		t.Fatalf("a separated title after Fix match: work %d, %q", w, hand)
+	}
+	if err := s.AutoWork(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	if w, hand := workOf(t, s, ctx, b); w != wa || hand != "" {
+		t.Fatalf("back to automatic: work %d (%q), want %d", w, hand, wa)
+	}
+	// joined by hand to another film: back to automatic it returns to its own
+	if err := s.JoinWork(ctx, b, c); err != nil {
+		t.Fatal(err)
+	}
+	if w, hand := workOf(t, s, ctx, b); w != wc || hand != "joined" {
+		t.Fatalf("joined by hand: work %d (%q), want %d", w, hand, wc)
+	}
+	if err := s.AutoWork(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	if w, hand := workOf(t, s, ctx, b); w != wa || hand != "" {
+		t.Fatalf("a joined title back to automatic: work %d (%q), want %d", w, hand, wa)
+	}
+	// a title without a TMDB id that was joined by hand is alone, and the work made for it goes
+	x, y := film(t, s, ctx, lib, "au:x", "", 0), film(t, s, ctx, lib, "au:y", "", 0)
+	if err := s.JoinWork(ctx, x, y); err != nil {
+		t.Fatal(err)
+	}
+	made, _ := workOf(t, s, ctx, x)
+	if err := s.AutoWork(ctx, x); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AutoWork(ctx, y); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM vod_works WHERE id = $1`, made).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if w, _ := workOf(t, s, ctx, x); w != 0 || left != 0 {
+		t.Fatalf("titles without a TMDB id back to automatic: work %d, the work made by hand is left %d times", w, left)
+	}
+	if err := s.AutoWork(ctx, 1<<40); !errors.Is(err, ErrNotFound) {
+		t.Fatal("a title that is not there:", err)
+	}
+}
+
+// TestDropEmptyWorks: works whose titles were deleted are removed in steps.
+func TestDropEmptyWorks(t *testing.T) {
+	s, ctx, lib := editLibrary(t, "movie")
+	cleanWorks(t, s, ctx, 910051, 910052, 910053)
+	other := worksLibrary(t, s, ctx, "Gone", "movie")
+	var keep int64
+	for i, tmdb := range []int{910051, 910052, 910053} {
+		a := film(t, s, ctx, lib, "dw:a"+strconv.Itoa(i), "de-DE", tmdb)
+		b := film(t, s, ctx, other, "dw:b"+strconv.Itoa(i), "en-US", tmdb)
+		if err := s.GroupWorks(ctx, []int64{a, b}); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			keep = a
+			continue
+		}
+		if _, err := s.pool.Exec(ctx, `DELETE FROM vod_items WHERE id = $1`, a); err != nil { // with its library gone, the work is empty
+			t.Fatal(err)
+		}
+	}
+	if err := s.DeleteLibrary(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	empty := func() (n int) {
+		if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM vod_works w WHERE tmdb_id = ANY($1) AND NOT EXISTS (SELECT 1 FROM vod_items i WHERE i.work_id = w.id)`,
+			[]int{910051, 910052, 910053}).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if empty() != 2 {
+		t.Fatal("empty works before the clean-up:", empty())
+	}
+	for {
+		n, err := s.DropEmptyWorks(ctx, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == 0 {
+			break
+		}
+	}
+	if w, _ := workOf(t, s, ctx, keep); empty() != 0 || w == 0 {
+		t.Fatalf("after the clean-up: %d empty works, the film that is left is in work %d", empty(), w)
+	}
+}
+
+// TestWorksAtTheSameTime: the tool, the grouping after imports and decisions
+// by hand put the same titles into works at the same time without waiting
+// for each other for ever, and two starts of the tool make one run.
+func TestWorksAtTheSameTime(t *testing.T) {
+	s, ctx, lib := editLibrary(t, "movie")
+	other := worksLibrary(t, s, ctx, "Beside", "movie")
+	const films = 60
+	tmdb := make([]int, films)
+	var ids []int64
+	for i := range tmdb {
+		tmdb[i] = 910100 + i
+	}
+	cleanWorks(t, s, ctx, tmdb...)
+	for i, id := range tmdb {
+		ids = append(ids, film(t, s, ctx, lib, "at:a"+strconv.Itoa(i), "de-DE", id), film(t, s, ctx, other, "at:b"+strconv.Itoa(i), "en-US", id))
+	}
+	// two starts at once: one run
+	started := make(chan error, 2)
+	var batch atomic.Int64
+	for i := 0; i < 2; i++ {
+		go func() {
+			id, err := s.StartWorkBatch(ctx, "test")
+			if err == nil {
+				batch.Store(id)
+			}
+			started <- err
+		}()
+	}
+	first, second := <-started, <-started
+	if (first == nil) == (second == nil) || first != nil && !errors.Is(first, ErrConflict) || second != nil && !errors.Is(second, ErrConflict) {
+		t.Fatalf("two starts of the tool at once: %v, %v", first, second)
+	}
+	t.Cleanup(func() { _, _ = s.pool.Exec(ctx, `DELETE FROM vod_work_batches WHERE id = $1`, batch.Load()) })
+	// the run in small steps, the grouping of imports in the other direction, and decisions by hand
+	done := make(chan error, 3)
+	tctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	go func() {
+		for {
+			n, err := s.ApplyWorkBatch(tctx, batch.Load(), 7)
+			if err != nil || n == 0 {
+				done <- err
+				return
+			}
+		}
+	}()
+	go func() {
+		for i := len(ids); i > 0; i -= 5 {
+			if err := s.GroupWorks(tctx, ids[max(0, i-5):i]); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	go func() {
+		for i := 0; i+3 < len(ids); i += 8 {
+			if err := s.JoinWork(tctx, ids[i+3], ids[i]); err != nil {
+				done <- err
+				return
+			}
+			if err := s.AutoWork(tctx, ids[i+3]); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	for i := 0; i < 3; i++ {
+		if err := <-done; err != nil {
+			t.Fatal("at the same time:", err)
+		}
+	}
+	if err := s.FinishWorkBatch(ctx, batch.Load(), "done", ""); err != nil {
+		t.Fatal(err)
+	}
+	var works, alone int
+	if err := s.pool.QueryRow(ctx, `SELECT count(DISTINCT work_id), count(*) FILTER (WHERE work_id IS NULL) FROM vod_items WHERE id = ANY($1)`, ids).Scan(&works, &alone); err != nil {
+		t.Fatal(err)
+	}
+	if works != films || alone != 0 {
+		t.Fatalf("%d works for %d films, %d titles alone", works, films, alone)
 	}
 }
