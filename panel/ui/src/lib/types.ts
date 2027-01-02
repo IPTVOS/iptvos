@@ -733,6 +733,7 @@ export interface ImportSavedMapping {
 export interface ProbeResult {
   ok: boolean;
   error?: string;
+  error_key?: string;
   http_status?: number;
   format?: string;
   latency_ms: number;

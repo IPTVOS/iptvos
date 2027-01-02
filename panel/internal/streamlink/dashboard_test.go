@@ -1,6 +1,7 @@
 package streamlink
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -105,6 +106,16 @@ func TestChannelStates(t *testing.T) {
 		if want != "" && c.State != want {
 			t.Errorf("just started, channel %d: %q, want %q", c.ID, c.State, want)
 		}
+	}
+
+	// no server, and an agent too old for its source is why
+	in = dashFixture(now)
+	in.channels[5].update = true
+	if c := channelStates(in)[5]; c.State != uplink.ChannelDown || c.Reason != ReasonUpdateAgent {
+		t.Errorf("an agent too old for the source: %q %q", c.State, c.Reason)
+	}
+	if d := buildDashboard(in); !slices.ContainsFunc(d.Problems, func(p Problem) bool { return p.Key == "admin.dash_p_down_update_agent" && p.Args["names"] == "Six" }) {
+		t.Errorf("no problem for it: %+v", d.Problems)
 	}
 
 	// only old agents: unknown, not idle
