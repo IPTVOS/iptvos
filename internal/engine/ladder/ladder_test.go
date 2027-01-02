@@ -209,6 +209,10 @@ func TestOwnSegmentsKeepTheChannelsTimeline(t *testing.T) {
 			t.Errorf("%s has %d segments of its own of %d", key, n, newest.Seq)
 		}
 		pl, ok := v.Playlist("")
+		// the newest segment joins the list once it is converted
+		for until := time.Now().Add(2 * time.Second); time.Now().Before(until) && !(ok && sameButNames(r.out.Playlist(""), pl, key)); pl, ok = v.Playlist("") {
+			time.Sleep(5 * time.Millisecond)
+		}
 		if !ok || !sameButNames(r.out.Playlist(""), pl, key) {
 			t.Errorf("%s: playlist\n%s\nthe channel's\n%s", key, pl, r.out.Playlist(""))
 		}
