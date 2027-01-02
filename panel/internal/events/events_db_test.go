@@ -96,7 +96,7 @@ func TestEventsInDatabase(t *testing.T) {
 		"name":     {store.StreamEventFilter{Text: "evt tw"}, 1},
 		"detail":   {store.StreamEventFilter{Text: "403"}, 1},
 		"like":     {store.StreamEventFilter{Text: "%"}, 0},
-		"since":    {store.StreamEventFilter{Since: now.Add(time.Hour)}, 0},
+		"since":    {store.StreamEventFilter{Since: now.Add(time.Hour)}, 2}, // the two open ones
 	} {
 		got, err := st.StreamEvents(ctx, c.f, 50)
 		must(err)
@@ -104,6 +104,29 @@ func TestEventsInDatabase(t *testing.T) {
 			t.Errorf("filter %s: %d rows, want %d", name, len(got), c.want)
 		}
 	}
+	// a problem that lasts is there in every time asked for, however long ago
+	// it began, and stands before what is over
+	old := New(st, nil)
+	old.now = func() time.Time { return now.Add(-30 * time.Hour) }
+	old.Begin(Event{Key: Key{Kind: Frozen, Stream: stream2, Server: uint32(server)}})
+	old.Flush(ctx)
+	day := store.StreamEventFilter{Since: now.Add(-24 * time.Hour)}
+	got, err := st.StreamEvents(ctx, day, 50)
+	must(err)
+	if len(got) != 4 || !got[2].Open || got[2].Kind != Frozen || got[3].Open {
+		t.Fatalf("the last 24 hours without the outage of 30 hours, or not first: %+v", got)
+	}
+	if _, kinds, err := st.StreamEventCounts(ctx, day); err != nil || kinds[Frozen] != 1 {
+		t.Fatalf("counts of the last 24 hours: %v %v", kinds, err)
+	}
+	old.End(Key{Kind: Frozen, Stream: stream2, Server: uint32(server)}, now.Add(-29*time.Hour))
+	old.Flush(ctx)
+	if got, err = st.StreamEvents(ctx, day, 50); err != nil || len(got) != 3 {
+		t.Fatalf("one that ended 29 hours ago is in the last 24: %d rows, %v", len(got), err)
+	}
+	_, err = pool.Exec(ctx, `DELETE FROM stream_events WHERE kind = 'frozen'`)
+	must(err)
+
 	sev, kinds, err := st.StreamEventCounts(ctx, store.StreamEventFilter{Kind: Backup})
 	must(err)
 	if sev[Warning] != 1 || sev[Critical] != 0 || kinds[Down] != 1 || kinds[Backup] != 1 || kinds[ServerAway] != 1 {

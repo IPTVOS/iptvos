@@ -19,6 +19,6 @@ CREATE TABLE stream_events (
     ended_at    TIMESTAMPTZ,
     open        BOOLEAN     NOT NULL DEFAULT false
 );
-CREATE INDEX stream_events_last ON stream_events (last_at DESC, id DESC);
+CREATE INDEX stream_events_last ON stream_events (open DESC, last_at DESC, id DESC);
 CREATE INDEX stream_events_stream ON stream_events (stream_id, last_at DESC) WHERE stream_id <> 0;
 CREATE INDEX stream_events_open ON stream_events (id) WHERE open;

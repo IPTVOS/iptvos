@@ -130,7 +130,7 @@ func (s *Store) TrimStreamEvents(ctx context.Context, keep int) (int64, error) {
 
 // StreamEventFilter narrows the events. Zero values do not filter.
 type StreamEventFilter struct {
-	Since    time.Time
+	Since    time.Time // there at this time or later: an open problem always is
 	Until    time.Time
 	Kind     string
 	Severity string
@@ -147,8 +147,8 @@ func (f StreamEventFilter) where(kind, severity bool) (string, []any) {
 		args = append(args, v)
 		w += " AND " + strings.ReplaceAll(cond, "?", "$"+strconv.Itoa(len(args)))
 	}
-	if !f.Since.IsZero() {
-		add("e.last_at >= ?", f.Since)
+	if !f.Since.IsZero() { // what lasts began whenever it did (last_at), and is there now
+		add("(e.open OR (NOT e.open AND e.last_at >= ?))", f.Since)
 	}
 	if !f.Until.IsZero() {
 		add("e.last_at < ?", f.Until)
@@ -180,18 +180,18 @@ func (f StreamEventFilter) where(kind, severity bool) (string, []any) {
 	return w, args
 }
 
-// StreamEvents lists events, the newest activity first, with the names of
-// their channel, server and provider.
+// StreamEvents lists events, what is open first, then the newest, with the
+// names of their channel, server and provider.
 func (s *Store) StreamEvents(ctx context.Context, f StreamEventFilter, limit int) ([]StreamEvent, error) {
 	w, args := f.where(true, true)
 	args = append(args, limit)
 	return s.scanStreamEvents(ctx, `SELECT g.id, g.kind, g.severity, g.stream_id, g.server_id, g.provider_id, g.detail, g.hits, g.first_at, g.last_at, g.ended_at, g.open,
 			COALESCE(st.name, ''), COALESCE(sv.name, ''), COALESCE(p.name, '')
-		FROM (SELECT e.* FROM stream_events e WHERE `+w+` ORDER BY e.last_at DESC, e.id DESC LIMIT $`+strconv.Itoa(len(args))+`) g
+		FROM (SELECT e.* FROM stream_events e WHERE `+w+` ORDER BY e.open DESC, e.last_at DESC, e.id DESC LIMIT $`+strconv.Itoa(len(args))+`) g
 		LEFT JOIN streams st ON st.id = g.stream_id
 		LEFT JOIN engine_servers sv ON sv.id = g.server_id
 		LEFT JOIN providers p ON p.id = g.provider_id
-		ORDER BY g.last_at DESC, g.id DESC`, args...)
+		ORDER BY g.open DESC, g.last_at DESC, g.id DESC`, args...)
 }
 
 func (s *Store) scanStreamEvents(ctx context.Context, sql string, args ...any) ([]StreamEvent, error) {
