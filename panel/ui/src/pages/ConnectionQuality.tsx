@@ -40,7 +40,7 @@ export function QualityCell({ q }: { q?: ViewQuality }) {
   return (
     <div className="min-w-0" title={facts ? `${why} (${facts})` : why}>
       <Badge tone={tone[q.verdict]}>{t(`admin.cq_${q.verdict}`)}</Badge>
-      {q.verdict !== 'good' && <div className="mt-0.5 truncate text-xs text-muted">{why}</div>}
+      {q.verdict !== 'good' && <div className="mt-0.5 line-clamp-3 text-xs text-muted">{why}</div>}
     </div>
   );
 }
