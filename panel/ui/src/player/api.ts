@@ -132,7 +132,12 @@ export class XC {
   report = (target: string, id: number, reason: string, message: string) => this.line('POST', 'reports', { target, id, reason, message });
   adultUnlock = (pin: string) => this.line<{ ok: boolean }>('POST', 'adult/unlock', { pin });
   adultSetPin = (new_pin: string, pin = '') => this.line<{ ok: boolean }>('POST', 'adult/pin', { pin, new_pin });
+  /** The card to draw over the live channel now, if the panel has one for this line (it counts as seen). */
+  cards = (channel: number) => this.line<{ card: PlayerCard | null }>('GET', `cards?channel=${channel}`);
 }
+
+/** A card over the picture: an announcement or the renewal reminder. */
+export interface PlayerCard { id: number; text: string; address?: string; seconds: number; position: string }
 
 export interface LookupHit { id: number; title: string; year: number; poster: string; overview: string; in_library: boolean; requested: boolean }
 export interface LineRequest { id: number; title: string; year: number | null; poster: string; kind: string; status: string; reply: string; created_at: string }

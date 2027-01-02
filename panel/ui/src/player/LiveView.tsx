@@ -11,6 +11,7 @@ import { PinDialog, RelockButton } from './Dialogs';
 import { adultCategories, isAdult, type AdultLock } from './adult';
 import type { GuideIntent } from './GuideView';
 import { LoadError } from './LoadError';
+import { CardOverlay, useCard } from './CardOverlay';
 import { channelByNumber, keepPlaces, lastChannel } from './titles';
 
 const ROW = 52;
@@ -143,6 +144,7 @@ export function LiveView({ xc, onReport, adult, intent, onIntent }: { xc: XC; on
   const [catchup, setCatchup] = useState<(Source & { key: string; /** it was still on air when it was opened */ onAir: boolean }) | null>(null);
   const player = useRef<VideoHandle>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const card = useCard(xc, current && !catchup ? current.stream_id : null); // an announcement or the renewal reminder
 
   useEffect(() => store.set('live.cat', cat), [cat, store]);
   // A remembered adult category stays closed until the PIN is entered.
@@ -266,12 +268,15 @@ export function LiveView({ xc, onReport, adult, intent, onIntent }: { xc: XC; on
         <Video ref={player} className="shrink-0 rounded-lg" tracks={null}
           onNext={catchup || !list.length ? undefined : () => zap(1)} onPrev={catchup || !list.length ? undefined : () => zap(-1)}
           onEnded={() => { if (catchup?.onAir) setCatchup(null); }}
-          overlay={digits && (
-            <div role="status" className="absolute top-4 left-4 z-10 max-w-[80%] rounded-lg bg-black/85 px-4 py-2.5 text-white">
-              <div className="text-2xl font-semibold tabular">{digits}</div>
-              <div className="truncate text-sm text-white/80">{typed ? clean(typed.name) : t('ui.no_such_channel')}</div>
-            </div>
-          )}
+          overlay={<>
+            {digits && (
+              <div role="status" className="absolute top-4 left-4 z-10 max-w-[80%] rounded-lg bg-black/85 px-4 py-2.5 text-white">
+                <div className="text-2xl font-semibold tabular">{digits}</div>
+                <div className="truncate text-sm text-white/80">{typed ? clean(typed.name) : t('ui.no_such_channel')}</div>
+              </div>
+            )}
+            {card && <CardOverlay card={card} />}
+          </>}
           src={catchup ?? (current ? { url: xc.liveURL(current.stream_id), live: true, title: clean(current.name), image: current.stream_icon, radio: current.radio === 1, subtitle: cats.data?.find((c) => c.category_id === current.category_id)?.category_name } : null)} />
         {current && (
           <div className="rounded-lg border border-border bg-surface p-4">

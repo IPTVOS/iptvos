@@ -399,6 +399,8 @@ func (l *LB) onMessage(m uplink.Message) {
 		l.applyFingerprint(m.Fingerprint)
 	case uplink.MsgPictures:
 		l.a.pics.ask(m.Pictures)
+	case uplink.MsgCards:
+		l.a.cards.take(m.Cards)
 	case uplink.MsgReachCheck:
 		l.answerReachCheck(m.ReachCheck)
 	case uplink.MsgLogs:
@@ -714,6 +716,7 @@ func (l *LB) report() uplink.Report {
 		l.a.pics.cpu.Store(int64(rep.Host.CPUPct))
 	}
 	rep.Pictures = l.a.pics.available(l.a.ff.FFmpeg)
+	rep.Cards = l.a.cards.report()
 	rep.ReachCheck = true
 	rep.TellsArrivals = true
 	for _, a := range l.verify.Arrivals() {

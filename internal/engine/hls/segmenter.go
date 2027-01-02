@@ -37,6 +37,7 @@ func (p *pesTimes) step() int64 {
 
 // segmenter is the output's writer goroutine.
 type segmenter struct {
+	at   int64 // the channel's position of the packets data was called with
 	o    *Output
 	opt  Options
 	tmpN int
@@ -116,6 +117,7 @@ func (s *segmenter) run(ctx context.Context, rd *buffer.Reader) {
 		case err != nil:
 			return
 		default:
+			s.at = rd.Seq() - int64(n/ts.PacketSize)
 			if err := s.data(buf[:n], mark, rd.Skips, now); err != nil {
 				s.opt.Log.Error("hls: writing a segment", "err", err)
 				return
@@ -162,7 +164,11 @@ func (s *segmenter) finish(full bool) error {
 		s.discNext = s.discNext || f.disc
 		return nil
 	}
-	return s.o.publish(f.tmp, Segment{Duration: dur, Disc: f.disc, Size: f.size, Picture: s.picture()}, full)
+	seg := Segment{Duration: dur, Disc: f.disc, Size: f.size, Picture: s.picture()}
+	if full && f.own && s.at > f.at { // finished at the start point the reader is at
+		seg.At, seg.End = f.at, s.at
+	}
+	return s.o.publish(f.tmp, seg, full)
 }
 
 func (s *segmenter) data(b []byte, mark buffer.Mark, skips int, now time.Time) error {
@@ -192,6 +198,7 @@ func (s *segmenter) data(b []byte, mark buffer.Mark, skips int, now time.Time) e
 			if err != nil {
 				return err
 			}
+			f.at, f.own = s.at, s.shift == 0 && skips == s.lastSkips
 			s.cur, s.discNext = f, false
 		}
 		s.capturing, s.inKey = s.video, false

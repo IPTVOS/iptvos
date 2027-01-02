@@ -48,6 +48,7 @@ type Buffer struct {
 	joint    bool // the next start point is a joint
 	notify   chan struct{}
 	closed   bool
+	ended    bool // End: no more packets
 	window   time.Duration
 	maxBytes int
 	holdMore bool          // HoldUntilStart
@@ -193,7 +194,7 @@ func New(window time.Duration, maxBytes int) *Buffer {
 func (b *Buffer) Append(pkt []byte, isStart bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.closed {
+	if b.closed || b.ended {
 		return
 	}
 	page := b.next / PagePackets
@@ -413,6 +414,27 @@ func (b *Buffer) wake() {
 	b.woken, b.wokenAt, b.urgent, b.pending = b.next, time.Now(), false, false
 }
 
+// Wake wakes the readers now, whatever Flush would wait for: a viewer waits
+// for a single picture.
+func (b *Buffer) Wake() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.closed {
+		b.wake()
+	}
+}
+
+// End tells the readers that nothing more will come: each of them reads what
+// is there and gets ErrClosed then. Close still has to be called.
+func (b *Buffer) End() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.closed {
+		b.ended = true
+		b.wake()
+	}
+}
+
 // Close ends every reader and releases the pages.
 func (b *Buffer) Close() {
 	b.mu.Lock()
@@ -520,6 +542,41 @@ func (b *Buffer) NewReaderSince(t time.Time) (*Reader, bool) {
 		}
 	}
 	return &Reader{b: b, seq: b.starts[len(b.starts)-1].seq}, true
+}
+
+// Seq is the position of the next packet r reads.
+func (r *Reader) Seq() int64 {
+	r.b.mu.Lock()
+	defer r.b.mu.Unlock()
+	return r.seq
+}
+
+// MoveTo sets r to position seq; false: the buffer no longer holds it, and r
+// stays where it is.
+func (r *Reader) MoveTo(seq int64) bool {
+	r.b.mu.Lock()
+	defer r.b.mu.Unlock()
+	if r.b.closed || seq < r.b.first || seq > r.b.next {
+		return false
+	}
+	r.seq = seq
+	return true
+}
+
+// NewReaderAt returns a reader at the start point with sequence number seq;
+// ok is false when the buffer no longer holds it.
+func (b *Buffer) NewReaderAt(seq int64) (*Reader, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed || seq < b.first {
+		return nil, false
+	}
+	for _, s := range b.starts {
+		if s.seq == seq {
+			return &Reader{b: b, seq: seq}, true
+		}
+	}
+	return nil, false
 }
 
 // NewReaderBack returns a reader back start points before the newest one;
@@ -662,10 +719,13 @@ func (r *Reader) read(ctx context.Context, dst []byte, idle time.Duration, marke
 		if r.b.held > 0 && r.seq == r.b.next {
 			r.b.letGo()
 		}
-		wait := r.b.notify
+		wait, ended := r.b.notify, r.b.ended
 		r.b.mu.Unlock()
 		if n > 0 {
 			return n, mark, nil
+		}
+		if ended {
+			return 0, Mark{}, ErrClosed
 		}
 		if over {
 			return 0, Mark{}, ErrIdle

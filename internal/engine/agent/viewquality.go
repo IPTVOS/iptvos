@@ -21,8 +21,9 @@ import (
 // tsReader is the reader of an MPEG-TS connection and where it began.
 type tsReader struct {
 	rd    *buffer.Reader
-	made  int64         // the output's packets when it began
-	start time.Duration // how far behind the newest data it began (its start buffer)
+	card  atomic.Pointer[buffer.Reader] // what it reads while a card shows (card_view.go)
+	made  int64                         // the output's packets when it began
+	start time.Duration                 // how far behind the newest data it began (its start buffer)
 }
 
 // noteReader keeps the reader of a session's MPEG-TS connection until the
@@ -42,6 +43,22 @@ type keptQuality struct {
 	Lag   int64 `json:"lag,omitempty"`
 	Start int64 `json:"start,omitempty"`
 	Need  int64 `json:"need,omitempty"`
+}
+
+// readsFrom notes that the connection of a session reads rd now: a card's copy
+// of the channel, where it is as close to the newest data as before, or the
+// channel again.
+func (l *LB) readsFrom(sid string, rd *buffer.Reader) {
+	if l == nil {
+		return
+	}
+	if v, ok := l.readers.Load(sid); ok {
+		tr := v.(*tsReader)
+		if rd == tr.rd {
+			rd = nil
+		}
+		tr.card.Store(rd)
+	}
 }
 
 // segQuality is an HLS session's segment requests.
@@ -110,7 +127,11 @@ func (l *LB) noteSegmentGone(sid string) {
 func (l *LB) qualityReport(rs *uplink.ReportSession) {
 	if v, ok := l.readers.Load(rs.Session); ok {
 		tr := v.(*tsReader)
-		rs.LagMS, rs.StartMS = tr.rd.Behind().Milliseconds(), tr.start.Milliseconds()
+		rd := tr.rd
+		if c := tr.card.Load(); c != nil {
+			rd = c
+		}
+		rs.LagMS, rs.StartMS = rd.Behind().Milliseconds(), tr.start.Milliseconds()
 		rs.NeedBytes = (tr.rd.Made() - tr.made) * ts.PacketSize
 		return
 	}

@@ -235,6 +235,7 @@ type Agent struct {
 	direct       directState              // Direct Stream viewers per channel (direct.go)
 	ov           *overlayMgr              // visible fingerprints (overlay.go)
 	pics         *pictures                // live pictures (pictures.go)
+	cards        *cardMgr                 // cards over the picture (cards.go)
 	fpMarks      atomic.Uint64            // invisible marks written (fingerprint.go)
 
 	mu      sync.Mutex
@@ -289,6 +290,7 @@ func New(cfg Config, t channel.Timing, log *slog.Logger) *Agent {
 	a.hls = newHLSServer(a, cfg.HLS)
 	a.ov = newOverlayMgr(a, cfg.Fingerprint)
 	a.pics = newPictures(a)
+	a.cards = newCardMgr(a)
 	go a.autoRestartLoop()
 	go a.ladderLoop()
 	return a
@@ -373,6 +375,7 @@ func (a *Agent) Close() {
 	}
 	a.ingest.Close()
 	a.ov.stopAll()
+	a.cards.stopAll()
 	a.hls.stopLadders()
 	a.ff.StopAll() // a stopped channel ends its FFmpeg in the background: wait for them here
 	a.hls.close()
@@ -655,21 +658,31 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 	}
 	bp := readBufs.Get().(*[]byte)
 	defer readBufs.Put(bp)
+	if clip := a.cards.clipFor(id, r.URL.Query().Get(cardParam)); clip != nil { // a card before the channel (card_clips.go)
+		if film := clip.Before(ch.Around(rd.Seq(), clipAround)); film != nil && write(film) != nil {
+			return
+		}
+	}
+	skips := -1                                // none reported yet: a new connection counts from 0
+	cv := a.cards.view(id, sid, pass.line, rd) // a card over the picture, while one shows for its line (cards.go)
+	defer cv.home()
 	// the report asks the reader how far behind the viewer is (viewquality.go)
 	defer a.lb.noteReader(sid, rd)()
-	skips := -1 // none reported yet: a new connection counts from 0
 	for {
-		n, err := rd.Read(ctx, *bp, a.GapClose)
+		n, err := cv.read(ctx, *bp, a.GapClose)
 		if err != nil {
 			if errors.Is(err, buffer.ErrIdle) {
 				a.log.Info("viewer closed after a gap", "channel", id)
-			} else if a.ho.frozen() && r.Context().Err() == nil && drainOut(r.Context(), rd, *bp, write) {
-				a.handOffTS(w, r, id, pass)
+			} else if a.ho.frozen() && r.Context().Err() == nil {
+				cv.home() // out of a card, with all the channel has
+				if drainOut(r.Context(), cv.read, *bp, write) {
+					a.handOffTS(w, r, id, pass, cv.offsets())
+				}
 			}
 			return
 		}
-		if rd.Skips != skips {
-			skips = rd.Skips
+		if s := cv.skips(); s != skips {
+			skips = s
 			a.lb.noteSkips(sid, skips)
 			kept.skipped(skips)
 		}
