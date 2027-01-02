@@ -45,33 +45,49 @@ func icyDial(dial func(ctx context.Context, network, address string) (net.Conn, 
 	}
 }
 
-// icyConn looks at the first four bytes a connection answers with. (Under
-// TLS they are a record header, which never reads "ICY ".)
+// icyConn looks at the first bytes a connection answers with. Whatever does
+// not begin with "I" is handed on as it came, however short: the answer of a
+// SOCKS proxy to the greeting is two bytes, and the proxy then waits for the
+// next question. Only an answer that may still become "ICY " is read on,
+// to its fourth byte at most. (Under TLS the first bytes are a record
+// header, which never begins with "I"; a station behind a SOCKS proxy is not
+// seen: there the first answer is the proxy's.)
 type icyConn struct {
 	net.Conn
 	seen bool
 	pend []byte
 }
 
+const icyStart = "ICY "
+
 func (c *icyConn) Read(p []byte) (int, error) {
-	if !c.seen {
-		c.seen = true
-		var head [4]byte
-		n, err := io.ReadFull(c.Conn, head[:])
-		c.pend = head[:n]
-		if string(c.pend) == "ICY " {
-			c.pend = []byte("HTTP/1.0 ")
-		}
-		if n == 0 {
-			return 0, err
-		}
-	}
 	if len(c.pend) > 0 {
 		n := copy(p, c.pend)
 		c.pend = c.pend[n:]
 		return n, nil
 	}
-	return c.Conn.Read(p)
+	if c.seen || len(p) == 0 {
+		return c.Conn.Read(p)
+	}
+	c.seen = true
+	n, err := c.Conn.Read(p)
+	if n == 0 || p[0] != icyStart[0] {
+		return n, err
+	}
+	head := append(make([]byte, 0, len(icyStart)), p[:min(n, len(icyStart))]...)
+	rest := append([]byte(nil), p[len(head):n]...)
+	for err == nil && len(head) < len(icyStart) && string(head) == icyStart[:len(head)] {
+		var more int
+		more, err = c.Conn.Read(head[len(head):cap(head)])
+		head = head[:len(head)+more]
+	}
+	if string(head) == icyStart {
+		head = []byte("HTTP/1.0 ")
+	}
+	c.pend = append(head, rest...)
+	n = copy(p, c.pend)
+	c.pend = c.pend[n:]
+	return n, nil // an error met on the way comes with the next read
 }
 
 // icyBody takes the metadata blocks out of a stream: after every `every`
