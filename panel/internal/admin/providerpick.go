@@ -239,6 +239,17 @@ func (h *Handler) pickInLibrary(ctx context.Context) (func(url string) bool, err
 	return func(u string) bool { _, ok := links[maphash.String(seed, u)]; return ok }, nil
 }
 
+// pickKeep drops the index of a provider that is gone.
+func (h *Handler) pickKeep(provs []store.Provider) {
+	h.pick.mu.Lock()
+	defer h.pick.mu.Unlock()
+	for id := range h.pick.index {
+		if !slices.ContainsFunc(provs, func(p store.Provider) bool { return p.ID == id }) {
+			delete(h.pick.index, id)
+		}
+	}
+}
+
 func (h *Handler) pickForget() {
 	h.pick.mu.Lock()
 	h.pick.links = nil
@@ -301,6 +312,7 @@ func (h *Handler) pickSearch(w http.ResponseWriter, r *http.Request) {
 		hits, n = idx.search(kind, words, p.ID, hits)
 		total += n
 	}
+	h.pickKeep(provs)
 	hits = pickBest(hits, limit)
 	titles := make([]map[string]any, 0, len(hits))
 	if len(hits) > 0 {

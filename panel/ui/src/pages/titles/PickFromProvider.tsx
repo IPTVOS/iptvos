@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
@@ -46,6 +47,7 @@ export function PickFromProviderModal({ kind, onClose }: { kind: Kind; onClose: 
     return next;
   });
   const type = kind === 'series' ? 'series' : 'vod';
+  const own = (cats.data ?? []).filter((c) => c.category_type === type && !c.auto); // a title is put in a category made by hand
   const add = async () => {
     const r = await api<PickResult>('POST', '/api/admin/titles/pick', {
       kind, category_id: category, library_id: library, picks: list.map((x) => ({ provider_id: x.provider_id, key: x.key })),
@@ -97,10 +99,12 @@ export function PickFromProviderModal({ kind, onClose }: { kind: Kind; onClose: 
       </div>
       {found.data && found.data.total > titles.length && <p className="text-xs text-muted">{t('admin.pick_more', { shown: titles.length, total: found.data.total })}</p>}
       <div className="grid items-start gap-4 sm:grid-cols-2">
-        <Field label={t('admin.col_category')} hint={t('admin.pick_category_hint')}>
+        <Field label={t('admin.col_category')} hint={cats.data && own.length === 0
+          ? <Link to="/categories" className="font-medium text-primary hover:underline">{t('admin.item_category_hint', { type: t(type === 'series' ? 'admin.type_series' : 'admin.type_vod') })}</Link>
+          : t('admin.pick_category_hint')}>
           {(id) => <Select id={id} value={category} onChange={(e) => setCategory(Number(e.target.value))}>
             <option value={0} disabled>{t('admin.select')}</option>
-            {(cats.data ?? []).filter((c) => c.category_type === type && !c.auto).map((c) => <option key={c.id} value={c.id}>{c.name}{c.is_adult ? ' (18+)' : ''}</option>)}
+            {own.map((c) => <option key={c.id} value={c.id}>{c.name}{c.is_adult ? ' (18+)' : ''}</option>)}
           </Select>}
         </Field>
         <Field label={t('admin.pick_library')} hint={t('admin.pick_library_hint')}>
