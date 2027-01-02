@@ -43,7 +43,7 @@ func (s *Store) ItemCategoryMark(ctx context.Context) (string, error) {
 // not in its bouquets (as whole channel categories are for channels).
 func (s *Store) LibraryCategoryGrants(ctx context.Context, userID int64) (map[int]bool, error) {
 	rows, err := s.pool.Query(ctx, `SELECT DISTINCT bc.category_id
-		FROM user_bouquets ub JOIN bouquet_categories bc ON bc.bouquet_id = ub.bouquet_id
+		FROM line_bouquets ub JOIN bouquet_categories bc ON bc.bouquet_id = ub.bouquet_id
 		JOIN categories c ON c.id = bc.category_id AND c.category_type IN ('vod', 'series')
 		WHERE ub.user_id = $1`, userID)
 	if err != nil {

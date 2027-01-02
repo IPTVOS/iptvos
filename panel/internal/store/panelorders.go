@@ -29,7 +29,9 @@ func (s *Store) PageLineOrders(ctx context.Context, owners []int64, afterID int6
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
-	rows, err := s.pool.Query(ctx, `SELECT o.id, u.id, u.external_ref, o.kind, o.status, o.method, o.amount_cents, o.currency, o.created_at, o.paid_at
+	rows, err := s.pool.Query(ctx, `SELECT o.id, u.id, u.external_ref,
+			CASE o.kind WHEN 'line_addons' THEN 'renew' ELSE o.kind END, -- v1 knows line and renew: add-ons for a line come under renew, as its text says
+			o.status, o.method, o.amount_cents, o.currency, o.created_at, o.paid_at
 		FROM orders o JOIN users u ON u.id = COALESCE(o.user_id, o.addon_user_id)
 		WHERE u.external_ref <> '' AND o.kind <> 'credits' AND o.status IN ('pending', 'paid')
 		  AND ($1::bigint[] IS NULL OR u.owner_id = ANY($1)) AND o.id > $2

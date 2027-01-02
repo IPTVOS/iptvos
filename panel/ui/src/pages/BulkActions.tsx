@@ -537,7 +537,7 @@ function DateBody({ set, onBlocked }: { set: (v: Record<string, unknown>) => voi
   const at = endOfPickedDay(v);
   set({ exp_date: at });
   useEffect(() => { onBlocked(!at); }, [at]); // eslint-disable-line react-hooks/exhaustive-deps -- without a date there is nothing to apply
-  return <Field label={t('admin.bulk_expiry')} hint={t('admin.bulk_expiry_hint')}>{(id) => <Input id={id} type="date" value={v} onChange={(e) => setV(e.target.value)} />}</Field>;
+  return <Field label={t('admin.bulk_expiry')} hint={`${t('admin.bulk_expiry_hint')} ${t('admin.bulk_expiry_addons')}`}>{(id) => <Input id={id} type="date" value={v} onChange={(e) => setV(e.target.value)} />}</Field>;
 }
 
 function AdultBody({ set }: { set: (v: Record<string, unknown>) => void }) {

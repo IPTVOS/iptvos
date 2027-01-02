@@ -53,6 +53,7 @@ dieselben Einträge als Tabs über der Seite.
 | | **Playlist & API** | Nachrichten an Kunden, Playlist-Links, Limits, Zugangstext | 7 |
 | | **Set-Top-Boxen** | MAG-Portal und Box-Sicherheit | 10 |
 | | **Logos** | Logo-Bibliothek, Kapitel [EPG & Logos](./epg-und-logos.md) | – |
+| | **Transcoding** | Die Transcoding-Profile, Kapitel [Live-Streams](./live-streams.md), Abschnitt 5.6, Transcoding | – |
 | **Sicherheit** | **Schutz**, **Origin-Schutz**, **Länder**, **Gesperrte IPs**, **Gesperrte Netze**, **Nie sperren**, **User-Agents**, **Temporäre Sperren**, **Netze** | Kapitel [Sicherheit](./sicherheit.md) | – |
 | **Nachrichten** | **E-Mail** | Versand, Vorlagen, Ticket-Postfach | 8 |
 | | **Benachrichtigungen** | Telegram, E-Mail, Webhook, Kanalbericht | 9 |
@@ -1182,6 +1183,7 @@ oder nur **Auf diesem Panel**.
 | Ein Log komplett leeren | ✓ | – | – | – |
 | **Geänderte Einstellungen**: zurücksetzen; **Export / Import**: importieren | ✓ | ✓ | Bereich **Einstellungen**, schreiben | – |
 | Bereich **Logos** | ✓ | ✓ | Bereich **Kanäle** | ✓ |
+| Bereich **Transcoding** | ✓ | ✓ | Bereich **Kanäle** | ✓ |
 
 Betrachter sehen die meisten Bereiche nur zum Lesen. **Integrationen**,
 **Status**, **Daten & Logs** und die E-Mail-Vorlagen zeigen ihnen keine Daten. Reseller sehen die

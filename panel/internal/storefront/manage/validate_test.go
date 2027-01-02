@@ -222,6 +222,41 @@ func TestCleanPeriodsSeller(t *testing.T) {
 	}
 }
 
+// TestCleanAddonPrices: a storefront's own price for a month of an add-on –
+// known add-ons only (a reseller's: those in its catalog), currencies of
+// storefronts, a reseller's never under the operator's minimum.
+func TestCleanAddonPrices(t *testing.T) {
+	cat := testCatalog()
+	cat.addons = map[int]*store.Package{50: {ID: 50, Name: "Sports", IsAddon: true, Enabled: true, PriceCents: 900, MinPrices: map[string]int{"EUR": 700}}}
+	cat.hiddenAddons = map[int]bool{51: true}
+	of := func(m map[string]map[string]int) store.SFOfferPeriods { return store.SFOfferPeriods{LineAddons: m} }
+	for _, c := range []struct {
+		name     string
+		in       map[string]map[string]int
+		reseller bool
+		want     map[string]map[string]int // nil = an error
+	}{
+		{"an own price", map[string]map[string]int{"50": {"EUR": 1200}}, false, map[string]map[string]int{"50": {"EUR": 1200}}},
+		{"no price is no entry", map[string]map[string]int{"50": {"EUR": 0}}, false, map[string]map[string]int{}},
+		{"operator: under the minimum", map[string]map[string]int{"50": {"EUR": 100}}, false, map[string]map[string]int{"50": {"EUR": 100}}},
+		{"reseller: the minimum", map[string]map[string]int{"50": {"EUR": 700}}, true, map[string]map[string]int{"50": {"EUR": 700}}},
+		{"reseller: under the minimum", map[string]map[string]int{"50": {"EUR": 699}}, true, nil},
+		{"one that is switched off keeps its price", map[string]map[string]int{"51": {"EUR": 100}, "50": {"EUR": 800}}, true, map[string]map[string]int{"51": {"EUR": 100}, "50": {"EUR": 800}}},
+		{"not an add-on", map[string]map[string]int{"1": {"EUR": 500}}, false, nil},
+		{"unknown currency", map[string]map[string]int{"50": {"XXX": 500}}, false, nil},
+		{"negative", map[string]map[string]int{"50": {"EUR": -1}}, false, nil},
+	} {
+		got, err := cleanPeriods(of(c.in), cat, c.reseller)
+		if (err != nil) != (c.want == nil) {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		if c.want != nil && len(c.want)+len(got.LineAddons) > 0 && !reflect.DeepEqual(got.LineAddons, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got.LineAddons, c.want)
+		}
+	}
+}
+
 func TestCleanSupportLegalAudience(t *testing.T) {
 	langs := []string{"en", "de"}
 	s, err := cleanSupport(store.SFSupport{Email: " help@example.com ", Telegram: "https://t.me/north_tv", WhatsApp: "+49 (170) 123-4567"}, langs)

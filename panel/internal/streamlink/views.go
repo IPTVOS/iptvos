@@ -223,6 +223,10 @@ type ChannelLive struct {
 	Quality uplink.ChannelQuality
 	// TranscodeSlow: a server converts it more slowly than it plays.
 	TranscodeSlow bool
+	// Transcode: how the server that reads its source converts it (nil: it
+	// is not converted, or an agent that does not say), and that server.
+	Transcode       *uplink.ChannelTranscode
+	TranscodeServer string
 	// Input: the playing source's packets were damaged in the last minute
 	// (nil: not worth telling), as the server that reads the provider counts
 	// them; without its word, the worst another server reports.
@@ -298,6 +302,9 @@ func (e *Engine) LiveChannels() map[int64]ChannelLive {
 				c.Quality.Loops = max(c.Quality.Loops, q.Loops)
 			}
 			c.TranscodeSlow = c.TranscodeSlow || cs.TranscodeSlow
+			if cs.Transcode != nil && (c.Transcode == nil || seed) {
+				c.Transcode, c.TranscodeServer = cs.Transcode, e.servers[id].Name
+			}
 			if in := cs.Input; in != nil && cs.State == uplink.ChannelRunning && (seed || !inputBy[sid] && (c.Input == nil || in.Seconds > c.Input.Seconds)) {
 				c.Input = in
 				inputBy[sid] = inputBy[sid] || seed
