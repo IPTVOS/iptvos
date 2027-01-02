@@ -558,8 +558,8 @@ func matches(a *store.CardAudience, l *store.CardLine, w Where) bool {
 }
 
 // know reads the lines it does not know, or read longer than keep ago, in
-// one query.
-func (s *Service) know(ctx context.Context, ids []int64, now time.Time, keep time.Duration) {
+// one query. false: the database did not answer.
+func (s *Service) know(ctx context.Context, ids []int64, now time.Time, keep time.Duration) bool {
 	var need []int64
 	s.mu.Lock()
 	for _, id := range ids {
@@ -569,14 +569,14 @@ func (s *Service) know(ctx context.Context, ids []int64, now time.Time, keep tim
 	}
 	s.mu.Unlock()
 	if len(need) == 0 {
-		return
+		return true
 	}
 	slices.Sort(need)
 	need = slices.Compact(need)
 	list, err := s.st.CardLines(ctx, need)
 	if err != nil {
 		s.fail("lines", err)
-		return
+		return false
 	}
 	s.mu.Lock()
 	for _, id := range need {
@@ -586,6 +586,7 @@ func (s *Service) know(ctx context.Context, ids []int64, now time.Time, keep tim
 		s.lines[l.ID] = l
 	}
 	s.mu.Unlock()
+	return true
 }
 
 // noteSeen counts a card a line saw (s.mu held).
@@ -623,7 +624,9 @@ func (s *Service) ForPlayer(ctx context.Context, line int64, w Where, now time.T
 	if !s.Active(ctx, now) {
 		return nil
 	}
-	s.know(ctx, []int64{line}, now, lineFresh)
+	if !s.know(ctx, []int64{line}, now, lineFresh) {
+		return nil
+	}
 	s.mu.Lock()
 	s.player[line] = now
 	l, ok := s.lines[line]
@@ -697,16 +700,25 @@ type Clip struct {
 // the channel it starts now ("": none), and counts it. ready tells which
 // clips the server has for the channel.
 func (s *Service) ClipFor(ctx context.Context, line int64, w Where, ready func(picture string) bool, now time.Time) string {
+	s.mu.Lock()
+	t, draws := s.player[line]
+	skip := !s.set.ClipAtStart || draws && now.Sub(t) < playerFor // its player draws the cards itself
+	s.mu.Unlock()
+	if skip {
+		return ""
+	}
 	qctx, cancel := context.WithTimeout(ctx, 200*time.Millisecond) // the channel's start does not wait for it
 	defer cancel()
-	s.know(qctx, []int64{line}, now, lineFresh)
+	if !s.know(qctx, []int64{line}, now, lineFresh) {
+		return ""
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if c, ok := s.clipped[line]; ok && c.channel == w.Channel && now.Sub(c.at) < clipRetry {
 		return c.picture
 	}
 	l, ok := s.lines[line]
-	if _, draws := s.player[line]; !ok || draws || !s.set.ClipAtStart {
+	if !ok {
 		return ""
 	}
 	it := s.dueFor(&l, w, now, false)
@@ -840,7 +852,7 @@ func (s *Service) Plan(ctx context.Context, now time.Time, viewers []Viewer, fre
 	for _, g := range chosen {
 		ids = append(ids, g.lines...)
 	}
-	s.know(ctx, ids, now, lineFresh)
+	sure := s.know(ctx, ids, now, lineFresh)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []Show
@@ -851,7 +863,7 @@ func (s *Service) Plan(ctx context.Context, now time.Time, viewers []Viewer, fre
 			if ok && png != nil && (g.it.card != ReminderCard || g.it.forced) {
 				return false
 			}
-			if ok && png != nil {
+			if ok && png != nil && sure {
 				if it := s.reminderFor(&l, now); it != nil && it.key() == g.it.key() {
 					return false
 				}
