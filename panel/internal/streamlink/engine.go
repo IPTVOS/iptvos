@@ -57,6 +57,7 @@ const (
 	settingPoor   = "engine_leave_poor"     // "off": a source with a still picture or without its sound goes on playing
 	settingRace   = "engine_early_backup"   // "off": a channel's sources are always tried one after the other
 	settingPics   = "engine_live_pictures"  // "off": no live pictures of the channels (pictures.go)
+	settingStart  = "engine_start_buffer"   // one of store.StartBuffers: what a new viewer gets at once (default "auto")
 	settingPace   = "engine_vod_pace"       // films go out at this multiple of their bitrate (vodpace.go); "0": as fast as they are read
 )
 
@@ -235,6 +236,7 @@ type Engine struct {
 	bridge      int                  // minutes (settingBridge)
 	noRace      bool                 // settingRace is off
 	noPoor      bool                 // settingPoor is off
+	startBuf    string               // settingStart
 	pics        picMain              // live pictures (pictures.go)
 	vodPace     atomic.Int32         // settingPace
 	vodFree     []uint64             // the lines that are never paced, sorted (vodpace.go)
@@ -621,6 +623,13 @@ func (e *Engine) refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	startS, err := e.d.setting(ctx, settingStart, "auto")
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(store.StartBuffers, startS) {
+		startS = "auto"
+	}
 	picsS, err := e.d.setting(ctx, settingPics, "on")
 	if err != nil {
 		return err
@@ -697,6 +706,9 @@ func (e *Engine) refresh(ctx context.Context) error {
 	}
 	if off := poorS == "off"; e.noPoor != off {
 		e.noPoor, e.dirty = off, true
+	}
+	if e.startBuf != startS {
+		e.startBuf, e.dirty = startS, true
 	}
 	if off := picsS == "off"; e.pics.off != off {
 		e.pics.off, e.pics.at = off, time.Time{} // the next tick tells the servers and drops the pictures
@@ -1134,7 +1146,7 @@ func (e *Engine) Build(ctx context.Context) error {
 	}
 	e.mu.Lock()
 	e.lineOwner, e.parents = lineOwner, parents
-	prev, noRace, noPoor := e.snapshot, e.noRace, e.noPoor
+	prev, noRace, noPoor, startBuf := e.snapshot, e.noRace, e.noPoor, e.startBuf
 	e.snapshot, e.dirty, e.lastBuild = snap, false, now
 	e.ruled.Store(ruled)
 	e.pruneRules(now)
@@ -1173,6 +1185,7 @@ func (e *Engine) Build(ctx context.Context) error {
 		applyOptions(&ch, c.Opts)
 		ch.Race = !noRace && mayBeside(ch, provs, 2)
 		ch.LeavePoor = !noPoor && mayBeside(ch, provs, len(ch.Sources))
+		ch.StartBuffer = startBuffer(c.Opts.StartBuffer, startBuf)
 		first := ch.Sources
 		if !isPlayout(c.Source) {
 			old := firstChannelSources(c, pooled)
@@ -2306,9 +2319,28 @@ type Settings struct {
 	LeavePoor bool `json:"leave_poor"`
 	// LivePictures: small pictures of the running channels (pictures.go).
 	LivePictures bool `json:"live_pictures"`
+	// StartBuffer: what a new viewer of a running channel gets at once (one
+	// of store.StartBuffers), for the channels that have no setting of their own.
+	StartBuffer string `json:"start_buffer"`
 	// VODPace: films and episodes go out at this multiple of their own
 	// bitrate (vodpace.go); 0: as fast as the player reads.
 	VODPace int `json:"vod_pace"`
+}
+
+// startBuffer is a channel's start buffer as the stream servers take it
+// (uplink.Channel.StartBuffer): the channel's own setting, else the panel's.
+func startBuffer(channel, panel string) int {
+	if channel == "" {
+		channel = panel
+	}
+	switch channel {
+	case "off":
+		return 0
+	case "auto", "":
+		return -1
+	}
+	n, _ := strconv.Atoi(channel)
+	return n
 }
 
 // SettingsIn changes settings; nil fields stay as they are.
@@ -2318,6 +2350,7 @@ type SettingsIn struct {
 	EarlyBackup   *bool   `json:"early_backup"`
 	LeavePoor     *bool   `json:"leave_poor"`
 	LivePictures  *bool   `json:"live_pictures"`
+	StartBuffer   *string `json:"start_buffer"`
 	VODPace       *int    `json:"vod_pace"`
 }
 
@@ -2326,7 +2359,7 @@ func (e *Engine) GetSettings() Settings {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return Settings{Distribution: e.dist, LinkURL: e.mainURL, BridgeMinutes: e.bridge, EarlyBackup: !e.noRace, LeavePoor: !e.noPoor,
-		LivePictures: !e.pics.off, VODPace: int(e.vodPace.Load())}
+		LivePictures: !e.pics.off, StartBuffer: e.startBuf, VODPace: int(e.vodPace.Load())}
 }
 
 // SetSettings changes the settings; a new bridge reaches every connected
@@ -2342,6 +2375,9 @@ func (e *Engine) SetSettings(ctx context.Context, in SettingsIn) error {
 	if b := in.BridgeMinutes; b != nil && (*b < 0 || *b > int(uplink.MaxBridge/time.Minute)) {
 		return errBadSetting
 	}
+	if in.StartBuffer != nil && !slices.Contains(store.StartBuffers, *in.StartBuffer) {
+		return errBadSetting
+	}
 	if p := in.VODPace; p != nil && !validVODPace(*p) {
 		return errBadSetting
 	}
@@ -2352,6 +2388,11 @@ func (e *Engine) SetSettings(ctx context.Context, in SettingsIn) error {
 	}
 	if in.Distribution != nil {
 		if err := e.d.setSetting(ctx, settingDist, *in.Distribution); err != nil {
+			return err
+		}
+	}
+	if in.StartBuffer != nil {
+		if err := e.d.setSetting(ctx, settingStart, *in.StartBuffer); err != nil {
 			return err
 		}
 	}

@@ -456,8 +456,9 @@ func (j *ovJob) attach(ctx context.Context, wait time.Duration) (*buffer.Reader,
 
 // attachViewer attaches an MPEG-TS viewer of channel ch (id) watching for
 // line: to the line's visible fingerprint when Main has one for it and it
-// runs, else to the channel.
-func (a *Agent) attachViewer(ctx context.Context, ch *channel.Channel, id string, line uint64) (*buffer.Reader, func(), error) {
+// runs, else to the channel, behind of its output at once (startbuffer.go;
+// the fingerprint's copy has none).
+func (a *Agent) attachViewer(ctx context.Context, ch *channel.Channel, id string, line uint64, behind time.Duration) (*buffer.Reader, func(), error) {
 	j, rel, _ := a.ov.acquire(id, line)
 	if j != nil {
 		rd, err := j.attach(ctx, a.StartWait)
@@ -469,7 +470,7 @@ func (a *Agent) attachViewer(ctx context.Context, ch *channel.Channel, id string
 		rel = nil
 		a.log.Warn("visible fingerprint not ready: the channel without it", "channel", id, "line", line, "err", err)
 	}
-	rd, release, err := ch.AttachPlayer(ctx, a.StartWait)
+	rd, release, err := ch.AttachPlayerBehind(ctx, a.StartWait, behind)
 	if err != nil || rel == nil {
 		if rel != nil {
 			rel()

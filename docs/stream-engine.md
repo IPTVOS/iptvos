@@ -10,7 +10,7 @@ the last keyframe. This page describes what is built.
 |---|---|
 | `internal/engine/ts` | MPEG-TS packet, PES and PSI helpers; keyframe detection (H.264, HEVC, MPEG-2, MPEG-4 part 2) |
 | `internal/engine/norm` | One continuous output from any number of source sessions: own PAT/PMT on fixed PIDs (PMT 0x1000, streams from 0x100), PMT version up when the streams change, the source's PCR/PTS/DTS kept with one constant offset per joint (chosen so the keyframe comes after the last DTS, the last shown picture's PTS and the last PCR), continuity counters rewritten, nothing before a session's first keyframe. After a joint a stream whose timestamps lag the keyframe (audio muxed ahead) drops its PES packets until it is past what it already sent, so no PID goes back in time. A PCR on a PCR-only PID (or on a stream not passed) goes out as adaptation-field-only packets on 0x1FF. Codecs without keyframe rules (VC-1, AVS) start on the random access indicator; audio-only programs get a start point about every second. A jump of the source clock inside one connection (more than 10 s forward or 1 s back: encoder restart, looped file) is joined like a new session |
-| `internal/engine/buffer` | The channel buffer: the newest GOP, the GOP before it for one second after a new keyframe, never more than the cap (32 MB per channel; a GOP longer than that loses its start point); pooled pages, no allocation per packet. A new viewer starts at the newest keyframe; while that is younger than one second, at the one before it (`NewEarlyReader`: the player has a full GOP at once; kept 5 s for it, never across a joint or more than 5 s back; not for relays, recorders and HLS outputs that go on). A player whose connection pauses keeps its place up to 12 s back (`Lag`, `Reader.Hold`), within the cap and a quarter of the buffer budget for all channels together; this costs memory only while one is behind, and no channel is refused for it. Further behind, or with that memory used up, it jumps to the newest; the report counts the jumps per session (`skips`) |
+| `internal/engine/buffer` | The channel buffer: the newest GOP, the GOP before it for one second after a new keyframe, never more than the cap (32 MB per channel; a GOP longer than that loses its start point); pooled pages, no allocation per packet. A new viewer starts at the newest keyframe; while that is younger than one second, at the one before it (`NewEarlyReader`: the player has a full GOP at once; kept 5 s for it, never across a joint or more than 5 s back; not for relays, recorders and HLS outputs that go on). With a start buffer the viewer begins seconds further back (`Prebuffer`, `NewReaderBehind`; "Zapping" below). A player whose connection pauses keeps its place up to 12 s back (`Lag`, `Reader.Hold`), within the cap and a quarter of the buffer budget for all channels together; this costs memory only while one is behind, and no channel is refused for it. Further behind, or with that memory used up, it jumps to the newest; the report counts the jumps per session (`skips`). Readers are woken for 64 KB of new output or every 20 ms, not for every batch of the source (`Flush`); the first start point wakes at once |
 | `internal/engine/source` | Native HTTP(S) MPEG-TS reader (RTSP and RTSPS: phase 2a, below): resync, stall detection (1.5 s with viewers, 2.5 s without; longer by what a source that sends in bursts sent ahead of real time, by its PCR, at most 20 s; before the first data 4 s, 10 s for an only source; an only source that stalled within the last minutes gets 8 s), a source that keeps sending far faster than real time is read at real time; a start whose main source sends nothing for 1.2 s, or no picture for 3 s, opens the first backup beside it and the first picture plays (`channel/race.go`, `Channel.Race`: a free provider slot only, never on a relay, off with the setting `engine_early_backup`), 404/410 = dead, everything else = try again, DNS on every connection with the last good answer kept 30 s. A source with a bad URL, a control character in a header, User-Agent or cookie, or a hop/framing header is a configuration error (refused at config load, dead at run time), not retried. Every packet is checked and what is wrong is counted ([Damaged sources](#damaged-sources-internalenginetsaligngo-sourcecountersgo-channelinputgo)). A session has a cookie jar of its own: a cookie that an answer on the way sets (a login that redirects to the stream) goes with the requests that follow it, to the hosts the jar's rules give it to; the source's own `Cookie` header is sent as before, and the standard library leaves it out when a redirect leads to another domain |
 | `internal/engine/channel` | Source order and rules: 404 → next source and breaker; other failures → the same source once more, then the next; three failures in a row that span at least 2 min → breaker (30 min, then 60 min), so a short outage never opens it; when every breaker is open and viewers are attached, the soonest source is tried every 30 s, and every 2 min when only a recorder waits; a round of sources without data pauses 1, 2, 5, 10 s. The primary source is tried 5 min after it was last read and every 5 min from then on, in the background and also when the playing source keeps ending in between, and takes over at its first keyframe while the playing source keeps playing; without a keyframe in 15 s the attempt is given up (a failed source is replaced at once). Idle stop 60 s after the last viewer, never with a viewer. What a channel finds out outlives it (`memory.go`): a source that brought nothing is passed over for 5 min when the channel starts anew, and the primary is due again when they are over; not when every source failed, when Main starts or restarts the channel by hand, when the source is read in another way now, or when only the provider had no free connection. A source that answers 200 and then sends not one byte is tried once more; after the second such answer in a row the next source plays, whatever was tried before. Its breaker follows the rule of every failure (`source.Empty`) |
 | `internal/engine/channel/swap.go` | `Config.LeavePoor`: a source whose picture stands still or whose sound is gone (the quality meter, 10 s) for 20 s more is judged against the next one, opened beside it with a free connection only. That one takes over when its picture moved over a whole window and its sound is there; else nothing changes for 10 min. A main source left this way is judged before it takes over again. A source whose packets are damaged all the time is poor as well (`channel/input.go`, [Damaged sources](#damaged-sources-internalenginetsaligngo-sourcecountersgo-channelinputgo)) |
@@ -18,6 +18,60 @@ the last keyframe. This page describes what is built.
 | `internal/engine/agent`, `cmd/iptv-agent` | HTTP: `GET /live/<id>.ts` (MPEG-TS; the connection stays open through a source gap and closes after 30 s without data), `GET /metrics` (Prometheus), `GET /healthz` |
 | Status page (`internal/engine/agent/status.go`) | `GET /status` (HTML, refreshes every 5 s, light and dark) and `GET /status.json`: channels, state, viewers, uptime, every source with its active/breaker state and last error, failures, stalls, joints, buffer, the last failure and when; agent totals. Source addresses are shown as scheme and host only, never the path (provider credentials often sit there) |
 | `cmd/iptv-testsrc` | Synthetic test channels for local development and load tests (`/ch/<n>.ts`, `/dead`, `/flaky`, `/stall`, `/short`; for bench runs the chaos routes `/silent`, `/restart`, `/jump`, HTTPS and `GET /events`, see [bench.md](bench.md); damaged and protected sources from `tstest.Faults`: `/torn`, `/flip`, `/lose`, `/wide192`, `/wide204`, `/cookie`, `/empty` and, as HLS with addresses that run out, `/token/<n>/master.m3u8` and `/token/<n>/index.m3u8`) |
+
+### Zapping: the start buffer
+
+What a viewer feels after a channel change is the time until the player plays, not the time to the first byte. Most
+players on TVs, boxes and phones hold two to three seconds of media before they show a picture. A viewer who gets the
+newest GOP and then the live stream has to wait until those seconds have arrived at the speed of the channel.
+
+`Options.StartBuffer` (`start_buffer` in a channel's config and in Main's `channels` message; seconds, `-1` automatic,
+`0` off) gives a new viewer of a **running** channel those seconds in one piece:
+
+- **Where a viewer begins** (`buffer.NewReaderBehind`): at the newest start point that is at least the start buffer
+  old. With a keyframe every 2 s and 3 s the viewer has 3 to 5 s in hand and stays that far behind live. Never before
+  a joint (another source's picture), and never at a start point older than twice the start buffer (5 s at least):
+  where keyframes are that rare the viewer begins at the newest one. Where it begins depends only on what the buffer
+  holds, so a player that connects twice (a probe, then the play) is as far behind the second time as the first.
+- **Memory.** The buffer keeps the start point the next viewer would get and everything after it
+  (`buffer.Prebuffer`): the start buffer plus up to one GOP, at 8 Mbit/s and a GOP of 2 s three to five megabytes
+  with 3 s and five to seven with Automatic, where it was two to three. It stays within the channel's cap (32 MB), what does not fit is less, and it counts in admission like
+  the rest of the buffer. A viewer that takes its seconds slowly keeps its place by the rule of viewers that are
+  behind (12 s on top of the start buffer, `Lag`).
+- **Cold start.** A channel that is not running starts as before: the source race, the first keyframe to every
+  waiting viewer at once. Nothing waits for the buffer to fill; the first viewers get what there is. A channel that
+  is kept running (`keep_running`) is warm for its first viewer.
+- **Automatic** (`-1`, the panel's default) is 3 s: the smallest of the panel's choices with which a player that wants
+  2.5 s plays at once whatever the GOP length (bench, below). One small table has other players on Automatic
+  (`agent/startbuffer.go`, by User-Agent): FFmpeg's reader, which many apps play with, and mpv, which uses it, get 5 s,
+  because that reader takes up to five seconds of a stream before it gives the first picture ([bench.md](bench.md),
+  "FFmpeg players"); VLC holds one second, which the GOP before the newest gives it already, and gets none. The
+  buffer of a channel on Automatic keeps 5 s (`Options.StartKeep`). An unknown player gets the 3 s; a fixed number of
+  seconds is for every player.
+- **Who gets none.** Relays between servers (`Attach`), recorders (`Tap`), Minute Delay (its viewers read the recording), the
+  FFmpeg encode of a visible fingerprint and its viewers (their copy has its own buffer), a viewer that an upgrade
+  hands over (it goes on where it was), and a restreamer's line: Main adds `edge=1` to its MPEG-TS address and the
+  agent carries it over the redirect to the session. Direct Stream has no buffer.
+- **HLS.** A new output of a running channel begins the start buffer back too (`TapEarly`), so its first segments are
+  written at once, and the first playlist is answered when the segmenter has read all of it, not after its first
+  segment alone. Nothing else changes: no `EXT-X-START` (a start nearer to live than three target durations is what
+  RFC 8216 warns against, and an output that runs already lists six segments), no shorter first segment (a player
+  would have less than a target duration in hand and stop once).
+- **The rest.** The setting follows a running channel without a restart (`SetSources`), also when it is switched off.
+  The invisible fingerprint marks what a viewer is sent, whatever it begins with. A source switch, leaving a poor
+  source and the return to the main source are joints: the next viewers begin at or after them.
+
+The panel's setting is **Settings › Streaming › Start buffer**, a channel's own is in its **Advanced** card.
+
+Measured with a player that wants 2.5 s ([bench.md](bench.md), "Channel changes"): on a running channel it plays
+within milliseconds instead of after 0.3 to 1.4 s, and is 1.5 to 2 s further behind live; a cold start is as before.
+
+**The viewer loop** (`agent.serveLive`, `buffer.Flush`): the buffer wakes its readers when 64 KB are new or 20 ms
+after the last wake, not for every piece the source delivered, so a viewer is a few larger writes and not many small
+ones (about a third of the processor time per viewer with a source that arrives in small pieces). The first start
+point of a channel wakes at once, and a reader that is not waiting reads what is there, so a new viewer's first
+bytes are never held back. The write deadline of a viewer is renewed once a second (a viewer that takes nothing is
+ended after the write timeout plus at most that second), and a reader keeps one timer for its waits.
 
 Not in phase 1: TLS/RTSP worker processes, HLS output and slate (phase 2, both below); seed tree, tokens, the Main connection
 and the link's admission rules (phase 3). HTTPS sources moved to worker processes in phase 2a.
