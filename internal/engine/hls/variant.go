@@ -47,8 +47,8 @@ func (o *Output) NewVariant(name string) *Variant {
 	return &Variant{o: o, name: name, own: map[uint64]variantFile{}, choice: map[uint64]string{}, fresh: make(chan struct{})}
 }
 
-// segment finds a segment the output still has.
-func (o *Output) segment(seq uint64) (Segment, bool) {
+// Segment finds a segment the output still has.
+func (o *Output) Segment(seq uint64) (Segment, bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if len(o.segs) == 0 || seq < o.segs[0].Seq || seq >= o.nextSeq {
@@ -59,7 +59,7 @@ func (o *Output) segment(seq uint64) (Segment, bool) {
 
 // Read returns the channel's own segment seq.
 func (o *Output) Read(seq uint64) ([]byte, bool) {
-	s, ok := o.segment(seq)
+	s, ok := o.Segment(seq)
 	if !ok {
 		return nil, false
 	}
@@ -67,20 +67,20 @@ func (o *Output) Read(seq uint64) ([]byte, bool) {
 	return b, err == nil
 }
 
-// Put adds the quality's own segment seq and tells how long after the
-// channel's own one it came. false: the output no longer has that number.
-func (v *Variant) Put(seq uint64, data []byte) (time.Duration, bool) {
+// Put adds the quality's own segment seq and returns the channel's. false: the
+// output no longer has that number.
+func (v *Variant) Put(seq uint64, data []byte) (Segment, bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	s, ok := v.o.segment(seq)
+	s, ok := v.o.Segment(seq)
 	if !ok || v.gone {
-		return 0, false
+		return s, false
 	}
 	path := filepath.Join(v.o.opt.Dir, v.name+"-"+strconv.FormatUint(seq, 10)+".ts")
 	tmp := path + ".tmp"
 	if os.WriteFile(tmp, data, 0o640) != nil || os.Rename(tmp, path) != nil { // the output's directory is gone: it ended
 		_ = os.Remove(tmp)
-		return 0, false
+		return s, false
 	}
 	v.own[seq] = variantFile{path: path, size: int64(len(data)), dur: s.Duration}
 	if s.Duration > 0 {
@@ -88,7 +88,7 @@ func (v *Variant) Put(seq uint64, data []byte) (time.Duration, bool) {
 	}
 	close(v.fresh)
 	v.fresh = make(chan struct{})
-	return s.Age(), true
+	return s, true
 }
 
 // Prune drops what the output no longer has.
@@ -213,7 +213,7 @@ func (v *Variant) Lookup(seq uint64) (path string, state int, own bool) {
 	if _, state := v.o.Lookup(seq); state != Found {
 		return "", state, false
 	}
-	s, ok := v.o.segment(seq)
+	s, ok := v.o.Segment(seq)
 	if !ok {
 		return "", Gone, false
 	}

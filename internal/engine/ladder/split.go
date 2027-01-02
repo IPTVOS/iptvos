@@ -58,6 +58,7 @@ type splitter struct {
 	t      tables
 	opened bool // a segment began and its first picture is being collected
 	seq    uint64
+	disc   bool
 	first  []byte // the packets of the first picture
 
 	started bool // a segment was handed on since the reset
@@ -78,7 +79,7 @@ func (s *splitter) piece(p hls.Piece) {
 			s.learn = false
 			s.l.learn()
 		}
-		s.opened, s.seq, s.first = true, p.Seq, nil
+		s.opened, s.seq, s.disc, s.first = true, p.Seq, p.Disc, nil
 		s.t.known = false
 		return
 	}
@@ -145,7 +146,9 @@ func (s *splitter) begin() {
 	s.now = v
 	s.learn = s.learn || changed
 	s.l.began(s.seq, &v, changed)
-	fresh := !s.started || changed
+	// a discontinuity: what FFmpeg holds of the time before it comes at once
+	// when its input ends, not when enough of the new one is there
+	fresh := !s.started || changed || s.disc
 	if !fresh {
 		gap := ts.Diff(dts, s.last)
 		fresh = gap < 0 || gap > jumpAfter || ts.Diff(pts, s.from) > freshAfter

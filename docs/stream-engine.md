@@ -1133,8 +1133,8 @@ with its timestamp and every keyframe at its place. Segment *n* of a quality is 
 pictures exchanged (`hls.Remuxer`): the same number, duration, discontinuity and clock, and the sound, subtitles and
 everything else are the same packets. Each variant carries its sound: a player that changes hears the identical frames
 go on, no second list has to be fetched, and a player that knows no separate sound plays as before. FFmpeg gets
-timestamps that begin at 10 s, so it never meets the 33-bit wrap; another one goes on after 20 hours, after a jump
-of more than 10 s and when the codec or the size of the picture changes.
+timestamps that begin at 10 s, so it never meets the 33-bit wrap; another one goes on at a discontinuity (what
+the old one still held then comes at once), when the codec or the size of the picture changes, and after 20 hours.
 
 **The list is read once.** hls.js, Safari and ExoPlayer read a live master playlist once: it cannot grow. It
 therefore names the channel first (players begin there) and every quality that has room, before its first segment is

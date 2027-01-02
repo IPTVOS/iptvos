@@ -386,7 +386,7 @@ func (j *job) segment(b *bound, pics []hls.Picture) {
 		g.l.o.Log.Warn("a segment of a lower quality could not be written", "quality", g.q.Key, "err", err)
 		return
 	}
-	age, ok := g.v.Put(b.seq, out.Bytes())
+	seg, ok := g.v.Put(b.seq, out.Bytes())
 	if !ok {
 		return
 	}
@@ -401,7 +401,10 @@ func (j *job) segment(b *bound, pics []hls.Picture) {
 			g.size = *r
 		}
 	}
-	if g.late++; age < slowAfter {
+	if seg.Slate { // two pictures a second: an encoder holds back more of them than it may be late
+		return
+	}
+	if g.late++; seg.Age() < slowAfter {
 		g.late = 0
 	}
 	if g.late >= slowTimes {

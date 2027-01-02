@@ -128,7 +128,8 @@ func TestRealAlignment(t *testing.T) {
 						continue
 					}
 					if path == "" {
-						if n > 0 {
+						if seg, _ := r.out.Segment(seq); n > 0 && !seg.Slate { // a slate's two pictures a second take long
+
 							t.Errorf("%s: segment %d is missing", key, seq)
 						}
 						continue
