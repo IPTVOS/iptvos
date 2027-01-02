@@ -487,8 +487,9 @@ type Channel struct {
 
 	// KeepRunning (protocol 28): the server starts the channel and keeps it
 	// running without a viewer. Main sets it for the channel's source server
-	// only, and only while the channel is to run; a channel that is only kept
-	// running stops for Main's yield. An older agent starts it on demand.
+	// only, and only while the channel is to run. However the channel ends, the
+	// server starts it again, and no yield stops it. An older agent starts it
+	// on demand.
 	KeepRunning bool `json:"keep_running,omitempty"`
 
 	// Ingest (protocol 28): the channel's first source is the operator's own

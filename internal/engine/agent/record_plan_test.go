@@ -18,7 +18,7 @@ func TestPlannedRecording(t *testing.T) {
 	defer src.Close()
 	a := New(Config{BufferBudgetMB: 256, HLS: HLSConfig{Dir: t.TempDir()}}, channel.Timing{}, nil)
 	a.RecordTuning = recTuning()
-	a.keep.yield = 300 * time.Millisecond
+	a.RecordTuning.Yield = 300 * time.Millisecond
 	if err := a.StartRecording(RecordConfig{Dir: t.TempDir(), Node: "n1"}); err != nil {
 		t.Fatal(err)
 	}
