@@ -491,7 +491,7 @@ In der Zeile unter **Aktionen**:
 | **IP-Verlauf** | Von wo die Line genutzt wurde (Apps, Playlist, Streams): IP-Adresse, Client, zuletzt gesehen, Zugriffe. Oben die Zusammenfassung der letzten 24 Stunden. Darunter **Zuletzt abgelehnt**: die letzten 20 Ablehnungen der letzten 7 Tage mit dem Grund (z. B. **zu viele Verbindungen**, **falsches Passwort**, **abgelaufen**), der IP-Adresse und dem Zeitpunkt. Reseller sehen das bei ihren eigenen Lines. |
 | **Wiedergabe-Verlauf** | Welche Sender, Filme und Folgen die Line gesehen hat, wann und wie lange, das Neueste zuerst. Leer, bis das Team unter **Einstellungen › Daten & Logs** **Aufzeichnen** einschaltet. Die Zeiten sind auf etwa zwei Minuten genau, und was du selbst über **Als Kunde ansehen** abspielst, zählt zur Line. Reseller sehen das bei ihren eigenen Lines. |
 | **Als Kunde ansehen** | Öffnet den Kundenbereich so, wie der Kunde ihn sieht. |
-| **Nachricht senden…** | Nur bei Lines mit Set-Top-Box: eine Nachricht auf den Bildschirm der Box (siehe unten). |
+| **Set-Top-Box…** | Nur bei Lines mit Set-Top-Box: eine Nachricht auf den Bildschirm, Portal neu laden, Box neu starten oder Kanal öffnen (siehe unten). |
 | **Fingerprint** (nur Team) | Blendet für etwa 30 Sekunden einen Text (z. B. den Benutzernamen) in das Bild des Kanals ein, den die Line gerade schaut. Taucht ein Restream auf, zeigt der Text, wer ihn weitergibt. |
 | **Löschen** | Playlists und laufende Streams funktionieren sofort nicht mehr. Das kann nicht rückgängig gemacht werden. |
 
@@ -510,19 +510,75 @@ stellst du unter **Einstellungen › Allgemein** bei
 **Erstattungsfrist für Credits** ein (Standard 30 Minuten, 0 = nie). Der
 Löschdialog sagt dir dann, wie viele Credits zurückgehen.
 
-### Nachricht an die Box
+### Die Set-Top-Box einer Line
 
-Hat eine Line eine Set-Top-Box, kannst du ihr eine Nachricht auf den Bildschirm
-schicken, z. B. „Wir haben dein Paket umgestellt.“: **Nachricht senden…** im
-Menü **Aktionen** der Line oder oben auf der Seite der Line. Sie liegt über dem
+Hat eine Line eine Set-Top-Box, öffnet **Set-Top-Box…** im Menü **Aktionen** der
+Line, oben auf der Seite der Line und neben der Box unter **Geräte** im Formular
+der Line ein Fenster für alles, was du ihr senden kannst. Oben steht
+**Die Box ist an**, wenn die Box in den letzten 3 Minuten beim Panel
+nachgefragt hat, sonst **Kein Lebenszeichen der Box in den letzten 3 Minuten**.
+Wähle unter **Was gesendet wird**:
+
+| Was gesendet wird | Was passiert | Wo es funktioniert |
+|---|---|---|
+| **Nachricht auf dem Bildschirm** | Ein Text liegt über dem laufenden Bild, bis der Zuschauer ihn bestätigt (siehe unten). | Portal des Panels sowie Boxen und Apps, die die Nachrichten des Portal-Protokolls anzeigen. |
+| **Portal neu laden** | Die Box lädt ihr Portal neu, mit den Kanallisten und Einstellungen von jetzt. | Portal des Panels und Boxen im Protokoll-Modus; die meisten Apps übergehen es. |
+| **Box neu starten** | Die Box startet nach einer Rückfrage neu, als wäre sie aus- und eingeschaltet worden. | MAG-kompatible Boxen, mit dem Portal des Panels und im Protokoll-Modus. Ein Emulator oder eine App ohne Neustart meldet das oder übergeht den Befehl. |
+| **Kanal öffnen** | Die Box schaltet im Vollbild auf den **Kanal**, den du wählst. Nur Kanäle der Line; Erwachsenen-Kanäle lassen sich vom Panel aus nicht öffnen. | Portal des Panels und Boxen im Protokoll-Modus, die die Kanalnummer erhalten; die meisten Apps übergehen es. |
+
+Ein Befehl wartet 15 Minuten auf die Box. Eine Box, die später eingeschaltet
+wird, bekommt ihn nicht mehr: Eine Box, die nächste Woche angeht, startet also
+nicht neu. Eine eingeschaltete Box fragt alle ein bis zwei Minuten nach. Damit
+niemand eine Box beschäftigt halten kann:
+
+- Jeder Befehl wird einmal ausgegeben, und pro Line wartet immer nur ein
+  Befehl. Sende den nächsten, wenn die Box den ersten abgeholt hat, oder zieh
+  ihn zurück.
+- Dieselbe Art Befehl kommt erst nach einer Pause wieder, egal wer sendet:
+  **Box neu starten** nach 10 Minuten, **Portal neu laden** nach 2 Minuten,
+  **Kanal öffnen** nach 10 Sekunden.
+- Solange eine Nachricht auf dem Bildschirm steht, bekommt die Box keinen
+  Befehl: Der Zuschauer liest erst, dann startet die Box neu.
+
+**Zurückziehen** neben einem wartenden Befehl nimmt ihn zurück, solange keine
+Box ihn abgeholt hat.
+
+Unter **Bisher gesendet** siehst du, was aus jeder Nachricht und jedem Befehl
+wurde:
+
+| Stand | Bedeutung |
+|---|---|
+| **Wartet** | Die Box hat ihn noch nicht abgeholt. |
+| **Gesendet** | Die Box hat ihn abgeholt, mit Zeitpunkt und ob das Portal des Panels oder ein Protokoll-Client es war. |
+| **Bestätigt** | Die Box hat gemeldet, dass sie es getan hat. Das Portal des Panels meldet das immer, andere Clients nicht immer. |
+| **Nicht online** | In der Wartezeit hat keine Box gefragt. |
+| **Zu alt** | Die Box hat gemeldet, dass sie das nicht kann, oder sie zeigt noch eine Portal-Seite von vor dieser Funktion: Schalte sie einmal aus und ein. |
+| **Kanal fehlt** | Der Kanal ist nicht mehr in der Liste der Box (seither aus der Line entfernt oder dort gesperrt). |
+| **Zurückgezogen** | Du hast ihn zurückgenommen, bevor eine Box ihn abgeholt hat. |
+
+Boxen, die nicht das Portal des Panels nutzen, sondern ihre eigene Oberfläche
+oder eine App (Protokoll-Modus), bestätigen Befehle nicht: **Gesendet** ist der
+letzte Stand, den du siehst, und das Fenster sagt das.
+
+Jedes Konto kann pro Stunde Befehle an 20.000 Lines senden; jede Line einer
+Massenaktion zählt. Nach 30 Tagen verschwinden die Einträge.
+
+Unter **Die Line** hat das Fenster außerdem **Deaktivieren** oder **Aktivieren**
+(damit eine Box nichts mehr abspielt) und **Live-Verbindungen** (um zu beenden,
+was sie gerade abspielt).
+
+#### Nachricht auf dem Bildschirm
+
+Eine Nachricht, z. B. „Wir haben dein Paket umgestellt.“, liegt über dem
 laufenden Bild, bis der Zuschauer sie bestätigt.
 
-1. **Nachricht** eintragen: reiner Text, bis zu 500 Zeichen.
-2. Unter **Auf die Box warten** wählen, wie lange die Nachricht gilt (Vorgabe
+1. Unter **Was gesendet wird** **Nachricht auf dem Bildschirm** wählen.
+2. **Nachricht** eintragen: reiner Text, bis zu 500 Zeichen.
+3. Unter **Auf die Box warten** wählen, wie lange die Nachricht gilt (Vorgabe
    7 Tage). Wird die Box in dieser Zeit nicht eingeschaltet, verfällt sie.
-3. **Senden**. Eine eingeschaltete Box fragt alle ein bis zwei Minuten nach.
+4. **Senden**.
 
-Darunter stehen unter **Gesendete Nachrichten** die Nachrichten der Line:
+Die Nachrichten der Line stehen unter **Bisher gesendet** mit diesen Ständen:
 
 | Stand | Bedeutung |
 |---|---|
@@ -542,7 +598,7 @@ verschwinden die Einträge.
 ### Viele Lines auf einmal
 
 Markiere Lines in der Liste. In der Leiste erscheinen **Aktivieren**,
-**Deaktivieren**, **Verlängern**, **Zugriff einschränken**, **18+**, **Nachricht senden** und **Löschen**, für das Team außerdem
+**Deaktivieren**, **Verlängern**, **Zugriff einschränken**, **18+**, **Set-Top-Box** und **Löschen**, für das Team außerdem
 **Verbindungen**, **Ablaufdatum**, **Bouquets**, **Inhaltssprache** und **Besitzer** (Lines zu einem
 Reseller verschieben). Jede Aktion fragt nach und endet mit **Auf {n} anwenden**.
 Beim **Löschen** gehen Credits wie beim einzelnen Löschen innerhalb der
@@ -555,8 +611,16 @@ Summe. Konnten einige Lines nicht geändert werden, bleiben nur diese ausgewähl
 Behebe den Grund und starte die Aktion noch einmal, die anderen werden nicht
 doppelt geändert.
 
-**Nachricht senden** erreicht nur Lines mit Set-Top-Box. Die anderen werden
-übersprungen, das Ergebnis zählt sie.
+**Set-Top-Box** sendet eine Nachricht oder einen Befehl und erreicht nur Lines
+mit Set-Top-Box. Die anderen werden übersprungen, das Ergebnis zählt sie. Die
+Boxen holen einen Befehl der Reihe nach ab, zehn pro Sekunde, damit nicht viele
+Boxen im selben Moment laden oder neu starten. Bei **Kanal öffnen** wählst du
+unter den Kanälen der ersten gewählten Line; Lines ohne ihn stehen unter den
+fehlgeschlagenen. **Box neu starten** fragt vorher nach und nennt die Zahl der
+Boxen. Ein Befehl an viele Lines läuft im Hintergrund; sein Fenster hat
+**Wartende Befehle zurückziehen**: Das hält ihn an und nimmt zurück, was noch
+keine Box abgeholt hat. Boxen, die den Befehl schon abgeholt hatten, führen ihn
+aus.
 
 **Zugriff einschränken** setzt **Erlaubte Länder**, **Erlaubte IPs / Netze**,
 **Erlaubte Apps (User-Agent)**, **ISP-Sperre** und, für das Team, **VPN
@@ -590,7 +654,7 @@ Tiefe. Außerdem:
   der Berechtigung **Line-Einschränkungen ändern**, und ein Reseller ohne
   **Line-Passwörter sehen** liest ein Passwort nur einmal, wenn er es setzt
   (Kapitel [Reseller und Credits](./reseller-und-credits.md), Abschnitt 2).
-- **Nachricht senden** geht an die eigenen Lines und die der Konten darunter.
+- **Set-Top-Box** (Nachrichten und Befehle) geht an die eigenen Lines und die der Konten darunter.
 - Das Formular zeigt die Kosten und das Guthaben danach. Reicht das Guthaben
   nicht, lässt sich die Line nicht speichern.
 - Reseller mit Unlimited-Plan zahlen nichts und dürfen ein beliebiges

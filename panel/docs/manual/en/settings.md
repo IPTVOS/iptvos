@@ -634,6 +634,33 @@ is then on its line (chapter [Lines](./lines.md)).
 
 The e-mail templates and the newsletter use this logo and colour too.
 
+#### Search, settings and tracks in the portal
+
+The start page of the portal has **Search** and **Settings** next to live TV,
+movies, series and favourites.
+
+- **Search** finds channels, movies and series by name. The viewer types on a
+  keyboard on the screen (the digits of the remote type too, the red key
+  deletes); results come from two characters on while typing, up to 8 of each
+  kind. Adult content only shows for lines that see it without a PIN.
+- **Settings** belong to the box and are kept on your panel, so they are still
+  there after a restart: **Language**, **Preferred audio language**,
+  **Preferred subtitles**, **Channel list** (**Normal** or **Large**), **Clock**
+  (**24 hours** or **12 hours**), **Time zone** (**Of the box** or **Of the
+  provider**, which is your panel's), **Picture** (**Fit**, **Zoom**,
+  **Optimal**, **Stretch**) and, on lines whose adult content is locked with a
+  PIN, **PIN for adult content** to change it. A first PIN is set in the panel,
+  not at the box.
+- While something plays, the blue key opens **Audio, subtitles, picture**: the
+  audio track and the subtitles among those the stream has, and the picture.
+- A movie that is there in several languages has a row **Language** on its
+  page and as the first row behind the blue key. Changing it while the movie
+  plays goes on in the other language from the same position. Series do not
+  have this row yet.
+
+The audio and subtitle choice and **Picture** use the player of a
+MAG-compatible box; in an emulator or a browser they depend on what it offers.
+
 #### Emulators and older boxes
 
 Emulators and apps sign in the same way as a MAG box: with the **Portal URL of

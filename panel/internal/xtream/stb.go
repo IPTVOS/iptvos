@@ -28,7 +28,8 @@ import (
 //
 //	POST /s/<token>/stb/api/login   mac, sn, model, device_id   (also /stb/api/login)
 //	GET  /stb/api/ping              username, password=<session>   (every minute);
-//	                                messages=1: a message for the screen comes back (boxmessages.go)
+//	                                messages=1: a message for the screen comes back (boxmessages.go);
+//	                                commands=1: a command for the box (boxcommands.go)
 //
 // The box never gets a password. It gets a session token that the portal
 // uses in place of the password on player_api.php, the line API and the
@@ -545,6 +546,19 @@ func (h *Handler) stbPing(w http.ResponseWriter, r *http.Request) {
 	if q.Get("messages") == "1" {
 		if m := h.nextBoxMessage(r, u); m != nil {
 			httpx.JSON(w, http.StatusOK, map[string]any{"message": m})
+			return
+		}
+	}
+	// commands (boxcommands.go): after the messages, so that a viewer reads what was sent before the box restarts;
+	// a page that says "wait" has a message or a PIN entry open
+	if !isSTBApp(r) {
+		h.boxSeen(r.Context(), u.ID, "portal")
+		if q.Get("commands") == "wait" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if c := h.nextBoxCommand(r, u, "portal", q.Get("commands") == "1"); c != nil {
+			httpx.JSON(w, http.StatusOK, map[string]any{"command": map[string]any{"id": c.ID, "kind": c.Kind, "stream_id": c.StreamID, "created": c.CreatedAt.Unix()}})
 			return
 		}
 	}
