@@ -129,7 +129,7 @@ export function BulkAdvancedDialog({ ids, busy, onClose, onApply }: {
           </Field>
           <Field label={t('admin.q_lower')} hint={t('admin.q_lower_hint')} className="sm:col-span-2">
             {(id) => (
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
                 <Select id={id} value={lower} onChange={(e) => {
                   const v = e.target.value as typeof lower;
                   setLower(v);
@@ -249,7 +249,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="space-y-3 border-t border-border pt-4 first:border-t-0 first:pt-0">
       <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">{title}</h3>
-      <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">{children}</div>
+      <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">{children}</div>
     </section>
   );
 }

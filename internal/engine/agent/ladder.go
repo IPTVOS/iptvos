@@ -257,7 +257,7 @@ func (a *Agent) qualityPlaylist(r *http.Request, id, key, query string, o *hlsOu
 		v = l.Variant(key)
 	}
 	if v == nil { // taken away since the player read the list: the channel itself
-		return o.out.Playlist(query)
+		return o.out.PlaylistAs(key, query)
 	}
 	t := time.NewTimer(firstWait)
 	defer t.Stop()

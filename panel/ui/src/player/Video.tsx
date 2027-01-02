@@ -472,9 +472,9 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
         {src && menu === 'quality' && heights.length > 0 && (
           <div className="absolute right-3 top-14 z-10 max-h-[70%] w-52 overflow-y-auto rounded-lg bg-black/85 p-2 text-sm text-white shadow-pop">
             <div className="px-2 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-white/50">{t('ui.quality')}</div>
+            {playing && <div className="px-2 pb-1 text-xs text-white/60">{t('ui.quality_now', { p: playing })}</div>}
             <MenuRow on={height === 0} onClick={() => chooseHeight(0)} label={t('ui.quality_auto')} />
             {heights.map((n) => <MenuRow key={n} on={height === n} onClick={() => chooseHeight(n)} label={`${n}p`} />)}
-            {playing && <div className="px-2 pt-1 text-xs text-white/60">{t('ui.quality_now', { p: playing })}</div>}
           </div>
         )}
         {src && menu === 'tracks' && choice && (

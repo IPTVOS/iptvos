@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -115,8 +116,12 @@ func TestQualitiesOverHTTP(t *testing.T) {
 		t.Error("the channel was started again")
 	}
 	_, q = get(t, http.DefaultClient, srv.URL+"/live/"+list[1])
-	if segs, _, _ = uris(q); len(segs) == 0 || strings.HasPrefix(segs[0], "720p") {
-		t.Errorf("a quality that is gone\n%s", q)
+	if segs, _, _ = uris(q); len(segs) == 0 || !strings.HasPrefix(segs[0], "720p-") { // the player knows its segments by these names
+		t.Fatalf("a quality that is gone\n%s", q)
+	}
+	_, own = get(t, http.DefaultClient, srv.URL+"/live/demo/"+strings.TrimPrefix(segs[0], "720p-"))
+	if r, seg := get(t, http.DefaultClient, srv.URL+"/live/demo/"+segs[0]); r.StatusCode != http.StatusOK || len(seg) == 0 || !bytes.Equal(seg, own) {
+		t.Errorf("its segment: %d, %d bytes", r.StatusCode, len(seg))
 	}
 	// nobody asks any more
 	a.tendLadders(time.Now().Add(ladderIdle + 20*time.Second))

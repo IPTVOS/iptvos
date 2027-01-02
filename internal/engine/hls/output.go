@@ -286,6 +286,15 @@ func (o *Output) Playlist(query string) []byte {
 	return o.render(o.playlist(), o.discSeq, "", query)
 }
 
+// PlaylistAs is Playlist with the segment names of the variant name, for a
+// player that goes on with a variant that is gone: a segment it knows keeps
+// its address.
+func (o *Output) PlaylistAs(name, query string) []byte {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.render(o.playlist(), o.discSeq, name+"-", query)
+}
+
 // render writes the live media playlist of pl, whose first segment has the
 // discontinuity sequence disc; prefix goes before every segment's number.
 // o.mu is held.
