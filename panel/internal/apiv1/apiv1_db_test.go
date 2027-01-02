@@ -76,6 +76,10 @@ func prepare(t *testing.T) *env {
 	if _, err := pool.Exec(ctx, `DELETE FROM settings WHERE key IN ('reseller_api', 'panel_url')`); err != nil {
 		t.Fatal(err)
 	}
+	// a window a broken run left running must not keep this run's resellers read only
+	if _, err := pool.Exec(ctx, `DELETE FROM status_maintenance`); err != nil {
+		t.Fatal(err)
+	}
 	b, err := i18n.Load("en")
 	if err != nil {
 		t.Fatal(err)
@@ -311,7 +315,7 @@ func TestAPISwitches(t *testing.T) {
 	}
 	perm := func(a *store.Admin, o string) {
 		t.Helper()
-		if err := e.st.SetRightsOverride(e.ctx, a.ID, map[string]json.RawMessage{"api": json.RawMessage(o)}); err != nil {
+		if err := e.st.SetRightsOverride(e.ctx, a.ID, map[string]json.RawMessage{"api": json.RawMessage(o)}, true); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -384,7 +388,7 @@ func TestIdempotencyKey(t *testing.T) {
 		t.Fatalf("bad key: %d %v", code, body)
 	}
 	body := `{"username":"idem-g"}`
-	if _, claimed, err := e.st.ClaimIdempotency(e.ctx, r.ID, "whmcs:44:create:1", requestHash(httptest.NewRequest("POST", "/api/v1/lines", nil), []byte(body))); err != nil || !claimed {
+	if _, claimed, err := e.st.ClaimIdempotency(e.ctx, r.ID, 0, "whmcs:44:create:1", requestHash(httptest.NewRequest("POST", "/api/v1/lines", nil), []byte(body))); err != nil || !claimed {
 		t.Fatal(claimed, err)
 	}
 	if code, body, h := create("whmcs:44:create:1", body); code != 409 || errCode(body) != httpx.CodeIdempotencyInProgress || h.Get("Retry-After") == "" {

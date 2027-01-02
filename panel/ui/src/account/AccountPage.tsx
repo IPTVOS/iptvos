@@ -469,7 +469,7 @@ export function AccessView({ a }: { a: Access }) {
           <CopyField label={t('account.username')} value={a.username ?? ''} {...copy} />
           {a.password && <CopyField label={t('account.password')} value={a.password} secret {...copy} />}
         </div>
-        <p className="text-[13px] text-muted">{t('account.xtream_hint')}</p>
+        <p className="text-[13px] text-muted">{t(a.password_hidden ? 'account.password_hidden' : 'account.xtream_hint')}</p>
       </div>
       {a.m3u && (
         <div className="flex flex-col gap-4 border-t border-border pt-4 sm:flex-row sm:items-center">

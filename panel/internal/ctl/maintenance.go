@@ -12,9 +12,9 @@ import (
 //
 //	maintenance list
 //	maintenance announce --title T --start TIME (--end TIME | --minutes N) [--announce now|1d|3d|7d|TIME]
-//	                     [--text T] [--components a,b] [--broadcast]
+//	                     [--text T] [--components a,b] [--broadcast] [--reseller-read-only]
 //	maintenance start [ID]                    a scheduled one now; without ID a new one at once:
-//	maintenance start --title T [--minutes N] [--text T] [--components a,b] [--broadcast]
+//	maintenance start --title T [--minutes N] [--text T] [--components a,b] [--broadcast] [--reseller-read-only]
 //	maintenance end [ID]                      the running one (the only one, or ID)
 //	maintenance extend ID MINUTES
 //	maintenance cancel ID
@@ -34,7 +34,7 @@ type maint struct {
 	Emergency    bool       `json:"emergency"`
 }
 
-const maintUsage = "maintenance list | announce --title T --start TIME (--end TIME|--minutes N) [--announce now|1d|3d|7d|TIME] [--text T] [--components a,b] [--broadcast] | start [ID] | start --title T [--minutes N] | end [ID] | extend ID MINUTES | cancel ID"
+const maintUsage = "maintenance list | announce --title T --start TIME (--end TIME|--minutes N) [--announce now|1d|3d|7d|TIME] [--text T] [--components a,b] [--broadcast] [--reseller-read-only] | start [ID] | start --title T [--minutes N] | end [ID] | extend ID MINUTES | cancel ID"
 
 func (c *Ctl) maintenance(ctx context.Context, args []string) error {
 	sub := "list"
@@ -165,6 +165,9 @@ func (c *Ctl) maintAnnounce(ctx context.Context, args []string, now bool) error 
 		switch a {
 		case "--broadcast":
 			in["broadcast"] = true
+			continue
+		case "--reseller-read-only": // while it runs, reseller accounts read and change nothing
+			in["reseller_read_only"] = true
 			continue
 		case "--title", "--text", "--start", "--end", "--minutes", "--announce", "--components":
 			if v, err = val(); err != nil {

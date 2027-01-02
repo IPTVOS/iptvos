@@ -88,6 +88,13 @@ func (h *Handler) each(r *http.Request, ids []int64, method string, fn http.Hand
 	res := bulkResult{Failed: []bulkFail{}}
 	for _, id := range ids {
 		bulkStep(r.Context(), 1)
+		// a mass edit that began before a read-only maintenance window changes
+		// nothing more once it runs: the rest is refused, id by id
+		if h.heldForMaintenance(r) {
+			res.Failed = append(res.Failed, bulkFail{ID: id, Status: http.StatusServiceUnavailable,
+				Message: h.b.T(i18n.LangFrom(r.Context()), "error.maintenance_read_only"), code: "maintenance_read_only"})
+			continue
+		}
 		var payload []byte
 		if body != nil {
 			b, err := body(id)
@@ -125,6 +132,14 @@ func (h *Handler) each(r *http.Request, ids []int64, method string, fn http.Hand
 		res.OK++
 	}
 	return res
+}
+
+// heldForMaintenance: the caller is a reseller account and a maintenance
+// window leaves the reseller panel open for reading only right now. The
+// guard asks this once per request; work that lasts longer asks again.
+func (h *Handler) heldForMaintenance(r *http.Request) bool {
+	p := principal(r)
+	return p != nil && p.Admin != nil && store.IsResellerRole(p.Role) && h.st != nil && h.ResellerReadOnly()
 }
 
 // answered runs a handler; false when it broke off (panic) instead of answering.

@@ -58,6 +58,12 @@ const (
 // statusRun is the checks' state in memory: why each component failed last
 // (for the team's page; never public) and when the next check is due.
 type statusRun struct {
+	// readOnly: a running window keeps the reseller panel read only; asked
+	// again after readOnlyFor (and at once after a window changed here).
+	roMu       sync.Mutex
+	readOnly   bool
+	readOnlyAt time.Time
+
 	mu   sync.Mutex
 	why  map[string]string
 	next time.Time
@@ -114,8 +120,31 @@ func (h *Handler) statusRules() statuspage.Rules {
 	return r
 }
 
+// readOnlyFor is how long the answer of ResellerReadOnly is reused.
+const readOnlyFor = 5 * time.Second
+
+// ResellerReadOnly: a running maintenance window leaves the reseller panel
+// open for reading only (the guard refuses every change of a reseller
+// account and its API keys, adminauth/resellergates.go).
+func (h *Handler) ResellerReadOnly() bool {
+	h.status.roMu.Lock()
+	defer h.status.roMu.Unlock()
+	if time.Since(h.status.readOnlyAt) < readOnlyFor {
+		return h.status.readOnly
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if on, err := h.st.ResellerReadOnly(ctx); err == nil { // a failed question keeps the last answer
+		h.status.readOnly, h.status.readOnlyAt = on, time.Now()
+	}
+	return h.status.readOnly
+}
+
 // kickStatus runs the maintenance step now (a window started or ended by hand).
 func (h *Handler) kickStatus() {
+	h.status.roMu.Lock()
+	h.status.readOnlyAt = time.Time{} // the window may have changed what resellers may do
+	h.status.roMu.Unlock()
 	select {
 	case h.status.kick <- struct{}{}:
 	default:
@@ -787,6 +816,8 @@ type maintIn struct {
 	EndsAt       *time.Time `json:"ends_at"`
 	AnnounceFrom *time.Time `json:"announce_from"`
 	Broadcast    bool       `json:"broadcast"`
+	// ResellerReadOnly: while it runs the reseller panel is open for reading only.
+	ResellerReadOnly bool `json:"reseller_read_only"`
 	// Now starts it at once (an emergency: no announcement ahead).
 	Now bool `json:"now"`
 	// Minutes is the length when it starts now without an end (default 60).
@@ -795,7 +826,7 @@ type maintIn struct {
 
 // maintCheck turns the input into a window; the error names the field.
 func (h *Handler) maintCheck(r *http.Request, in maintIn, now time.Time, create bool) (store.Maintenance, string) {
-	m := store.Maintenance{Title: strings.TrimSpace(in.Title), Body: strings.TrimSpace(in.Body), Broadcast: in.Broadcast, Components: []string{}}
+	m := store.Maintenance{Title: strings.TrimSpace(in.Title), Body: strings.TrimSpace(in.Body), Broadcast: in.Broadcast, ResellerReadOnly: in.ResellerReadOnly, Components: []string{}}
 	if m.Title == "" || len([]rune(m.Title)) > maintMaxTitle || strings.ContainsAny(m.Title, "\r\n") {
 		return m, "title: 1–120 characters on one line"
 	}
