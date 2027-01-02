@@ -34,6 +34,10 @@ type PlayoutChannel struct {
 	UpdatedAt  time.Time `json:"updated_at"`
 	// Edits counts what the team saved: who saves names the one he edited.
 	Edits int `json:"edits"`
+	// RunMode, RunHeld, EngineOptions: as in Stream (runmode.go).
+	RunMode       string         `json:"run_mode"`
+	RunHeld       string         `json:"run_held,omitempty"`
+	EngineOptions ChannelOptions `json:"engine_options"`
 	// Line is what plays when (PlayoutPlan.Line), and Gone its titles that are
 	// not in the list: what was on air when it changed, and before.
 	Line       *PlayoutLine             `json:"-"`
@@ -106,13 +110,17 @@ type PlayoutFolder struct {
 
 // Items and DurationMS are filled in by the playout service.
 const playoutCols = `SELECT s.id, s.name, s.stream_slug, s.logo_url, s.enabled, p.mode, p.height, p.audio_lang, p.epoch, p.zone, p.updated_at,
-		p.format, p.audio_lang2, p.shuffle, p.seed, p.edits
+		p.format, p.audio_lang2, p.shuffle, p.seed, p.edits, s.engine_options, s.archive_days, s.stopped_at IS NOT NULL, ` + channelPushed + `
 	FROM playout_channels p JOIN streams s ON s.id = p.stream_id`
 
 func scanPlayout(row interface{ Scan(...any) error }) (*PlayoutChannel, error) {
 	var c PlayoutChannel
+	var days int
+	var stopped, pushed bool
 	err := row.Scan(&c.StreamID, &c.Name, &c.Slug, &c.LogoURL, &c.Enabled, &c.Mode, &c.Height, &c.AudioLang, &c.Epoch, &c.Zone, &c.UpdatedAt,
-		&c.Format, &c.AudioLang2, &c.Shuffle, &c.Seed, &c.Edits)
+		&c.Format, &c.AudioLang2, &c.Shuffle, &c.Seed, &c.Edits, &c.EngineOptions, &days, &stopped, &pushed)
+	c.RunHeld = runHeld(c.EngineOptions, days, pushed)
+	c.RunMode = runModeOf(c.EngineOptions, c.RunHeld, stopped)
 	return &c, err
 }
 

@@ -37,12 +37,13 @@ const (
 
 // Channel states and reasons beyond the agents' (uplink.Channel*, Reason*).
 const (
-	ChannelIdle                = "idle"              // no server runs it: it starts when a viewer opens it
-	ChannelUnknown             = "unknown"           // no server that carries it could tell: the panel just started, or only old agents
-	ReasonNoServer             = "no_server"         // no server can take its viewers (away, draining, an old agent)
-	ReasonUpdateAgent          = "update_agent"      // the same, and a server of its own is there whose agent is too old to read its source
-	ReasonProviderDisabled     = "provider_disabled" // every source is a disabled provider's
-	ReasonNotRunning           = "not_running"       // it has catch-up, so it runs all the time, and does not
+	ChannelIdle                = "idle"                  // no server runs it: it starts when a viewer opens it
+	ChannelUnknown             = "unknown"               // no server that carries it could tell: the panel just started, or only old agents
+	ReasonNoServer             = "no_server"             // no server can take its viewers (away, draining, an old agent)
+	ReasonUpdateAgent          = "update_agent"          // the same, and a server of its own is there whose agent is too old to read its source
+	ReasonProviderDisabled     = "provider_disabled"     // every source is a disabled provider's
+	ReasonServerFull           = uplink.ReasonServerFull // Live, and its server has no room for it
+	ReasonNotRunning           = "not_running"           // it has catch-up, so it runs all the time, and does not
 	diskOK, diskWarn, diskFull = "ok", "warn", "full"
 )
 
@@ -248,8 +249,8 @@ func versionLess(a, b string) bool {
 // could tell, and just after the panel's start.
 func channelStates(in dashInput) []ChannelView {
 	type agg struct {
-		running, starting, down, breaker bool
-		viewers                          int
+		running, starting, down, breaker, full bool
+		viewers                                int
 	}
 	byID := map[string]*agg{}
 	detail := false
@@ -275,6 +276,7 @@ func channelStates(in dashInput) []ChannelView {
 			case uplink.ChannelDown:
 				a.down = true
 				a.breaker = a.breaker && cs.Reason == uplink.ReasonBreakerOpen
+				a.full = a.full || cs.Reason == ReasonServerFull
 			}
 		}
 	}
@@ -305,6 +307,9 @@ func channelStates(in dashInput) []ChannelView {
 			v.State, v.Reason = uplink.ChannelDown, uplink.ReasonSourceFailed
 			if a.breaker {
 				v.Reason = uplink.ReasonBreakerOpen
+			}
+			if a.full {
+				v.Reason = ReasonServerFull
 			}
 		case c.old, in.starting && !c.servable:
 			v.State = ChannelUnknown // an old agent may run it, or its servers have not reported yet
@@ -389,7 +394,7 @@ func buildDashboard(in dashInput) Dashboard {
 			d.Channels.Unknown++
 		}
 	}
-	for _, r := range []string{uplink.ReasonSourceFailed, uplink.ReasonBreakerOpen, ReasonNotRunning, ReasonNoServer, ReasonUpdateAgent, ReasonProviderDisabled} {
+	for _, r := range []string{uplink.ReasonSourceFailed, uplink.ReasonBreakerOpen, ReasonServerFull, ReasonNotRunning, ReasonNoServer, ReasonUpdateAgent, ReasonProviderDisabled} {
 		names := down[r]
 		if len(names) == 0 {
 			continue

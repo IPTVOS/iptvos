@@ -307,21 +307,31 @@ what lines see next in the guide. There is nothing to map.
 
 Under **Streams › Custom Channels** you see per channel the **Status**, what is
 on **Now** and **Next** and the **Files** (**All files OK**,
-notes or skipped files). The tabs filter by status, the search finds channels
+notes or skipped files). The status is the channel's mode (section
+3.7); the tabs filter by it, the search finds channels
 or what is on.
 
 Each row has **Preview**, **Fingerprint**, **Channel settings** and the
 programme. **Channel settings** opens the normal channel editor: there you
-change name, logo, categories and bouquets after creation, switch the channel
+change **Mode**, name, logo, categories and bouquets after creation, switch the channel
 off or delete it.
 
 Custom channels are not listed under **Live Streams**.
 
 ### 3.7 When a custom channel runs
 
-A custom channel starts when the first viewer tunes in, at the point where the
-programme currently is. So whoever tunes in sees the same as in the TV guide.
-In the list, a channel without viewers shows **Idle** in grey; that is normal.
+Like every live channel, a custom channel has a **Mode** (**Channel settings**;
+chapter [Live Streams](./live-streams.md), section 2):
+
+- **On demand**, the default: it starts when the first viewer tunes in, at the
+  point where the programme currently is. In the list it shows **On demand** in
+  grey while nobody watches; that is normal.
+- **Live**: it runs all the time, also without viewers, all day or between two
+  times. It uses no provider connection.
+- **Stopped**: it does not run, not even for a viewer.
+
+Whoever tunes in sees the same as in the TV guide. For many channels at once, use
+**Set mode** under **Mass Edit**.
 
 ### 3.8 On the stream servers
 

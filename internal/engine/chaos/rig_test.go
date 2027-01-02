@@ -8,6 +8,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -128,14 +129,26 @@ func (l *logFile) String() string {
 	return string(b)
 }
 
+// freePort is an address the agent can listen on a moment later. Its port is
+// below those the system hands out by itself (from 32768 on), or a connection
+// of a test running beside this one could take it first.
 func freePort(t *testing.T) string {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	t.Helper()
+	for range 100 {
+		addr := "127.0.0.1:" + strconv.Itoa(20000+rand.N(12000))
+		if _, used := givenPorts.LoadOrStore(addr, true); used {
+			continue
+		}
+		if ln, err := net.Listen("tcp", addr); err == nil {
+			ln.Close()
+			return addr
+		}
 	}
-	defer ln.Close()
-	return ln.Addr().String()
+	t.Fatal("no free port")
+	return ""
 }
+
+var givenPorts sync.Map
 
 func copyFile(t *testing.T, from, to string) {
 	b, err := os.ReadFile(from)

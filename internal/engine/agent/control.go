@@ -1,8 +1,6 @@
 package agent
 
 import (
-	"cmp"
-
 	"github.com/IPTVOS/iptvos/internal/engine/channel"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 )
@@ -40,8 +38,7 @@ func (a *Agent) Control(id, action string) {
 			a.log.Info("channel stopped for Main", "channel", id)
 		}
 	case uplink.ControlYield:
-		a.yieldKept(id) // one that is only kept running is nobody's
-		a.recr().yield(id, cmp.Or(a.keep.yield, keepYield))
+		a.recr().yield(id) // a recording that lets viewers go first; a channel that is kept running stays
 		a.mu.Lock()
 		c := a.running[id]
 		if c == nil || !c.Unwatched() || a.ho.frozen() {

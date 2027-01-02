@@ -514,7 +514,7 @@ func (e *Engine) leaves(w lineAt, maxConn int, ch int64, agent string, now time.
 
 // freeable is the channels whose provider connection channel ch can have,
 // as nobody else watches, records or relays them: what the viewer leaves
-// (old) first, then the one that began first (e.mu held).
+// (old) first, then the one that began first. Never a Live channel (e.mu held).
 func (e *Engine) freeable(ch int64, old leaving, now time.Time) []idleChannel {
 	coming := map[channelAt]bool{}
 	for _, t := range e.tokens {
@@ -529,7 +529,7 @@ func (e *Engine) freeable(ch int64, old leaving, now time.Time) []idleChannel {
 	var out []idleChannel
 	for k, s := range e.slots {
 		l, c := e.live[k.lb], channelAt{k.lb, s.ch}
-		if !needs[s.prov] || s.title != nil || s.ch == chanID(ch) || k.holder != stickyKey(s.ch, s.prov) || e.chanInfo[s.ch].Opts.DirectStream ||
+		if !needs[s.prov] || s.title != nil || s.ch == chanID(ch) || k.holder != stickyKey(s.ch, s.prov) || e.chanInfo[s.ch].Opts.DirectStream || e.isLive(s.ch, now) ||
 			l == nil || !l.connected || l.rep.Protocol < zapProtocol || coming[c] || timeshiftOf(nil, e.planView, s.ch) == k.lb && !e.chanInfo[s.ch].yieldsPlan() {
 			continue
 		}

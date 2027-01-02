@@ -138,6 +138,7 @@ func TestCatalogLiveFields(t *testing.T) {
 	// LLOD, restart on FPS drop with its threshold and the custom SID are the channel's settings (#102)
 	wantOpts := store.DefaultChannelOptions()
 	wantOpts.LLOD, wantOpts.FPSRestart, wantOpts.FPSThreshold, wantOpts.CustomSID = "v3", true, 85, "0x10"
+	wantOpts.KeepRunning = true // always on in XUI: Live
 	if one.Options == nil || !one.Options.Equal(wantOpts) {
 		t.Errorf("one: options %+v, want %+v", one.Options, wantOpts)
 	}

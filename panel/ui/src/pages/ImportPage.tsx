@@ -376,7 +376,7 @@ export function ImportPage() {
               </Field>
             ) : <Alert tone="info">{t('admin.import_series_library_auto', { name: newSeriesLib })}</Alert>)}
             {(needServers || anyTitles) && <Field label={t('admin.sp_label')}>{() => <ServerPicker value={serverIds} onChange={setServerIds} error={serversMissing} titles={!anyTitles ? undefined : needServers ? 'also' : 'only'} />}</Field>}
-            <DeliveryFields value={defaults} onChange={setDefaults} live={anyLive && needArchive} catchup={anyCatchup} />
+            <DeliveryFields value={defaults} onChange={setDefaults} live={anyLive && needArchive} adds={sum.liveAdd > 0} catchup={anyCatchup} />
             {anyTitles && (
               <Field label={t('admin.import_content_language')} hint={t('admin.import_content_language_hint')}>
                 {(id) => <Select id={id} value={contentLang} onChange={(e) => setContentLang(e.target.value)}>

@@ -311,7 +311,7 @@ customer area, where the line is renewed. It is not on the shop's pages and
 cannot be ordered together with a new line: the customer buys the line first.
 
 - **Buying.** At the line, the card **Add-ons** lists what the line has
-  ("Included until <date>") and, under **Add to this line**, the add-ons that
+  (**Included until …**) and, under **Add to this line**, the add-ons that
   fit its package. The price is the same rule in money: price a month × days
   until the line's end ÷ 30, rounded up to the cent. It is paid like a renewal
   and put on the line when the payment is there.

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -70,6 +71,31 @@ func TestOutClip(t *testing.T) {
 		t.Fatal(err)
 	}
 	want("maintenance over", "200 offline")
+
+	// stopped from the panel: the web player is told, at once, a box sees the
+	// offline video; started again it plays at once
+	p.h.SetStreamEngine(outTestEngine{})
+	want("before it is stopped", "302 ")
+	if _, err := p.st.SetRunMode(ctx, []int64{id}, store.RunStopped, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	want("stopped", "200 offline")
+	if w := p.do("GET", fmt.Sprintf("/live/%s/pw/%d.m3u8?player=web", u.Username, id), nil); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "This channel is stopped.") {
+		t.Errorf("the web player of a stopped channel: %d %s", w.Code, w.Body)
+	}
+	box, _ := http.NewRequest("GET", "http://panel.example/portal.php", nil)
+	box.RemoteAddr = "192.0.2.1:1"
+	if got := p.h.directLiveLink(box, u, id); got != "" {
+		t.Errorf("a box goes to %q for a stopped channel", got)
+	}
+	if _, err := p.st.SetStreamStopped(ctx, []int64{id}, 0, false); err != nil {
+		t.Fatal(err)
+	}
+	want("started again", "302 ")
+	if got := p.h.directLiveLink(box, u, id); got == "" {
+		t.Error("a box gets no stream server for a channel that was started again")
+	}
+	p.h.SetStreamEngine(outTestEngine{out: true})
 
 	r, _ := http.NewRequest("GET", "http://panel.example/portal.php", nil)
 	r.RemoteAddr = "192.0.2.1:1"

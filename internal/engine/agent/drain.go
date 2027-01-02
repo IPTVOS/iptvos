@@ -378,9 +378,11 @@ func (a *Agent) runUpgrade(stopWorkers bool) (upgrade.Result, error) {
 	return f(stopWorkers)
 }
 
-// drainReport adds the protocol version and the drain to a report.
+// drainReport adds the protocol version, the drain and whether there is room
+// to a report.
 func (a *Agent) drainReport(rep *uplink.Report) {
 	rep.Protocol = uplink.ProtocolVersion
+	rep.Full, rep.KeptFull = a.full(false), a.full(true)
 	rep.Draining = a.drain.on.Load()
 }
 

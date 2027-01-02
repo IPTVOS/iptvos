@@ -26,6 +26,9 @@ type Options struct {
 	// in XUI) or StartOnDemand (those on demand in XUI). A later run takes the rest
 	// and adds them to their bouquets.
 	Only string
+	// AlwaysOnDemand: channels always on in XUI start on demand here; without
+	// it they are Live.
+	AlwaysOnDemand bool
 	// IDs: store.XUIIDsKeepFree (default), store.XUIIDsKeepAll or store.XUIIDsNew.
 	IDs string
 	// Parts: of CatalogParts, what this run imports (empty: all). Categories
@@ -210,7 +213,7 @@ func Catalog(p *Panel, opt Options) store.XUICatalog {
 		c.EPGSources = append(c.EPGSources, store.XUIEPGSource{XUIID: e.ID, Name: name(e.Name, "XUI EPG", e.ID), URL: e.URL, Offset: e.Offset})
 	}
 
-	onDemand := onDemandStreams(p) // for Options.Only
+	onDemand := onDemandStreams(p)
 	opts := streamOptions(p)
 	xuiServers := map[int]Server{}
 	for _, sv := range p.Servers {
@@ -249,6 +252,7 @@ func Catalog(p *Panel, opt Options) store.XUICatalog {
 		if od := onDemand[s.ID]; opt.Only == StartAlwaysOn && od || opt.Only == StartOnDemand && !od {
 			continue
 		}
+		ls.Options.KeepRunning = !onDemand[s.ID] && !opt.AlwaysOnDemand && !ls.Options.DirectStream
 		if ch.ArchiveDays > 0 && s.ArchiveServerID > 0 {
 			if ts := opt.EngineServers[s.ArchiveServerID]; ts > 0 {
 				ch.TimeshiftServer = ts

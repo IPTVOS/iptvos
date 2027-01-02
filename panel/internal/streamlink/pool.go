@@ -12,8 +12,9 @@ package streamlink
 // in order: the line, then the accounts by id), rewrites the login in the
 // source URL for it and counts the slot until the server gives it back,
 // stops reporting it or is gone. With every account full the request is
-// refused, and so is a viewer of a channel that runs nowhere when none of
-// its sources can get a slot (PlayURL: 503 with
+// refused, but for a Live channel, which starts over the limit (keeprun.go).
+// So is a viewer of a channel that runs nowhere when none of its sources can
+// get a slot (PlayURL: 503 with
 // error.provider_connections_full). A running channel's viewers need no
 // slot: one connection serves them all, on every server of its seed tree
 // (relays read the source node, not the provider). Decisions are taken
@@ -392,10 +393,18 @@ func (e *Engine) onSlot(lb uint32, req uplink.SlotRequest) (uplink.SlotGrant, er
 		}
 		delete(e.slots, k) // its account is gone or cannot open this URL: a new pick
 	}
-	if !e.poolReady() {
+	// a Live channel waits for nothing (keeprun.go). Only its return to the
+	// main source beside a backup of the same provider needs a free
+	// connection: a second one over the limit may end the one that plays
+	live := req.Holder == prefix && e.isLive(req.Channel, now)
+	if !live && !e.poolReady() {
 		return uplink.SlotGrant{}, errPoolNotReady
 	}
 	acct, u, ok := e.pickAccount(req.Provider, req.Channel, req.URL)
+	if !ok && live {
+		acct, u = e.overAccount(req.Provider, req.Channel, req.URL)
+		ok = true
+	}
 	if !ok && returnHolder(req.Holder, prefix) { // the channel plays on its backup and asks again
 		return uplink.SlotGrant{}, uplink.ErrSlotFull
 	}
@@ -444,6 +453,10 @@ func (e *Engine) slotReport(lb uint32, rep uplink.Report, now time.Time) {
 			// channels to reopen through Main instead of adopting an unknown slot.
 			ch, _, _ := strings.Cut(s.Holder, "/")
 			if e.live[lb].carry[ch] && !e.chanInfo[ch].Opts.DirectStream && (s.Holder == stickyKey(ch, s.Provider) || returnHolder(s.Holder, stickyKey(ch, s.Provider))) && now.Sub(e.released[k]) > releasedFor {
+				if e.adoptLive(k, ch, s, now) {
+					seen[s.Holder] = true
+					continue
+				}
 				unverified[ch] = true
 				if l.awaitingRelease == nil {
 					l.awaitingRelease = map[string]time.Time{}
@@ -509,7 +522,7 @@ func (e *Engine) slotTick(now time.Time) {
 func (e *Engine) poolFull(ch int64, now time.Time) bool {
 	id := chanID(ch)
 	srcs := e.chanSrc[id]
-	if len(srcs) == 0 || e.chanInfo[id].Opts.DirectStream {
+	if len(srcs) == 0 || e.chanInfo[id].Opts.DirectStream || e.isLive(id, now) {
 		return false
 	}
 	for k := range e.slots {

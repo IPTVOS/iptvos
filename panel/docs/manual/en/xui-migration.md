@@ -90,8 +90,10 @@ The card **Import the catalog** holds the choices.
   in XUI's order. The choice appears once this panel has stream servers
   (**Servers**).
 - **Channels**: all, only those always on in XUI, or only those on demand.
-  This only chooses what is imported: here every channel starts with its first
-  viewer, a channel with catch-up runs all the time (chapter
+  This only chooses what is imported.
+- **Channels always on in XUI become**: **Live**, as they were, or **On demand**
+  when your connections here do not suffice for that. Channels on demand in XUI
+  are on demand here; one with catch-up is always Live (chapter
   [Live Streams](./live-streams.md), section 2).
 - **Channel ids**: devices and apps save channels under their id. **Keep the XUI
   id where it is free** keeps it unless a channel here has it; **Keep every XUI

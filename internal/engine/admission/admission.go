@@ -1,7 +1,8 @@
 // Package admission decides whether one more channel fits a server: the
 // channel buffers have a budget, and a share of it (and of the machine's
 // memory) is kept free (2.0 plan: a new channel is refused when the reserve
-// falls under 20 %).
+// falls under 20 %). Channels that start without a viewer (Live channels) may
+// use only KeptShare of that, so that a viewer's channel still finds room.
 package admission
 
 import (
@@ -10,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Budget of a server.
@@ -25,6 +27,39 @@ type Usage struct {
 	Channels    int
 	BufferBytes int64
 }
+
+// KeptShare is the part of what all channels may use that a channel started
+// without a viewer may fill.
+const KeptShare = 0.85
+
+const (
+	settledAfter = 30 * time.Second // a channel this old has the buffer it needs
+	emptyChannel = 512 << 10        // one that has no data: a source that fails
+	besideBuffer = 1 << 20          // what a channel uses beside its buffer
+)
+
+// Size is what a channel that started age ago counts with: what its buffer
+// holds and a margin, a young one with at least PerChannel, as its buffer
+// still grows.
+func (c *Controller) Size(buffer int64, age time.Duration) int64 {
+	n := int64(emptyChannel)
+	if buffer > 0 {
+		n = buffer + buffer/4 + besideBuffer
+	}
+	if age < settledAfter {
+		n = max(n, c.b.PerChannel)
+	}
+	return n
+}
+
+// DefaultBudget is the buffers' budget of a server that has none set: half of
+// the machine's memory, at least 1 GB (also where the memory is not known).
+func DefaultBudget() int64 {
+	_, total, _ := procMemInfo()
+	return defaultBudget(total)
+}
+
+func defaultBudget(total int64) int64 { return max(total/2, 1<<30) }
 
 // Refusal explains why a channel was not admitted.
 type Refusal struct{ Reason string }
@@ -49,26 +84,28 @@ func New(b Budget) *Controller {
 	return &Controller{b: b, memInfo: procMemInfo}
 }
 
-// PerChannel is the least a running channel is counted with: a channel
-// that just started has no buffer yet but will have one soon.
-func (c *Controller) PerChannel() int64 { return c.b.PerChannel }
-
-// Admit returns nil when one more channel fits. Callers count every running
-// channel with at least PerChannel, so a burst of new channels is held back.
-func (c *Controller) Admit(u Usage) error {
-	if c.b.MaxChannels > 0 && u.Channels+1 > c.b.MaxChannels {
-		return &Refusal{Reason: fmt.Sprintf("channel limit %d reached", c.b.MaxChannels)}
+// Admit returns nil when one more channel fits; kept: one that starts without
+// a viewer. Callers count every running channel with Size, so a burst of new
+// channels is held back.
+func (c *Controller) Admit(u Usage, kept bool) error {
+	reserve, most := c.b.Reserve, c.b.MaxChannels
+	if kept {
+		reserve = 1 - (1-reserve)*KeptShare
+		most = max(int(float64(most)*KeptShare), 1)
+	}
+	if c.b.MaxChannels > 0 && u.Channels+1 > most {
+		return &Refusal{Reason: fmt.Sprintf("channel limit %d reached", most)}
 	}
 	if c.b.BufferBytes > 0 {
-		after := max(u.BufferBytes, int64(u.Channels)*c.b.PerChannel) + c.b.PerChannel
-		if free := 1 - float64(after)/float64(c.b.BufferBytes); free < c.b.Reserve {
-			return &Refusal{Reason: fmt.Sprintf("buffer budget: %.0f%% free after one more channel, %.0f%% reserved", free*100, c.b.Reserve*100)}
+		after := u.BufferBytes + c.b.PerChannel
+		if free := 1 - float64(after)/float64(c.b.BufferBytes); free < reserve {
+			return &Refusal{Reason: fmt.Sprintf("buffer budget: %.0f%% free after one more channel, %.0f%% reserved", free*100, reserve*100)}
 		}
 	}
 	if c.memInfo != nil {
 		if avail, total, ok := c.memInfo(); ok && total > 0 {
-			if free := float64(avail-c.b.PerChannel) / float64(total); free < c.b.Reserve {
-				return &Refusal{Reason: fmt.Sprintf("memory: %.0f%% available, %.0f%% reserved", free*100, c.b.Reserve*100)}
+			if free := float64(avail-c.b.PerChannel) / float64(total); free < reserve {
+				return &Refusal{Reason: fmt.Sprintf("memory: %.0f%% available, %.0f%% reserved", free*100, reserve*100)}
 			}
 		}
 	}

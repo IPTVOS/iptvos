@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/netip"
+	"regexp"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -35,9 +36,12 @@ func Error(w http.ResponseWriter, r *http.Request, b *i18n.Bundle, status int, k
 	if IsV1(r.URL.Path) {
 		body.Error.Code = V1Code(key, status)
 	}
-	body.Error.Message = b.T(i18n.LangFrom(r.Context()), key, args...)
+	body.Error.Message = noDetail.ReplaceAllString(b.T(i18n.LangFrom(r.Context()), key, args...), "")
 	JSON(w, status, body)
 }
+
+// noDetail is the end of "Bad request: {detail}" when nothing more is known.
+var noDetail = regexp.MustCompile(`\s*:\s*\{detail\}$`)
 
 // Text writes a localized plain-text error (used by M3U / stream endpoints,
 // which players expect to be non-JSON).

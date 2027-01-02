@@ -60,6 +60,8 @@ type ImportDelivery struct {
 	ArchiveServerID int
 	// NameSync: this live channel follows the provider's names, whatever ImportOptions.NameSync says.
 	NameSync bool
+	// RunMode: a new live channel's mode ("" = on demand; runmode.go). An existing one keeps its own.
+	RunMode string
 }
 
 // ImportUpdate refreshes an existing channel from the playlist: the source
@@ -334,6 +336,7 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 		uas, referers                            []string
 		sorts, cats, archDays, shifts            []int32
 		radios                                   []bool
+		modes                                    []string
 		typed, syncs                             []bool
 		delivs                                   []string                   // delivery JSON per channel
 		lists                                    = map[string]channelList{} // slug → stream servers of a live channel
@@ -388,6 +391,11 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 		archDays = append(archDays, int32(max(d.ArchiveDays, 0)))
 		shifts = append(shifts, int32(e.EPGShift))
 		radios = append(radios, e.Radio && e.Type == "live")
+		mode := ""
+		if e.Type == "live" {
+			mode = d.RunMode
+		}
+		modes = append(modes, mode)
 		names = append(names, e.Name)
 		slugCol = append(slugCol, slug)
 		srcs = append(srcs, e.URL)
@@ -411,12 +419,13 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 		var idCats []int32
 		listOf := map[int64]channelList{}
 		rows, err := tx.Query(ctx, `
-			INSERT INTO streams (name, stream_slug, source_url, stream_type, logo_url, epg_channel_id, sort_order, category_id, provider_id, archive_days, delivery, source_user_agent, source_referer, epg_offset, epg_by_hand, name_sync, radio)
-			SELECT n, sl, u, t, l, e, so, c, $9, ad, dl::jsonb, ua, rf, sh, h, ns AND $9::bigint IS NOT NULL, rd
-			  FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::int[], $8::int[], $10::int[], $11::text[], $12::text[], $13::text[], $14::int[], $16::bool[], $15::bool[], $17::bool[])
-			       AS x(n, sl, u, t, l, e, so, c, ad, dl, ua, rf, sh, h, ns, rd)
+			INSERT INTO streams (name, stream_slug, source_url, stream_type, logo_url, epg_channel_id, sort_order, category_id, provider_id, archive_days, delivery, source_user_agent, source_referer, epg_offset, epg_by_hand, name_sync, radio, engine_options, stopped_at)
+			SELECT n, sl, u, t, l, e, so, c, $9, ad, dl::jsonb, ua, rf, sh, h, ns AND $9::bigint IS NOT NULL, rd,
+			       CASE WHEN md = 'live' THEN '{"keep_running": true}'::jsonb ELSE '{}' END, CASE WHEN md = 'stopped' THEN now() END
+			  FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::int[], $8::int[], $10::int[], $11::text[], $12::text[], $13::text[], $14::int[], $16::bool[], $15::bool[], $17::bool[], $18::text[])
+			       AS x(n, sl, u, t, l, e, so, c, ad, dl, ua, rf, sh, h, ns, rd, md)
 			RETURNING id, stream_slug`,
-			names, slugCol, srcs, types, logos, epgs, sorts, cats, opt.ProviderID, archDays, delivs, uas, referers, shifts, syncs, typed, radios)
+			names, slugCol, srcs, types, logos, epgs, sorts, cats, opt.ProviderID, archDays, delivs, uas, referers, shifts, syncs, typed, radios, modes)
 		if err != nil {
 			return nil, mapErr(err)
 		}

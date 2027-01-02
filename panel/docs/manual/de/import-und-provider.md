@@ -337,7 +337,8 @@ Dann legst du die Auslieferung der neuen Kanäle fest:
 | Feld | Wirkung |
 |---|---|
 | **Stream-Server** | Die Server, auf denen die neuen Kanäle laufen, mindestens einer, wenn der Import Live-Kanäle anlegt. Erscheint, sobald mehr als ein Server zur Wahl steht. Auch Filme und Folgen spielen von den angehakten Servern; enthält die Playlist nur solche, darfst du keinen anhaken: Dann spielen sie von Main. Kann keiner der angehakten Server einen Zuschauer aufnehmen, reicht Main den Titel weiter. Der gewählte Server baut die Verbindung zum Provider auf: Lässt der Provider nur bestimmte IP-Adressen zu, muss die Adresse dieses Servers dazugehören. Titel, die es schon gibt, behalten ihre Server, wenn du keinen anhakst. |
-| **Catch-up (TV-Archiv)** | **Aus**, 1–30 Tage oder **Wie in der Playlist** (wenn die Playlist Catch-up angibt). Jede Aufnahme belegt dauerhaft eine Provider-Verbindung. Jeder Kanal startet mit seinem ersten Zuschauer, ein Kanal mit Catch-up läuft ständig (Kapitel [Live-Streams](./live-streams.md), Abschnitt 2). |
+| **Modus neuer Kanäle** | **Live**, **Auf Abruf** (die Vorgabe) oder **Gestoppt** (Kapitel [Live-Streams](./live-streams.md), Abschnitt 2). Kanäle, die es schon gibt, behalten ihren. Jeder Live-Kanal belegt ständig eine Verbindung des Providers. |
+| **Catch-up (TV-Archiv)** | **Aus**, 1–30 Tage oder **Wie in der Playlist** (wenn die Playlist Catch-up angibt). Jede Aufnahme belegt dauerhaft eine Provider-Verbindung. Ein Kanal mit Catch-up ist immer Live. |
 | **Serienbibliothek** | Wenn Gruppen als Serien importiert werden. Gibt es noch keine, legt der Import eine an. |
 | **Inhaltssprache neuer Film- und Serienkategorien** | Nur wenn Filme oder Serien importiert werden. Die Sprache, in der Poster und Beschreibungen von TMDB kommen. **Automatisch (aus dem Namen)**: das Sprachkürzel jeder Gruppe (`DE Movies` → Deutsch, `TR Filmler` → Türkçe), sonst **Einstellungen › Standard-Inhaltssprache**. Bestehende Kategorien behalten ihre. |
 
@@ -389,6 +390,8 @@ Kanälen, Filmen und Folgen in der Playlist und fügt sie hinzu.
 - Ein neuer Eintrag, dessen Namen oder EPG-ID schon ein Kanal oder Film hat, etwa
   eine andere Qualität desselben Kanals, wird nicht hinzugefügt. Die Karte nennt
   die Anzahl; importiere sie selbst, wenn du sie willst.
+- **Modus neuer Kanäle**: **Auf Abruf**, wenn du nicht **Live** oder **Gestoppt**
+  wählst (Kapitel [Live-Streams](./live-streams.md), Abschnitt 2).
 - **Nachfragen ab mehr als** (Standard 200): Sind auf einmal mehr Einträge neu,
   wird keiner hinzugefügt. Die Karte zeigt, wie viele warten: **Alle …
   hinzufügen** übernimmt sie, **Weglassen** verwirft sie dauerhaft. Was nach der
@@ -415,7 +418,7 @@ Pro Eintrag:
   laufen nacheinander mit kurzer Pause und nur, solange der Provider eine freie
   Verbindung hat – so wird deine Line nicht wegen zu vieler Verbindungen
   gesperrt.
-- **Als neuen Kanal hinzufügen**: Name und Kategorien wählen, dann **Kanal
+- **Als neuen Kanal hinzufügen**: Name, Kategorien und **Modus** wählen, dann **Kanal
   hinzufügen**.
 - **Quelle eines Kanals ersetzen**: siehe nächster Abschnitt.
 

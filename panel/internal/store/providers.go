@@ -46,6 +46,7 @@ type Provider struct {
 	// AutoAddLimit at once (more wait for a person); AutoAddResult is the last run.
 	AutoAdd       bool                `json:"auto_add"`
 	AutoAddLimit  int                 `json:"auto_add_limit"`
+	AutoAddMode   string              `json:"auto_add_mode"` // the new live channels' mode (runmode.go)
 	AutoAddResult *ProviderAutoResult `json:"auto_add_result"`
 }
 
@@ -69,7 +70,7 @@ const providerCols = `p.id, p.name, p.url_enc, p.host, p.max_connections, p.enfo
 	(SELECT count(*) FROM streams s WHERE s.provider_id = p.id AND s.source_missing_at IS NOT NULL),
 	p.acct_supported, p.acct_auth, p.acct_status, p.acct_max_connections, p.acct_active_cons, p.acct_exp_date,
 	p.acct_unlimited, p.acct_is_trial, p.acct_checked_at, p.acct_error, p.last_diff, p.last_diff_at, p.import_mapping,
-	p.auto_add, p.auto_add_limit, p.auto_add_result, p.proxy_id, p.proxy_group_id`
+	p.auto_add, p.auto_add_limit, p.auto_add_mode, p.auto_add_result, p.proxy_id, p.proxy_group_id`
 
 func scanProvider(row interface{ Scan(...any) error }) (*Provider, error) {
 	var p Provider
@@ -78,7 +79,7 @@ func scanProvider(row interface{ Scan(...any) error }) (*Provider, error) {
 	err := row.Scan(&p.ID, &p.Name, &p.URLEnc, &p.Host, &p.MaxConnections, &p.EnforceLimit, &p.UserAgent, &p.ProxyEnc,
 		&p.Enabled, &p.Notes, &p.EntryCount, &p.EntryLive, &p.EntryMovies, &p.EntrySeries, &p.LastFetchedAt, &p.LastError, &p.CreatedAt, &p.StreamCount, &p.MissingCount,
 		&a.Supported, &a.Auth, &a.Status, &a.MaxConnections, &a.ActiveCons, &a.ExpDate, &a.Unlimited, &a.IsTrial, &a.CheckedAt, &a.Error,
-		&diff, &p.LastDiffAt, &mapping, &p.AutoAdd, &p.AutoAddLimit, &auto, &p.ProxyID, &p.ProxyGroupID)
+		&diff, &p.LastDiffAt, &mapping, &p.AutoAdd, &p.AutoAddLimit, &p.AutoAddMode, &auto, &p.ProxyID, &p.ProxyGroupID)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -127,8 +128,9 @@ type ProviderInput struct {
 	ProxyEnc       *string
 	Enabled        *bool
 	Notes          *string
-	AutoAdd        *bool // update only
-	AutoAddLimit   *int  // update only
+	AutoAdd        *bool   // update only
+	AutoAddLimit   *int    // update only
+	AutoAddMode    *string // update only
 	// SetProxy: ProxyID or ProxyGroupID (or neither) replace what the
 	// sources go out through; the single proxy of before ends with it.
 	SetProxy     bool
@@ -183,10 +185,11 @@ func (s *Store) UpdateProvider(ctx context.Context, id int64, in ProviderInput) 
 			notes           = COALESCE($10, notes),
 			auto_add        = COALESCE($11, auto_add),
 			auto_add_limit  = COALESCE($12, auto_add_limit),
+			auto_add_mode   = COALESCE($16, auto_add_mode),
 			updated_at      = now()
 		WHERE id = $1`,
 		id, in.Name, in.URLEnc, in.Host, in.MaxConnections, in.EnforceLimit, in.UserAgent, in.ProxyEnc, in.Enabled, in.Notes, in.AutoAdd, in.AutoAddLimit,
-		in.SetProxy, in.ProxyID, in.ProxyGroupID)
+		in.SetProxy, in.ProxyID, in.ProxyGroupID, in.AutoAddMode)
 	if err != nil {
 		return nil, mapErr(err)
 	}

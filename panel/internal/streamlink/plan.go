@@ -194,6 +194,7 @@ func (e *Engine) route(ctx context.Context) {
 			delete(e.seen, id)
 		}
 	}
+	full := e.fullServers(now) // (room.go)
 	broken := map[string]map[seed.Hop]bool{}
 	for k := range e.hopSeen {
 		if _, ok := chans[k.ch]; !ok || e.servers[k.lb].Status != StatusActive {
@@ -250,6 +251,7 @@ func (e *Engine) route(ctx context.Context) {
 	plans := map[string]*seed.Plan{}
 	fellBack := map[string][]uint32{} // per channel: detached servers that read the provider (#188)
 	wants := make([]wantPlan, 0, len(list))
+	clock := e.clockNow(now)
 	for _, lc := range list {
 		ch := lc.ID
 		info := chans[ch]
@@ -302,16 +304,23 @@ func (e *Engine) route(ctx context.Context) {
 		if conf.Timeshift != 0 {
 			in.TimeshiftPins = []string{lbID(conf.Timeshift)}
 		}
+		canCarry := func(id uint32) bool {
+			if protos[id] < backupsProtocol {
+				return protos[id] >= needFirst
+			}
+			return protos[id] >= need
+		}
+		var away map[uint32]bool // full servers; what has its own place (an encoder, files, a recording) stays there
+		if !isIngest(info.Source) && !isPlayout(info.Source) && !in.Timeshift {
+			away = roomless(full, ch, info.Opts.KeepsAt(clock), order, func(id uint32) bool { return up[id] && canCarry(id) })
+		}
 		for _, id := range order {
 			in.Order = append(in.Order, lbID(id))
 			// every usable server of the list carries the channel and gets
 			// its route before a viewer comes: a channel starts on demand,
 			// so a route opens nothing by itself
-			ok := protos[id] >= need
-			if protos[id] < backupsProtocol {
-				ok = protos[id] >= needFirst
-			}
-			in.Nodes = append(in.Nodes, seed.Node{ID: lbID(id), Up: up[id] && ok || id == waitsFor, Viewers: 1})
+			ok := canCarry(id)
+			in.Nodes = append(in.Nodes, seed.Node{ID: lbID(id), Up: up[id] && ok && !away[id] || id == waitsFor, Viewers: 1})
 			if legacy[id] && ok {
 				carry[id][ch] = true
 			}
@@ -336,6 +345,7 @@ func (e *Engine) route(ctx context.Context) {
 		wants = append(wants, wantPlan{ch, info, seed.Compute(in, seed.Params{})})
 	}
 	e.takeLeases(ctx, wants, now)
+	kept := e.keptNow(list, chans, now) // the channels to keep running now (keeprun.go)
 	for _, w := range wants {
 		ch, info, plan := w.ch, w.info, e.lead(w)
 		if plan == nil {
@@ -361,8 +371,13 @@ func (e *Engine) route(ctx context.Context) {
 		tok := e.plans[ch].grant.Token
 		// a relay whose parent cannot be reached may read the provider itself
 		// until the next plan (#188), when the provider has a connection to
-		// spare for it (a pooled provider: its slot grant decides)
-		fallback := plan.Mode == seed.Single && (info.MaxConn <= 0 || plan.ProviderConns < info.MaxConn)
+		// spare for it (a pooled provider: its slot grant decides). A Live
+		// channel's servers do so whatever the limit says
+		maxConn := info.MaxConn
+		if kept[ch] {
+			maxConn = 0
+		}
+		fallback := plan.Mode == seed.Single && (maxConn <= 0 || plan.ProviderConns < maxConn)
 		for child, parent := range plan.Parent {
 			id := uint32(lbNum(child))
 			if !up[id] { // a previous plan in force may name a server that is no longer usable
@@ -383,13 +398,13 @@ func (e *Engine) route(ctx context.Context) {
 		// reads the provider itself while the provider has a connection to
 		// spare, instead of losing the channel and its viewers (#188); the
 		// hop is tried again after hopRetry as before
-		spare := info.MaxConn - plan.ProviderConns
+		spare := maxConn - plan.ProviderConns
 		for _, d := range plan.Detached {
 			id := uint32(lbNum(d))
 			if !fallback || !up[id] {
 				continue
 			}
-			if info.MaxConn > 0 {
+			if maxConn > 0 {
 				if spare <= 0 {
 					continue
 				}
@@ -455,8 +470,7 @@ func (e *Engine) route(ctx context.Context) {
 	var sends []send
 	e.mu.Lock()
 	pushes := e.planPushes(plans, orders, carry, up, now)
-	// kept: the channels to keep running now; keeping: those a server gets the order for
-	kept, keeping := e.keptNow(list, chans, now), map[string]bool{}
+	keeping := map[string]bool{}       // of kept: those a server gets the order for
 	keeper := func(ch string) uint32 { // the source server, while no plan is in force the one before
 		if id, ok := sources[ch]; ok {
 			return id

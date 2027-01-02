@@ -15,6 +15,7 @@ package agent
 // is away.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -49,6 +50,7 @@ type RecordTuning struct {
 	Minute    time.Duration  // the unit of minute_delay and timeshift_days (default 1 min)
 	DelayLead time.Duration  // a delayed GOP is sent this much before it is due (default 1 s)
 	Retry     time.Duration  // the recorder retries a channel it could not record after this (default 5 s)
+	Yield     time.Duration  // a recording that gave its connection to a viewer's channel is left alone for this long (default 30 s)
 	Options   record.Options // the store (clock, chunk span, disk usage)
 }
 
@@ -120,10 +122,10 @@ func retention(s record.Settings) int64 {
 	return int64(s.TimeshiftDays) * 24 * 60
 }
 
-// yield pauses the recording of channel id for d when it is one that gives
+// yield pauses the recording of channel id for a while when it is one that gives
 // its provider connection to a viewer's channel (Settings.Yields): the
 // channel is then nobody's and Main's yield stops it.
-func (r *recorder) yield(id string, d time.Duration) {
+func (r *recorder) yield(id string) {
 	c := r.recorded(id)
 	if c == nil {
 		return
@@ -133,7 +135,7 @@ func (r *recorder) yield(id string, d time.Duration) {
 	if !c.s.Yields {
 		return
 	}
-	c.until = time.Now().Add(d)
+	c.until = time.Now().Add(cmp.Or(r.a.RecordTuning.Yield, 30*time.Second))
 	if c.pause != nil {
 		c.pause()
 	}

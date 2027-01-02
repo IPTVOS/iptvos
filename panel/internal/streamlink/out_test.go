@@ -58,4 +58,18 @@ func TestChannelOut(t *testing.T) {
 	want("fails for a while", true)
 	report(1, 0, running)
 	want("plays again", false)
+
+	// a Live channel the server has no room for was not tried: its viewers start it
+	full := uplink.Report{Protocol: uplink.ProtocolVersion, ChannelStates: []uplink.ChannelState{{ID: "c7", State: down, Reason: uplink.ReasonServerFull}}}
+	noted := len(e.starts)
+	for _, ago := range []time.Duration{50, 30, 0} {
+		e.trackReport(1, e.live[1], full, now.Add(-ago*time.Second))
+	}
+	want("no room on the server", false)
+	e.live[1].outs = map[string]outMark{"c7": {now.Add(-40 * time.Second), now}}
+	e.trackReport(1, e.live[1], full, now)
+	want("failed before, no room now", false)
+	if len(e.starts) != noted {
+		t.Errorf("starts noted for a channel that was not started: %+v", e.starts[noted:])
+	}
 }

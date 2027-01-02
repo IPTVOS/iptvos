@@ -92,6 +92,10 @@ func (e *Engine) trackReport(id uint32, l *lbLive, rep uplink.Report, now time.T
 		if !ok {
 			continue
 		}
+		if cs.Reason == ReasonServerFull { // it was not started there: no source failed, and a viewer may start it
+			delete(l.outs, cs.ID)
+			continue
+		}
 		seen[cs.ID] = true
 		t := l.tracks[cs.ID]
 		if t == nil || cs.UptimeSeconds < t.uptime { // a new start

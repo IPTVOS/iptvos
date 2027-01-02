@@ -10,6 +10,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/streamlink"
 	"github.com/IPTVOS/iptvos/panel/internal/xtream"
 )
 
@@ -128,6 +129,12 @@ type channelView struct {
 	// The team's: null for resellers.
 	State   *string `json:"state"`
 	Viewers *int    `json:"viewers"`
+	// RunMode: live | on_demand | stopped; RunState: what it does now
+	// (streamlink.RunStates; "" = not known or disabled), RunReason: why, when
+	// it does not run.
+	RunMode   *string `json:"run_mode"`
+	RunState  *string `json:"run_state"`
+	RunReason *string `json:"run_reason"`
 }
 
 func (a *API) channels(w http.ResponseWriter, r *http.Request) {
@@ -182,6 +189,10 @@ func (a *API) channels(w http.ResponseWriter, r *http.Request) {
 	for _, c := range cats {
 		names[c.ID] = c.Name
 	}
+	var run map[int64]streamlink.RunState
+	if team && a.engine != nil {
+		run = a.engine.RunStates()
+	}
 	out := make([]channelView, 0, len(list))
 	for i := range list {
 		s := &list[i]
@@ -201,6 +212,14 @@ func (a *API) channels(w http.ResponseWriter, r *http.Request) {
 		if team {
 			st := stateOf(s, states)
 			v.State, v.Viewers = &st.state, &st.viewers
+			now := run[s.ID]
+			switch {
+			case !s.Enabled:
+				now = streamlink.RunState{}
+			case s.StoppedAt != nil:
+				now = streamlink.RunState{State: store.RunStopped}
+			}
+			v.RunMode, v.RunState, v.RunReason = &s.RunMode, &now.State, &now.Reason
 		}
 		out = append(out, v)
 	}

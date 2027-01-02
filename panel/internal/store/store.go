@@ -149,6 +149,14 @@ type Stream struct {
 	GuideFill int `json:"-"`
 	// Radio: a live channel that is a radio station (sound, no picture).
 	Radio bool `json:"radio"`
+	// RunMode: a live channel's mode, live | on_demand | stopped (runmode.go);
+	// RunHeld: why it runs all the time and cannot be on demand, catchup | push ("" = it can).
+	RunMode string `json:"run_mode,omitempty"`
+	RunHeld string `json:"run_held,omitempty"`
+	// RunState, RunReason: what it does now on the stream servers
+	// (streamlink.RunStates; set by the admin API).
+	RunState  string `json:"run_state,omitempty"`
+	RunReason string `json:"run_reason,omitempty"`
 }
 
 // StreamDelivery: a channel's own output formats ("" = the default of
@@ -735,7 +743,7 @@ const streamSelect = `SELECT s.id, s.name, s.stream_slug, s.source_url, s.stream
 	s.epg_offset,
 	s.delivery, s.name_sync, s.restart_schedule, s.restart_last_at,
 	s.source_user_agent, s.source_referer, s.stopped_at, s.source_headers, s.source_hls_max_bandwidth, s.engine_options,
-	s.epg_language, COALESCE(c.epg_fill, 0), s.radio
+	s.epg_language, COALESCE(c.epg_fill, 0), s.radio, ` + channelPushed + `
 	FROM streams s LEFT JOIN categories c ON c.id = s.category_id`
 
 // visibleTo restricts streams to the ones user $1 may watch (bouquet rules;
@@ -768,17 +776,22 @@ const visibleWith = ` s.enabled AND (
 func scanStream(row pgx.Row) (*Stream, error) {
 	var st Stream
 	var cats []int32
+	var pushed bool
 	err := row.Scan(&st.ID, &st.Name, &st.Slug, &st.SourceURL, &st.StreamType,
 		&st.CategoryID, &st.CategoryName, &st.LogoURL, &st.EPGChannelID, &st.SortOrder, &st.Enabled, &st.CreatedAt, &cats, &st.IsAdult, &st.ProviderID, &st.Notes, &st.ArchiveDays,
 		&st.EPGOffset, &st.Delivery, &st.NameSync, &st.RestartSchedule, &st.RestartLastAt,
 		&st.SourceUserAgent, &st.SourceReferer, &st.StoppedAt, &st.SourceHeaders, &st.SourceHLSMaxBandwidth, &st.EngineOptions,
-		&st.EPGLanguage, &st.GuideFill, &st.Radio)
+		&st.EPGLanguage, &st.GuideFill, &st.Radio, &pushed)
 	if err != nil {
 		return nil, mapErr(err)
 	}
 	st.CategoryIDs = make([]int, len(cats))
 	for i, c := range cats {
 		st.CategoryIDs[i] = int(c)
+	}
+	if st.StreamType == "live" {
+		st.RunHeld = runHeld(st.EngineOptions, st.ArchiveDays, pushed)
+		st.RunMode = runModeOf(st.EngineOptions, st.RunHeld, st.StoppedAt != nil)
 	}
 	return &st, nil
 }
@@ -875,6 +888,7 @@ func (s *Store) SetStreamStopped(ctx context.Context, ids []int64, by int64, sto
 		sql = `UPDATE streams SET stopped_at = NULL, stopped_by = NULL WHERE id = ANY($1) AND stopped_at IS NOT NULL RETURNING id`
 		args = []any{ids}
 	}
+	defer s.lists.invalidate() // a viewer is told at once
 	rows, err := s.pool.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
@@ -1216,6 +1230,12 @@ type StreamPatch struct {
 
 	EPGLanguage *string // the guide language ("" = the category's)
 	Radio       *bool   // a radio station (live channels)
+
+	// RunMode: the mode of a live channel (runmode.go), set after the rest of
+	// the change; one the channel cannot have is an ErrRunMode… and nothing is
+	// saved. RunModeBy: the admin who stops it (0: an API token).
+	RunMode   *string
+	RunModeBy int64
 }
 
 func (s *Store) UpdateStream(ctx context.Context, id int64, p StreamPatch) (*Stream, error) {
@@ -1317,6 +1337,15 @@ func (s *Store) UpdateStream(ctx context.Context, id int64, p StreamPatch) (*Str
 	}
 	if err != nil {
 		return nil, err
+	}
+	if p.RunMode != nil {
+		r, err := setRunMode(ctx, tx, []int64{id}, *p.RunMode, nil, p.RunModeBy)
+		if err == nil {
+			err = r.Refused[id]
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
 	if p.Backups != nil {
 		err = setSources(ctx, tx, id, *p.Backups)
