@@ -1200,7 +1200,7 @@
   "admin.epg_unsure_note": "{n} autres chaînes ont une chaîne du guide dont l’association n’est pas sûre. Elles ne sont pas liées : décidez sous Suggestions.",
   "admin.epg_unsure_note_one": "1 autre chaîne a une chaîne du guide dont l’association n’est pas sûre. Elle n’est pas liée : décidez sous Suggestions.",
   "admin.epg_review_title": "Suggestions",
-  "admin.epg_review_sub": "Chaînes du guide trouvées pour une chaîne sans certitude. Rien n’est lié tant que vous ne l’acceptez pas ; vos réponses sont retenues pour les chaînes du même nom.",
+  "admin.epg_review_sub": "Chaînes du guide trouvées pour une chaîne sans certitude. Rien n’est lié tant que vous ne l’acceptez pas ; vos réponses sont retenues pour les chaînes du même nom et du même pays.",
   "admin.epg_tab_suggestions": "Suggestions",
   "admin.epg_tab_decisions": "Décisions",
   "admin.epg_look_again": "Rechercher à nouveau",

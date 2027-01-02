@@ -68,7 +68,7 @@ export function EPGReview() {
     ) },
     { key: 'guide', header: t('admin.epg_col_proposed'), cell: (s) => guide(s.epg_name, s.channel_id, s.source) },
     { key: 'now', header: t('admin.epg_col_now'), hideBelow: 'lg', cell: (s) => s.now ? <span className="block max-w-64 truncate text-text-2">{s.now}</span> : <span className="text-muted">{t('admin.epg_now_nothing')}</span> },
-    { key: 'why', header: t('admin.epg_col_why'), cell: (s) => <span className="block min-w-56 max-w-96 whitespace-normal text-[13px] text-text-2">{t(`admin.epg_why_${s.why}`)}</span> },
+    { key: 'why', header: t('admin.epg_col_why'), cell: (s) => <span className="block max-w-96 whitespace-normal text-[13px] text-text-2 sm:min-w-56">{t(`admin.epg_why_${s.why}`)}</span> },
     actionsColumn(t('admin.actions'), (s) => canWrite && (
       <div className="flex items-center justify-end gap-1.5">
         <Button size="sm" icon={<Check />} onClick={() => run([s.stream_id], 'accept')} disabled={decide.isPending}>{t('admin.epg_accept')}</Button>

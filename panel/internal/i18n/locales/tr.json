@@ -1200,7 +1200,7 @@
   "admin.epg_unsure_note": "{n} kanal daha için eşleştirmenin emin olmadığı bir rehber kanalı var. Bunlar bağlanmaz: Öneriler bölümünde karar verin.",
   "admin.epg_unsure_note_one": "1 kanal daha için eşleştirmenin emin olmadığı bir rehber kanalı var. Bağlanmaz: Öneriler bölümünde karar verin.",
   "admin.epg_review_title": "Öneriler",
-  "admin.epg_review_sub": "Bir kanal için emin olunmadan bulunan rehber kanalları. Siz kabul edene kadar hiçbir şey bağlanmaz; yanıtlarınız aynı addaki kanallar için hatırlanır.",
+  "admin.epg_review_sub": "Bir kanal için emin olunmadan bulunan rehber kanalları. Siz kabul edene kadar hiçbir şey bağlanmaz; yanıtlarınız aynı addaki ve ülkedeki kanallar için hatırlanır.",
   "admin.epg_tab_suggestions": "Öneriler",
   "admin.epg_tab_decisions": "Kararlar",
   "admin.epg_look_again": "Yeniden ara",

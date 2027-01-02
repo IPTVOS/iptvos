@@ -51,7 +51,7 @@ const isSection = (h: string): h is Section => (TABS.includes(h as Tab) && h !==
 const toSection = (h: string): Section => (h === 'security' ? 'protection' : isSection(h) ? h : 'general');
 // Settings keys per tab, for the "unsaved" dot on the tab; keys that match no tab are on "general".
 const TAB_KEYS: Partial<Record<Tab, RegExp>> = {
-  playlist: /^(broadcast_message|expiry_notice_days|reseller_expiry_mail|playlist_|api_per_minute|legacy_)/,
+  playlist: /^(broadcast_message|expiry_notice_days|reseller_expiry_mail|playlist_|radio_type$|api_per_minute|legacy_)/,
   security: /^(altcha_enabled|bruteforce_|idle_timeout_min|customer_idle_timeout_min|share_|cf_mode|token_ttl_hours|bind_token_ip|vpn_block|vpn_detection)/, // vpn_block*: the VPN/proxy block of lines
   stb: /^(portal_|stb_|mag_portal_host$)/,
   streaming: /^(stream_ts_output|stream_check_seconds|health_|title_sync_hours)/, // the output format, stream health, title sync

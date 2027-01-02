@@ -1200,7 +1200,7 @@
   "admin.epg_unsure_note": "Für {n} weitere Kanäle gibt es einen Guide-Kanal, bei dem die Zuordnung nicht sicher ist. Sie werden nicht verknüpft: Entscheide unter Vorschläge.",
   "admin.epg_unsure_note_one": "Für 1 weiteren Kanal gibt es einen Guide-Kanal, bei dem die Zuordnung nicht sicher ist. Er wird nicht verknüpft: Entscheide unter Vorschläge.",
   "admin.epg_review_title": "Vorschläge",
-  "admin.epg_review_sub": "Guide-Kanäle, die zu einem Kanal gefunden wurden, ohne dass es sicher ist. Nichts wird verknüpft, bevor du es annimmst; deine Antworten gelten auch für spätere Kanäle mit demselben Namen.",
+  "admin.epg_review_sub": "Guide-Kanäle, die zu einem Kanal gefunden wurden, ohne dass es sicher ist. Nichts wird verknüpft, bevor du es annimmst; deine Antworten gelten auch für spätere Kanäle mit demselben Namen und Land.",
   "admin.epg_tab_suggestions": "Vorschläge",
   "admin.epg_tab_decisions": "Entscheidungen",
   "admin.epg_look_again": "Erneut suchen",

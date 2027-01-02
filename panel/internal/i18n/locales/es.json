@@ -1200,7 +1200,7 @@
   "admin.epg_unsure_note": "{n} canales más tienen un canal de la guía del que la asignación no está segura. No se enlazan: decida en Sugerencias.",
   "admin.epg_unsure_note_one": "1 canal más tiene un canal de la guía del que la asignación no está segura. No se enlaza: decida en Sugerencias.",
   "admin.epg_review_title": "Sugerencias",
-  "admin.epg_review_sub": "Canales de la guía encontrados para un canal sin certeza. Nada se enlaza hasta que lo acepte; sus respuestas se recuerdan para los canales con el mismo nombre.",
+  "admin.epg_review_sub": "Canales de la guía encontrados para un canal sin certeza. Nada se enlaza hasta que lo acepte; sus respuestas se recuerdan para los canales con el mismo nombre y país.",
   "admin.epg_tab_suggestions": "Sugerencias",
   "admin.epg_tab_decisions": "Decisiones",
   "admin.epg_look_again": "Buscar de nuevo",

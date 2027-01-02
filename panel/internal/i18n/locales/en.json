@@ -1200,7 +1200,7 @@
   "admin.epg_unsure_note": "{n} more channels have a guide channel the matcher is not sure of. They are not linked: decide on them under Suggestions.",
   "admin.epg_unsure_note_one": "1 more channel has a guide channel the matcher is not sure of. It is not linked: decide on it under Suggestions.",
   "admin.epg_review_title": "Suggestions",
-  "admin.epg_review_sub": "Guide channels found for a channel without being sure. Nothing is linked until you accept it; your answers are remembered for channels of the same name.",
+  "admin.epg_review_sub": "Guide channels found for a channel without being sure. Nothing is linked until you accept it; your answers are remembered for channels of the same name and country.",
   "admin.epg_tab_suggestions": "Suggestions",
   "admin.epg_tab_decisions": "Decisions",
   "admin.epg_look_again": "Search again",
