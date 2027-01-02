@@ -9,6 +9,8 @@ Betreiber, Admins und Reseller. Public user manual for the IPTV OS panel (CMS).
    Oberfläche und die Rollen.
 2. [Live-Streams](de/live-streams.md): Kanäle anlegen, starten, prüfen und mit
    Backup-Quellen absichern.
+   [Eigener Encoder](de/eigener-encoder.md): einen Stream aus OBS, von einem
+   Hardware-Encoder oder mit FFmpeg über SRT oder RTMP senden.
 3. [M3U-Import & Provider](de/import-und-provider.md): Provider anlegen,
    Playlists importieren und Quellen ersetzen.
 4. [EPG & Logos](de/epg-und-logos.md): EPG-Quellen anlegen, Kanäle mit dem Guide
@@ -59,6 +61,8 @@ Betreiber, Admins und Reseller. Public user manual for the IPTV OS panel (CMS).
    interface and the roles.
 2. [Live Streams](en/live-streams.md): create, start and check channels and
    back them up with spare sources.
+   [Own encoder](en/own-encoder.md): send a stream from OBS, a hardware
+   encoder or FFmpeg over SRT or RTMP.
 3. [M3U import & providers](en/import-and-providers.md): add providers, import
    playlists and replace sources.
 4. [EPG & logos](en/epg-and-logos.md): add EPG sources, link channels to the

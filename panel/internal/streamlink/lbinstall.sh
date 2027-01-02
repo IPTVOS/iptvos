@@ -562,7 +562,8 @@ ${C_B}iptvos${C_0} – IPTV OS load balancer (agent $("$BIN/iptv-agent" version 
   iptvos enroll <code> [--url https://main:8444]   connect to the panel again with a code from Servers
   iptvos main-address <address> the panel (Main) moved to another server: connect there (its link CA is checked;
                                 --show prints the address in use)
-  iptvos firewall status        ufw and the ports viewers use (80, 443)
+  iptvos firewall status        ufw and the ports viewers (80, 443) and own encoders use
+  iptvos firewall encoders on|off   let own encoders in (SRT 8890/udp, RTMP 1935/tcp), or not
   iptvos ports                  what listens on this server
   iptvos test <channel>         a channel's state here (c12 or 12) and whether the play ports answer
   iptvos support-bundle         logs and settings without secrets in one file to send
@@ -761,14 +762,37 @@ lb_main_address() {
 	fi
 }
 
+# lb_firewall encoders on|off: the ports own encoders send to, let in or
+# closed again. Only ever on this request: no install and no update of the
+# agent opens them, and none brings back a rule that was removed.
+lb_firewall_encoders() {
+	root_only firewall
+	case "${1:-}" in on | off) ;; *) die "usage: iptvos firewall encoders on|off" ;; esac
+	if ! command -v ufw >/dev/null; then warn "ufw is not installed: nothing to change here. A firewall of your hosting provider is opened there (8890/udp for SRT, 1935/tcp for RTMP)."; return 0; fi
+	if ! grep -q '^Status: active' <<<"$(ufw status 2>/dev/null)"; then warn "ufw is off: every listening port is reachable, nothing to change"; return 0; fi
+	if [ "$1" = on ]; then
+		if ! ufw allow 8890/udp >/dev/null || ! ufw allow 1935/tcp >/dev/null; then die "ufw refused the rules"; fi
+		say "Own encoders are let in: 8890/udp (SRT) and 1935/tcp (RTMP)"
+	else
+		ufw delete allow 8890/udp >/dev/null 2>&1 || true
+		ufw delete allow 1935/tcp >/dev/null 2>&1 || true
+		say "Own encoders are no longer let in (8890/udp, 1935/tcp)"
+	fi
+}
+
 lb_firewall() {
 	local p
+	if [ "${1:-status}" = encoders ]; then lb_firewall_encoders "${2:-}"; return; fi
 	if ! command -v ufw >/dev/null; then warn "ufw is not installed: the ports are open as far as the provider's firewall allows"; return 0; fi
 	if ! grep -q '^Status: active' <<<"$(ufw status 2>/dev/null)"; then warn "ufw is off: every listening port is reachable"; return 0; fi
 	say "ufw is on"
 	for p in 80 443; do
 		if lb_allows "$p/tcp"; then printf '  %-8s %syes%s  viewers (%s)\n' "$p/tcp" "$C_G" "$C_0" "$([ "$p" = 80 ] && echo 'HTTP, certificate checks' || echo HTTPS)"
 		else printf '  %-8s %sNO%s   viewers – sudo ufw allow %s/tcp\n' "$p/tcp" "$C_R" "$C_0" "$p"; fi
+	done
+	for p in 8890/udp 1935/tcp; do
+		if lb_allows "$p"; then printf '  %-8s %syes%s  own encoders (%s)\n' "$p" "$C_G" "$C_0" "$([ "$p" = 8890/udp ] && echo SRT || echo RTMP)"
+		else printf '  %-8s no   own encoders (%s) – to let them in: sudo iptvos firewall encoders on\n' "$p" "$([ "$p" = 8890/udp ] && echo SRT || echo RTMP)"; fi
 	done
 	ufw status verbose 2>/dev/null | sed 's/^/  /'
 }
@@ -861,7 +885,7 @@ cli() {
 	cert) lb_cert "$@" ;;
 	enroll) lb_enroll "$@" ;;
 	main-address) lb_main_address "$@" ;;
-	firewall) lb_firewall ;;
+	firewall) lb_firewall "$@" ;;
 	ports) lb_ports ;;
 	test) lb_test "$@" ;;
 	support-bundle) lb_bundle ;;

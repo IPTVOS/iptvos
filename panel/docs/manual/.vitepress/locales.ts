@@ -8,7 +8,7 @@ type Lang = 'tr' | 'fr' | 'es'
 
 // the sidebar groups of the English manual and their chapters (English slugs)
 const groups: { key: string; items: string[] }[] = [
-  { key: 'streams', items: ['live-streams', 'import-and-providers', 'xui-migration', 'epg-and-logos', 'bouquets-and-categories', 'vod-and-custom-channels'] },
+  { key: 'streams', items: ['live-streams', 'own-encoder', 'import-and-providers', 'xui-migration', 'epg-and-logos', 'bouquets-and-categories', 'vod-and-custom-channels'] },
   { key: 'library', items: ['library'] },
   { key: 'sales', items: ['lines', 'packages', 'resellers-and-credits', 'shop-and-payments', 'api-and-whmcs', 'mass-edit-and-tools'] },
   { key: 'monitor', items: ['dashboard-and-statistics', 'servers', 'incidents-and-restream'] },
@@ -35,6 +35,7 @@ const t = {
     chapters: {
       'installation': 'Kurulum',
       'live-streams': 'Canlı yayınlar',
+      'own-encoder': 'Kendi kodlayıcım',
       'import-and-providers': 'M3U içe aktarma ve sağlayıcılar',
       'xui-migration': "XUI.one'dan geçiş (BETA)",
       'epg-and-logos': 'EPG ve logolar',
@@ -102,6 +103,7 @@ const t = {
     chapters: {
       'installation': 'Installation',
       'live-streams': 'Flux en direct',
+      'own-encoder': 'Encodeur propre',
       'import-and-providers': 'Import M3U et fournisseurs',
       'xui-migration': 'Migrer depuis XUI.one (BETA)',
       'epg-and-logos': 'EPG et logos',
@@ -169,6 +171,7 @@ const t = {
     chapters: {
       'installation': 'Instalación',
       'live-streams': 'Streams en directo',
+      'own-encoder': 'Codificador propio',
       'import-and-providers': 'Importación M3U y proveedores',
       'xui-migration': 'Migrar desde XUI.one (BETA)',
       'epg-and-logos': 'EPG y logotipos',

@@ -2,7 +2,8 @@ package agent
 
 // Source routing: FFmpeg reads RTMP(S), SRT, MP4/FLV/MOV over HTTP(S) and
 // playout lists (internal/engine/ffsrc); HTTPS and RTSP(S) go to the worker
-// processes; plain HTTP and UDP are read in the agent.
+// processes; plain HTTP and UDP are read in the agent; an own encoder sends
+// to the agent's ingest (internal/engine/ingest, ingest.go).
 
 import (
 	"context"
@@ -11,18 +12,21 @@ import (
 
 	"github.com/IPTVOS/iptvos/internal/engine/channel"
 	"github.com/IPTVOS/iptvos/internal/engine/ffsrc"
+	"github.com/IPTVOS/iptvos/internal/engine/ingest"
 	"github.com/IPTVOS/iptvos/internal/engine/source"
 	"github.com/IPTVOS/iptvos/internal/engine/worker"
 )
 
 type sourceRunner struct {
-	ff    *ffsrc.Runner
-	inner *worker.Runner
+	id     string
+	ff     *ffsrc.Runner
+	ingest *ingest.Server
+	inner  *worker.Runner
 }
 
 // sourceRunner is a channel's runner before the seed tree's relay.
 func (a *Agent) sourceRunner(id string) *sourceRunner {
-	return &sourceRunner{ff: a.ff, inner: a.pool.Runner(id, a.rd)}
+	return &sourceRunner{id: id, ff: a.ff, ingest: a.ingest, inner: a.pool.Runner(id, a.rd)}
 }
 
 // counts counts by channel id.
@@ -92,6 +96,9 @@ func (t *transcoder) Run(ctx context.Context, spec source.Spec, stall func() tim
 }
 
 func (s *sourceRunner) Run(ctx context.Context, spec source.Spec, stall func() time.Duration, sink func([]byte)) error {
+	if source.IsIngest(spec.URL) {
+		return s.ingest.Run(ctx, s.id, stall, sink)
+	}
 	if ffsrc.Uses(spec) {
 		return s.ff.Run(ctx, spec, stall, sink)
 	}

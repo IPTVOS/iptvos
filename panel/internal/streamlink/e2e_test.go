@@ -25,6 +25,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/internal/engine/agent"
 	"github.com/IPTVOS/iptvos/internal/engine/channel"
+	"github.com/IPTVOS/iptvos/internal/engine/ingest"
 	"github.com/IPTVOS/iptvos/internal/engine/norm"
 	"github.com/IPTVOS/iptvos/internal/engine/ts"
 	"github.com/IPTVOS/iptvos/internal/engine/tstest"
@@ -272,7 +273,8 @@ func (l *testLB) start(ln4, ln6, lnR net.Listener) {
 		t.Fatal(err)
 	}
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
-	a := agent.New(agent.Config{BufferBudgetMB: 256, HLS: agent.HLSConfig{Dir: t.TempDir()}}, l.r.timing, quiet)
+	a := agent.New(agent.Config{BufferBudgetMB: 256, HLS: agent.HLSConfig{Dir: t.TempDir()},
+		Ingest: ingest.Config{SRTListen: "127.0.0.1:0", RTMPListen: "127.0.0.1:0"}}, l.r.timing, quiet)
 	if l.vod != nil {
 		if err := a.EnableVOD(*l.vod); err != nil {
 			t.Fatal(err)

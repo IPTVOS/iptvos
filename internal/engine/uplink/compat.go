@@ -107,6 +107,8 @@ import "time"
 // MsgVODWatch, VODStatus.Watch and VODReady.Folder: the panel manages a
 // server's Watch Folders (an agent without VODStatus.Watch gets none of it
 // and scans its config's folders).
+// Channel.Ingest and Report.Ingest: a channel whose source is the operator's
+// own encoder (Main sends one only to an agent whose report has Ingest).
 // Channel.RecordMinutes, Channel.RecordYields and VODRecord.Partial: planned
 // recordings. Main asks only agents of 28 for these.
 const ProtocolVersion = 28

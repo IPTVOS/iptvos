@@ -88,7 +88,8 @@ Wartung** (Kapitel [Statusseite & Wartung](./statusseite.md)).
 | Befehl | Was er tut |
 |---|---|
 | `iptvos doctor` | jede Prüfung in einem Lauf, jede mit dem nächsten Schritt: die Dienste, die Datenplatte, der Speicher, die Uhr, das DNS der Domain, das Zertifikat des Panels, die Firewall, der Release-Kanal, die Stream-Engine, dann die eigene Zustandsseite des Panels und seine offenen Vorfälle. Exit 1, wenn etwas fehlschlug. |
-| `iptvos firewall status` | ob ufw an ist und die Ports des Panels durchlässt: 80 (HTTP, Zertifikate), 443 (HTTPS), 8444 (die Verbindung der Stream-Server), 8445 (Relays zum Agent von Main) |
+| `iptvos firewall status` | ob ufw an ist und die Ports des Panels durchlässt: 80 (HTTP, Zertifikate), 443 (HTTPS), 8444 (die Verbindung der Stream-Server), 8445 (Relays zum Agent von Main), und ob eigene Encoder hereinkommen |
+| `iptvos firewall encoders on` (oder `off`) | lässt eigene Encoder durch ufw herein: 8890/udp (SRT) und 1935/tcp (RTMP), oder schließt sie wieder. Nichts anderes öffnet diese Ports (Kapitel **Eigener Encoder**) |
 | `iptvos ports [--json]` | was auf diesem Server lauscht, welcher Dienst es ist und ob es von außen erreichbar ist |
 | `iptvos support-bundle` | eine Datei `/root/iptvos-support-<zeit>.tar.gz` (nur root darf sie lesen) mit Version, Status, Doctor, Ports, Firewall, den Namen der Einstellungen in `.env` (ohne Werte), der Konfiguration des Agents und den letzten Logzeilen der Dienste. Passwörter, Schlüssel, Tokens und Line-Logins in Stream-Adressen werden entfernt; die Logs nennen weiter IP-Adressen von Zuschauern – schicke sie nur an jemanden, dem du vertraust. |
 
@@ -111,7 +112,8 @@ vom Panel; der Befehl ändert nichts davon.
 | `iptvos cert status` | das Wiedergabe-Zertifikat (Namen, Ende) und das Verbindungszertifikat |
 | `iptvos cert renew` | sagt, wo: Die Zertifikate kommen vom Panel (`sudo iptvos cert renew` auf Main) |
 | `iptvos enroll <code> [--url https://<panel>:8444]` | verbindet sich mit einem neuen Code wieder mit dem Panel (**Server** › der Server › neuer Code); die Adresse kommt aus der letzten Anmeldung, wenn es eine gab |
-| `iptvos firewall status` | ufw und die Ports 80, 443 |
+| `iptvos firewall status` | ufw und die Ports 80, 443, und ob eigene Encoder hereinkommen |
+| `iptvos firewall encoders on` (oder `off`) | lässt eigene Encoder durch ufw herein (8890/udp, 1935/tcp), oder schließt sie wieder |
 | `iptvos ports` | was auf diesem Server lauscht |
 | `iptvos test <kanal>` | der Zustand des Kanals auf diesem Server (`c12` oder `12`): läuft, Zuschauer, seine Quellen; und ob die Ports 80 und 443 antworten. Abspielen braucht das Token des Panels: teste den Link einer Line im Panel. |
 | `iptvos support-bundle` | `/root/iptvos-lb-support-<zeit>.tar.gz`, ohne Schlüssel oder Tokens |
