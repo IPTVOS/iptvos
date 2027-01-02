@@ -249,6 +249,8 @@ func (h *Handler) stalkerResolve(w http.ResponseWriter, r *http.Request, tok str
 			} else {
 				h.auth.Observe(ctx, u, ip, r.UserAgent())
 			}
+		} else {
+			h.auth.Used(ctx, u.ID)
 		}
 		return s, r, true
 	case errors.Is(err, auth.ErrSTBSession):
@@ -427,6 +429,8 @@ func (h *Handler) stalkerSignedIn(w http.ResponseWriter, r *http.Request, s *sta
 		_ = h.c.KVDel(ctx, stalkerPendingKey(s.hash))
 		if in.box { // a protocol app's server address is not the viewer's: the stream server records the TV
 			h.auth.Observe(ctx, u, ip, r.UserAgent())
+		} else {
+			h.auth.Used(ctx, u.ID)
 		}
 		s.u, s.devID, s.err = u, dev.ID, nil
 		if doAuth {

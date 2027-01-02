@@ -137,7 +137,7 @@ type dashChannel struct {
 	name     string
 	servable bool
 	off      bool // its sources are all of disabled providers: it does not run
-	always   bool // it has catch-up: it runs without a viewer too
+	always   bool // it has catch-up or is kept running: it runs without a viewer too
 	old      bool // a server with an agent before protocol 6 carries it: its state is unknown when no other reports it
 }
 
@@ -472,7 +472,7 @@ func (e *Engine) dashSnapshot(ctx context.Context) (dashInput, error) {
 		if len(e.chanSrc[key]) == 0 { // in provOff below
 			continue
 		}
-		dc := dashChannel{key: key, id: c.ID, name: c.Name, always: c.Rec.Days > 0}
+		dc := dashChannel{key: key, id: c.ID, name: c.Name, always: c.Rec.Days > 0 || e.kept[key]}
 		for _, id := range e.orders[key] {
 			if e.servable(id, key, in.now) {
 				dc.servable = true
