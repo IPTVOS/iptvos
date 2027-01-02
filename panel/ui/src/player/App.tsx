@@ -132,8 +132,8 @@ function Shell({ acc, info, onLogout }: { acc: Account; info: UserInfo; onLogout
       <main className="flex min-h-0 flex-1 flex-col">
         {view === 'live' && <LiveView key={acc.username} xc={xc} onReport={setReport} adult={adult} intent={intent} onIntent={() => setIntent(null)} />}
         {view === 'guide' && <GuideView xc={xc} adult={adult} onOpen={(i) => { setIntent(i); setView('live'); }} />}
-        {view === 'movie' && <VodView key={synced ? 'movie' : 'movie-local'} xc={xc} adult={adult} kind="movie" onReport={setReport} onRequest={() => setRequests(true)} />}
-        {view === 'series' && <VodView key={synced ? 'series' : 'series-local'} xc={xc} adult={adult} kind="series" onReport={setReport} onRequest={() => setRequests(true)} />}
+        {view === 'movie' && <VodView key={synced ? 'movie' : 'movie-local'} xc={xc} adult={adult} kind="movie" perWork={info.vod_listing === 'work'} onReport={setReport} onRequest={() => setRequests(true)} />}
+        {view === 'series' && <VodView key={synced ? 'series' : 'series-local'} xc={xc} adult={adult} kind="series" perWork={info.vod_listing === 'work'} onReport={setReport} onRequest={() => setRequests(true)} />}
       </main>
       {report && <ReportDialog xc={xc} target={report} onClose={() => setReport(null)} />}
       {keys && <ShortcutHelp onClose={() => setKeys(false)} />}

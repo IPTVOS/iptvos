@@ -3,20 +3,21 @@ import { fixed } from '../lib/format';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Check, Clapperboard, Flag, Heart, Play, RotateCcw, Star } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
-import { Button, SearchInput, buttonClass, cn } from '../components/ui';
+import { Badge, Button, SearchInput, buttonClass, cn } from '../components/ui';
 import { prefs, type Episode, type Series, type VodStream, type XC, syncResume } from './api';
 import { IconToggle } from './LiveView';
-import { Video, type Source, type VideoHandle } from './Video';
+import { Video, readPrefs, savePrefs, type Source, type VideoHandle } from './Video';
 import { useShortcuts } from './shortcuts';
 import { PinDialog, RelockButton } from './Dialogs';
 import { adultCategories, isAdult, type AdultLock } from './adult';
 import { LoadError } from './LoadError';
 import { PlayerFooter } from './Footer';
 import { NextCard } from './NextCard';
-import { begunTitles, episodeAfter, similarTitles, trailerURL } from './titles';
+import { begunTitles, episodeAfter, similarTitles, titleKeys, trailerURL } from './titles';
+import { episodeIn, episodeVersion, episodeVersions, newest, pickVersion, rememberChoice, shortLang, versionId, versionLabels, type Version } from './versions';
 
 type Kind = 'movie' | 'series';
-interface Card { id: number; title: string; year: string; poster: string; rating: number; categories: string[]; genres: string[]; added: number; is_adult?: string }
+interface Card { id: number; /** the title's ids: its own and those of the versions the list leaves out */ ids: number[]; title: string; year: string; poster: string; rating: number; categories: string[]; genres: string[]; added: number; is_adult?: string }
 
 /** Every category of a title: category_ids (library titles are in several), else its one category_id. */
 const catsOf = (x: VodStream | Series) => (x.category_ids?.length ? x.category_ids.map(String) : [x.category_id]);
@@ -26,8 +27,8 @@ export type ReportTarget = { kind: 'channel' | 'movie' | 'series' | 'episode'; i
 const PAGE = 60;
 
 const toCard = (k: Kind, x: VodStream | Series): Card => k === 'movie'
-  ? { id: (x as VodStream).stream_id, title: (x as VodStream).title || x.name.replace(/\s*\(\d{4}\)$/, ''), year: (x as VodStream).year || (x.name.match(/\((\d{4})\)$/)?.[1] ?? ''), poster: (x as VodStream).stream_icon, rating: Number(x.rating) || 0, categories: catsOf(x), genres: [], added: Number((x as VodStream).added) || 0, is_adult: x.is_adult }
-  : { id: (x as Series).series_id, title: x.name.replace(/\s*\(\d{4}\)$/, ''), year: x.name.match(/\((\d{4})\)$/)?.[1] ?? ((x as Series).releaseDate ?? '').slice(0, 4), poster: (x as Series).cover, rating: Number(x.rating) || 0, categories: catsOf(x), genres: ((x as Series).genre ?? '').split(/[,/]/).map((g) => g.trim()).filter(Boolean), added: Number((x as Series).last_modified) || 0, is_adult: x.is_adult };
+  ? { id: (x as VodStream).stream_id, ids: [(x as VodStream).stream_id, ...(x.other_versions ?? [])], title: (x as VodStream).title || x.name.replace(/\s*\(\d{4}\)$/, ''), year: (x as VodStream).year || (x.name.match(/\((\d{4})\)$/)?.[1] ?? ''), poster: (x as VodStream).stream_icon, rating: Number(x.rating) || 0, categories: catsOf(x), genres: [], added: Number((x as VodStream).added) || 0, is_adult: x.is_adult }
+  : { id: (x as Series).series_id, ids: [(x as Series).series_id, ...(x.other_versions ?? [])], title: x.name.replace(/\s*\(\d{4}\)$/, ''), year: x.name.match(/\((\d{4})\)$/)?.[1] ?? ((x as Series).releaseDate ?? '').slice(0, 4), poster: (x as Series).cover, rating: Number(x.rating) || 0, categories: catsOf(x), genres: ((x as Series).genre ?? '').split(/[,/]/).map((g) => g.trim()).filter(Boolean), added: Number((x as Series).last_modified) || 0, is_adult: x.is_adult };
 
 /** A title in a grid or a row: poster with rating, favourite and how far it was watched. */
 function TitleCard({ c, resume, fav, onOpen, className }: { c: Card; resume?: Resume; fav: boolean; onOpen: () => void; className?: string }) {
@@ -67,7 +68,7 @@ function Poster({ src, title, className }: { src: string; title: string; classNa
   );
 }
 
-export function VodView({ xc, kind, adult, onReport, onRequest }: { xc: XC; kind: Kind; adult: AdultLock; onReport: (t: ReportTarget) => void; onRequest: () => void }) {
+export function VodView({ xc, kind, perWork, adult, onReport, onRequest }: { xc: XC; kind: Kind; /** the line's lists name a title in several languages once */ perWork: boolean; adult: AdultLock; onReport: (t: ReportTarget) => void; onRequest: () => void }) {
   const { t } = useI18n();
   const store = useMemo(() => prefs(xc.acc), [xc]);
   const cats = useQuery({ queryKey: [kind, 'cats', xc.acc.username], queryFn: kind === 'movie' ? xc.vodCategories : xc.seriesCategories, staleTime: 300_000 });
@@ -88,12 +89,15 @@ export function VodView({ xc, kind, adult, onReport, onRequest }: { xc: XC; kind
   const [open, setOpen] = useState<Card[]>([]); // the title shown, the ones it was opened from below it
   const [favs, setFavs] = useState<number[]>(() => store.get(`fav.${kind}`, []));
   const resume = store.get<Record<string, Resume>>('resume', {});
+  // A title listed once stands for its versions: a position or a favourite kept under one of them is the title's.
+  const resumeOf = (c: Card) => newest(resume, titleKeys(kind, c));
+  const isFav = (c: Card) => c.ids.some((id) => favs.includes(id));
 
   useEffect(() => { setLimit(PAGE); }, [cat, q, sort]);
   const list = useMemo(() => {
     let l = shown;
-    if (cat === 'fav') l = l.filter((c) => favs.includes(c.id));
-    else if (cat === 'continue') l = l.filter((c) => resume[`${kind}:${c.id}`]);
+    if (cat === 'fav') l = l.filter(isFav);
+    else if (cat === 'continue') l = l.filter(resumeOf);
     else if (cat !== 'all') l = l.filter((c) => c.categories.includes(cat));
     const needle = q.trim().toLowerCase();
     if (needle) l = l.filter((c) => c.title.toLowerCase().includes(needle));
@@ -113,8 +117,8 @@ export function VodView({ xc, kind, adult, onReport, onRequest }: { xc: XC; kind
     return () => io.disconnect();
   }, [list.length]);
 
-  const toggleFav = (id: number) => {
-    const f = favs.includes(id) ? favs.filter((x) => x !== id) : [...favs, id];
+  const toggleFav = (c: Card) => {
+    const f = isFav(c) ? favs.filter((x) => !c.ids.includes(x)) : [...favs, c.id];
     setFavs(f);
     store.set(`fav.${kind}`, f);
   };
@@ -123,8 +127,8 @@ export function VodView({ xc, kind, adult, onReport, onRequest }: { xc: XC; kind
 
   const title = open.at(-1);
   if (title) {
-    return <Detail key={title.id} xc={xc} kind={kind} card={title} titles={shown} favs={favs} onOpen={(c) => setOpen((o) => [...o, c])} onBack={() => setOpen((o) => o.slice(0, -1))}
-      onFav={() => toggleFav(title.id)} onReport={onReport} onRequest={onRequest} />;
+    return <Detail key={title.id} xc={xc} kind={kind} perWork={perWork} card={title} titles={shown} isFav={isFav} onOpen={(c) => setOpen((o) => [...o, c])} onBack={() => setOpen((o) => o.slice(0, -1))}
+      onFav={() => toggleFav(title)} onReport={onReport} onRequest={onRequest} />;
   }
 
   return (
@@ -133,7 +137,7 @@ export function VodView({ xc, kind, adult, onReport, onRequest }: { xc: XC; kind
         <select value={cat} onChange={(e) => pickCat(e.target.value)} aria-label={t('ui.category')} className="h-9 max-w-64 rounded-md border border-border-strong bg-surface-2 px-2 text-sm text-text">
           <option value="all">{t('ui.all')} ({shown.length})</option>
           <option value="continue">{t('ui.continue_watching')}</option>
-          <option value="fav">{t('ui.favorites')} ({shown.filter((c) => favs.includes(c.id)).length})</option>
+          <option value="fav">{t('ui.favorites')} ({shown.filter(isFav).length})</option>
           {(cats.data ?? []).map((c) => <option key={c.category_id} value={c.category_id}>{lockedCats.has(c.category_id) ? `🔒 ${c.category_name}` : c.category_name}</option>)}
         </select>
         <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label={t('ui.sort')} className="h-9 rounded-md border border-border-strong bg-surface-2 px-2 text-sm text-text">
@@ -155,13 +159,13 @@ export function VodView({ xc, kind, adult, onReport, onRequest }: { xc: XC; kind
         {begun.length > 0 && (
           <div className="mb-2">
             <TitleRow title={t('ui.continue_watching')}>
-              {begun.map((c) => <TitleCard key={c.id} c={c} resume={resume[`${kind}:${c.id}`]} fav={favs.includes(c.id)} onOpen={() => setOpen([c])} className={IN_ROW} />)}
+              {begun.map((c) => <TitleCard key={c.id} c={c} resume={resumeOf(c)} fav={isFav(c)} onOpen={() => setOpen([c])} className={IN_ROW} />)}
             </TitleRow>
             <h2 className="mt-4 text-sm font-semibold text-text">{t(kind === 'movie' ? 'ui.movies' : 'ui.series')}</h2>
           </div>
         )}
         <div className="grid grid-cols-[repeat(auto-fill,minmax(130px,1fr))] gap-3 lg:grid-cols-[repeat(auto-fill,minmax(150px,1fr))] lg:gap-4">
-          {list.slice(0, limit).map((c) => <TitleCard key={c.id} c={c} resume={resume[`${kind}:${c.id}`]} fav={favs.includes(c.id)} onOpen={() => setOpen([c])} />)}
+          {list.slice(0, limit).map((c) => <TitleCard key={c.id} c={c} resume={resumeOf(c)} fav={isFav(c)} onOpen={() => setOpen([c])} />)}
         </div>
         {limit < list.length && <div ref={sentinel} className="h-10" />}
         {!items.isLoading && limit >= list.length && <div className="-mx-3 -mb-3 mt-auto pt-8 lg:-mx-4 lg:-mb-4"><PlayerFooter onRequest={onRequest} /></div>}
@@ -171,12 +175,17 @@ export function VodView({ xc, kind, adult, onReport, onRequest }: { xc: XC; kind
   );
 }
 
-function Detail({ xc, kind, card, titles, favs, onOpen, onBack, onFav, onReport, onRequest }: { xc: XC; kind: Kind; card: Card; /** the titles this viewer may see now */ titles: Card[]; favs: number[]; onOpen: (c: Card) => void; onBack: () => void; onFav: () => void; onReport: (t: ReportTarget) => void; onRequest: () => void }) {
-  const { t } = useI18n();
+/** What plays: key is where its position is kept, twins where the title's other versions keep theirs. */
+type Playing = Source & { key: string; twins: string[]; /** the version that plays (a film's stream id, a series' id) */ version: number; ep?: Episode; /** the episode's id in that version */ epId?: string };
+
+function Detail({ xc, kind, perWork, card, titles, isFav, onOpen, onBack, onFav, onReport, onRequest }: { xc: XC; kind: Kind; perWork: boolean; card: Card; /** the titles this viewer may see now */ titles: Card[]; isFav: (c: Card) => boolean; onOpen: (c: Card) => void; onBack: () => void; onFav: () => void; onReport: (t: ReportTarget) => void; onRequest: () => void }) {
+  const { t, languageName } = useI18n();
   const store = useMemo(() => prefs(xc.acc), [xc]);
-  const movie = useQuery({ queryKey: ['vod-info', card.id], queryFn: () => xc.vodInfo(card.id), enabled: kind === 'movie' });
-  const series = useQuery({ queryKey: ['series-info', card.id], queryFn: () => xc.seriesInfo(card.id), enabled: kind === 'series' });
-  const [src, setSrc] = useState<(Source & { key: string; ep?: Episode }) | null>(null);
+  // the language chosen last in this browser: the panel takes it where the line has none of its own
+  const lastLang = useMemo(() => shortLang(readPrefs().audio), []);
+  const movie = useQuery({ queryKey: ['vod-info', card.id, lastLang], queryFn: () => xc.vodInfo(card.id, lastLang), enabled: kind === 'movie' });
+  const series = useQuery({ queryKey: ['series-info', card.id, lastLang], queryFn: () => xc.seriesInfo(card.id, lastLang), enabled: kind === 'series' });
+  const [src, setSrc] = useState<Playing | null>(null);
   const [season, setSeason] = useState<string>('');
   const [resume, setResume] = useState<Record<string, Resume>>(() => store.get('resume', {}));
   const player = useRef<VideoHandle>(null);
@@ -193,7 +202,8 @@ function Detail({ xc, kind, card, titles, favs, onOpen, onBack, onFav, onReport,
     Escape: () => (ended ? setEnded(false) : src ? setSrc(null) : onBack()),
   });
 
-  const info = kind === 'movie' ? movie.data?.info : series.data?.info;
+  const data = kind === 'movie' ? movie.data : series.data;
+  const info = data?.info;
   const trailer = trailerURL(info?.youtube_trailer);
   const backdrop = info?.backdrop_path?.[0];
   const seasons = Object.keys(series.data?.episodes ?? {}).sort((a, b) => Number(a) - Number(b));
@@ -201,11 +211,39 @@ function Detail({ xc, kind, card, titles, favs, onOpen, onBack, onFav, onReport,
   const episodes = series.data?.episodes?.[curSeason] ?? [];
   const plot = kind === 'movie' ? (movie.data?.info.plot || movie.data?.info.description) : series.data?.info.plot;
 
-  const saveResume = (key: string, pos: number, dur: number) => {
+  // The title in its languages. A line that lists a title once starts with what the viewer chose for it here,
+  // else with the panel's default (what was watched last, the line's language, the one chosen last or the
+  // browser's); a line that lists every language starts with the entry that was opened.
+  const versions = useMemo<Version[]>(() => data?.versions ?? [], [data]);
+  const several = versions.length > 1;
+  const work = data?.work_key ?? '';
+  const labels = useMemo(() => versionLabels(versions, languageName), [versions, languageName]);
+  const [picked, setPicked] = useState<number | null>(null);
+  const sel = versions.find((v) => versionId(v) === picked)
+    ?? (perWork ? pickVersion(versions, work ? store.get<Record<string, number>>('versions', {})[work] : undefined) : versions.find((v) => v.current))
+    ?? versions[0];
+  const selId = sel ? versionId(sel) : card.id;
+  const choose = (id: number, lang = '') => {
+    setPicked(id);
+    if (work && perWork) store.set('versions', rememberChoice(store.get<Record<string, number>>('versions', {}), work, id));
+    const l = lang || versions.find((v) => versionId(v) === id)?.languages[0];
+    if (l) savePrefs({ audio: l });
+  };
+  // said over the picture: an episode that plays in another language, a language that did not play
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (!notice) return;
+    const id = setTimeout(() => setNotice(''), 8000);
+    return () => clearTimeout(id);
+  }, [notice]);
+
+  const saveResume = (key: string, pos: number, dur: number, twins: string[] = []) => {
     const all = store.get<Record<string, Resume>>('resume', {});
-    if (dur > 0 && pos > dur - 90) { // watched to the end
-      if (all[key]) syncResume(xc, key, null);
-      delete all[key];
+    if (dur > 0 && pos > dur - 90) { // watched to the end, in whichever version
+      for (const k of [key, ...twins]) {
+        if (all[k]) syncResume(xc, k, null);
+        delete all[k];
+      }
     } else if (pos > 30) {
       all[key] = { pos, dur, at: Date.now() };
       syncResume(xc, key, all[key]);
@@ -215,49 +253,100 @@ function Detail({ xc, kind, card, titles, favs, onOpen, onBack, onFav, onReport,
     setResume(trimmed);
   };
 
-  const plays = useRef(0); // a title asked for again is another number (Video)
-  const playMovie = (fromStart = false) => {
-    const md = movie.data?.movie_data;
-    const key = `movie:${card.id}`;
-    setSrc({ key, play: ++plays.current, url: xc.movieURL(card.id, md?.container_extension ?? 'mkv'), hls: xc.movieURL(card.id, 'm3u8'), live: false, title: card.title, subtitle: card.year, image: card.poster, startAt: fromStart ? 0 : resume[key]?.pos });
+  // Where a film or an episode was left: on a line that lists a title once the position is the title's,
+  // whichever version it was watched in; on the others every version has its own, as in their lists.
+  const movieKeys = versions.length ? versions.map((v) => `movie:${versionId(v)}`) : [`movie:${card.id}`];
+  const movieResume = perWork ? newest(resume, movieKeys) : resume[`movie:${selId}`];
+  const episodeKeys = (ep: Episode) => versions.flatMap((v) => { const e = episodeIn(v, ep.season, ep.episode_num); return e ? [`episode:${e.id}`] : []; });
+  /** The episode as it plays with the series in version (its language): there, else in the best other one. */
+  const episodePlay = (ep: Episode, version = selId) => {
+    const hit = several ? episodeVersion(versions, version, ep.season, ep.episode_num) : undefined;
+    const id = hit?.id ?? ep.id;
+    const key = `episode:${id}`;
+    return { id, key, ext: hit?.ext ?? ep.container_extension, version: hit ? versionId(hit.version) : ep.version ?? card.id, keys: perWork && several ? episodeKeys(ep) : [key] };
   };
-  const playEpisode = (ep: Episode, fromStart = false) => {
-    const key = `episode:${ep.id}`;
-    setSrc({ key, ep, play: ++plays.current, url: xc.episodeURL(ep.id, ep.container_extension), hls: xc.episodeURL(ep.id, 'm3u8'), live: false, title: card.title, subtitle: `S${String(ep.season).padStart(2, '0')}E${String(ep.episode_num).padStart(2, '0')} · ${ep.title}`, image: card.poster, startAt: fromStart ? 0 : resume[key]?.pos });
-    // Mark the series as "continue watching".
-    saveResume(`series:${card.id}`, 31, 0);
+  const episodeResume = (ep: Episode) => newest(resume, episodePlay(ep).keys);
+
+  const plays = useRef(0); // a title asked for again is another number (Video)
+  const playMovie = (fromStart = false, v = sel, at?: number) => {
+    const id = v ? versionId(v) : card.id;
+    const key = `movie:${id}`;
+    const ext = v?.container_extension ?? movie.data?.movie_data?.container_extension ?? 'mkv';
+    setSrc({ key, twins: perWork ? movieKeys.filter((k) => k !== key) : [], version: id, play: ++plays.current, url: xc.movieURL(id, ext), hls: xc.movieURL(id, 'm3u8'), live: false, title: card.title, subtitle: card.year, image: card.poster, startAt: at ?? (fromStart ? 0 : movieResume?.pos) });
+  };
+  const playEpisode = (ep: Episode, { fromStart = false, at, version = selId, mark = true }: { fromStart?: boolean; at?: number; version?: number; mark?: boolean } = {}) => {
+    const p = episodePlay(ep, version);
+    setSrc({ key: p.key, twins: p.keys.filter((k) => k !== p.key), ep, epId: p.id, version: p.version, play: ++plays.current, url: xc.episodeURL(p.id, p.ext), hls: xc.episodeURL(p.id, 'm3u8'), live: false, title: card.title, subtitle: `S${String(ep.season).padStart(2, '0')}E${String(ep.episode_num).padStart(2, '0')} · ${ep.title}`, image: card.poster, startAt: at ?? (fromStart ? 0 : newest(resume, p.keys)?.pos) });
+    // the series goes on in its language: an episode it lacks there plays in another one, and says so
+    setNotice(several && p.version !== version ? t('ui.episode_other_language', { language: labels.get(version) ?? '', other: labels.get(p.version) ?? '' }) : '');
+    // Mark the series as "continue watching", under the version whose language it is watched in.
+    if (mark) saveResume(`series:${version}`, 31, 0);
   };
   const next = src?.ep && episodeAfter(series.data?.episodes, src.ep.id);
-  const playNext = () => { if (next) { setSeason(String(next.season)); playEpisode(next, true); } };
+  const playNext = () => { if (next) { setSeason(String(next.season)); playEpisode(next, { fromStart: true }); } };
   const onEnded = () => {
     if (next) setEnded(true);
     else if (src?.ep) { // the last episode: the series is no longer one to go on with
       const all = store.get<Record<string, Resume>>('resume', {});
-      const key = `series:${card.id}`;
-      if (!all[key]) return;
-      delete all[key];
+      const keys = [...new Set([card.id, ...versions.map(versionId)])].map((id) => `series:${id}`).filter((k) => all[k]);
+      if (!keys.length) return;
+      for (const k of keys) { delete all[k]; syncResume(xc, k, null); }
       store.set('resume', all);
       setResume(all);
-      syncResume(xc, key, null);
     }
   };
-  const movieResume = resume[`movie:${card.id}`];
+
+  // Another language while it plays: the same film or episode in that version, from where it is. One that
+  // does not play gives the picture back to the version before it.
+  const swap = useRef<{ back: Playing; picked: number; pos: number; to: string; from: string } | null>(null);
+  const switchTo = (id: number, lang = '') => {
+    if (!src || id === src.version) { choose(id, lang); return; }
+    if (src.ep && !episodeIn(versions.find((v) => versionId(v) === id) ?? { name: '', languages: [] }, src.ep.season, src.ep.episode_num)) { choose(id, lang); return; } // from the next episode on
+    const pos = player.current?.position() ?? 0;
+    swap.current = { back: src, picked: selId, pos, to: labels.get(id) ?? '', from: labels.get(src.version) ?? '' };
+    choose(id, lang);
+    if (src.ep) playEpisode(src.ep, { at: pos, version: id, mark: false });
+    else playMovie(false, versions.find((v) => versionId(v) === id), pos);
+  };
+  const onPlaying = () => {
+    setEnded(false);
+    if (swap.current && src?.ep) saveResume(`series:${selId}`, 31, 0);
+    swap.current = null;
+  };
+  const onFailed = () => {
+    const s = swap.current;
+    if (!s) return;
+    swap.current = null;
+    choose(s.picked);
+    setSrc({ ...s.back, play: ++plays.current, startAt: s.pos });
+    setNotice(t('ui.version_failed', { language: s.to, other: s.from }));
+  };
+  // the languages the player's list offers for what plays
+  const playing = useMemo(() => (!src || !several ? undefined : src.ep
+    ? episodeVersions(versions, src.ep.season, src.ep.episode_num, src.epId ?? src.ep.id)
+    : versions.map((v) => ({ ...v, current: versionId(v) === src.version }))), [src, several, versions]);
   // What the file has: the player takes its HLS when there is one.
-  const trackId = src ? (src.ep ? src.ep.id : card.id) : null;
+  const trackId = src ? (src.ep ? src.epId ?? src.ep.id : src.version) : null;
   const tracks = useQuery({ queryKey: ['play-tracks', trackId], queryFn: () => xc.tracks(trackId!), enabled: trackId != null, staleTime: 300_000, retry: 1 });
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       {src && (
         <div className="bg-black">
-          <Video ref={player} src={src} tracks={tracks.isError ? null : tracks.data} onTime={(p, d) => saveResume(src.key, p, d)} onEnded={onEnded} onPlaying={() => setEnded(false)} onNext={next && playNext}
-            overlay={ended && next && <NextCard title={`${next.episode_num}. ${next.title}`} image={next.info?.movie_image} onPlay={playNext} onCancel={() => setEnded(false)} />} className="mx-auto max-h-[78vh]" />
+          <Video ref={player} src={src} tracks={tracks.isError ? null : tracks.data} versions={playing} onVersion={switchTo} onFailed={onFailed}
+            onTime={(p, d) => saveResume(src.key, p, d, src.twins)} onEnded={onEnded} onPlaying={onPlaying} onNext={next && playNext}
+            overlay={<>
+              {ended && next && <NextCard title={`${next.episode_num}. ${next.title}`} image={next.info?.movie_image} onPlay={playNext} onCancel={() => setEnded(false)} />}
+              <div role="status" className="pointer-events-none absolute inset-x-0 bottom-16 z-10 flex justify-center px-4">
+                {notice && <span className="max-w-md rounded-md bg-black/85 px-3 py-2 text-center text-sm text-white shadow-pop">{notice}</span>}
+              </div>
+            </>} className="mx-auto max-h-[78vh]" />
           <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-2 px-3 py-2">
             <Button size="sm" variant="ghost" icon={<ArrowLeft />} onClick={() => setSrc(null)} className="text-white hover:bg-white/10">{t('ui.back')}</Button>
             {next && <Button size="sm" variant="ghost" onClick={playNext} className="text-white hover:bg-white/10">{t('ui.next_episode')} →</Button>}
             <span className="ml-auto" />
             <Button size="sm" variant="ghost" icon={<Flag />} className="text-white hover:bg-white/10"
-              onClick={() => onReport(src.ep ? { kind: 'episode', id: Number(src.ep.id), name: `${card.title} ${src.subtitle}` } : { kind: 'movie', id: card.id, name: card.title })}>{t('ui.report_problem')}</Button>
+              onClick={() => onReport(src.ep ? { kind: 'episode', id: Number(src.epId ?? src.ep.id), name: `${card.title} ${src.subtitle}` } : { kind: 'movie', id: src.version, name: card.title })}>{t('ui.report_problem')}</Button>
           </div>
         </div>
       )}
@@ -279,12 +368,13 @@ function Detail({ xc, kind, card, titles, favs, onOpen, onBack, onFav, onReport,
                 {plot && <p className="max-w-2xl text-sm leading-relaxed text-text-2">{plot}</p>}
                 {info?.cast && <p className="text-xs text-muted"><span className="font-medium text-text-2">{t('ui.cast')}:</span> {info.cast}</p>}
                 {kind === 'movie' && movie.data?.info.director && <p className="text-xs text-muted"><span className="font-medium text-text-2">{t('ui.director')}:</span> {movie.data.info.director}</p>}
+                {several && <VersionChips versions={versions} labels={labels} value={selId} onChange={(id) => switchTo(id)} />}
                 <div className="flex flex-wrap gap-2 pt-1">
                   {kind === 'movie' && (movieResume
                     ? <><Button variant="primary" icon={<Play />} onClick={() => playMovie()}>{t('ui.resume_at', { time: fmtMin(movieResume.pos) })}</Button><Button icon={<RotateCcw />} onClick={() => playMovie(true)}>{t('ui.from_start')}</Button></>
                     : <Button variant="primary" icon={<Play />} loading={movie.isLoading} onClick={() => playMovie()}>{t('ui.play')}</Button>)}
                   {trailer && <a href={trailer} target="_blank" rel="noopener noreferrer" className={buttonClass()}><Clapperboard className="size-4" />{t('ui.trailer')}</a>}
-                  <IconToggle on={favs.includes(card.id)} label={t('ui.favorite')} onClick={onFav}><Heart /></IconToggle>
+                  <IconToggle on={isFav(card)} label={t('ui.favorite')} onClick={onFav}><Heart /></IconToggle>
                   <IconToggle label={t('ui.report_problem')} onClick={() => onReport({ kind: kind === 'movie' ? 'movie' : 'series', id: card.id, name: card.title })}><Flag /></IconToggle>
                 </div>
               </div>
@@ -301,7 +391,8 @@ function Detail({ xc, kind, card, titles, favs, onOpen, onBack, onFav, onReport,
                 {series.isLoading && <p className="py-4 text-sm text-muted">{t('ui.loading')}</p>}
                 <ul className="divide-y divide-border">
                   {episodes.map((ep) => {
-                    const r = resume[`episode:${ep.id}`];
+                    const r = episodeResume(ep);
+                    const inVersion = episodePlay(ep).version;
                     return (
                       <li key={ep.id}>
                         <button type="button" onClick={() => playEpisode(ep)} aria-current={src?.ep?.id === ep.id || undefined}
@@ -314,6 +405,7 @@ function Detail({ xc, kind, card, titles, favs, onOpen, onBack, onFav, onReport,
                             <span className={cn('block truncate text-sm font-medium', src?.ep?.id === ep.id ? 'text-primary' : 'text-text')}>{ep.episode_num}. {ep.title}</span>
                             {ep.info?.plot && <span className="line-clamp-2 text-xs text-muted">{ep.info.plot}</span>}
                           </span>
+                          {several && inVersion !== selId && <span className="shrink-0" title={t('ui.episode_only_in', { language: labels.get(inVersion) ?? '' })}><Badge>{labels.get(inVersion)}</Badge></span>}
                           {ep.info?.duration && <span className="shrink-0 text-xs text-muted">{ep.info.duration}</span>}
                           {r && r.dur === 0 && <Check className="size-4 text-success" />}
                         </button>
@@ -326,13 +418,38 @@ function Detail({ xc, kind, card, titles, favs, onOpen, onBack, onFav, onReport,
             {similar.length > 0 && (
               <div className="mt-6">
                 <TitleRow title={t('ui.similar')}>
-                  {similar.map((c) => <TitleCard key={c.id} c={c} resume={resume[`${kind}:${c.id}`]} fav={favs.includes(c.id)} onOpen={() => onOpen(c)} className={IN_ROW} />)}
+                  {similar.map((c) => <TitleCard key={c.id} c={c} resume={newest(resume, titleKeys(kind, c))} fav={isFav(c)} onOpen={() => onOpen(c)} className={IN_ROW} />)}
                 </TitleRow>
               </div>
             )}
           </div>
         </div>
       <PlayerFooter onRequest={onRequest} />
+    </div>
+  );
+}
+
+/** The languages of a title, one chip each; the arrow keys go from one to the next. */
+function VersionChips({ versions, labels, value, onChange }: { versions: Version[]; labels: Map<number, string>; value: number; onChange: (id: number) => void }) {
+  const { t } = useI18n();
+  const step = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const chips = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button')];
+    const i = chips.indexOf(document.activeElement as HTMLButtonElement);
+    if (i < 0) return;
+    e.preventDefault();
+    e.stopPropagation(); // not the player's ten seconds back and forth
+    chips[(i + (e.key === 'ArrowRight' ? 1 : chips.length - 1)) % chips.length].focus();
+  };
+  return (
+    <div role="group" aria-label={t('ui.title_languages')} onKeyDown={step} className="flex flex-wrap gap-2">
+      {versions.map((v) => {
+        const id = versionId(v), on = id === value;
+        return (
+          <button key={id} type="button" aria-pressed={on} onClick={() => onChange(id)}
+            className={cn('h-8 max-w-full truncate rounded-full border px-3 text-[13px]', on ? 'border-primary bg-primary-soft font-medium text-primary' : 'border-border-strong text-text-2 hover:bg-surface-2')}>{labels.get(id)}</button>
+        );
+      })}
     </div>
   );
 }
