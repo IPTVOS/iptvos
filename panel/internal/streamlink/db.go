@@ -14,6 +14,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/internal/engine/seed"
 	"github.com/IPTVOS/iptvos/internal/engine/source"
+	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
 	"github.com/IPTVOS/iptvos/internal/engine/timetable"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
@@ -467,12 +468,16 @@ type sourceProvider struct {
 	MaxConn int    // its connection limit (0: none)
 	Off     bool   // disabled: its sources are not read
 	Proxy   string // the HTTP proxy its HTTP(S) sources are read through
+	// Via: the proxy entry or group they go out through (sourceproxies.go);
+	// Proxy is then the same as a single HTTP proxy, when one says it.
+	Via              *srcproxy.Route
+	proxyID, groupID *int64
 }
 
 // sourceProviders returns every provider's part in its sources; the proxies
 // are still sealed.
 func (d db) sourceProviders(ctx context.Context) (map[int64]sourceProvider, error) {
-	rows, err := d.pool.Query(ctx, `SELECT id, user_agent, max_connections, NOT enabled, proxy_enc FROM providers`)
+	rows, err := d.pool.Query(ctx, `SELECT id, user_agent, max_connections, NOT enabled, proxy_enc, proxy_id, proxy_group_id FROM providers`)
 	if err != nil {
 		return nil, err
 	}
@@ -481,8 +486,11 @@ func (d db) sourceProviders(ctx context.Context) (map[int64]sourceProvider, erro
 	for rows.Next() {
 		var id int64
 		var p sourceProvider
-		if err := rows.Scan(&id, &p.UA, &p.MaxConn, &p.Off, &p.Proxy); err != nil {
+		if err := rows.Scan(&id, &p.UA, &p.MaxConn, &p.Off, &p.Proxy, &p.proxyID, &p.groupID); err != nil {
 			return nil, err
+		}
+		if p.proxyID != nil || p.groupID != nil {
+			p.Proxy = "" // the single proxy of before ended with the choice
 		}
 		out[id] = p
 	}

@@ -192,7 +192,7 @@ func (e *Engine) planServerMove(ctx context.Context, from, to uint32) (serverMov
 	recorded, delayed := map[int64]bool{}, map[int64]bool{} // what this server holds of them
 	proto := 0
 	if l := e.live[to]; l != nil && l.connected && !l.repAt.IsZero() {
-		proto = l.rep.Protocol
+		proto = srcProto(&l.rep)
 	}
 	out.ToOffline = e.live[to] == nil || !e.live[to].connected
 	for _, lc := range e.chans {

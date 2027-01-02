@@ -43,10 +43,12 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/access"
 	"github.com/IPTVOS/iptvos/internal/engine/seed"
 	"github.com/IPTVOS/iptvos/internal/engine/source"
+	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/panel/internal/alert"
 	"github.com/IPTVOS/iptvos/panel/internal/mainmove"
 	"github.com/IPTVOS/iptvos/panel/internal/playscheme"
+	"github.com/IPTVOS/iptvos/panel/internal/proxyset"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
 )
 
@@ -74,6 +76,12 @@ type Options struct {
 	// Suspended tells whether an owner's lines are suspended (their unpaid
 	// plan): they are revoked on the servers.
 	Suspended func(owner int64) bool
+	// SourceProxies reads the operator's source proxies and groups
+	// (sourceproxies.go); OwnProxies is the panel's own pool of them, which
+	// gets its part of their connection limits. Nil: a provider with a
+	// proxy entry is off.
+	SourceProxies func(ctx context.Context) (*proxyset.Set, error)
+	OwnProxies    *srcproxy.Pool
 
 	// Tick, CacheEvery and Ping shorten the engine's timing in tests:
 	// the main loop (1 s), the build of lines and channels (5 s), the pings (5 s).
@@ -333,6 +341,12 @@ type Engine struct {
 	reach reachState // viewers and starts by country and network (reach.go, #193)
 
 	groupCursors map[groupKey]*seed.Cursor // the cursors where the servers' rules apply (prefer.go); mu
+
+	// the operator's source proxies (sourceproxies.go; mu)
+	srcSet    *proxyset.Set             // as of the last build (nil: no provider uses one)
+	srcVia    map[string][]int64        // channel → the proxies of its sources
+	srcTitles map[uint32]map[int64]bool // server → the proxies of the titles it asked for
+	srcNeed   map[uint32]map[int64]bool // server → the proxies it needs (nil: to be worked out)
 }
 
 type lbLive struct {
@@ -347,6 +361,7 @@ type lbLive struct {
 	pushHash        [32]byte                   // the pushes last sent (push.go)
 	provHash        [32]byte                   // the provider shares last sent (providers.go)
 	proxyHash       [32]byte                   // its part in the proxy servers last sent (proxies.go)
+	srcProxyHash    [32]byte                   // the source proxies last sent (sourceproxies.go)
 	picHash         [32]byte                   // the live pictures it was last asked for (pictures.go; zero: none)
 	carry           map[string]bool            // the channels it carries (its list and routes were sent)
 	routes          map[string]uplink.Route    // the routes last sent, by channel
@@ -731,7 +746,7 @@ func (e *Engine) tick(ctx context.Context) {
 		if !l.connected {
 			l.connected, fresh, l.upSince = true, true, now
 			// send everything again
-			l.chanHash, l.routeHash, l.provHash, l.proxyHash, l.picHash, l.pushHash = [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}
+			l.chanHash, l.routeHash, l.provHash, l.proxyHash, l.picHash, l.pushHash, l.srcProxyHash = [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}
 			if !l.lostAt.IsZero() { // back after an outage: its sessions and shares may be over the limits
 				e.reconcileSoon(now)
 			}
@@ -760,6 +775,7 @@ func (e *Engine) tick(ctx context.Context) {
 	}
 	e.sendPolicy()
 	e.route(ctx)
+	e.sourceProxyTick(now)
 	e.proxyTick()
 	e.providerTick(now)
 	e.pictureTick(now)
@@ -850,7 +866,7 @@ func (e *Engine) onConnect(id uint32) {
 		l.noteDrop(now)
 	}
 	l.connected, l.upSince = true, now
-	l.chanHash, l.routeHash, l.provHash, l.proxyHash, l.picHash, l.pushHash = [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}
+	l.chanHash, l.routeHash, l.provHash, l.proxyHash, l.picHash, l.pushHash, l.srcProxyHash = [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}
 	e.dirty = true
 	e.mu.Unlock()
 	e.vodConnected(id)
@@ -1059,6 +1075,10 @@ func (e *Engine) Build(ctx context.Context) error {
 		p.Proxy = raw
 		provs[id] = p
 	}
+	srcSet, err := e.routeProviders(ctx, provs) // a proxy entry or a group (sourceproxies.go)
+	if err != nil {
+		return err
+	}
 	pools, err := e.d.providerPools(ctx, unseal)
 	if err != nil {
 		return err
@@ -1168,6 +1188,7 @@ func (e *Engine) Build(ctx context.Context) error {
 	}
 	e.pushes, e.pushTo = pushes, pushTo
 	e.chans, e.chanInfo, e.confs, e.provMax, e.chanSrc, e.chanRows, e.chanFirst, e.provOff = list, info, confs, provMax, chanSrc, chanRows, chanFirst, provOff
+	e.srcSet, e.srcVia, e.srcNeed = srcSet, viaChannels(list), nil
 	e.stoppedRec = stoppedRec
 	denied := e.deniedSessions(now, byLine, &chanAccess{live: live, stopped: stoppedRec, adult: adult, bq: bq, sets: map[int]map[int64]bool{}})
 	e.mu.Unlock()
