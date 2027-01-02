@@ -34,6 +34,7 @@ import (
 
 // Register adds the panel endpoints and the webhook.
 func (s *Service) Register(mux *http.ServeMux, guard *adminauth.Service) {
+	s.rights = guard.Rights
 	staff := func(h http.HandlerFunc) http.HandlerFunc { return guard.Protect("viewer", h) }
 	for _, method := range []string{"GET", "POST"} {
 		mux.HandleFunc(method+" /api/admin/billing/11pay", staff(func(w http.ResponseWriter, r *http.Request) { s.pay11Setup(w, r, nil) }))
@@ -296,7 +297,39 @@ func (s *Service) listOrders(w http.ResponseWriter, r *http.Request) {
 		s.Fail(w, r, err)
 		return
 	}
+	if !s.ordersFor(w, r, list) {
+		return
+	}
 	httpx.JSON(w, http.StatusOK, list)
+}
+
+// ordersFor makes orders what the caller may read: an account whose
+// permissions hide line passwords gets the orders of new lines without what
+// opens their order page (store.Order.WithoutAccess). It writes the error.
+func (s *Service) ordersFor(w http.ResponseWriter, r *http.Request, list []store.Order) bool {
+	p := adminauth.PrincipalFrom(r.Context())
+	if p.IsStaff() || s.rights == nil {
+		return true
+	}
+	rights, err := s.rights(r.Context(), p)
+	if err != nil {
+		s.Fail(w, r, err)
+		return false
+	}
+	if !rights.SeePasswords {
+		for i := range list {
+			list[i] = list[i].WithoutAccess()
+		}
+	}
+	return true
+}
+
+// orderFor answers with one order as the caller may read it (ordersFor).
+func (s *Service) orderFor(w http.ResponseWriter, r *http.Request, o *store.Order) {
+	one := []store.Order{*o}
+	if s.ordersFor(w, r, one) {
+		httpx.JSON(w, http.StatusOK, one[0])
+	}
 }
 
 func (s *Service) getOrder(w http.ResponseWriter, r *http.Request) {
@@ -309,7 +342,7 @@ func (s *Service) getOrder(w http.ResponseWriter, r *http.Request) {
 		s.Fail(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, s.CheckOrder(r.Context(), o))
+	s.orderFor(w, r, s.CheckOrder(r.Context(), o))
 }
 
 func (s *Service) checkOrder(w http.ResponseWriter, r *http.Request) {

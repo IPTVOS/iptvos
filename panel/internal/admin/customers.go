@@ -95,7 +95,9 @@ func (h *Handler) SetCustomerInviter(f CustomerInviter) { h.inviteCustomer = f }
 
 // CustomerAreaOpener signs the browser in to the customer area as a customer
 // ("c:<id>") or a line ("l:<id>"), view only (xtream.Handler.OpenAs).
-type CustomerAreaOpener func(w http.ResponseWriter, r *http.Request, value, by string) error
+// noPasswords: the panel account may not read line passwords, so the
+// customer area shows it none either.
+type CustomerAreaOpener func(w http.ResponseWriter, r *http.Request, value, by string, noPasswords bool) error
 
 // SetCustomerAreaOpener enables "view as customer" for customers and lines.
 func (h *Handler) SetCustomerAreaOpener(f CustomerAreaOpener) { h.openAs = f }
@@ -107,7 +109,12 @@ func (h *Handler) viewAs(w http.ResponseWriter, r *http.Request, value string) {
 		h.fail(w, r, store.ErrNotFound)
 		return
 	}
-	if err := h.openAs(w, r, value, h.guard.PrincipalName(r)); err != nil {
+	sees, err := h.seesLinePasswords(r)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if err := h.openAs(w, r, value, h.guard.PrincipalName(r), !sees); err != nil {
 		h.fail(w, r, err)
 		return
 	}
