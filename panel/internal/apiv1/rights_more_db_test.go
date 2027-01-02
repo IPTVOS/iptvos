@@ -812,3 +812,64 @@ func TestRightsTiming(t *testing.T) {
 		t.Logf("GET %s: %s per request", path, time.Since(start)/calls)
 	}
 }
+
+// TestMassRestrictAndConvert: the mass edit "rules" and the way of a line to
+// MAG (which ends its allowed apps) change a line's restrictions, so they
+// need the permission like the single edit.
+func TestMassRestrictAndConvert(t *testing.T) {
+	e := setupPanel(t)
+	pkg := e.pkg("Both kinds", 30, 1, 1, false, true)
+	for _, c := range []struct {
+		name string
+		may  bool
+	}{{"mrno", false}, {"mryes", true}} {
+		g := e.rightsGroup(c.name, map[string]any{"edit_restrictions": c.may})
+		top := e.reseller(c.name, nil, g, 0)
+		line := e.line(top, c.name+"line")
+		if _, err := e.pool.Exec(e.ctx, `UPDATE users SET allowed_uas = '{VLC}', package_id = $2 WHERE id = $1`, line.ID, pkg); err != nil {
+			t.Fatal(err)
+		}
+		ck := e.signIn(top.Username)
+		body := fmt.Sprintf(`{"ids":[%d],"action":"rules","rules":{"allowed_countries":["DE"]}}`, line.ID)
+		want, errWant := 200, ""
+		if !c.may {
+			want, errWant = 403, "error.restrictions_off"
+		}
+		code, errc, pre := e.as(ck, "", "POST", "/api/admin/lines/bulk/preview", body)
+		e.want(c.name+" preview", code, errc, want, errWant)
+		if c.may && pre["change"] != 1.0 {
+			t.Errorf("preview: %v", pre)
+		}
+		code, errc, _ = e.as(ck, "", "POST", "/api/admin/lines/bulk", body)
+		e.want(c.name+" mass edit", code, errc, want, errWant)
+		now, err := e.st.UserByID(e.ctx, line.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := len(now.AllowedCountries) == 1; got != c.may {
+			t.Errorf("%s: the line's countries are %v", c.name, now.AllowedCountries)
+		}
+		// a selection the rules change nothing in is no change of restrictions
+		same := fmt.Sprintf(`{"ids":[%d],"action":"rules","rules":{"allowed_uas":["VLC"]}}`, line.ID)
+		code, errc, _ = e.as(ck, "", "POST", "/api/admin/lines/bulk/preview", same)
+		e.want(c.name+" nothing to change", code, errc, 200, "")
+
+		_, _, plan := e.as(ck, "", "GET", fmt.Sprintf("/api/admin/lines/%d/convert?to=mag", line.ID), "")
+		refused := ""
+		if !c.may {
+			refused = "error.restrictions_off"
+		}
+		if plan["refused"] != refused {
+			t.Errorf("%s: the plan of the way to MAG: %v", c.name, plan)
+		}
+		code, errc, _ = e.as(ck, "", "POST", fmt.Sprintf("/api/admin/lines/%d/convert", line.ID), `{"to":"mag","mac":"00:1A:79:00:00:0`+fmt.Sprint(map[bool]int{false: 1, true: 2}[c.may])+`"}`)
+		e.want(c.name+" to MAG", code, errc, want, errWant)
+		now, err = e.st.UserByID(e.ctx, line.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.may != (now.Kind == "mag") || c.may != (len(now.AllowedUAs) == 0) {
+			t.Errorf("%s: the line is %s with the apps %v", c.name, now.Kind, now.AllowedUAs)
+		}
+	}
+}

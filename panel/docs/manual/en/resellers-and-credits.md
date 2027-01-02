@@ -129,8 +129,11 @@ What the newer permissions do in detail:
   page, which shows the buyer the login.
 - **Change line restrictions** off: the reseller cannot change **Restrict
   access** (IP addresses, countries, apps) and the **ISP lock** of a line or
-  set them on a new one, nor the server addresses of a restream line. What is
-  set on a line stays and keeps working.
+  set them on a new one, nor the server addresses of a restream line. The
+  same holds for **Restrict access** in a mass edit and for **Turn into a MAG
+  line** when the line has allowed apps, which end with it ("Your account may
+  not change a line's restrictions (countries, apps, addresses, ISP lock,
+  VPN)."). What is set on a line stays and keeps working.
 - **Require two-factor sign-in**: after its next sign-in the account sees only
   **Set up two-factor sign-in** until it has an authenticator app or a passkey;
   the panel refuses everything else. It cannot remove its last second step

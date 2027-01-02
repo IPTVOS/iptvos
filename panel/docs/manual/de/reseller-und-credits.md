@@ -136,8 +136,11 @@ Was die neueren Berechtigungen im Einzelnen tun:
 - **Line-Einschränkungen ändern** aus: Der Reseller kann **Zugriff
   einschränken** (IP-Adressen, Länder, Apps) und die **ISP-Sperre** einer Line
   nicht ändern und bei einer neuen nicht setzen, ebenso wenig die
-  Server-Adressen einer Restream-Line. Was an einer Line gesetzt ist, bleibt
-  und wirkt weiter.
+  Server-Adressen einer Restream-Line. Dasselbe gilt für **Zugriff
+  einschränken** in der Massenbearbeitung und für **In MAG-Line umwandeln**,
+  wenn die Line erlaubte Apps hat, die damit enden („Ihr Konto darf die
+  Einschränkungen einer Line nicht ändern (Länder, Apps, Adressen, ISP-Sperre,
+  VPN).“). Was an einer Line gesetzt ist, bleibt und wirkt weiter.
 - **Zweiten Faktor verlangen**: Nach der nächsten Anmeldung sieht das Konto nur
   **Zweiten Faktor einrichten**, bis es eine Authenticator-App oder einen
   Passkey hat; alles andere lehnt das Panel ab. Seinen letzten zweiten Schritt
