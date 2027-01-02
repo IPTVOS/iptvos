@@ -76,6 +76,7 @@ func (m lineMark) failing() bool { return m.fail > m.ok }
 type reachPair struct {
 	open  []*reachQ
 	marks map[uint64]lineMark
+	well  bool // it arrived well at the last check (look)
 }
 
 // reachRow is a closed quarter on its way to the database.
@@ -106,19 +107,24 @@ type reachStats struct {
 	finds reachFinds // reachfinding.go
 }
 
-// window counts the lines that were sent since from (Unix seconds), and those
-// of them whose last start did not arrive.
-func (p *reachPair) window(from int64) (sent, failed int) {
+// window counts the lines by their last start: those sent since from, and of
+// them those since last (Unix seconds).
+func (p *reachPair) window(from, last int64) (all, recent reachWin) {
 	for _, m := range p.marks {
-		if max(m.fail, m.ok) < from {
+		at := max(m.fail, m.ok)
+		if at < from {
 			continue
 		}
-		sent++
+		w := reachWin{sent: 1}
 		if m.failing() {
-			failed++
+			w.failed = 1
+		}
+		all = all.plus(w)
+		if at >= last {
+			recent = recent.plus(w)
 		}
 	}
-	return sent, failed
+	return all, recent
 }
 
 // count takes the fate of one token (r.mu held).

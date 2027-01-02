@@ -11,12 +11,18 @@ package streamlink
 //   - in its own past (seven days, the quarters without a finding) less than
 //     half of that share did not arrive, with enough lines to compare with: a
 //     network that always arrives badly is not new
-//   - of the server's other networks at least MinStarts lines were sent there
-//     in the same minutes, and less than half of that share did not arrive: a
-//     server that is down or was just updated fails for everybody
+//   - other networks arrive there in the same minutes, at least MinStarts
+//     lines of them. Networks that fail as well are not asked: several of one
+//     country often stop together, and each of them is a finding
 //   - it is far more than chance makes of what is usual (chance)
 //   - the server reported all the while
-// It becomes a finding when that holds in two checks in a row: "worse", or
+// "In the same minutes" is what tells it from a server that is down, or was
+// just updated, for everybody: there some networks look well for a while,
+// because nobody of them started anything since. So the starts since the last
+// check are looked at as well: the networks that were well before them must
+// arrive in them while this one does not, in three rounds (reachDoubt). An
+// outage for everybody begins and ends, and gives one at most.
+// It is a finding when all of that holds in two checks in a row: "worse", or
 // "gone" when at most a tenth arrives. It ends when the network arrives again
 // in five checks in a row, or when nobody of it was sent there for an hour.
 //
@@ -46,6 +52,9 @@ const (
 	reachKnown      = time.Minute
 	reachOpenAfter  = 2 // checks in a row before a finding opens
 	reachGoodAfter  = 5 // checks in a row that look fine before it ends
+	reachRounds     = 3 // rounds in which the others arrived and the network did not
+	reachRoundSent  = 5 // … a round: so many starts of the others
+	reachRoundLost  = 3 // … and so many of the network that did not arrive
 	reachQuietAfter = time.Hour
 	reachFindLines  = 2000             // lines named in a finding at most
 	reachDiagEvery  = 15 * time.Minute // the play addresses of an open finding are looked at again
@@ -57,14 +66,24 @@ const (
 type reachCase struct {
 	sent, failed          int   // the network at the server in the window
 	baseSent, baseArrived int64 // its own past
-	oSent, oFailed        int   // the server's other networks in the window
+	oSent, oFailed        int   // the server's other networks that arrive, in the window
 	fresh                 bool  // the server reported all the while
+}
+
+// arrives: clearly fewer than the share that makes a finding are missing.
+func (s ReachSettings) arrives(sent, failed int) bool {
+	return sent > 0 && failed*200 < s.FailPct*sent
+}
+
+// missing: the share that makes a finding did not arrive.
+func (s ReachSettings) missing(sent, failed int) bool {
+	return sent > 0 && failed*100 >= s.FailPct*sent
 }
 
 // share is the state a share that did not arrive stands for.
 func (c reachCase) share(s ReachSettings) string {
 	switch {
-	case c.sent == 0 || c.failed*100 < s.FailPct*c.sent:
+	case !s.missing(c.sent, c.failed):
 		return ReachFine
 	case (c.sent-c.failed)*10 <= c.sent:
 		return ReachGone
@@ -95,8 +114,52 @@ func chance(n int, usual float64) float64 {
 
 // recovered: the window shows the network arriving again.
 func (c reachCase) recovered(s ReachSettings) bool {
-	return c.fresh && c.sent >= 3 && c.failed*200 < s.FailPct*c.sent
+	return c.fresh && c.sent >= 3 && s.arrives(c.sent, c.failed)
 }
+
+// reachDoubt follows a network that does not arrive well at a server, from
+// check to check, in rounds: some starts of the networks that were well, and
+// some of its own that did not arrive.
+type reachDoubt struct {
+	rounds      int                   // in a row in which the others arrived and it did not
+	streak      int                   // checks in a row that would make it a finding
+	own, others reachWin              // the round in progress: its starts, and the others'
+	came        [reachRounds]reachWin // the others' of the last rounds
+}
+
+// add takes the starts since the last check.
+func (d *reachDoubt) add(own, others reachWin, s ReachSettings) {
+	d.own, d.others = d.own.plus(own), d.others.plus(others)
+	switch {
+	case d.others.sent < reachRoundSent:
+		return
+	case !s.arrives(d.others.sent, d.others.failed): // it is the server
+		d.rounds = 0
+	case d.own.failed < reachRoundLost:
+		return
+	case s.missing(d.own.sent, d.own.failed):
+		d.came[d.rounds%reachRounds] = d.others
+		d.rounds++
+	}
+	d.own, d.others = reachWin{}, reachWin{}
+}
+
+// clear: in the last rounds the others arrived, more than seven in eight of
+// them. When half of everybody's starts fail, a few small networks are lucky
+// for a round.
+func (d *reachDoubt) clear() bool {
+	var all reachWin
+	for _, w := range d.came {
+		all = all.plus(w)
+	}
+	return d.rounds >= reachRounds && all.failed*8 < all.sent
+}
+
+// reachWin counts lines: those sent, and those of them that did not arrive.
+type reachWin struct{ sent, failed int }
+
+func (w reachWin) plus(x reachWin) reachWin  { return reachWin{w.sent + x.sent, w.failed + x.failed} }
+func (w reachWin) minus(x reachWin) reachWin { return reachWin{w.sent - x.sent, w.failed - x.failed} }
 
 // ReachOther is the same network at another server of the panel, in the
 // same minutes.
@@ -146,7 +209,8 @@ func (f *reachOpen) note(line uint64, failing bool) {
 
 type reachFinds struct {
 	open   map[reachPairKey]*reachOpen
-	streak map[reachPairKey]int
+	doubts map[reachPairKey]*reachDoubt
+	cut    int64                      // the starts since then are new to the next check (Unix seconds)
 	over   map[reachPairKey]reachOver // ended lately
 	loaded bool
 }
@@ -189,9 +253,8 @@ func (p *reachPair) troubleSince() int64 {
 
 // stateSince is how the lines sent since from (Unix seconds) arrive.
 func (p *reachPair) stateSince(from int64, s ReachSettings) string {
-	var c reachCase
-	c.sent, c.failed = p.window(from)
-	return c.share(s)
+	w, _ := p.window(from, from)
+	return reachCase{sent: w.sent, failed: w.failed}.share(s)
 }
 
 // reachLook is what a check changed.
@@ -212,50 +275,79 @@ func (r *reachState) look(now time.Time, conf ReachSettings, servers map[uint32]
 	if r.finds.open == nil {
 		r.finds.open = map[reachPairKey]*reachOpen{}
 	}
-	if r.finds.streak == nil {
-		r.finds.streak, r.finds.over = map[reachPairKey]int{}, map[reachPairKey]reachOver{}
+	if r.finds.over == nil {
+		r.finds.over = map[reachPairKey]reachOver{}
 	}
-	from := now.Add(-reachWindow - reachKnown).Unix()
-	type win struct{ sent, failed int }
-	wins := make(map[reachPairKey]win, len(r.pairs))
-	total := map[uint32]win{}
+	from, cut := now.Add(-reachWindow-reachKnown).Unix(), now.Add(-reachKnown).Unix()
+	last := r.finds.cut
+	if last < from || last > cut { // the first check, or the clock jumped
+		last = cut - 60
+	}
+	r.finds.cut = cut
+	type seen struct {
+		all, new reachWin // in the window, since the last check
+		well     bool     // it arrived well at the last check: one of "the others" now
+	}
+	wins := make(map[reachPairKey]seen, len(r.pairs))
+	others := map[uint32]seen{} // the networks that were well, together
 	for k, p := range r.pairs {
-		s, f := p.window(from)
-		if s == 0 {
+		x := seen{well: p.well}
+		if x.all, x.new = p.window(from, last); x.all.sent == 0 {
+			p.well = false
 			continue
 		}
-		wins[k] = win{s, f}
-		t := total[k.lb]
-		total[k.lb] = win{t.sent + s, t.failed + f}
+		p.well = conf.arrives(x.all.sent, x.all.failed)
+		wins[k] = x
+		if x.well {
+			o := others[k.lb]
+			others[k.lb] = seen{all: o.all.plus(x.all), new: o.new.plus(x.new)}
+		}
+	}
+	othersOf := func(k reachPairKey) seen {
+		o := others[k.lb]
+		if x := wins[k]; x.well {
+			o.all, o.new = o.all.minus(x.all), o.new.minus(x.new)
+		}
+		return o
 	}
 	caseOf := func(k reachPairKey) reachCase {
-		w, t, b := wins[k], total[k.lb], r.base[k]
-		c := reachCase{sent: w.sent, failed: w.failed, baseSent: b.sent, baseArrived: b.arrived, oSent: t.sent - w.sent, oFailed: t.failed - w.failed}
+		w, o, b := wins[k].all, othersOf(k).all, r.base[k]
+		c := reachCase{sent: w.sent, failed: w.failed, baseSent: b.sent, baseArrived: b.arrived, oSent: o.sent, oFailed: o.failed}
 		if s := r.srv[k.lb]; s != nil {
 			c.fresh = s.sampled(now.Unix()/60, int64(reachWindow/time.Minute))
 		}
 		return c
 	}
-	streak := map[reachPairKey]int{}
-	for k, w := range wins {
-		if !conf.On || k.net.asn == 0 || r.finds.open[k] != nil {
+	doubts := map[reachPairKey]*reachDoubt{}
+	for k, x := range wins {
+		if !conf.On || k.net.asn == 0 || r.finds.open[k] != nil || r.pairs[k].well {
 			continue
 		}
 		c := caseOf(k)
+		if !c.fresh {
+			continue
+		}
+		d := r.finds.doubts[k]
+		if d == nil {
+			d = &reachDoubt{}
+		}
+		doubts[k] = d
+		d.add(x.new, othersOf(k).new, conf)
 		st := c.judge(conf)
 		if st == ReachFine {
+			d.streak = 0
 			continue
 		}
-		if streak[k] = r.finds.streak[k] + 1; streak[k] < reachOpenAfter || len(r.finds.open) >= reachMaxOpen {
+		if d.streak++; d.streak < reachOpenAfter || !d.clear() || len(r.finds.open) >= reachMaxOpen {
 			continue
 		}
-		delete(streak, k)
+		delete(doubts, k)
 		since := r.pairs[k].troubleSince()
 		if s := r.pairs[k].stateSince(since, conf); s != ReachFine { // the window still holds starts of before
 			st = s
 		}
 		f := &reachOpen{key: k, network: r.names[k.net.asn], state: st, since: time.Unix(since, 0).UTC(), found: now,
-			sent: w.sent, arrived: w.sent - w.failed, lines: map[uint64]struct{}{}, lastStart: now}
+			sent: c.sent, arrived: c.sent - c.failed, lines: map[uint64]struct{}{}, lastStart: now}
 		for line, m := range r.pairs[k].marks {
 			if m.failing() {
 				f.note(line, true)
@@ -264,7 +356,7 @@ func (r *reachState) look(now time.Time, conf ReachSettings, servers map[uint32]
 		r.finds.open[k] = f
 		out.opened = append(out.opened, f)
 	}
-	r.finds.streak = streak
+	r.finds.doubts = doubts
 	end := func(f *reachOpen, why string) {
 		delete(r.finds.open, f.key)
 		r.finds.over[f.key] = reachOver{now, why}
@@ -306,7 +398,7 @@ func (r *reachState) look(now time.Time, conf ReachSettings, servers map[uint32]
 		var others []ReachOther // the same network at the other servers
 		for id, name := range servers {
 			if w, ok := wins[reachPairKey{id, k.net}]; ok && id != k.lb {
-				others = append(others, ReachOther{Server: id, Name: name, Sent: w.sent, Arrived: w.sent - w.failed})
+				others = append(others, ReachOther{Server: id, Name: name, Sent: w.all.sent, Arrived: w.all.sent - w.all.failed})
 			}
 		}
 		slices.SortFunc(others, func(a, b ReachOther) int { return int(a.Server) - int(b.Server) })

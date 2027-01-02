@@ -416,8 +416,8 @@ func TestReachFate(t *testing.T) {
 	if q := p.open[0]; q.sent != 4 || q.arrived != 2 || q.delayMS != 350+150 {
 		t.Fatalf("the quarter: %+v", q)
 	}
-	if sent, failed := p.window(now.Unix()); sent != 4 || failed != 2 {
-		t.Fatalf("window: %d %d", sent, failed)
+	if w, _ := p.window(now.Unix(), 0); w != (reachWin{4, 2}) {
+		t.Fatalf("window: %+v", w)
 	}
 	if len(r.toks) != 0 {
 		t.Fatalf("tokens left: %d", len(r.toks))
@@ -432,7 +432,7 @@ func TestReachFate(t *testing.T) {
 		e.reachSeen(1, rep, 0, at)
 		e.reachRecord(e.reachSample(at))
 	}
-	if sent, _ := p.window(now.Unix()); sent != 0 {
+	if w, _ := p.window(now.Unix(), 0); w.sent != 0 {
 		t.Fatal("judged over a gap in the reports")
 	}
 }
