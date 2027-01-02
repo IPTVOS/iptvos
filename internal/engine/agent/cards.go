@@ -12,7 +12,8 @@ package agent
 //
 // A variant costs an encode, so they are few: at most cardVariants at once
 // (or what Main says), one per channel, none while the server's processor is
-// busy or while the agent hands over. A show that finds no room is answered
+// busy, above the limits of conversion (ffsrc.StartVariant) or while the agent
+// hands over. A show that finds no room is answered
 // "busy" and Main tries it later. A channel whose picture the variant cannot
 // match (no picture, a codec other than H.264 and H.265, H.265 on a small
 // server) is answered "unfit". The variant is no viewer: it keeps no channel
@@ -37,6 +38,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/buffer"
 	"github.com/IPTVOS/iptvos/internal/engine/card"
 	"github.com/IPTVOS/iptvos/internal/engine/channel"
+	"github.com/IPTVOS/iptvos/internal/engine/ffsrc"
 	"github.com/IPTVOS/iptvos/internal/engine/norm"
 	"github.com/IPTVOS/iptvos/internal/engine/probe"
 	"github.com/IPTVOS/iptvos/internal/engine/ts"
@@ -404,7 +406,11 @@ func (j *cardJob) run(pw, ph int) {
 	for _, s := range begins {
 		note(s.seq, s.pts)
 	}
-	f, err := a.ff.StartVariant(args)
+	f, err := a.ff.StartVariant(j.id, video.Codec, video.Height, video.FPS, args)
+	if errors.Is(err, ffsrc.ErrVariantLimit) {
+		res.State, res.Reason = uplink.CardBusy, "limit"
+		return
+	}
 	if err != nil {
 		res.Reason = "ffmpeg: " + err.Error()
 		return

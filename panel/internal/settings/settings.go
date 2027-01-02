@@ -44,8 +44,12 @@ type Values struct {
 	// the episodes of its series (VOD OS, remote and XUI titles), like XUI's
 	// m3u_plus. Off: only channels and VOD streams (a short list for players
 	// that load everything at once).
-	PlaylistLibrary bool   `json:"playlist_library"`
-	PlaylistLinks   string `json:"playlist_links"` // stream links in playlists: play (encrypted) | legacy | token
+	PlaylistLibrary bool `json:"playlist_library"`
+	// RadioType: the player API tells radio stations to apps as
+	// stream_type "radio_streams". Off: as "live", like every channel (apps
+	// without a radio section list only those).
+	RadioType     bool   `json:"radio_type"`
+	PlaylistLinks string `json:"playlist_links"` // stream links in playlists: play (encrypted) | legacy | token
 	// PlaylistURLStyle is the form of the playlist links the panel hands out
 	// (PlaylistURL): xui /playlist/u/p/type (default) | legacy get.php?….
 	PlaylistURLStyle string `json:"playlist_url_style"`
@@ -100,6 +104,10 @@ type Values struct {
 	// languages – each (every language its own entry, as before) or work (one
 	// per title, under the line's default version); a line can say otherwise.
 	VODListing string `json:"vod_listing"`
+	// EPGLanguages: the languages a guide's titles and descriptions are kept
+	// in besides its first ones, two letters each, separated by commas
+	// ("de,en"; "" = only the first title, as before). See GuideLanguages.
+	EPGLanguages string `json:"epg_languages"`
 	// TMDB (#516): requests per second of the metadata fetches (and the
 	// panel's searches), and the optional periodic refresh of every title's
 	// metadata (days; 0 = off: a title is fetched once, scans by hand).
@@ -448,6 +456,19 @@ func (s *Service) ImportEnv(ctx context.Context, env map[string]string) error {
 	return s.Load(ctx)
 }
 
+// maxGuideLanguages: every language kept is a copy of the texts of the
+// programmes that have it.
+const maxGuideLanguages = 8
+
+// GuideLanguages are the languages guides are kept in besides their first
+// titles (EPGLanguages), none = only those.
+func (v *Values) GuideLanguages() []string {
+	if v.EPGLanguages == "" {
+		return nil
+	}
+	return strings.Split(v.EPGLanguages, ",")
+}
+
 type kind int
 
 const (
@@ -472,6 +493,7 @@ var fields = map[string]struct {
 	"panel_url":                 {k: kText},
 	"playlist_enabled":          {k: kBool},
 	"playlist_library":          {k: kBool},
+	"radio_type":                {k: kBool},
 	"playlist_links":            {k: kText},
 	"playlist_url_style":        {k: kText},
 	"bind_token_ip":             {k: kBool},
@@ -511,6 +533,7 @@ var fields = map[string]struct {
 	"default_adult_mode":        {k: kText},
 	"default_content_language":  {k: kText},
 	"vod_listing":               {k: kText},
+	"epg_languages":             {k: kText},
 	"portal_name":               {k: kText},
 	"portal_logo":               {k: kText},
 	"portal_color":              {k: kText},
@@ -653,6 +676,13 @@ func normalize(key string, raw any) (string, error) {
 		if key == "default_content_language" && !vodparse.ValidLanguage(t) {
 			return "", ErrInvalid{key}
 		}
+		if key == "epg_languages" {
+			kept := vodparse.ShortLanguages(strings.Split(t, ","))
+			if len(kept) > maxGuideLanguages || len(kept) != len(strings.FieldsFunc(t, func(r rune) bool { return r == ',' })) {
+				return "", ErrInvalid{key}
+			}
+			t = strings.Join(kept, ",")
+		}
 		if key == "vod_listing" && t != "each" && t != "work" {
 			return "", ErrInvalid{key}
 		}
@@ -721,6 +751,7 @@ func (v *Values) apply(m map[string]string, lenient bool) {
 	t("reseller_path", &v.ResellerPath)
 	b("playlist_enabled", &v.PlaylistEnabled)
 	b("playlist_library", &v.PlaylistLibrary)
+	b("radio_type", &v.RadioType)
 	t("playlist_links", &v.PlaylistLinks)
 	t("playlist_url_style", &v.PlaylistURLStyle)
 	b("bind_token_ip", &v.BindTokenIP)
@@ -760,6 +791,7 @@ func (v *Values) apply(m map[string]string, lenient bool) {
 	t("default_adult_mode", &v.DefaultAdultMode)
 	t("default_content_language", &v.DefaultContentLanguage)
 	t("vod_listing", &v.VODListing)
+	t("epg_languages", &v.EPGLanguages)
 	t("portal_name", &v.PortalName)
 	t("portal_logo", &v.PortalLogo)
 	t("portal_color", &v.PortalColor)

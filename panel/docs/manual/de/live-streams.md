@@ -139,6 +139,8 @@ In der Werkzeugleiste:
 - **Alle / Online / Wartet / Ausgefallen / Probleme / Gestoppt / Deaktiviert**,
 - **Alle Kategorien** oder eine Kategorie,
 - **Alle Provider**, **Eigene Quellen (kein Provider)** oder ein Provider,
+- **Fernsehen und Radio**, **Nur Fernsehen** oder **Nur Radio**, sobald die
+  Liste einen Radiosender hat,
 - der Problemfilter: **Irgendein Problem**, **Standbild**, **Kein Ton**,
   **Schleife**, **Beschädigte Eingangsdaten**, **Niedrige Bitrate**, **Quelle
   fällt aus**, **Kein EPG** oder **Kein Server**. **Irgendein Problem** findet
@@ -393,6 +395,7 @@ hochladen**.
 | **Kanalname** | Was Zuschauer in der App sehen. |
 | **Kategorien**, **Bouquets** | Direkt neben dem Namen (Abschnitt 5.3). Das (i) daneben erklärt sie. |
 | **Aktiviert** | Aus = für alle Nutzer ausgeblendet. Erscheint erst nach dem Anlegen. |
+| **Radiosender** | Der Kanal ist Ton ohne Bild (Abschnitt 5.9). |
 | **Mehr** | Klappt „Slug, Sortierreihenfolge, Notizen“ auf. Bei einem neuen Kanal von selbst offen. |
 | **Slug (URL-ID)** | Unter **Mehr**. Buchstaben, Ziffern, `-` und `_`. Wird aus dem Namen vorgeschlagen und ist nach dem Anlegen nicht mehr änderbar. |
 | **Typ** | Unter **Mehr**. **Live** oder **Film (VOD)**. Nur beim Anlegen wählbar. |
@@ -705,8 +708,10 @@ Sende nur, woran du die Rechte hast: Plattformen sperren Konten schnell.
 
 Normalerweise geben deine Server Bild und Ton so weiter, wie sie kommen. Mit
 einem **Transcoding-Profil** (Karte **Erweitert**, **Ausgabe**) wandelt
-der Server, der die Quelle liest, den Kanal um: das Bild in H.264, höchstens
-**1080p**, **720p** oder **480p** hoch, den Ton in AAC-Stereo. Das hilft, wenn
+der Server, der die Quelle liest, den Kanal um. Die drei eingebauten Profile
+machen das Bild zu H.264, höchstens **1080p**, **720p** oder **480p** hoch, und
+den Ton zu AAC-Stereo; deine eigenen Profile (unten) machen, was du einstellst.
+Das hilft, wenn
 
 - eine Quelle HEVC (H.265), 4K, MPEG-2 oder ein Tonformat sendet, das Geräte
   deiner Zuschauer nicht abspielen,
@@ -724,16 +729,131 @@ Gut zu wissen:
   (Abschnitt 3).
 - Der Kanal startet etwas später, weil sein Bild erst umgewandelt wird. Das
   Backup wird beim Start nicht früh geöffnet (**Backup früh öffnen**).
-- Eine **Schleife** wird bei einem umgewandelten Kanal nicht erkannt.
+- Eine **Schleife** wird bei einem umgewandelten Kanal erkannt wie bei jedem
+  anderen.
+- Scheitert die Umwandlung selbst (der Speicher des Servers, ein fehlender
+  Encoder, eine Grafikkarte, die verschwunden ist), ist das kein Fehler der
+  Quelle: Der Kanal wechselt nicht auf sein Backup. Er läuft weiter wie unten
+  unter „Wenn es nicht so läuft, wie das Profil sagt“ beschrieben.
 - Ein kleineres Bild wird nicht vergrößert. Aus Halbbildern werden Vollbilder.
   HDR wird nicht umgerechnet: Die Farben wirken blass.
-- Untertitel und Videotext im Stream werden nicht weitergegeben. Mit
+- Ein umgewandelter Kanal trägt keine DVB-Untertitel und keinen Videotext: Was
+  die Quelle davon sendet, entfällt, auch mit **Alle Codecs streamen**. Mit
   **Alle Codecs streamen** wird jede Tonspur umgewandelt, sonst die erste.
 - Alle bekommen den umgewandelten Kanal, auch beim Catch-up. Eine Änderung gilt
   ab dem nächsten Start des Kanals, mit **Neustart beim Bearbeiten** sofort.
 - Nicht mit **Direkte Quelle** oder **Direkter Stream**.
 - Aktualisiere dafür deine Stream-Server (**Server → Agent aktualisieren**); ein
   älterer Agent gibt den Kanal unverändert weiter.
+
+**Eigene Profile** liegen unter **Einstellungen → Transcoding**. Die Liste
+zeigt die eingebauten Profile (**Eingebaut**) und deine, jeweils mit
+**Ausgabe**, **Encoder** und der Zahl der Kanäle, die es nutzen. **Neues
+Profil** legt eins an; **Kopieren** im Menü einer Zeile geht von einem
+vorhandenen aus, auch von einem eingebauten, das sich selbst nicht ändern
+lässt. Jeder Wert ist eine Zahl oder eine Auswahl aus einer Liste:
+
+| Feld | Bedeutung |
+|---|---|
+| **Name** | Bis 60 Zeichen; zwei Profile können nicht gleich heißen. |
+| **Bild-Codec** | **H.264** läuft auf jedem Player und jeder Box. **H.265** liefert das gleiche Bild bei etwa halber Bitrate, aber ältere Boxen und Browser spielen es nicht ab, und es braucht mehr Prozessor. |
+| **Bildgröße** | **Wie die Quelle** oder höchstens 2160p bis 240p. Eine kleinere Quelle wird nie vergrößert. |
+| **Bilder pro Sekunde** | **Wie die Quelle** oder 24, 25, 30, 50 oder 60. |
+| **Höchste Bitrate** | 200 bis 50000 kbit/s. Mehr braucht das Bild nie. |
+| **Qualität** | 16 (das beste Bild, die meisten Daten) bis 35; 23 ist ein guter Anfang. Quick-Sync- und VAAPI-Karten richten sich nur nach der höchsten Bitrate. |
+| **Keyframe alle** | 1 bis 10 Sekunden. Ein Player startet an einem Keyframe: kürzer heißt schnellerer Start und etwas mehr Daten. |
+| **Deinterlacing** | Bilder im Zeilensprung werden progressiv; andere bleiben unberührt. Ist die **Bildgröße** nicht **Wie die Quelle**, geschieht das immer: Ein Bild im Zeilensprung lässt sich nicht sauber skalieren. |
+| **Ton-Codec** | **AAC** läuft überall, **MP2** ist für alte Boxen (Mono oder Stereo), **AC-3** für Receiver und Heimkino. |
+| **Tonkanäle**, **Ton-Bitrate** | **Mono**, **Stereo** oder **5.1** und eine Bitrate, die der Codec daraus machen kann. AC-3 in 5.1 braucht mindestens 192 kbit/s. |
+| **Lautstärke angleichen** | Leise Stellen werden lauter, laute leiser, damit Kanäle ähnlich klingen. Der Server schaut dafür eine halbe Sekunde voraus und hält den Ton etwa eine Viertelsekunde zurück; Bild und Ton bleiben synchron, und das erste Bild kommt so schnell wie ohne. |
+| **Wer das Bild umwandelt** | **Automatisch**: die Grafikkarte des Servers, wenn sie den Codec kann und eine Sitzung frei hat, sonst der Prozessor. **Grafikkarte**: dasselbe, und der Kanal meldet es, wenn er den Prozessor nehmen musste, weil der Server keine Karte hat. **Prozessor**: immer der Prozessor. |
+
+**Logo im Bild**: **Hochladen** nimmt ein PNG (die Transparenz bleibt erhalten)
+oder ein JPEG, 16 bis 4000 Pixel je Seite und höchstens 4 MB; das Panel
+schreibt es neu und verkleinert große Bilder. **Ecke**, **Größe**, **Abstand
+zum Rand** (beide in Prozent der Bildbreite) und **Deckkraft** legen fest, wo
+es sitzt. Das Logo wird auf jeden Kanal des Profils gezeichnet; ein Radiokanal
+bekommt keins. Kanäle mit verschiedenen Logos brauchen je ein Profil:
+**Kopieren** legt schnell eins an.
+
+**Was herauskommt** am Ende des Fensters sagt in einfachen Sätzen, was die
+Werte bedeuten und wie viele Daten ein Zuschauer pro Stunde höchstens braucht.
+
+Ein Profil, das Kanäle nutzen, zeigt „{n} Kanäle nutzen dieses Profil“ mit
+ihren Namen. Beim Speichern starten nur diese Kanäle neu, einer nach dem
+anderen: Sie lesen ihre Quellen neu, ihre Zuschauer bleiben verbunden und sehen
+eine kurze Pause. **Löschen** fragt bei einem Profil in Gebrauch zuerst, was
+seine Kanäle **Stattdessen** bekommen: **Kein Transcoding**, ein eingebautes
+Profil oder ein anderes von dir. Hat jemand anderes das Profil geändert,
+während dein Fenster offen war, meldet **Speichern** das und speichert nichts:
+Lade die Seite neu und nimm deine Änderung erneut vor.
+
+Das **Transcoding-Profil** eines Kanals und von **Erweiterte Optionen** für
+viele Kanäle (Kapitel
+[Massenbearbeitung & Werkzeuge](./massenbearbeitung-und-werkzeuge.md)) bietet
+deine Profile unter den eingebauten an.
+
+**Wenn es nicht so läuft, wie das Profil sagt**, spielt der Kanal trotzdem, und
+seine Karte **Status** (Zeile **Transcoding**) und die Seite des Servers sagen,
+wer ihn umwandelt und warum:
+
+| Anzeige | Bedeutung |
+|---|---|
+| **Prozessor**, **NVIDIA (NVENC)**, **Intel Quick Sync**, **VAAPI** | Wer den Kanal gerade umwandelt, mit seinem Anteil am Prozessor des Servers und dem Namen des Servers. |
+| „Das Profil verlangt eine Grafikkarte, aber dieser Server hat keine, die den Codec kann. Der Prozessor wandelt um.“ | Wähle **Automatisch** oder gib dem Kanal einen Quellserver mit Karte. |
+| „Alle Sitzungen der Grafikkarte sind belegt. Der Prozessor wandelt um.“ | Die Treiber mancher Karten erlauben nur wenige Kodierungen gleichzeitig. Der Kanal geht zurück auf die Karte, wenn er das nächste Mal startet und eine Sitzung frei ist. |
+| „Der Encoder der Grafikkarte ist ausgefallen. Der Prozessor wandelt um.“ | Mit der letzten Zeile des Encoders. Sieh dir Karte und Treiber auf dem Server an. Ein einzelner Kanal, der scheitert, lässt die Karte den anderen und bleibt selbst fünf Minuten beim Prozessor. Scheitert innerhalb von zwei Minuten auch ein Kanal mit einem anderen Profil oder schafft die Karte ihr Testbild nicht mehr, lässt der Server die Karte fünf Minuten in Ruhe. |
+| **Nicht umgewandelt**: „Das Transcoding-Limit des Servers ist erreicht. Der Kanal wird so weitergegeben, wie die Quelle ihn sendet.“ | Der Server wandelt so viele Kanäle um, wie seine Limits erlauben (Kapitel [Server](./server.md), Abschnitt 6.1). Erhöhe das Limit, nutze eine Grafikkarte oder einen anderen Quellserver. Ein Kanal, der startet, zählt mit einer Schätzung, bis der Server ihn gemessen hat. Brauchen die Umwandlungen eine halbe Minute lang mehr als den Anteil des Servers, wird der zuletzt gestartete Kanal weitergegeben, einer nach dem anderen. Er wird wieder umgewandelt, wenn er das nächste Mal startet und Platz ist. |
+| **Nicht umgewandelt**: „Die Umwandlung ist fehlgeschlagen. Der Kanal wird so weitergegeben, wie die Quelle ihn sendet.“ | Weder Karte noch Prozessor konnten ihn umwandeln, mit der letzten Zeile des Encoders. Der Server versucht es wieder, wenn der Kanal das nächste Mal startet. |
+
+#### Startpuffer
+
+Viele Player auf Fernsehern, Boxen und Handys zeigen erst ein Bild, wenn sie
+zwei oder drei Sekunden des Kanals haben. Schickt der Server nur, was gerade
+live ist, brauchen diese Sekunden zwei oder drei Sekunden, bis sie da sind. Mit
+einem **Startpuffer** beginnt ein neuer Zuschauer eines laufenden Kanals bei
+einem Keyframe einige Sekunden zurück und bekommt alles ab dort in einem Stück:
+Der Player hat seine Sekunden sofort, zeigt das Bild und behält sie als Reserve
+für kleine Aussetzer der Verbindung.
+
+Die Einstellung für alle Kanäle steht unter **Einstellungen › Streaming**
+(**Startpuffer**), die eigene eines Kanals in der Karte **Erweitert**,
+**Ausgabe**:
+
+| Auswahl | Wirkung |
+|---|---|
+| **Wie unter Einstellungen › Streaming** | Der Kanal folgt der Einstellung des Panels. Nur im Kanal-Editor. |
+| **Automatisch** | Die Vorgabe: 3 Sekunden. Player auf FFmpeg-Basis lesen bis zu fünf Sekunden, bevor sie ein Bild zeigen, und bekommen 5 (der User-Agent nennt Lavf oder mpv). VLC hält eine Sekunde vor und startet wie bei **Aus**. |
+| **Aus** | Ein Zuschauer startet beim neuesten Keyframe, oder bei dem davor, solange der neueste jünger als eine Sekunde ist. |
+| **2**, **3**, **5**, **8 Sekunden** | So viele Sekunden für jeden Player. |
+
+Gut zu wissen:
+
+- Der Zuschauer startet beim neuesten Keyframe, der mindestens so alt ist. Bei
+  Keyframes alle 2 Sekunden und **3 Sekunden** bekommt er also 3 bis 5
+  Sekunden. Das Bild bleibt danach so weit hinter dem Live-Bild. Liegen die
+  Keyframes eines Kanals weit auseinander, startet niemand weiter zurück als
+  das Doppelte der Einstellung (mindestens 5 Sekunden); der Zuschauer startet
+  dann beim neuesten Keyframe.
+- **Ein Kanal, der nicht läuft,** startet wie immer: Die Quelle wird geöffnet,
+  das Backup daneben, wenn die Hauptquelle nichts sendet, und der erste
+  Keyframe geht hinaus, sobald er da ist. Nichts wartet darauf, dass sich der
+  Puffer füllt; die ersten Zuschauer eines Kanals bekommen einfach weniger.
+  Mit **Dauerhaft laufen lassen** bekommt auch der erste Zuschauer die
+  Sekunden.
+- Der Server hält diese Sekunden jedes laufenden Kanals im Speicher, innerhalb
+  der üblichen Grenze des Kanals. Was nicht hineinpasst, ist weniger.
+- **HLS:** Wer einen laufenden Kanal als Erster über HLS abruft, findet die
+  ersten Segmente fertig vor und wartet nicht, bis eines geschrieben ist.
+- Der Startpuffer ist nur für Player da. Die Line eines Restreamers, ein Load
+  Balancer, der den Kanal von einem anderen Server holt, Aufnahmen, **Minute
+  Delay** und eine Line mit sichtbarem Fingerprint starten wie bisher. Wer sich
+  zweimal verbindet, ist beim zweiten Mal so weit zurück wie beim ersten.
+- Eine Änderung gilt ab dem nächsten Zuschauer; der Kanal wird nicht neu
+  gestartet. Nicht mit **Direkter Stream**: Dort hält der Server nichts vom
+  Kanal vor.
+- Aktualisiere dafür deine Stream-Server (**Server → Agent aktualisieren**);
+  ein älterer Agent startet Zuschauer beim neuesten Keyframe.
 
 #### Dauerhaft laufen lassen
 
@@ -885,6 +1005,40 @@ der Karte **Wiedergabe-Zertifikat** eine **Wiedergabe-Domain** ein (Kapitel
 [Einstellungen](./einstellungen.md), Abschnitt 6.3). Die Stream-Server bekommen dann ein
 Zertifikat und spielen über HTTPS ab. Player und Apps sind davon nicht
 betroffen.
+
+### 5.9 Radiosender
+
+Ein Live-Kanal kann ein Internet-Radiosender sein. Trage die Adresse des Senders
+wie jede andere als Quelle ein:
+
+- MP3- und AAC-Streams über HTTP oder HTTPS, wie Icecast- und Shoutcast-Server
+  sie senden, auch von älteren Servern, die auf ihre eigene Art antworten, und
+  über Weiterleitungen.
+- Die Adresse einer `.m3u`- oder `.pls`-Datei, die den Stream nennt.
+- HLS nur mit Ton.
+
+Der Stream-Server gibt den Ton unverändert weiter, als MPEG-TS und HLS ohne
+Bild. Titel, die ein Sender zwischen den Ton setzt, werden herausgenommen. Die
+Regeln, die ein Bild beurteilen (**Standbild**, Warten auf ein erstes Bild),
+gelten für einen Kanal ohne Bild nicht.
+
+Ogg (Vorbis, Opus), FLAC und WAV lassen sich nicht unverändert weitergeben.
+**Prüfen** sagt das bei einer solchen Adresse, und der Kanal spielt nicht.
+
+Schalte in den Details des Kanals **Radiosender** ein, damit Player wissen, was
+er ist:
+
+- Apps mit Xtream-Codes-Login bekommen den Kanal in der Live-Liste wie jeden
+  anderen. Mit **Radiosender den Apps als Radio melden** unter
+  **Einstellungen › Playlist & API** (standardmäßig aus) bekommen sie ihn
+  stattdessen mit dem Typ `radio_streams`: Apps mit einem Radio-Bereich zeigen
+  ihn dort, Apps ohne einen führen ihn dann nicht mehr auf.
+- M3U-Playlists kennzeichnen ihn mit `radio="true"`.
+- Der Web-Player zeigt das Logo des Senders dort, wo sonst das Bild wäre.
+
+Beim Import einer Playlist werden Einträge mit `radio="true"` oder
+`tvg-type="radio"` von selbst zu Radiosendern. Der Titel, den ein Sender gerade
+spielt, wird nicht angezeigt.
 
 ---
 

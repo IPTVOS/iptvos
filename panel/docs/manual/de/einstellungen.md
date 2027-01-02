@@ -53,6 +53,7 @@ dieselben Einträge als Tabs über der Seite.
 | | **Playlist & API** | Nachrichten an Kunden, Playlist-Links, Limits | 7 |
 | | **Set-Top-Boxen** | MAG-Portal und Box-Sicherheit | 10 |
 | | **Logos** | Logo-Bibliothek, Kapitel [EPG & Logos](./epg-und-logos.md) | – |
+| | **Transcoding** | Die Transcoding-Profile, Kapitel [Live-Streams](./live-streams.md), Abschnitt 5.6, Transcoding | – |
 | **Sicherheit** | **Schutz**, **Origin-Schutz**, **Länder**, **Gesperrte IPs**, **Gesperrte Netze**, **Nie sperren**, **User-Agents**, **Temporäre Sperren**, **Netze** | Kapitel [Sicherheit](./sicherheit.md) | – |
 | **Nachrichten** | **E-Mail** | Versand, Vorlagen, Ticket-Postfach | 8 |
 | | **Benachrichtigungen** | Telegram, E-Mail, Webhook, Kanalbericht | 9 |
@@ -420,13 +421,15 @@ solange die Stream-Engine 2.0 auf deinem Panel läuft (Kapitel
 | **Zuschauer ohne das Panel** | **Sofort beenden (0)** oder 1 bis 10 Minuten, Vorgabe **5 Min.** „Ein Load Balancer, der das Panel verliert, lässt niemanden Neuen herein. Wer gerade schaut, sieht so lange weiter, damit ein Neustart oder Update des Panels niemanden trennt; danach endet die Wiedergabe. 0 beendet sie sofort.“ |
 | **Backup früh öffnen** | Schalter, an. „Startet ein Kanal und seine Hauptquelle sendet 1,2 Sekunden lang nichts, wird das erste Backup daneben geöffnet; wer zuerst ein Bild hat, läuft. Nur wenn beim Anbieter dafür eine Verbindung frei ist.“ |
 | **Quelle wechseln, wenn das Bild steht** | Schalter, an. „Steht bei einem laufenden Kanal etwa eine halbe Minute lang das Bild oder fehlt der Ton, wird die nächste Quelle daneben geöffnet. Sie übernimmt nur, wenn sich ihr Bild bewegt und sie Ton hat. Nur wenn beim Anbieter dafür eine Verbindung frei ist. Dasselbe gilt für eine Quelle, die dauernd beschädigte Daten liefert (in 10 von 60 Sekunden): Die nächste übernimmt nur, wenn ihre Daten deutlich sauberer sind.“ |
+| **Startpuffer** | **Automatisch** (Vorgabe), **Aus** oder **2**, **3**, **5** oder **8 Sekunden**. „Ein neuer Zuschauer eines laufenden Kanals bekommt so viele Sekunden auf einmal. Ein Player, der vor dem Abspielen erst seinen Puffer füllt, zeigt das Bild dadurch sofort und behält diese Reserve. Der Zuschauer bleibt etwa so weit hinter dem Live-Bild. Automatisch: 3 Sekunden, 5 für Player auf FFmpeg-Basis, keine für VLC. Aus: Ein Zuschauer startet beim neuesten Keyframe. Ein Kanal kann in seinen erweiterten Optionen einen eigenen Wert haben. Aktualisiere dafür deine Stream-Server.“ Mehr in Kapitel [Live-Streams](./live-streams.md), Abschnitt 5.6. |
 | **Live-Bilder** | Schalter, an. „Zeigt in der Liste der Live-Streams und im Kanal-Editor ein kleines Standbild jedes laufenden Kanals, etwa alle 45 Sekunden neu, auf einem Server mit vielen Kanälen seltener. Es entsteht aus dem, was der Server ohnehin gerade abspielt: Dafür wird keine Provider-Verbindung geöffnet und kein Kanal gestartet. Erwachsenenkanäle und Kanäle mit der Auslieferung ‚Direkter Stream‘ haben keins.“ Mehr dazu in Kapitel [Live-Streams](./live-streams.md), Abschnitt 3. |
 | **Auslieferungstempo von Filmen und Folgen** | **So schnell, wie der Player liest** (die Vorgabe auf jedem Panel), **3 × Bitrate**, **5 × Bitrate** oder **8 × Bitrate**. „Verhindert, dass ein Programm, das ganze Dateien herunterlädt, die Netzwerkleitung deiner Server füllt, und macht das Kopieren der Bibliothek langsam. Mit einem Vielfachen startet ein Film weiterhin sofort, und ein Sprung ist so schnell wie bisher: Seine ersten drei Minuten gehen so schnell raus, wie der Player liest, danach wird er mit diesem Vielfachen seiner eigenen Bitrate gesendet, pro Zuschauer. Gebremst werden nur Dateien, die in deine Bibliothek importiert wurden, weil das Panel ihre Bitrate gemessen hat; Titel, die von einem Provider durchgereicht werden, nicht. Nie gebremst werden: Vorschauen im Panel, Restream-Lines und Kopien zwischen deinen eigenen Servern.“ Mehr in Kapitel [Bibliothek](./bibliothek.md), Abschnitt 4.2. |
 
 **Speichern** fragt „Zuschauerverteilung ändern?“: „Neue Zuschauer
 folgen sofort der neuen Einstellung; laufende Zuschauer werden nicht
-verschoben.“ Hast du nur **Live-Bilder** oder das **Auslieferungstempo von
-Filmen und Folgen** geändert, kommt keine Frage. Ein neuer Wert für **Zuschauer
+verschoben.“ Hast du nur **Live-Bilder**, den **Startpuffer** oder das
+**Auslieferungstempo von Filmen und Folgen** geändert, kommt keine Frage; der
+Startpuffer gilt ab dem nächsten Zuschauer. Ein neuer Wert für **Zuschauer
 ohne das Panel** oder für das Auslieferungstempo erreicht die Load Balancer
 innerhalb einer Sekunde; das Tempo gilt auch für Filme, die in diesem Moment
 gesendet werden. Standardserver gibt es nicht: Jeder Live-Kanal nennt seine eigenen
@@ -537,6 +540,7 @@ Schalter aus ist.
 |---|---|---|
 | **M3U-Download erlauben (/playlist/… und get.php)** | an | Aus: Lines melden sich nur über die Xtream-Codes-API an. „Komplette M3U-Dateien lassen sich am einfachsten teilen und weiterverkaufen.“ |
 | **Filme und Serien in der M3U-Playlist** | an | Die Playlist enthält nach den Kanälen und VOD-Streams auch die Filme der Bibliothek und jede Folge ihrer Serien, jeweils unter ihrer Kategorie. Aus: nur Kanäle und VOD-Streams; die Xtream-Codes-API listet die Bibliothek in jedem Fall. |
+| **Radiosender den Apps als Radio melden** | aus | Die Player-API gibt Kanälen, die als **Radiosender** markiert sind, den Typ `radio_streams` statt `live`. Apps mit einem Radio-Bereich zeigen sie dort; Apps ohne einen führen sie dann nicht mehr auf. |
 | **Stream-Links in Playlists** | **Verschlüsselt (empfohlen)** | siehe unten |
 | **Format der Playlist-Links** | **Neues Format (Standard)** | Wie die ausgegebenen Links aussehen. „Der Server beantwortet beide Formate, egal was du wählst.“ |
 | **M3U-Downloads** | 30 pro Line / Stunde | Gilt auch für EPG-Downloads. 0 = aus. |
@@ -1144,6 +1148,7 @@ oder nur **Auf diesem Panel**.
 | Ein Log komplett leeren | ✓ | – | – | – |
 | **Geänderte Einstellungen**: zurücksetzen; **Export / Import**: importieren | ✓ | ✓ | Bereich **Einstellungen**, schreiben | – |
 | Bereich **Logos** | ✓ | ✓ | Bereich **Kanäle** | ✓ |
+| Bereich **Transcoding** | ✓ | ✓ | Bereich **Kanäle** | ✓ |
 
 Betrachter sehen die meisten Bereiche nur zum Lesen. **Integrationen**,
 **Status**, **Daten & Logs** und die E-Mail-Vorlagen zeigen ihnen keine Daten. Reseller sehen die

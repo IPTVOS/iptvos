@@ -98,6 +98,8 @@ type libraryView struct {
 	shown *[]store.VODItem
 	// others: for a title listed for its work, the other versions the line may see.
 	others map[int64][]int64
+	// otherTitles: what those are called, where not as the listed one.
+	otherTitles map[int64][]string
 }
 
 func catTypeOf(kind string) string {
@@ -354,14 +356,16 @@ func (h *Handler) libraryVODStreams(ctx context.Context, base string, u *store.U
 			it := &items[i]
 			cats := v.itemCats(it)
 			for _, cat := range inCats(cats, v.itemCat(it), catFilter) {
-				out = append(out, map[string]any{
+				e := map[string]any{
 					"num": start + len(out) + 1, "name": displayName(it), "title": it.Title, "year": yearStr(it),
 					"stream_type": "movie", "stream_id": movieOffset + it.ID, "stream_icon": logo(base, it.Poster),
 					"rating": ratingStr(it.Rating), "rating_5based": float64(int(it.Rating*5)) / 10,
 					"added": strconv.FormatInt(it.AddedAt.Unix(), 10), "is_adult": adultFlag(v.adult(it)),
 					"category_id": strconv.Itoa(cat), "category_ids": cats,
 					"container_extension": containerExt(it.Container), "custom_sid": "", "direct_source": "", "tmdb": tmdbStr(it),
-				})
+				}
+				v.otherVersions(e, it.ID, movieOffset)
+				out = append(out, e)
 			}
 		}
 	}
@@ -489,7 +493,9 @@ func (h *Handler) seriesList(ctx context.Context, base string, u *store.User, ca
 		for i := range items {
 			it := &items[i]
 			for _, cat := range inCats(v.itemCats(it), v.itemCat(it), catFilter) {
-				out = append(out, h.seriesEntry(base, len(out)+1, v, it, cat))
+				e := h.seriesEntry(base, len(out)+1, v, it, cat)
+				v.otherVersions(e, it.ID, 0)
+				out = append(out, e)
 			}
 		}
 	}
@@ -582,7 +588,8 @@ func (h *Handler) seriesInfo(w http.ResponseWriter, r *http.Request, u *store.Us
 			key := strconv.Itoa(e.Season)
 			held[key] = append(held[key], map[string]any{"episode_num": e.Episode, "id": strconv.FormatInt(episodeOffset+e.ID, 10),
 				"container_extension": containerExt(e.Container)})
-			if fill && !have[slot{e.Season, e.Episode}] {
+			// (never an episode from behind the line's PIN into a series that is not)
+			if fill && !have[slot{e.Season, e.Episode}] && (!needsPIN(u, x.v, x.it) || needsPIN(u, v, it)) {
 				add(e, x.it.ID)
 				filled = true
 			}

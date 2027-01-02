@@ -132,6 +132,8 @@ In the toolbar:
 - **All / Online / Waiting / Down / Problems / Stopped / Disabled**,
 - **All categories** or one category,
 - **All providers**, **Own sources (no provider)** or one provider,
+- **Television and radio**, **Television only** or **Radio only**, once the list
+  has a radio station,
 - the issue filter: **Any issue**, **Frozen picture**, **No audio**,
   **Looping**, **Damaged input**, **Low bitrate**, **Source failing**, **No EPG**
   or **No server**. **Any issue** finds failing sources, frozen pictures, missing
@@ -377,6 +379,7 @@ The block at the top. A click on the logo opens **Choose or upload a logo**.
 | **Channel name** | What viewers see in the app. |
 | **Categories**, **Bouquets** | Right next to the name (section 5.3). The (i) beside each explains it. |
 | **Enabled** | Off = hidden from every user. Shows after the channel is created. |
+| **Radio station** | The channel is sound without a picture (section 5.9). |
 | **More** | Unfolds "Slug, sort order, notes". Open by itself on a new channel. |
 | **Slug (URL id)** | Under **More**. Letters, digits, `-` and `_`. Suggested from the name; cannot be changed after creation. |
 | **Type** | Under **More**. **Live** or **Movie (VOD)**. Only when you create the channel. |
@@ -678,8 +681,9 @@ Send only what you have the rights for: platforms block accounts quickly.
 
 Normally your servers pass picture and sound on as they come. With a
 **Transcoding profile** (card **Advanced**, **Output**) the server that
-reads the source converts the channel: the picture to H.264, at most **1080p**,
-**720p** or **480p** high, the sound to AAC stereo. This helps when
+reads the source converts the channel. The three built-in profiles make the
+picture H.264, at most **1080p**, **720p** or **480p** high, and the sound AAC
+stereo; your own profiles (below) make what you set. This helps when
 
 - a source sends HEVC (H.265), 4K, MPEG-2 or a sound format that some of your
   viewers' devices do not play,
@@ -696,16 +700,122 @@ Good to know:
 - The channel starts a little later, because its picture has to be converted
   first. The backup is not opened early at the start (**Open the backup
   early**).
-- **Looping** is not recognised on a converted channel.
+- **Looping** is recognised on a converted channel as on any other.
+- When the conversion itself fails (the server's memory, a missing encoder, a
+  graphics card that went away), that is not a fault of the source: the channel
+  does not change to its backup. It goes on as described under "When it does not
+  run as the profile says" below.
 - A smaller picture is not enlarged. Interlaced pictures become progressive.
   HDR is not converted: its colours look pale.
-- Subtitles and teletext in the stream are not passed on. With **Stream all codecs**
+- A converted channel carries no DVB subtitles and no teletext: what the source
+  sends of them is left out, also with **Stream all codecs**. With **Stream all codecs**
   every audio track is converted, otherwise the first.
 - Everyone gets the converted channel, also catch-up. A change applies when the
   channel next starts, or at once with **Restart on edit**.
 - Not with **Direct source** or **Direct stream**.
 - Update your stream servers for this (**Servers → Update agent**); an older
   agent passes the channel on as it is.
+
+**Your own profiles** are under **Settings → Transcoding**. The list shows the
+built-in profiles (**Built-in**) and yours, each with its **Output**, its
+**Encoder** and the number of channels that use it. **New profile** makes one;
+**Copy** in a row's menu starts from an existing one, also from a built-in one,
+which cannot be changed itself. Every value is a number or a choice from a list:
+
+| Field | Meaning |
+|---|---|
+| **Name** | Up to 60 characters; two profiles cannot have the same name. |
+| **Picture codec** | **H.264** plays on every player and box. **H.265** gives the same picture at about half the bit rate, but older boxes and browsers cannot play it, and it takes more processor. |
+| **Picture size** | **As the source** or at most 2160p to 240p. A smaller source is never enlarged. |
+| **Frames per second** | **As the source**, or 24, 25, 30, 50 or 60. |
+| **Highest bit rate** | 200 to 50000 kbit/s. The picture never takes more. |
+| **Quality** | 16 (the best picture, the most data) to 35; 23 is a good start. Quick Sync and VAAPI cards go by the highest bit rate only. |
+| **Keyframe every** | 1 to 10 seconds. A player starts at a keyframe: shorter means a quicker start and a little more data. |
+| **Deinterlace** | Interlaced pictures become progressive; others are left alone. When the **Picture size** is not **As the source**, this is always done: an interlaced picture cannot be resized cleanly. |
+| **Sound codec** | **AAC** plays everywhere, **MP2** is for old boxes (mono or stereo), **AC-3** for receivers and home cinema. |
+| **Sound channels**, **Sound bit rate** | **Mono**, **Stereo** or **5.1**, and a bit rate the codec can make of them. AC-3 in 5.1 takes at least 192 kbit/s. |
+| **Even out the loudness** | Quiet passages get louder and loud ones quieter, so channels sound alike. The server looks half a second ahead for it and holds the sound back by about a quarter of a second; picture and sound stay in step, and the first picture comes as quickly as without. |
+| **Who converts the picture** | **Automatic**: the server's graphics card if it has one that can make the codec and has a session free, otherwise the processor. **Graphics card**: the same, and the channel says so when it had to take the processor because the server has no card. **Processor**: always the processor. |
+
+**Logo on the picture**: **Upload** takes a PNG (its transparency is kept) or a
+JPEG, 16 to 4000 pixels a side and at most 4 MB; the panel writes it anew and
+makes large pictures smaller. **Corner**, **Size**, **Distance from the edge**
+(both in percent of the picture's width) and **Opacity** place it. The logo is
+drawn on every channel of the profile; a radio channel gets none. Channels that
+need different logos need a profile each: **Copy** makes one quickly.
+
+**What comes out** at the end of the window says in plain sentences what the
+values mean, and how much data a viewer takes an hour at most.
+
+A profile that channels use shows "{n} channels use this profile" with their
+names. Saving it restarts only these channels, one after another: they read
+their sources again, their viewers stay connected and see a short pause.
+**Delete** of a profile in use asks first what its channels get **Instead**:
+**No transcoding**, a built-in profile or another one of yours. When somebody
+else changed the profile while your window was open, **Save** says so and saves
+nothing: reload the page and make your change again.
+
+The **Transcoding profile** of a channel and of **Advanced options** for many
+channels (chapter
+[Mass edit & tools](./mass-edit-and-tools.md)) offers your profiles below the
+built-in ones.
+
+**When it does not run as the profile says**, the channel still plays, and its
+**Status** card (row **Transcoding**) and the server's page say who converts it
+and why:
+
+| Shown | Meaning |
+|---|---|
+| **Processor**, **NVIDIA (NVENC)**, **Intel Quick Sync**, **VAAPI** | Who converts the channel now, with its share of the server's processor and the server's name. |
+| "The profile asks for a graphics card, but this server has none that can make the codec. The processor converts." | Choose **Automatic**, or give the channel a source server with a card. |
+| "Every session of the graphics card is taken. The processor converts." | Some cards' drivers allow only a few encodes at once. The channel goes back to the card when it next starts and a session is free. |
+| "The graphics card's encoder failed. The processor converts." | With the last line of the encoder. Look at the card and its driver on the server. One channel that fails leaves the card to the others and stays on the processor for five minutes. When a channel of another profile fails too within two minutes, or the card cannot make its test picture any more, the server leaves the card alone for five minutes. |
+| **Not converted**: "The server's transcoding limit is reached. The channel is passed on as its source sends it." | The server converts as many channels as its limits allow (chapter [Servers](./servers.md), section 6.1). Raise the limit, use a graphics card or another source server. A channel that starts is counted with an estimate until the server has measured it. When the conversions take more than the server's share for half a minute, the channel that started last is passed on, one at a time. It is converted again when it next starts and there is room. |
+| **Not converted**: "The conversion failed. The channel is passed on as its source sends it." | Neither the card nor the processor could convert it, with the last line of the encoder. The server tries again when the channel next starts. |
+
+#### Start buffer
+
+Many players on TVs, boxes and phones do not show a picture until they hold two
+or three seconds of the channel. If the server only sends what is live, those
+seconds take two or three seconds to arrive. With a **Start buffer** a new
+viewer of a running channel begins at a keyframe some seconds back and gets
+everything from there in one piece: the player has its seconds at once, shows
+the picture and keeps them as a reserve for small hiccups of the connection.
+
+The setting for all channels is under **Settings › Streaming** (**Start
+buffer**); a channel's own is in the card **Advanced**, **Output**:
+
+| Choice | Effect |
+|---|---|
+| **As in Settings › Streaming** | The channel follows the panel's setting. Only in the channel editor. |
+| **Automatic** | The default: 3 seconds. Players built on FFmpeg read up to five seconds before they show a picture and get 5 (the user agent names Lavf or mpv). VLC holds one second and starts as with **Off**. |
+| **Off** | A viewer starts at the newest keyframe, or at the one before it while the newest is younger than a second. |
+| **2**, **3**, **5**, **8 seconds** | This many seconds for every player. |
+
+Good to know:
+
+- The viewer starts at the newest keyframe that is at least that old, so with
+  keyframes every 2 seconds and **3 seconds** a viewer gets 3 to 5 seconds. The
+  picture then stays that far behind live. A channel whose keyframes are far
+  apart is never started more than twice the setting back (5 seconds at
+  least); the viewer then starts at the newest keyframe.
+- **A channel that is not running** starts as always: the source is opened,
+  the backup beside it if the main source sends nothing, and the first
+  keyframe goes out as soon as it is there. Nothing waits for the buffer to
+  fill; the first viewers of a channel simply get less. **Keep running** gives
+  the first viewer the seconds too.
+- The server keeps these seconds of every running channel in memory, within
+  the channel's usual limit. What does not fit is less.
+- **HLS:** the first viewer who asks for a running channel as HLS finds the
+  first segments ready instead of waiting for one to be written.
+- It is for players only. A restreamer's line, a load balancer that takes the
+  channel from another server, recordings, **Minute Delay** and a line with a
+  visible fingerprint start as before. A viewer who connects twice is as far
+  behind the second time as the first.
+- A change applies from the next viewer on; the channel is not restarted. Not
+  with **Direct stream**, where the server keeps nothing of the channel.
+- Update your stream servers for this (**Servers → Update agent**); an older
+  agent starts viewers at the newest keyframe.
 
 #### Keep running
 
@@ -846,6 +956,39 @@ HTTPS page, so the preview does not try. Click **Set a play domain**: under
 **Settings › Streaming**, enter a **Play domain** in the **Play certificate**
 card (chapter [Settings](./settings.md), section 6.3). The stream servers then get a
 certificate and play over HTTPS. Players and apps are not affected.
+
+### 5.9 Radio stations
+
+A live channel can be an internet radio station. Enter the station's address as
+the source, like any other:
+
+- MP3 and AAC streams over HTTP or HTTPS, as Icecast and Shoutcast servers send
+  them, also from older servers that answer in their own way, and through
+  redirects.
+- The address of a `.m3u` or `.pls` file that names the stream.
+- HLS with sound only.
+
+The stream server passes the sound on as it is, as MPEG-TS and HLS without a
+picture. Titles that a station puts between the sound are taken out. The rules
+that judge a picture (**Frozen picture**, waiting for a first picture) do not
+apply to a channel without one.
+
+Ogg (Vorbis, Opus), FLAC and WAV cannot be passed on as they are. **Check** says
+so for such an address, and the channel does not play.
+
+Turn on **Radio station** in the channel's details so that players know what it
+is:
+
+- Apps with an Xtream Codes login get the channel in the live list like every
+  other. With **Announce radio stations to apps as radio** under
+  **Settings › Playlist & API** (off by default) they get it with the type
+  `radio_streams` instead: apps with a radio section show it there, apps without
+  one then no longer list it.
+- M3U playlists mark it with `radio="true"`.
+- The web player shows the station's logo where the picture would be.
+
+When you import a playlist, entries with `radio="true"` or `tvg-type="radio"`
+become radio stations by themselves. The title a station is playing is not shown.
 
 ---
 

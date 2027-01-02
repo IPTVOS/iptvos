@@ -158,8 +158,15 @@ type Agent struct {
 	ff     *ffsrc.Runner // the sources FFmpeg reads (sources.go)
 	// transcodeSlow: the sessions of a channel this server converts too slowly
 	transcodeSlow counts
-	adm           *admission.Controller
-	timing        channel.Timing
+	// profiles: Main's own transcoding profiles by name; tcs: the converters
+	// of the channels started here, by channel (sources.go)
+	profiles atomic.Pointer[map[string]ffsrc.Profile]
+	// transcoding: what Main sent last, for the process that takes over
+	transcoding atomic.Pointer[uplink.Transcoding]
+	tcs         sync.Map
+	profileGap  time.Duration
+	adm         *admission.Controller
+	timing      channel.Timing
 	// failures: the sources that brought nothing, across the channels' runs
 	failures channel.Failures
 	// mainUp overrides whether Main is connected (tests of the relay's
@@ -238,6 +245,7 @@ func New(cfg Config, t channel.Timing, log *slog.Logger) *Agent {
 	}
 	cfg.FFmpeg.RuntimeDir = ffmpegDir(cfg.FFmpeg.RuntimeDir, cfg.Workers.RuntimeDir)
 	a.ff = ffsrc.New(cfg.FFmpeg, log)
+	a.profileGap = profileGap
 	a.ff.Library = a.libraryFile
 	a.chans.Store(newChanTable(cfg.Channels, nil))
 	a.HLSSession, a.HLSReadyWait = 60*time.Second, 20*time.Second
@@ -509,7 +517,7 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 		}
 		if !master && p.fresh { // the token is spent: reconnects use the session
 			w.Header().Set("Cache-Control", "no-store")
-			http.Redirect(w, r, file+"?s="+p.sid, http.StatusFound)
+			http.Redirect(w, r, file+"?s="+p.sid+edgeQuery(r), http.StatusFound)
 			return
 		}
 		id, sid, pass = cid, p.sid, p
@@ -549,10 +557,11 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	rd, release, err := a.attachViewer(r.Context(), ch, id, pass.line)
+	behind := a.startBehind(id, r)
+	rd, release, err := a.attachViewer(r.Context(), ch, id, pass.line, behind)
 	if errors.Is(err, channel.ErrStopped) { // it went idle just now: start it again
 		if ch, err = a.channel(id); err == nil {
-			rd, release, err = a.attachViewer(r.Context(), ch, id, pass.line)
+			rd, release, err = a.attachViewer(r.Context(), ch, id, pass.line, behind)
 		}
 	}
 	if err != nil {
@@ -575,8 +584,12 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	rc := http.NewResponseController(w)
+	var renew time.Time // the write deadline is set about once a second, not for every piece
 	write := func(b []byte) error {
-		_ = rc.SetWriteDeadline(time.Now().Add(a.WriteTimeout))
+		if now := time.Now(); now.After(renew) {
+			renew = now.Add(time.Second)
+			_ = rc.SetWriteDeadline(renew.Add(a.WriteTimeout)) // WriteTimeout at least, a second more at most
+		}
 		if _, err := w.Write(b); err != nil {
 			return err
 		}

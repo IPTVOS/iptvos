@@ -10,7 +10,7 @@ the last keyframe. This page describes what is built.
 |---|---|
 | `internal/engine/ts` | MPEG-TS packet, PES and PSI helpers; keyframe detection (H.264, HEVC, MPEG-2, MPEG-4 part 2) |
 | `internal/engine/norm` | One continuous output from any number of source sessions: own PAT/PMT on fixed PIDs (PMT 0x1000, streams from 0x100), PMT version up when the streams change, the source's PCR/PTS/DTS kept with one constant offset per joint (chosen so the keyframe comes after the last DTS, the last shown picture's PTS and the last PCR), continuity counters rewritten, nothing before a session's first keyframe. After a joint a stream whose timestamps lag the keyframe (audio muxed ahead) drops its PES packets until it is past what it already sent, so no PID goes back in time. A PCR on a PCR-only PID (or on a stream not passed) goes out as adaptation-field-only packets on 0x1FF. Codecs without keyframe rules (VC-1, AVS) start on the random access indicator; audio-only programs get a start point about every second. A jump of the source clock inside one connection (more than 10 s forward or 1 s back: encoder restart, looped file) is joined like a new session |
-| `internal/engine/buffer` | The channel buffer: the newest GOP, the GOP before it for one second after a new keyframe, never more than the cap (32 MB per channel; a GOP longer than that loses its start point); pooled pages, no allocation per packet. A new viewer starts at the newest keyframe; while that is younger than one second, at the one before it (`NewEarlyReader`: the player has a full GOP at once; kept 5 s for it, never across a joint or more than 5 s back; not for relays, recorders and HLS outputs that go on). A player whose connection pauses keeps its place up to 12 s back (`Lag`, `Reader.Hold`), within the cap and a quarter of the buffer budget for all channels together; this costs memory only while one is behind, and no channel is refused for it. Further behind, or with that memory used up, it jumps to the newest; the report counts the jumps per session (`skips`) |
+| `internal/engine/buffer` | The channel buffer: the newest GOP, the GOP before it for one second after a new keyframe, never more than the cap (32 MB per channel; a GOP longer than that loses its start point); pooled pages, no allocation per packet. A new viewer starts at the newest keyframe; while that is younger than one second, at the one before it (`NewEarlyReader`: the player has a full GOP at once; kept 5 s for it, never across a joint or more than 5 s back; not for relays, recorders and HLS outputs that go on). With a start buffer the viewer begins seconds further back (`Prebuffer`, `NewReaderBehind`; "Zapping" below). A player whose connection pauses keeps its place up to 12 s back (`Lag`, `Reader.Hold`), within the cap and a quarter of the buffer budget for all channels together; this costs memory only while one is behind, and no channel is refused for it. Further behind, or with that memory used up, it jumps to the newest; the report counts the jumps per session (`skips`). Readers are woken for 64 KB of new output or every 20 ms, not for every batch of the source (`Flush`); the first start point wakes at once |
 | `internal/engine/source` | Native HTTP(S) MPEG-TS reader (RTSP and RTSPS: phase 2a, below): resync, stall detection (1.5 s with viewers, 2.5 s without; longer by what a source that sends in bursts sent ahead of real time, by its PCR, at most 20 s; before the first data 4 s, 10 s for an only source; an only source that stalled within the last minutes gets 8 s), a source that keeps sending far faster than real time is read at real time; a start whose main source sends nothing for 1.2 s, or no picture for 3 s, opens the first backup beside it and the first picture plays (`channel/race.go`, `Channel.Race`: a free provider slot only, never on a relay, off with the setting `engine_early_backup`), 404/410 = dead, everything else = try again, DNS on every connection with the last good answer kept 30 s. A source with a bad URL, a control character in a header, User-Agent or cookie, or a hop/framing header is a configuration error (refused at config load, dead at run time), not retried. Every packet is checked and what is wrong is counted ([Damaged sources](#damaged-sources-internalenginetsaligngo-sourcecountersgo-channelinputgo)). A session has a cookie jar of its own: a cookie that an answer on the way sets (a login that redirects to the stream) goes with the requests that follow it, to the hosts the jar's rules give it to; the source's own `Cookie` header is sent as before, and the standard library leaves it out when a redirect leads to another domain |
 | `internal/engine/channel` | Source order and rules: 404 → next source and breaker; other failures → the same source once more, then the next; three failures in a row that span at least 2 min → breaker (30 min, then 60 min), so a short outage never opens it; when every breaker is open and viewers are attached, the soonest source is tried every 30 s, and every 2 min when only a recorder waits; a round of sources without data pauses 1, 2, 5, 10 s. The primary source is tried 5 min after it was last read and every 5 min from then on, in the background and also when the playing source keeps ending in between, and takes over at its first keyframe while the playing source keeps playing; without a keyframe in 15 s the attempt is given up (a failed source is replaced at once). Idle stop 60 s after the last viewer, never with a viewer. What a channel finds out outlives it (`memory.go`): a source that brought nothing is passed over for 5 min when the channel starts anew, and the primary is due again when they are over; not when every source failed, when Main starts or restarts the channel by hand, when the source is read in another way now, or when only the provider had no free connection. A source that answers 200 and then sends not one byte is tried once more; after the second such answer in a row the next source plays, whatever was tried before. Its breaker follows the rule of every failure (`source.Empty`) |
 | `internal/engine/channel/swap.go` | `Config.LeavePoor`: a source whose picture stands still or whose sound is gone (the quality meter, 10 s) for 20 s more is judged against the next one, opened beside it with a free connection only. That one takes over when its picture moved over a whole window and its sound is there; else nothing changes for 10 min. A main source left this way is judged before it takes over again. A source whose packets are damaged all the time is poor as well (`channel/input.go`, [Damaged sources](#damaged-sources-internalenginetsaligngo-sourcecountersgo-channelinputgo)) |
@@ -18,6 +18,60 @@ the last keyframe. This page describes what is built.
 | `internal/engine/agent`, `cmd/iptv-agent` | HTTP: `GET /live/<id>.ts` (MPEG-TS; the connection stays open through a source gap and closes after 30 s without data), `GET /metrics` (Prometheus), `GET /healthz` |
 | Status page (`internal/engine/agent/status.go`) | `GET /status` (HTML, refreshes every 5 s, light and dark) and `GET /status.json`: channels, state, viewers, uptime, every source with its active/breaker state and last error, failures, stalls, joints, buffer, the last failure and when; agent totals. Source addresses are shown as scheme and host only, never the path (provider credentials often sit there) |
 | `cmd/iptv-testsrc` | Synthetic test channels for local development and load tests (`/ch/<n>.ts`, `/dead`, `/flaky`, `/stall`, `/short`; for bench runs the chaos routes `/silent`, `/restart`, `/jump`, HTTPS and `GET /events`, see [bench.md](bench.md); damaged and protected sources from `tstest.Faults`: `/torn`, `/flip`, `/lose`, `/wide192`, `/wide204`, `/cookie`, `/empty` and, as HLS with addresses that run out, `/token/<n>/master.m3u8` and `/token/<n>/index.m3u8`) |
+
+### Zapping: the start buffer
+
+What a viewer feels after a channel change is the time until the player plays, not the time to the first byte. Most
+players on TVs, boxes and phones hold two to three seconds of media before they show a picture. A viewer who gets the
+newest GOP and then the live stream has to wait until those seconds have arrived at the speed of the channel.
+
+`Options.StartBuffer` (`start_buffer` in a channel's config and in Main's `channels` message; seconds, `-1` automatic,
+`0` off) gives a new viewer of a **running** channel those seconds in one piece:
+
+- **Where a viewer begins** (`buffer.NewReaderBehind`): at the newest start point that is at least the start buffer
+  old. With a keyframe every 2 s and 3 s the viewer has 3 to 5 s in hand and stays that far behind live. Never before
+  a joint (another source's picture), and never at a start point older than twice the start buffer (5 s at least):
+  where keyframes are that rare the viewer begins at the newest one. Where it begins depends only on what the buffer
+  holds, so a player that connects twice (a probe, then the play) is as far behind the second time as the first.
+- **Memory.** The buffer keeps the start point the next viewer would get and everything after it
+  (`buffer.Prebuffer`): the start buffer plus up to one GOP, at 8 Mbit/s and a GOP of 2 s three to five megabytes
+  with 3 s and five to seven with Automatic, where it was two to three. It stays within the channel's cap (32 MB), what does not fit is less, and it counts in admission like
+  the rest of the buffer. A viewer that takes its seconds slowly keeps its place by the rule of viewers that are
+  behind (12 s on top of the start buffer, `Lag`).
+- **Cold start.** A channel that is not running starts as before: the source race, the first keyframe to every
+  waiting viewer at once. Nothing waits for the buffer to fill; the first viewers get what there is. A channel that
+  is kept running (`keep_running`) is warm for its first viewer.
+- **Automatic** (`-1`, the panel's default) is 3 s: the smallest of the panel's choices with which a player that wants
+  2.5 s plays at once whatever the GOP length (bench, below). One small table has other players on Automatic
+  (`agent/startbuffer.go`, by User-Agent): FFmpeg's reader, which many apps play with, and mpv, which uses it, get 5 s,
+  because that reader takes up to five seconds of a stream before it gives the first picture ([bench.md](bench.md),
+  "FFmpeg players"); VLC holds one second, which the GOP before the newest gives it already, and gets none. The
+  buffer of a channel on Automatic keeps 5 s (`Options.StartKeep`). An unknown player gets the 3 s; a fixed number of
+  seconds is for every player.
+- **Who gets none.** Relays between servers (`Attach`), recorders (`Tap`), Minute Delay (its viewers read the recording), the
+  FFmpeg encode of a visible fingerprint and its viewers (their copy has its own buffer), a viewer that an upgrade
+  hands over (it goes on where it was), and a restreamer's line: Main adds `edge=1` to its MPEG-TS address and the
+  agent carries it over the redirect to the session. Direct Stream has no buffer.
+- **HLS.** A new output of a running channel begins the start buffer back too (`TapEarly`), so its first segments are
+  written at once, and the first playlist is answered when the segmenter has read all of it, not after its first
+  segment alone. Nothing else changes: no `EXT-X-START` (a start nearer to live than three target durations is what
+  RFC 8216 warns against, and an output that runs already lists six segments), no shorter first segment (a player
+  would have less than a target duration in hand and stop once).
+- **The rest.** The setting follows a running channel without a restart (`SetSources`), also when it is switched off.
+  The invisible fingerprint marks what a viewer is sent, whatever it begins with. A source switch, leaving a poor
+  source and the return to the main source are joints: the next viewers begin at or after them.
+
+The panel's setting is **Settings › Streaming › Start buffer**, a channel's own is in its **Advanced** card.
+
+Measured with a player that wants 2.5 s ([bench.md](bench.md), "Channel changes"): on a running channel it plays
+within milliseconds instead of after 0.3 to 1.4 s, and is 1.5 to 2 s further behind live; a cold start is as before.
+
+**The viewer loop** (`agent.serveLive`, `buffer.Flush`): the buffer wakes its readers when 64 KB are new or 20 ms
+after the last wake, not for every piece the source delivered, so a viewer is a few larger writes and not many small
+ones (about a third of the processor time per viewer with a source that arrives in small pieces). The first start
+point of a channel wakes at once, and a reader that is not waiting reads what is there, so a new viewer's first
+bytes are never held back. The write deadline of a viewer is renewed once a second (a viewer that takes nothing is
+ended after the write timeout plus at most that second), and a reader keeps one timer for its waits.
 
 Not in phase 1: TLS/RTSP worker processes, HLS output and slate (phase 2, both below); seed tree, tokens, the Main connection
 and the link's admission rules (phase 3). HTTPS sources moved to worker processes in phase 2a.
@@ -958,6 +1012,112 @@ the internal test archive) records MPEG-TS and HLS of a loop of three 7 s 720p f
 sampled at the end and no pid file left after the agent stopped. The agent's `Close` waits for its FFmpeg processes
 and starts no new one. Not measured: whether wall time and media time drift apart over many joints of a long loop
 (the pacer steps 40 ms past the last PCR, the normalizer 40 ms past the last timestamp of either stream). Not verified: real multicast networks and interfaces, real RTMP/SRT providers, long runs.
+
+## Transcoding (`internal/engine/ffsrc/transcode.go`, `profile.go`, `hardware.go`, `agent/sources.go`)
+
+A channel with a transcoding profile (`Channel.Transcode`) is read as always; what the source sends goes through one
+FFmpeg process (MPEG-TS in on stdin, MPEG-TS out on stdout) and its output goes into the channel like a source's
+bytes. Only the server that reads the source converts (never a relay), so recording, catch-up, HLS and every server
+below get the converted channel.
+
+**Profiles** (`ffsrc.Profile`). Three are built in (`1080p`, `720p`, `480p`: H.264, AAC stereo, deinterlaced,
+encoder automatic). The operator's own (panel table `transcode_profiles`, migration 0320, key `p<id>`) are typed
+values only: codec `h264`/`hevc`, height 144–2160 or the source's, frame rate 10–60 or the source's, quality 16–35,
+highest bit rate 200–50000 kbit/s, keyframe distance 1–10 s, deinterlace, sound `aac`/`mp2`/`ac3` with 1, 2 or 6
+channels and 32–640 kbit/s (AC-3 5.1 from 192: its encoder refuses less; `TestAudioPairs` runs every pair), loudness
+evened out (`dynaudnorm` over half a second: what it holds the sound back is less than the muxer's
+`max_interleave_delta`, so the first picture is not late, `TestLoudnessStart`), encoder `auto`/`card`/`cpu`, and a logo (PNG, corner,
+size, margin, opacity). There is no field that carries text to FFmpeg: every argument is built in Go from these
+values (`Profile.transcodeArgs`), and both sides check the ranges (`store.TranscodeSpec.Clean` in the panel,
+`Profile.Check` in the agent; `TestOwnProfilesToServers` holds them together). An operator who could type FFmpeg
+arguments could read files of the stream server with them (`-i /etc/…`, `movie=` in a filter, `-f tee`), and the
+panel's account would reach every server's disk.
+
+**To the servers** (protocol 28, additive). The `channels` message carries `transcoding`: the own profiles the
+server's channels name (with the logo's bytes) and the server's limits (`max_channels`, `max_cpu`); both are part of
+the list's hash, so a changed profile is sent again. The agent (`ApplyTranscoding`) checks each profile, keeps them
+by key and restarts the running channels whose profile changed or is new to this agent (they ran passed on), one
+after another with 2 s between (`Channel.Restart`: the source is read again, the viewers stay). What Main sent last
+goes to the process that takes over in an upgrade with the channel list (`handoverState.Transcoding`); an older
+process hands none over, and Main's next list converts the channels that run. An agent that does not know a channel's profile
+(an older one, or a profile that failed its check) passes the channel on as it is and logs it.
+
+**Graphics cards** (`hardware.go`). FFmpeg is the distribution's package (Ubuntu's `ffmpeg`, installed by both
+installers), not a build of ours; which encoders it has is read from `ffmpeg -encoders`, and that alone says
+nothing about the server. So the agent finds out by doing it, once in the background with its first report to
+Main (`Runner.Detect`; a conversion that starts before it is done waits for it, 8 s at most and only where a card's device
+file is, `awaitCards`; its source is opened after that, so it is not taken for one that stalls; the cards that can
+be used are kept in the runtime directory, `cards.json`, under a key of FFmpeg's file, the kernel, the device files
+and the drivers, so an agent that starts again knows them at once; what could not be used is looked at again beside
+that, and a card that rested too; on a server without a device file the look starts when one appears): where a device is there at all (`/dev/nvidia[0-9]*` for NVENC,
+`/dev/dri/renderD*` for Quick Sync and VA-API) it encodes a second of a test picture per card kind and codec with
+the arguments a channel gets (`Profile.testArgs`, 15 s timeout). What encoded is what the card can do (`Card.Codecs`);
+what failed is kept with its reason (`Card.Why`: the build has no such encoder, or FFmpeg's last line, for example a
+driver library that is missing). For NVENC ten encodes are started at once: the number that run is the driver's
+session limit (`Card.Max`; consumer cards allow few). Card name, driver version, all programs' sessions and the
+card's load come from `nvidia-smi` (at most every 10 s); for the others the vendor and driver of the render node
+from `/sys/class/drm`. NVENC also decodes on the card where it can (`-hwaccel cuda`, FFmpeg decodes itself what the
+card does not take); Quick Sync and VA-API decode on the processor: their hardware decoders fail on streams the
+software decoder plays, and a decoder that fails is a black channel. Those two also keep to a bit rate (three
+quarters of the highest as the target): what "constant quality" means differs from driver to driver.
+
+**The ladder** (`Runner.Transcode`). Each session of the source decides anew: a card that can make the codec and
+has a session free (unless the profile says processor); else the processor, if the server's limits leave room;
+else the channel is passed on as its source sends it. When the encoder ends by itself (out of memory, the card gone,
+an encoder that is missing) the session goes one step down and goes on with the same source connection: a card's
+failure to the processor (that channel leaves the card alone for 5 min; the card itself rests for 5 min only when
+channels of two different profiles fail on it within 2 min or the test encode that follows a failure fails too: one
+profile or source that a card cannot take is not the card), the processor's to passing on (an encode that ran a
+minute is started once more first). An encoder that takes packets and sends nothing counts as failed after 10 s at its
+start, before the channel gives a source without a picture up (15 s), and after 20 s later. **FFmpeg's failure is never the source's**: `Transcode` returns only what the
+source's reader returns, so the channel's breaker and its backups see the source alone
+(`TestEncoderFailureIsNotTheSource`). Each step is reported in the channel's state (`ChannelState.Transcode`:
+encoder, note `no_card`/`card_full`/`card_failed`/`limit`/`failed`, FFmpeg's last line, processor share), so a
+channel is never black or unconverted without a reason the panel shows.
+
+**Load and limits.** FFmpeg runs at nice 5 and with the address-space limit of the other FFmpeg processes (none for
+a card's encoder: the driver maps the card's memory). The agent reads each conversion's processor time from
+`/proc/<pid>/stat` (Linux) and reports its share of all cores, per channel and in sum, with the cards' sessions
+(`Report.Transcode`); the cores are those the process may use (`GOMAXPROCS`, which follows a container's quota).
+A channel counts once, whatever sessions it has (the one that ends beside the one that takes its place), for
+`max_channels` and for a card's sessions. Until a conversion was measured after its FFmpeg ran 5 s it counts as an estimate
+(`Profile.estimate`: height² × frame rate × codec, or what conversions of the same kind were measured to take), so
+twenty channels that start together are admitted as if they were already running. A conversion on the processor
+starts only while the others' sum plus its own estimate is within the server's limit (`max_cpu`, default 80 %; one
+that would be alone always starts) and fewer than `max_channels` run (0: no limit); over it the channel is passed
+on (note `limit`). When the measured sum stays over the limit for 30 s, the conversion admitted last (one on the
+processor first) is passed on with the same note, one each 30 s, and stays so until its source's next session. The panel stores the limits per server (`engine_servers.transcode_max`, `transcode_cpu`; `PUT
+/api/admin/engine/servers/{id}/transcoding`) and shows report and limits on the server's page.
+
+**Logo.** The panel takes a PNG or JPEG by the rules of the channel logos (16–4000 px a side, at most 4 MB),
+decodes it and writes it anew as a PNG of at most 512 px; only that reaches a server. The agent writes it into
+FFmpeg's runtime directory under a name made of its hash and gives FFmpeg the path as a second input; size and
+margin are computed in Go from the source's picture (16:9 when it is not known yet). A radio channel gets none.
+FFmpeg is told the file's format (`-f image2 -c:v png`); the files of logos no profile has any more are removed when
+Main's profiles arrive (`Runner.KeepLogos`), and a conversion that starts writes its own again.
+
+**Loops.** A source that plays a file in a loop shows in its timestamps, which FFmpeg's output no longer has. The
+packets are therefore measured before the conversion (`channel.LoopMeter` on the normalized input), and the
+channel's quality report takes the count from there (`TestTranscodeLoop`).
+
+**Start of a viewer.** The converted stream enters the channel's hub like any other, so a viewer who joins a
+running channel gets the bytes from the last keyframe at once; the profile's keyframe distance (2 s unless changed)
+is what the source's is for a channel passed on. `TestTranscodeJoinTime` measures both against the same source
+(median and worst of the joins) and fails when the converted channel is slower by more than 50 ms in the median.
+The channel's own start takes longer than a passed-on one's, as before: FFmpeg looks at the input for 0.5 s.
+
+**Verified** on macOS without FFmpeg, with a stand-in `ffmpeg` script (`hardware_test.go`): detection (no card,
+NVIDIA, a driver limit of three sessions, a build without the encoder, a missing driver, one codec only, no
+FFmpeg), the ladder (card, HEVC on the card, processor as the profile says, no card, a card that cannot make the
+codec, a card that goes away, a full card, everything failing, the limit of channels, the processor's share), the
+arguments, FFmpeg's failure not ending the source's session, loops, own profiles through the agent
+(`TestOwnProfiles`) and from the panel to a server (`TestOwnProfilesToServers`). **Not verified here, they need
+FFmpeg**: `TestTranscode*` with real codecs (`TestTranscodeProfileReal`: HEVC, 30 frames, AC-3 5.1 and MP2 with a
+logo; `TestTranscodeJoinTime`); they run in the CI image. **Not verified anywhere: a real graphics card.** The
+arguments for NVENC, Quick Sync and VA-API, `-hwaccel cuda`, the session probe and the `nvidia-smi` fields are
+written from FFmpeg's and the drivers' documentation; only a server with a card shows whether they hold. Until
+then the test encode decides: what does not encode there is "not available, because …", and the processor
+converts.
 
 ## HLS sources (`internal/engine/source/hls.go`, #89)
 

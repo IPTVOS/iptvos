@@ -47,6 +47,7 @@ type segmenter struct {
 	lastSkips int
 	lastWrite time.Time // last packet written to a source segment
 	lead      ts.Lead   // what the source sent ahead of real time
+	caught    bool      // the reader reached the end of the channel's buffer once (Output.caughtUp)
 
 	// what the segmenter knows of the channel's output
 	pat, pmt  []byte // the newest PAT and PMT packets
@@ -117,6 +118,10 @@ func (s *segmenter) run(ctx context.Context, rd *buffer.Reader) {
 				s.opt.Log.Error("hls: writing a segment", "err", err)
 				return
 			}
+		}
+		if !s.caught && rd.Pending() == 0 {
+			s.caught = true
+			s.o.caughtUp()
 		}
 		if err := s.gap(now); err != nil {
 			s.opt.Log.Error("hls: writing a slate segment", "err", err)

@@ -274,6 +274,9 @@ func run() error {
 	guide := epg.New(st, log)
 	guide.SetUploadDir(filepath.Join(cfg.DataDir, "epg"))
 	guide.SetAutoMap(func() bool { return set.Get().EPGAutoMap })
+	guide.SetLanguages(func() []string { return set.Get().GuideLanguages() })
+	play.SetGuideLanguages(func() []string { return set.Get().GuideLanguages() })
+	play.SetGuideZone(func() *time.Location { return set.Get().Location() })
 	library := vod.New(st, box, log)
 	library.SetUses(uses)
 	library.SetLimits(func() (int, int) { v := set.Get(); return v.TMDBRate, v.MetadataRefreshDays }) // TMDB rate, periodic refresh

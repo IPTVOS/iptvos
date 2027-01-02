@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import { Settings2 } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import type { ChannelOptions } from '../lib/types';
+import { TranscodeChoices } from './TranscodeProfiles';
+import { StartBufferOptions } from './EngineSettings';
 import { Card, CardBody, CardHeader, Field, Input, NumberInput, Segmented, Select, Switch } from '../components/ui';
 
 // The channel editor's Advanced card: the channel settings of plan §8 (#102).
@@ -16,9 +18,6 @@ export const recordable = (o: ChannelOptions) => o.allow_recording && !o.direct_
 
 /** The catch-up days offered (0 = off). */
 export const ARCHIVE_DAYS = [1, 2, 3, 5, 7, 14, 30];
-
-/** The heights a channel can be converted to (store.ChannelOptions). */
-const TRANSCODE = ['1080p', '720p', '480p'] as const;
 
 export function ChannelAdvanced({ value, onChange, engine, disabled, nameSync, onNameSync, hasProvider }: {
   value: ChannelOptions; onChange: (o: ChannelOptions) => void;
@@ -87,9 +86,20 @@ export function ChannelAdvanced({ value, onChange, engine, disabled, nameSync, o
             <Field label={t('admin.adv_transcode')} hint={t(delivery === 'normal' ? 'admin.adv_transcode_hint' : 'admin.adv_transcode_direct')}>
               {(id) => (
                 <Select id={id} value={delivery === 'normal' ? value.transcode : ''} disabled={disabled || delivery !== 'normal'}
-                  onChange={(e) => set('transcode', e.target.value as ChannelOptions['transcode'])}>
+                  onChange={(e) => set('transcode', e.target.value)}>
                   <option value="">{t('admin.adv_llod_off')}</option>
-                  {TRANSCODE.map((p) => <option key={p} value={p}>{t('admin.adv_transcode_to', { p })}</option>)}
+                  <TranscodeChoices current={value.transcode} />
+                </Select>
+              )}
+            </Field>
+          )}
+          {engine && (
+            <Field label={t('admin.adv_start_buffer')} hint={t(value.direct_stream ? 'admin.adv_start_buffer_direct' : 'admin.adv_start_buffer_hint')}>
+              {(id) => (
+                <Select id={id} value={value.direct_stream ? '' : value.start_buffer} disabled={disabled || value.direct_stream}
+                  onChange={(e) => set('start_buffer', e.target.value as ChannelOptions['start_buffer'])}>
+                  <option value="">{t('admin.cs_dist_default')}</option>
+                  <StartBufferOptions />
                 </Select>
               )}
             </Field>

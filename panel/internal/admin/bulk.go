@@ -417,6 +417,9 @@ func (h *Handler) bulkStreams(w http.ResponseWriter, r *http.Request) {
 			h.badRequest(w, r, err.Error())
 			return
 		}
+		if h.advancedProfileKnown(w, r, c) {
+			return
+		}
 		if res, err = h.bulkAdvanced(r, in, c); err != nil {
 			h.fail(w, r, err)
 			return

@@ -27,14 +27,30 @@ func (r *Runner) StartFilter(args []string) (*Filter, error) {
 	return &Filter{p: p}, nil
 }
 
-// StartVariant is StartFilter for a card's variant of a channel: serving
-// viewers and reading sources go first on a busy server.
-func (r *Runner) StartVariant(args []string) (*Filter, error) {
+// ErrVariantLimit: a card's variant does not fit into the server's limits now.
+var ErrVariantLimit = errors.New("ffmpeg: the limit of the conversions is reached")
+
+// StartVariant is StartFilter for a card's variant of a channel, whose picture
+// has that codec ("h264", "hevc"), height and frame rate. It counts against
+// the server's limits of conversions (ErrVariantLimit) and is the first to go
+// when they are passed; serving viewers and reading sources go first on a busy
+// server.
+func (r *Runner) StartVariant(channel, codec string, height int, fps float64, args []string) (*Filter, error) {
+	j := &conv{channel: channel}
+	if !r.admitVariant(j, Profile{Codec: codec, Height: height, FPS: int(fps + 0.5)}) {
+		return nil, ErrVariantLimit
+	}
 	p, err := r.startIO(args, true, transcodeNice, r.RlimitAS)
 	if err != nil {
+		r.leave(j)
 		return nil, err
 	}
 	p.hard = true // what it still holds when it is stopped is of no use
+	r.runs(j, p.cmd.Process.Pid, p.stop)
+	go func() {
+		<-p.done
+		r.leave(j)
+	}()
 	return &Filter{p: p}, nil
 }
 
