@@ -391,6 +391,7 @@ func applyOptions(ch *uplink.Channel, o store.ChannelOptions) {
 	ch.LLOD, ch.RestartOnEdit = o.LLOD, o.RestartOnEdit
 	if !o.Direct() {
 		ch.Transcode = o.Transcode
+		ch.Qualities, ch.QualitiesReady = o.Qualities, o.QualitiesReady
 	}
 	// a direct channel keeps its backups in the message: an agent of
 	// protocol 10 reads only the first, an older one runs it as before

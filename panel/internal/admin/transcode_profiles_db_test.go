@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -310,6 +311,35 @@ func TestTranscodeProfiles(t *testing.T) {
 		t.Fatal(code)
 	}
 
+	// as a lower quality it is in use just the same, once per channel
+	lower := func(keys ...string) []byte {
+		o := store.DefaultChannelOptions()
+		o.Transcode, o.Qualities = p.Key, keys
+		b, _ := json.Marshal(map[string]any{"engine_options": o})
+		return b
+	}
+	if code := call("PATCH", chPath, lower("p999999999"), nil); code != http.StatusBadRequest {
+		t.Errorf("a lower quality that does not exist: %d", code)
+	}
+	if code := call("PATCH", chPath, lower("480p", cp.Key, p.Key), nil); code != http.StatusOK {
+		t.Fatalf("lower qualities: %d", code)
+	}
+	if list, err := st.TranscodeProfiles(ctx); err != nil {
+		t.Fatal(err)
+	} else {
+		for _, x := range list {
+			if one, err := st.TranscodeProfile(ctx, x.ID); err != nil || one.Channels != x.Channels || (x.ID == p.ID || x.ID == cp.ID) != (x.Channels == 1) {
+				t.Errorf("%s: %d channels in the list, %d alone, %v", x.Name, x.Channels, one.Channels, err)
+			}
+		}
+	}
+	if n, err := st.BuiltinTranscodeUse(ctx); err != nil || n["480p"] < 1 {
+		t.Errorf("480p is used by %v, %v", n, err)
+	}
+	if code := call("DELETE", "/api/admin/transcode-profiles/"+strconv.FormatInt(cp.ID, 10), nil, nil); code != http.StatusConflict {
+		t.Errorf("deleted while a lower quality: %d", code)
+	}
+
 	// in use: deleted only with what its channels get instead
 	if code := call("DELETE", base, nil, nil); code != http.StatusConflict {
 		t.Errorf("deleted while in use: %d", code)
@@ -326,14 +356,15 @@ func TestTranscodeProfiles(t *testing.T) {
 		t.Fatalf("delete with a replacement: %d %+v", code, del)
 	}
 	got, err := st.ChannelSettingsOf(ctx, []int64{s.ID})
-	if err != nil || len(got) != 1 || got[0].Options.Transcode != cp.Key || !got[0].Options.GenPTS {
+	if err != nil || len(got) != 1 || got[0].Options.Transcode != cp.Key || !got[0].Options.GenPTS ||
+		len(got[0].Options.Qualities) != 2 || !slices.Contains(got[0].Options.Qualities, "480p") || !slices.Contains(got[0].Options.Qualities, cp.Key) {
 		t.Fatalf("the channel after the delete: %v %+v", err, got)
 	}
 	if code := call("DELETE", "/api/admin/transcode-profiles/"+strconv.FormatInt(cp.ID, 10)+"?replace=", nil, &del); code != http.StatusOK || del.Channels != 1 {
 		t.Fatalf("delete, its channels no longer converted: %d %+v", code, del)
 	}
-	if got, _ := st.ChannelSettingsOf(ctx, []int64{s.ID}); got[0].Options.Transcode != "" {
-		t.Errorf("still %q", got[0].Options.Transcode)
+	if got, _ := st.ChannelSettingsOf(ctx, []int64{s.ID}); got[0].Options.Transcode != "" || len(got[0].Options.Qualities) != 1 {
+		t.Errorf("still %+v", got[0].Options)
 	}
 	if code := call("DELETE", base, nil, nil); code != http.StatusNotFound {
 		t.Errorf("deleted twice: %d", code)

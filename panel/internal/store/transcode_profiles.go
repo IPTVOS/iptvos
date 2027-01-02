@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -165,8 +167,19 @@ func CleanProfileName(s string) (string, bool) {
 	return s, true
 }
 
-const profileCols = `p.id, p.name, p.spec, p.logo IS NOT NULL, p.updated_at,
-	(SELECT count(*) FROM streams s WHERE s.engine_options->>'transcode' = 'p' || p.id)`
+var profileCols = `p.id, p.name, p.spec, p.logo IS NOT NULL, p.updated_at,
+	(SELECT count(*) FROM streams s WHERE ` + usesProfile("s.engine_options", "'p' || p.id") + `)`
+
+// usesProfile is the SQL condition that a channel's options name the profile
+// key: what the channel is converted to, or one of its lower qualities.
+func usesProfile(options, key string) string {
+	return `(` + options + `->>'transcode' = ` + key + ` OR ` + options + `->'qualities' ? (` + key + `))`
+}
+
+// profileUse lists the profiles the channels name, each once per channel.
+const profileUse = `SELECT s.id, k.key FROM streams s CROSS JOIN LATERAL (
+		SELECT s.engine_options->>'transcode' AS key WHERE s.engine_options->>'transcode' <> ''
+		UNION SELECT jsonb_array_elements_text(s.engine_options->'qualities') WHERE jsonb_typeof(s.engine_options->'qualities') = 'array') k`
 
 func scanProfile(row pgx.Row) (TranscodeProfile, error) {
 	var p TranscodeProfile
@@ -183,8 +196,7 @@ func (s *Store) TranscodeProfiles(ctx context.Context) ([]TranscodeProfile, erro
 	// the channels are counted once for all profiles, not once for each
 	rows, err := s.pool.Query(ctx, `SELECT p.id, p.name, p.spec, p.logo IS NOT NULL, p.updated_at, COALESCE(u.n, 0)
 		FROM transcode_profiles p
-		LEFT JOIN (SELECT engine_options->>'transcode' AS key, count(*) AS n FROM streams
-		           WHERE engine_options->>'transcode' LIKE 'p%' GROUP BY 1) u ON u.key = 'p' || p.id
+		LEFT JOIN (SELECT key, count(*) AS n FROM (`+profileUse+`) c GROUP BY 1) u ON u.key = 'p' || p.id
 		ORDER BY lower(p.name), p.id`)
 	if err != nil {
 		return nil, err
@@ -204,8 +216,8 @@ func (s *Store) TranscodeProfiles(ctx context.Context) ([]TranscodeProfile, erro
 // BuiltinTranscodeUse counts the channels of each built-in profile.
 func (s *Store) BuiltinTranscodeUse(ctx context.Context) (map[string]int, error) {
 	out := map[string]int{"1080p": 0, "720p": 0, "480p": 0}
-	rows, err := s.pool.Query(ctx, `SELECT engine_options->>'transcode', count(*) FROM streams
-		WHERE engine_options->>'transcode' IN ('1080p', '720p', '480p') GROUP BY 1`)
+	rows, err := s.pool.Query(ctx, `SELECT key, count(*) FROM (`+profileUse+`) c
+		WHERE key IN ('1080p', '720p', '480p') GROUP BY 1`)
 	if err != nil {
 		return nil, err
 	}
@@ -279,7 +291,7 @@ func (s *Store) UpdateTranscodeProfile(ctx context.Context, id int64, name strin
 	return s.TranscodeProfile(ctx, id)
 }
 
-// holdTranscodeProfile keeps the own profile a channel's options name from
+// holdTranscodeProfile keeps the own profiles a channel's options name from
 // being deleted until tx ends (DeleteTranscodeProfile locks the row before
 // it looks for the profile's channels). A profile that is gone:
 // ErrInvalidRef. Call it before the channel's row is locked: the delete
@@ -288,13 +300,17 @@ func holdTranscodeProfile(ctx context.Context, tx pgx.Tx, o *ChannelOptions) err
 	if o == nil {
 		return nil
 	}
-	id, own := OwnTranscode(o.Transcode)
-	if !own {
+	want := map[int64]bool{}
+	for _, key := range append([]string{o.Transcode}, o.Qualities...) {
+		if id, own := OwnTranscode(key); own {
+			want[id] = true
+		}
+	}
+	if len(want) == 0 {
 		return nil
 	}
-	var one int
-	err := tx.QueryRow(ctx, `SELECT 1 FROM transcode_profiles WHERE id = $1 FOR KEY SHARE`, id).Scan(&one)
-	if errors.Is(err, pgx.ErrNoRows) {
+	tag, err := tx.Exec(ctx, `SELECT 1 FROM transcode_profiles WHERE id = ANY($1) ORDER BY id FOR KEY SHARE`, slices.Collect(maps.Keys(want)))
+	if err == nil && tag.RowsAffected() != int64(len(want)) {
 		return fmt.Errorf("%w: the transcoding profile is gone", ErrInvalidRef)
 	}
 	return err
@@ -328,7 +344,7 @@ type ProfileChannel struct {
 // TranscodeProfileChannels lists the channels that use profile key, at most
 // limit of them, in the order of the channel list.
 func (s *Store) TranscodeProfileChannels(ctx context.Context, key string, limit int) ([]ProfileChannel, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, name FROM streams WHERE engine_options->>'transcode' = $1 ORDER BY sort_order, id LIMIT $2`, key, limit)
+	rows, err := s.pool.Query(ctx, `SELECT id, name FROM streams WHERE `+usesProfile("engine_options", "$1")+` ORDER BY sort_order, id LIMIT $2`, key, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -341,7 +357,7 @@ func (s *Store) TranscodeProfileChannels(ctx context.Context, key string, limit 
 
 // DeleteTranscodeProfile deletes a profile. Its channels get replace ("":
 // they are no longer converted; a built-in profile, or another own one that
-// exists); replace nil with channels that use it is ErrProfileInUse. It
+// exists), in the place of a lower quality too; replace nil with channels that use it is ErrProfileInUse. It
 // returns how many channels were changed.
 func (s *Store) DeleteTranscodeProfile(ctx context.Context, id int64, replace *string) (int64, error) {
 	key := TranscodeKey(id)
@@ -361,7 +377,7 @@ func (s *Store) DeleteTranscodeProfile(ctx context.Context, id int64, replace *s
 	var moved int64
 	if replace == nil {
 		var used bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM streams WHERE engine_options->>'transcode' = $1)`, key).Scan(&used); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM streams WHERE `+usesProfile("engine_options", "$1")+`)`, key).Scan(&used); err != nil {
 			return 0, err
 		}
 		if used {
@@ -382,8 +398,13 @@ func (s *Store) DeleteTranscodeProfile(ctx context.Context, id int64, replace *s
 		} else if *replace != "" && !BuiltinTranscode(*replace) {
 			return 0, ErrInvalidRef
 		}
-		tag, err := tx.Exec(ctx, `UPDATE streams SET engine_options = jsonb_set(engine_options, '{transcode}', to_jsonb($2::text))
-			WHERE engine_options->>'transcode' = $1`, key, *replace)
+		tag, err := tx.Exec(ctx, `UPDATE streams SET engine_options = engine_options
+				|| CASE WHEN engine_options->>'transcode' = $1 THEN jsonb_build_object('transcode', $2::text) ELSE '{}' END
+				|| CASE WHEN engine_options->'qualities' ? $1 THEN jsonb_build_object('qualities', (
+					SELECT COALESCE(jsonb_agg(DISTINCT q), '[]') FROM (
+						SELECT CASE WHEN e = $1 THEN $2::text ELSE e END AS q FROM jsonb_array_elements_text(engine_options->'qualities') e) x
+					WHERE q <> '')) ELSE '{}' END
+			WHERE `+usesProfile("engine_options", "$1"), key, *replace)
 		if err != nil {
 			return 0, err
 		}

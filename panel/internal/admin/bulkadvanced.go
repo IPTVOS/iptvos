@@ -160,7 +160,7 @@ const (
 // advNotTakenCode is why the channel cannot have option k.
 func advNotTakenCode(k string) string {
 	switch k {
-	case "transcode":
+	case "transcode", "qualities":
 		return advNoTranscode
 	case "keep_running":
 		return advNoKeep
@@ -193,7 +193,7 @@ func (c advancedChange) planOf(s store.ChannelSettings) (p advancedPlan, code, o
 	if k := c.notTaken(next); k != "" {
 		return p, advNotTakenCode(k), k, nil
 	}
-	if next != s.Options {
+	if !next.Equal(s.Options) {
 		p.Options, p.Was = &next, s.Options
 	}
 	p.Minutes, p.Fallback = s.MinuteDelay, s.Fallback
@@ -375,16 +375,15 @@ func (h *Handler) previewBulkStreams(w http.ResponseWriter, r *http.Request) {
 // advancedProfileKnown refuses a change to a transcoding profile that does
 // not exist: true when the request was answered.
 func (h *Handler) advancedProfileKnown(w http.ResponseWriter, r *http.Request, c advancedChange) bool {
-	raw, named := c.Options["transcode"]
-	if !named {
-		return false
-	}
 	var key string
-	if json.Unmarshal(raw, &key) != nil {
-		return false // not a string: the options' own check says so
+	var qualities, own []string
+	// of another type than these: the options' own check says so
+	_ = json.Unmarshal(c.Options["transcode"], &key)
+	_ = json.Unmarshal(c.Options["qualities"], &qualities)
+	for _, k := range append(qualities, key) {
+		if _, ok := store.OwnTranscode(k); ok { // a built-in one, or no profile's key: each channel's check says so
+			own = append(own, k)
+		}
 	}
-	if _, own := store.OwnTranscode(key); !own {
-		return false // a built-in one, or no profile's key: each channel's check says so
-	}
-	return h.transcodeKnown(w, r, key)
+	return h.transcodeKnown(w, r, own...)
 }

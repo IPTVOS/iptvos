@@ -86,7 +86,7 @@ func (h *Handler) updateStream(w http.ResponseWriter, r *http.Request) {
 			h.badRequest(w, r, err.Error())
 			return
 		}
-		if h.transcodeKnown(w, r, in.EngineOptions.Transcode) {
+		if h.transcodeKnown(w, r, append([]string{in.EngineOptions.Transcode}, in.EngineOptions.Qualities...)...) {
 			return
 		}
 	}

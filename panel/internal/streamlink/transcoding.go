@@ -96,9 +96,11 @@ func transcodingFor(chans []uplink.Channel, profiles map[string]uplink.Transcode
 	t := &uplink.Transcoding{MaxChannels: l.MaxChannels, MaxCPU: l.MaxCPU}
 	seen := map[string]bool{}
 	for _, c := range chans {
-		if p, ok := profiles[c.Transcode]; ok && !seen[p.ID] {
-			seen[p.ID] = true
-			t.Profiles = append(t.Profiles, p)
+		for _, key := range append([]string{c.Transcode}, c.Qualities...) {
+			if p, ok := profiles[key]; ok && !seen[p.ID] {
+				seen[p.ID] = true
+				t.Profiles = append(t.Profiles, p)
+			}
 		}
 	}
 	if len(t.Profiles) == 0 && l == (transcodeLimits{}) {

@@ -100,6 +100,17 @@ func TestAdvancedChange(t *testing.T) {
 	if err != nil || p.Options == nil || !p.Options.DirectSource || p.Options.Transcode != "" || !p.Options.KeepRunning {
 		t.Fatalf("to a direct source: %+v %v", p.Options, err)
 	}
+	// lower qualities in the order that was asked for; none for a direct source
+	c, _ = advancedOf(&bulkIn{Advanced: raw(`{"qualities":["720p","480p"]}`)})
+	if p, code, err = c.plan(live(nil)); err != nil || code != "" || p.Options == nil || len(p.Options.Qualities) != 2 {
+		t.Fatalf("lower qualities: %q %v %+v", code, err, p.Options)
+	}
+	if p, _, _ = c.plan(live(func(s *store.ChannelSettings) { s.Options.Qualities = []string{"720p", "480p"} })); p.changes() {
+		t.Fatalf("the qualities it has: %+v", p)
+	}
+	if _, code, _ = c.plan(live(func(s *store.ChannelSettings) { s.Options.DirectSource = true })); code != advNoTranscode {
+		t.Fatalf("lower qualities of a direct source: %q", code)
+	}
 	// a Direct Stream has no channel to keep running
 	c, _ = advancedOf(&bulkIn{Advanced: raw(`{"direct_source":false,"direct_stream":true}`)})
 	if p, _, _ = c.plan(live(func(s *store.ChannelSettings) { s.Options.KeepRunning = true })); p.Options == nil || p.Options.KeepRunning {
@@ -219,7 +230,7 @@ func TestBulkAdvanced(t *testing.T) {
 		pre.Refused[1].ID != vod || pre.Refused[1].Name != "Title bulkadv4" || pre.Refused[1].Message == "" {
 		t.Fatalf("preview: %d %+v", code, pre)
 	}
-	if opts(plain) != store.DefaultChannelOptions() {
+	if !opts(plain).Equal(store.DefaultChannelOptions()) {
 		t.Fatal("the preview changed a channel")
 	}
 	var res bulkResult

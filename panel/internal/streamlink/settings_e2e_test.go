@@ -58,7 +58,7 @@ func TestChannelSettingsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.EngineOptions != store.DefaultChannelOptions() {
+	if !got.EngineOptions.Equal(store.DefaultChannelOptions()) {
 		t.Fatalf("defaults %+v", got.EngineOptions)
 	}
 
@@ -66,11 +66,11 @@ func TestChannelSettingsRoundTrip(t *testing.T) {
 	o := store.DefaultChannelOptions()
 	o.NativeFrames, o.AllStreams, o.FPSThreshold, o.CustomSID, o.Probesize = true, true, 70, "2B66", 1_000_000
 	o.AutoRestart, o.AutoRestartTime, o.LLOD, o.RestartOnEdit, o.AllowRecording = true, "05:30", "v3", true, false
-	o.Transcode = "720p"
+	o.Transcode, o.Qualities, o.QualitiesReady = "720p", []string{"480p"}, true
 	if got, err = r.st.UpdateStream(r.ctx, ch, store.StreamPatch{EngineOptions: &o}); err != nil {
 		t.Fatal(err)
 	}
-	if got.EngineOptions != o || got.ArchiveDays != 0 {
+	if !got.EngineOptions.Equal(o) || got.ArchiveDays != 0 {
 		t.Fatalf("saved %+v, catch-up %d days", got.EngineOptions, got.ArchiveDays)
 	}
 	days := 3
@@ -79,7 +79,8 @@ func TestChannelSettingsRoundTrip(t *testing.T) {
 	}
 	msg := r.message(ch)
 	want := uplink.Channel{ID: msg.ID, Num: uint64(ch), Sources: msg.Sources, AllStreams: true, GenPTS: true, NativeFrames: true,
-		Probesize: 1_000_000, FPSRestart: true, FPSThreshold: 70, AutoRestart: "05:30", LLOD: "v3", RestartOnEdit: true, Race: true, LeavePoor: true, Transcode: "720p", StartBuffer: -1}
+		Probesize: 1_000_000, FPSRestart: true, FPSThreshold: 70, AutoRestart: "05:30", LLOD: "v3", RestartOnEdit: true, Race: true, LeavePoor: true, Transcode: "720p", StartBuffer: -1,
+		Qualities: []string{"480p"}, QualitiesReady: true}
 	if fmt.Sprint(msg) != fmt.Sprint(want) || len(msg.Sources) != 2 {
 		t.Fatalf("channels message\n%+v\nwant\n%+v", msg, want)
 	}
