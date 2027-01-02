@@ -18,6 +18,13 @@ func TestScrubForms(t *testing.T) {
 		`//bobuser:hunter2pw@prov.example/x`,
 		`bobuser:hunter2pw@10.0.0.1:80`,
 		`proxy prov.example:3128:bobuser:hunter2pw refused`,
+		`GET /api/admin/streams/42/preview-file/hunter2pw/0.ts`,
+		`GET /api/shop/ref/hunter2pw`,
+		`srt://in.example:9000?streamid=hunter2pw&passphrase=hunter2pw&latency=200000&pkt_size=1316`,
+		`ingest: sender refused streamid=hunter2pw`,
+		`{"stream_id_key":1,"streamid":"hunter2pw","passphrase":"hunter2pw"}`,
+		`rtmp://in.example:1935/live/hunter2pw`,
+		`rtmp://in.example/live playpath=hunter2pw`,
 		`GET /bobuser/hunter2pw/12.ts 404`,
 		`bobuser/hunter2pw/12.ts: not found`,
 		`dial prov.example:8080/bobuser/hunter2pw/12.ts`,
@@ -62,10 +69,25 @@ func TestScrubForms(t *testing.T) {
 }
 
 // What tells nobody anything about a login stays readable.
+// A login may be a word of the product's own paths.
+func TestScrubLoginIsAWord(t *testing.T) {
+	for _, in := range []string{"GET /live/users/channels/12.ts", "GET http://prov.example/movie/users/channels/7.mp4", "live/users/channels/12.ts", "GET /play/users/ts",
+		"GET /timeshift/users/channels/60/2030-01-02:10-00/7.ts", "GET /playlist/users/channels/m3u_plus"} {
+		if got := Scrub(in); strings.Contains(got, "users") || strings.Contains(got, "channels") {
+			t.Errorf("%s -> %s", in, got)
+		}
+	}
+	for _, in := range []string{"GET /api/admin/series/42/episodes", "GET /api/admin/epg/sources", "GET /api/admin/live/channels"} {
+		if got := Scrub(in); got != in {
+			t.Errorf("%s -> %s", in, got)
+		}
+	}
+}
+
 func TestScrubKeepsTheRest(t *testing.T) {
 	for _, l := range []string{
 		"listen tcp 0.0.0.0:8080: bind: address already in use",
-		"GET /api/admin/lines/42 took 1.2s", "GET /healthz 200", "POST /lb/v1/report: connection refused",
+		"GET /api/admin/lines/42 took 1.2s", "GET /healthz 200", "Request failed: GET /api/admin/ops-incidents: context canceled", "GET /api/admin/tickets/counts", "GET /api/admin/inbox", "POST /lb/v1/report: connection refused",
 		"write /var/lib/iptvos/hls/c12/3.ts: no space left on device",
 		"video/mp2t, audio/mp4; TCP/IP 12/50 MB/s n/a 12/30/2026",
 		"100% of 250 frames at 25 fps", "VLC/3.0.20 LibVLC/3.0.20",

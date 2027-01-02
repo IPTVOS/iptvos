@@ -5461,7 +5461,7 @@
   "admin.cq_good": "Good",
   "admin.cq_fair": "Fair",
   "admin.cq_poor": "Poor",
-  "admin.cq_none_hint": "Not judged: the first half minute, a paused player, a film or a recording.",
+  "admin.cq_none_hint": "Not judged: the first half minute, a paused player, a channel with Direct stream, a film or a recording.",
   "admin.cq_reason_good": "Keeps up with the channel",
   "admin.cq_reason_skips": "Too slow: the server skipped ahead {n} times in the last minute",
   "admin.cq_reason_skips_one": "Too slow: the server skipped ahead once in the last minute",

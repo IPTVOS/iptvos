@@ -134,3 +134,32 @@ func TestSegmentQuality(t *testing.T) {
 	none.noteSegmentGone(sid)
 	none.noteReader(sid, nil)()
 }
+
+// A viewer that gets a start buffer begins that far behind live, and the
+// report says so: what it is behind then is no fault of its line.
+func TestStartBufferIsReported(t *testing.T) {
+	m := newTestMain(t)
+	r := newLBRig(t, m, 7, uplink.Policy{}, func(a *Agent) {
+		ch := a.tab().configs["demo"]
+		ch.Options.StartBuffer = 4
+		a.ApplyChannels([]channel.Config{ch})
+	})
+	waitUntil(t, "connected", 5*time.Second, connected(r))
+	first := play(t, r.srv.URL+"/live/101.ts?t="+m.token(7, 1, testNum, "127.0.0.1"))
+	waitUntil(t, "seconds in the channel's buffer", 20*time.Second, func() bool { return first.bytes.Load() > 0 && ofSession(m, first.sid).NeedBytes > 2<<20 })
+	v := play(t, r.srv.URL+"/live/101.ts?t="+m.token(7, 2, testNum, "127.0.0.1"))
+	waitUntil(t, "its report", 10*time.Second, func() bool { return ofSession(m, v.sid).StartMS > 0 })
+	if rs := ofSession(m, v.sid); rs.StartMS < 3000 || rs.StartMS > 7000 {
+		t.Errorf("began %d ms behind, want the channel's 4 s", rs.StartMS)
+	}
+}
+
+func ofSession(m *testMain, sid string) uplink.ReportSession {
+	rep, _ := m.lastReport(7)
+	for _, x := range rep.Sessions {
+		if x.Session == sid {
+			return x
+		}
+	}
+	return uplink.ReportSession{}
+}

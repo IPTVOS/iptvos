@@ -114,7 +114,9 @@ func TestAwayServerHoldsOnlyItsOwn(t *testing.T) {
 	expect(t, "8 is not known", walk(w, r, &f, 2*time.Hour), "")
 	f.Down = append(down(f.Now, 0, 7), f.Down...)
 	expect(t, "7 is down again", walk(w, r, &f, 6*time.Minute), "notify.rule_channel_down/rule:channel_down:7 ")
-	f.Servers, f.Down = f.Servers[:1], f.Down[:1] // the server is removed
+	f.Down, f.Plays[7] = f.Down[1:], false // its server stopped it
+	expect(t, "7 is not started any more", walk(w, r, &f, 6*time.Minute), "notify.rule_channel_down_off/rule:channel_down:7 ")
+	f.Servers, f.Down = f.Servers[:1], nil // the server is removed
 	expect(t, "8 has no server any more", walk(w, r, &f, 6*time.Minute), "notify.rule_channel_down_off/rule:channel_down:8 ")
 }
 

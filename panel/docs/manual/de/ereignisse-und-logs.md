@@ -209,8 +209,8 @@ Passwörter, Tokens und Schlüssel, die Zugangsdaten in der Adresse einer Quelle
 (der Host bleibt), was in der Adresse eines Players oder Portals steht
 (Benutzername, Passwort, Token), alles nach einem `?`, E-Mail-Adressen und die
 Adressen von Set-Top-Boxen. An ihrer Stelle steht `[removed]`. Eine sehr lange
-Zeile wird gekürzt und endet mit „…“. Namen von Lines und Konten und Netzwerkadressen
-sehen nur die Rollen aus Abschnitt 7.
+Zeile wird gekürzt und endet mit „…“. Namen von Lines und Konten und
+Netzwerkadressen sehen nur die Rollen aus Abschnitt 7.
 
 ---
 
@@ -272,6 +272,11 @@ pausierter Player und die ersten Sekunden, nachdem er weiterläuft, ein Kanal mi
 **Direkter Stream**, ein Film oder eine Aufnahme. Um nur eine Line zu sehen,
 klicke auf ihren Benutzernamen oder öffne **Live-Verbindungen** von der Line
 aus.
+
+„Als zu Beginn“ berücksichtigt den **Startpuffer** des Kanals: Ein Zuschauer, der
+seine ersten 5 Sekunden auf einmal bekommt, bleibt 5 Sekunden hinter live, und
+daran ist nichts falsch. Nach einer Pause zählt es ab der Stelle, an der der
+Player weiterlief.
 
 Die Bewertung entsteht aus dem, was der Stream-Server von der Verbindung sieht;
 sie misst nicht das Gerät des Zuschauers. Die Karte **Verbindungsqualität**

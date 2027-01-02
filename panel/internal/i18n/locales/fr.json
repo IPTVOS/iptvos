@@ -5461,7 +5461,7 @@
   "admin.cq_good": "Bonne",
   "admin.cq_fair": "Moyenne",
   "admin.cq_poor": "Mauvaise",
-  "admin.cq_none_hint": "Non évaluée : la première demi-minute, un lecteur en pause, un film ou un enregistrement.",
+  "admin.cq_none_hint": "Non évaluée : la première demi-minute, un lecteur en pause, une chaîne en Flux direct, un film ou un enregistrement.",
   "admin.cq_reason_good": "Suit la chaîne",
   "admin.cq_reason_skips": "Trop lente : le serveur a sauté en avant {n} fois dans la dernière minute",
   "admin.cq_reason_skips_one": "Trop lente : le serveur a sauté en avant une fois dans la dernière minute",

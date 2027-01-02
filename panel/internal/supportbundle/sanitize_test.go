@@ -34,6 +34,21 @@ func TestSanitizer(t *testing.T) {
 	}
 }
 
+// A line called "users" and a password "8080" are replaced where they stand as
+// access data or as a name, not wherever a log says users or 8080.
+func TestCommonWordsStay(t *testing.T) {
+	s := NewSanitizer([]byte("key"))
+	s.Add("line", "users")
+	s.Add("line", "8080")
+	s.Add("line", "timeout")
+	if in := "table users on port 8080: timeout"; s.Text(in) != in {
+		t.Errorf("%q became %q", in, s.Text(in))
+	}
+	if got := s.Text("GET /live/users/8080/12.ts"); strings.Contains(got, "users") || strings.Contains(got, "8080") {
+		t.Errorf("access data stayed: %q", got)
+	}
+}
+
 func flat(v any) []string {
 	switch t := v.(type) {
 	case string:

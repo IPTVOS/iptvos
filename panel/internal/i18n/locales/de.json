@@ -5461,7 +5461,7 @@
   "admin.cq_good": "Gut",
   "admin.cq_fair": "Mäßig",
   "admin.cq_poor": "Schlecht",
-  "admin.cq_none_hint": "Nicht bewertet: die erste halbe Minute, ein pausierter Player, ein Film oder eine Aufnahme.",
+  "admin.cq_none_hint": "Nicht bewertet: die erste halbe Minute, ein pausierter Player, ein Kanal mit „Direkter Stream“, ein Film oder eine Aufnahme.",
   "admin.cq_reason_good": "Hält mit dem Kanal mit",
   "admin.cq_reason_skips": "Zu langsam: Der Server ist in der letzten Minute {n}-mal nach vorn gesprungen",
   "admin.cq_reason_skips_one": "Zu langsam: Der Server ist in der letzten Minute einmal nach vorn gesprungen",

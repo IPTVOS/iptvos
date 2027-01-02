@@ -5461,7 +5461,7 @@
   "admin.cq_good": "Buena",
   "admin.cq_fair": "Regular",
   "admin.cq_poor": "Mala",
-  "admin.cq_none_hint": "Sin valorar: el primer medio minuto, un reproductor en pausa, una película o una grabación.",
+  "admin.cq_none_hint": "Sin valorar: el primer medio minuto, un reproductor en pausa, un canal con Emisión directa, una película o una grabación.",
   "admin.cq_reason_good": "Sigue el ritmo del canal",
   "admin.cq_reason_skips": "Demasiado lenta: el servidor saltó hacia delante {n} veces en el último minuto",
   "admin.cq_reason_skips_one": "Demasiado lenta: el servidor saltó hacia delante una vez en el último minuto",
