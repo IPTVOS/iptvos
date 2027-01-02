@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/picture"
+	"github.com/IPTVOS/iptvos/internal/engine/reachcheck"
 )
 
 // Registry tells the hub which certificates are still allowed (the panel's
@@ -52,6 +53,9 @@ type Hub struct {
 	// picture.MaxBytes, checked); false: it was not asked of this LB, 409.
 	// Nil: 404.
 	OnPicture func(lb uint32, channel string, jpeg []byte) bool
+	// OnReachCheck takes an agent's answer to MsgReachCheck (at most
+	// reachcheck.MaxTargets results). Nil: 404.
+	OnReachCheck func(lb uint32, ans ReachCheckAnswer)
 
 	mu    sync.Mutex
 	conns map[uint32]*stream
@@ -103,6 +107,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("POST /lb/v1/vod-source", h.vodSource)
 	mux.HandleFunc("POST /lb/v1/pong", h.pong)
 	mux.HandleFunc("POST /lb/v1/picture", h.picture)
+	mux.HandleFunc("POST /lb/v1/reach-check", h.reachCheck)
 	return mux
 }
 
@@ -190,6 +195,26 @@ func (h *Hub) picture(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not asked for", http.StatusConflict)
 		return
 	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Hub) reachCheck(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.lb(r)
+	if !ok {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if h.OnReachCheck == nil {
+		http.NotFound(w, r)
+		return
+	}
+	var ans ReachCheckAnswer
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&ans); err != nil || ans.Ref == "" || len(ans.Ref) > 64 ||
+		len(ans.Results) > reachcheck.MaxTargets {
+		http.Error(w, "bad answer", http.StatusBadRequest)
+		return
+	}
+	h.OnReachCheck(id, ans)
 	w.WriteHeader(http.StatusNoContent)
 }
 

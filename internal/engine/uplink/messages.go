@@ -1,6 +1,7 @@
 package uplink
 
 import (
+	"github.com/IPTVOS/iptvos/internal/engine/reachcheck"
 	"github.com/IPTVOS/iptvos/internal/engine/vod/ffx"
 	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 )
@@ -93,7 +94,28 @@ const (
 	// only to agents whose report says Pictures, and an agent sends pictures
 	// only once it was asked.
 	MsgPictures = "pictures"
+	// MsgReachCheck carries ReachCheck: Main asks this server to look at play
+	// addresses of the other servers from where it stands (does the name
+	// resolve, is the port open, is the certificate valid, does it answer);
+	// the agent answers with POST /lb/v1/reach-check. Additive, no protocol
+	// version: Main asks only agents whose report says ReachCheck, and an
+	// agent before it ignores the message.
+	MsgReachCheck = "reach_check"
 )
+
+// ReachCheckRequest is what Main asks one server to look at (MsgReachCheck):
+// at most reachcheck.MaxTargets play addresses.
+type ReachCheckRequest struct {
+	Ref     string              `json:"ref"` // comes back in the answer
+	Targets []reachcheck.Target `json:"targets"`
+}
+
+// ReachCheckAnswer is the agent's answer (POST /lb/v1/reach-check): one
+// result per target, in the request's order.
+type ReachCheckAnswer struct {
+	Ref     string              `json:"ref"`
+	Results []reachcheck.Result `json:"results"`
+}
 
 // Pictures is what Main asks of one server (MsgPictures). A channel is in the
 // list of one server only. The list starts nothing: a channel that does not
@@ -164,6 +186,8 @@ type Message struct {
 	Proxy *ProxyConfig `json:"proxy,omitempty"` // MsgProxy
 
 	Pictures *Pictures `json:"pictures,omitempty"` // MsgPictures
+
+	ReachCheck *ReachCheckRequest `json:"reach_check,omitempty"` // MsgReachCheck
 
 	Moved *MainMoved `json:"moved,omitempty"` // MsgMainMoved (protocol 24, #147; moved.go)
 }
@@ -1043,6 +1067,8 @@ type Report struct {
 	// Pictures: the agent can make live pictures (MsgPictures): it knows the
 	// message and its FFmpeg is there. Additive.
 	Pictures bool `json:"pictures,omitempty"`
+	// ReachCheck: the agent answers MsgReachCheck. Additive.
+	ReachCheck bool `json:"reach_check,omitempty"`
 }
 
 // Update states of an agent (UpdateStatus.State).
