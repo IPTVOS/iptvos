@@ -125,7 +125,7 @@ Das Menü ist in Bereiche gegliedert. Im Admin-Panel sind das:
 |---|---|
 | **Überwachung** | Dashboard, Server, Vorfälle (mit dem Reiter Restream-Verdacht), Live-Verbindungen, Abweisungen, Statistiken |
 | **Kunden & Verkauf** | Kunden, Lines, Pakete, Bestellungen, Shop, Reseller, Einblendungen, Massenbearbeitung |
-| **Streams** | Live-Streams, Eigene Kanäle, Provider, EPG, Kategorien, Bouquets, Reihenfolge |
+| **Streams** | Live-Streams, Ereignisse, Eigene Kanäle, Provider, EPG, Kategorien, Bouquets, Reihenfolge |
 | **Bibliothek** | VOD OS, Filme, Serien, Anfragen, Bibliotheken |
 | **Support & Meldungen** | Tickets, Problemmeldungen |
 | **Einstellungen** | Einstellungen, Team, Wartung, Audit-Log |
@@ -155,7 +155,7 @@ holt das volle Menü zurück.
 
 Einige Einträge fassen mehrere Seiten zusammen, z. B. **Shop** (Shops, Zahlungen,
 Shop-Statistik, Newsletter), **Reseller** (Reseller, Reseller-Berichte) und
-**Wartung** (Werkzeuge, Backups, Updates). Ein Klick öffnet die erste Seite.
+**Wartung** (Werkzeuge, Backups, Updates, Logs, Support-Paket). Ein Klick öffnet die erste Seite.
 Die anderen erreichst du über die Tabs oben auf der Seite.
 
 ### BETA und ALPHA

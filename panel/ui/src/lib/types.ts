@@ -184,6 +184,16 @@ export interface Connection {
   kind?: 'live' | 'movie' | 'episode';
   item_id?: number; // the movie, or the series of an episode
   episode_id?: number;
+  /** how well the viewer's connection keeps up (absent: not judged) */
+  quality?: ViewQuality;
+}
+
+/** The verdict on a viewer's connection, and what it was made of (the last minute). */
+export interface ViewQuality {
+  verdict: 'good' | 'fair' | 'poor';
+  reason?: 'skips' | 'behind' | 'rate' | 'segments';
+  n?: number;
+  lag_s?: number; skips?: number; rate_pct?: number; sent_kbps?: number; need_kbps?: number; late?: number; missed?: number;
 }
 
 export interface ServiceStats {
@@ -718,6 +728,7 @@ export interface ImportSavedMapping {
 export interface ProbeResult {
   ok: boolean;
   error?: string;
+  error_key?: string;
   http_status?: number;
   format?: string;
   latency_ms: number;
@@ -853,6 +864,7 @@ export interface SettingsValues {
   watch_history: boolean;
   retain_watch_history_days: number;
   retain_refusals_days: number;
+  retain_events_days: number;
   ua_refuse_empty: boolean;
   country_mode: 'off' | 'allow' | 'block';
   country_list: string; // ISO codes, "AT,DE"

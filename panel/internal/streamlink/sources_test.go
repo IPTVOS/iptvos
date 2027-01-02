@@ -63,6 +63,44 @@ func TestHLSSourcesNeedProtocol9(t *testing.T) {
 	}
 }
 
+// A DASH source needs an agent of protocol 28; the one before gets the
+// channel's other sources, or not the channel.
+func TestDASHSourcesNeedProtocol28(t *testing.T) {
+	c := uplink.Channel{ID: "c1", Sources: []uplink.Source{{URL: "https://h/live/manifest.MPD?t=1", HLSMaxBandwidth: 2_000_000}, {URL: "https://h/live/index.m3u8"}}}
+	if needProtocol(c) != hlsProtocol {
+		t.Fatal("an HLS backup lets an agent of protocol 9 carry it")
+	}
+	if got, ok := forProtocol(c, dashProtocol-1); !ok || len(got.Sources) != 1 || got.Sources[0].URL != "https://h/live/index.m3u8" {
+		t.Fatalf("protocol 27: %+v", got.Sources)
+	}
+	if got, _ := forProtocol(c, dashProtocol); len(got.Sources) != 2 {
+		t.Fatalf("protocol 28: %+v", got.Sources)
+	}
+	only := uplink.Channel{Sources: c.Sources[:1]}
+	if _, ok := forProtocol(only, dashProtocol-1); ok || needProtocol(only) != dashProtocol {
+		t.Fatal("a DASH-only channel went to an agent of protocol 27")
+	}
+	if dashProtocol > uplink.ProtocolVersion {
+		t.Fatal("no agent reads DASH")
+	}
+
+	// the channel says so when its server's agent is the reason
+	e := &Engine{live: map[uint32]*lbLive{}, chanSrc: map[string][]uplink.Source{"c1": only.Sources, "c2": c.Sources},
+		orders: map[string][]uint32{"c1": {5, 6}, "c2": {5, 6}}}
+	e.live[5] = &lbLive{connected: true, rep: uplink.Report{Protocol: dashProtocol - 1}}
+	if !e.agentTooOld("c1") || e.agentTooOld("c2") {
+		t.Fatal("an agent of protocol 27 is too old for the DASH-only channel, and for that one only")
+	}
+	e.live[5].rep.Protocol = dashProtocol
+	if e.agentTooOld("c1") {
+		t.Fatal("an agent of protocol 28 is not too old")
+	}
+	e.live[5] = &lbLive{rep: uplink.Report{Protocol: dashProtocol - 1}}
+	if e.agentTooOld("c1") {
+		t.Fatal("a server that is away is not why")
+	}
+}
+
 // TestPlayoutChannelsMessage: a 24/7 channel goes to the servers as a
 // playout list of its programmes' 2.0 library files, in order, with the
 // loop's epoch and the files' durations; programmes without a ready file

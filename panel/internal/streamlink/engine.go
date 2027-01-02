@@ -190,6 +190,10 @@ type Options struct {
 	// PanelDomain is the panel's domain (DOMAIN in core.env; reserved.go:
 	// no play address takes it). "": none.
 	PanelDomain string
+
+	// Events takes what goes wrong with the channels and servers (Streams ›
+	// Events, events.go); nil: none is noted.
+	Events EventSink
 }
 
 // Timing.
@@ -343,6 +347,11 @@ type Engine struct {
 
 	groupCursors map[groupKey]*seed.Cursor // the cursors where the servers' rules apply (prefer.go); mu
 
+	started  time.Time        // when this engine was made (events.go: a server that never connected since)
+	eventSrv map[uint32]bool  // the servers events were said of (events.go); mu
+	qual     viewQuality      // how well the viewers keep up (viewquality.go); mu
+	qualSum  qualSummaryCache // the viewers' quality summed up, for a few seconds
+	logAsk   logAsks          // questions for the servers' logs that wait for their answer (logs.go); its own lock
 	// the lines' rules (linerule.go)
 	lost      map[homeAt]lostNote                               // homes that lost a connection to a rule, and take none back
 	limitWhy  map[lineAt]limitNote                              // why a rule refused an address
@@ -380,6 +389,9 @@ type lbLive struct {
 	tracks          map[string]*chanTrack // its channels as the last report showed them (starts.go)
 	outs            map[string]outMark    // its channels whose sources fail (starts.go)
 	clock           clockWatch            // its clock against the panel's (clock.go)
+
+	events map[string]*chanEvents // its channels' problems as the last report showed them (events.go)
+	lost   map[string]time.Time   // away: the channels that were down on it then, and since when
 }
 
 type issued struct {
@@ -439,6 +451,7 @@ func New(o Options) (*Engine, error) {
 		cs: certState{chals: map[string]string{}, peers: map[uint32]string{}}, certKick: make(chan struct{}, 1),
 		elsewhere: map[int64]int{}, slots: map[slotKey]*poolSlot{}, released: map[slotKey]time.Time{}, slotAcct: map[string]int64{}, poolSince: time.Now(),
 		addrRR: map[string]uint64{}, lineOwner: map[int64]int64{}, parents: map[int64]int64{}, seen: map[uint32]serverSeen{}}
+	e.started = time.Now()
 	if e.leaseTTL <= 0 {
 		e.leaseTTL = 30 * time.Second
 	}
@@ -447,7 +460,7 @@ func New(o Options) (*Engine, error) {
 	}
 	e.bridge = int(uplink.DefaultBridge / time.Minute)
 	e.hub = &uplink.Hub{CA: keys.CA, Registry: registry{e}, OnReport: e.onReport, Ping: o.Ping, OnConnect: e.onConnect, OnSlot: e.onSlot, OnVODSource: e.onVODSource,
-		Hello: e.hello, OnPicture: e.onPicture}
+		Hello: e.hello, OnPicture: e.onPicture, OnLogs: e.onLogs}
 	e.enroll = &uplink.Enroller{CA: keys.CA, TokenKey: keys.Token.Public().(ed25519.PublicKey), Store: e.storeEnrollment}
 	return e, nil
 }
@@ -812,6 +825,7 @@ func (e *Engine) tick(ctx context.Context) {
 	e.statSample(now)
 	reach := e.reachSample(now)   // viewers and starts by country and network (reach.go, #193)
 	loadRows := e.loadSample(now) // the server page's charts (serverload.go)
+	e.eventsTick(now)
 	e.mu.Unlock()
 	e.reachRecord(reach) // their GeoIP lookups, outside e.mu
 	e.reachCheck(ctx, now)
@@ -998,6 +1012,8 @@ func (e *Engine) onReport(rep uplink.Report) {
 	e.slotReport(rep.LB, rep, now)
 	e.hopReport(rep.LB, rep.Relays)
 	e.trackReport(rep.LB, l, rep, now)
+	e.eventsReport(rep.LB, l, rep, now)
+	e.qualityReport(rep.LB, rep, now)
 	e.noteReport(rep.LB, now)
 	e.fetchReport(rep.LB, rep.Sessions)
 	e.cardReport(rep, now)

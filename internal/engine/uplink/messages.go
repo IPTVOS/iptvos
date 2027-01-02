@@ -98,6 +98,40 @@ const (
 	// server now. Additive, no protocol version: Main sends it only to agents
 	// whose report has Cards, and an agent reports only shows it was asked for.
 	MsgCards = "cards"
+	// MsgLogs carries Logs: Main asks for the last lines of the agent's log
+	// (the panel's Logs page); the agent answers with POST /lb/v1/logs.
+	// Additive, no protocol version: Main asks only agents whose report
+	// says Logs, and an agent before it ignores the message.
+	MsgLogs = "logs"
+)
+
+// LogsRequest asks an agent for the newest lines of its log (MsgLogs). The
+// agent keeps them in memory only, a bounded number, and without access data
+// (package logring).
+type LogsRequest struct {
+	Ref      string `json:"ref"`                // comes back in the answer
+	Level    string `json:"level,omitempty"`    // the lowest level: debug, info, warn or error
+	Contains string `json:"contains,omitempty"` // a part of the text
+	Limit    int    `json:"limit,omitempty"`    // at most this many (the agent's own limit applies)
+}
+
+// LogsAnswer is the agent's answer (POST /lb/v1/logs), oldest line first.
+type LogsAnswer struct {
+	Ref   string    `json:"ref"`
+	Lines []LogLine `json:"lines"`
+}
+
+// LogLine is one line of an agent's log.
+type LogLine struct {
+	At    time.Time `json:"at"`
+	Level string    `json:"level"`
+	Text  string    `json:"text"`
+}
+
+// MaxLogLines and MaxLogText bound a LogsAnswer; Main cuts what is more.
+const (
+	MaxLogLines = 500
+	MaxLogText  = 2048
 )
 
 // Pictures is what Main asks of one server (MsgPictures). A channel is in the
@@ -174,6 +208,8 @@ type Message struct {
 
 	Pictures *Pictures `json:"pictures,omitempty"` // MsgPictures
 	Cards    *Cards    `json:"cards,omitempty"`    // MsgCards
+
+	Logs *LogsRequest `json:"logs,omitempty"` // MsgLogs
 
 	Moved *MainMoved `json:"moved,omitempty"` // MsgMainMoved (protocol 24, #147; moved.go)
 }
@@ -1075,6 +1111,23 @@ type ReportSession struct {
 	// went out to it, one bit each (FileParts). Bytes counts a part read
 	// twice twice; this does not. 0 for HLS and from an older agent.
 	Parts uint64 `json:"parts,omitempty"`
+	// How well the viewer's connection keeps up, as the server sees it
+	// (protocol 28, additive; an older agent sends none and the panel judges
+	// by Skips alone). LagMS: how far behind the channel's newest data its
+	// player reads (MPEG-TS: what waits for it in the channel's buffer; HLS:
+	// the age of the segment it asked for last). StartMS (MPEG-TS): how far
+	// behind its connection began, the seconds a new viewer gets at once;
+	// that much is no fault of its line. NeedBytes (MPEG-TS): what the
+	// channel's output had for it since its connection began, to compare
+	// Bytes with: the output, not what the source sends, of which a part is
+	// left out. Late and Missed (HLS, since the session began): segments it
+	// asked for when newer ones were long there, and segments it left out or
+	// asked for after they were gone.
+	LagMS     int64 `json:"lag_ms,omitempty"`
+	StartMS   int64 `json:"start_ms,omitempty"`
+	NeedBytes int64 `json:"need_bytes,omitempty"`
+	Late      int   `json:"late,omitempty"`
+	Missed    int   `json:"missed,omitempty"`
 }
 
 // AwayAfter is how long a live HLS player may ask for nothing while it
@@ -1167,6 +1220,8 @@ type Report struct {
 	// Cards: the agent knows MsgCards; what it made of the shows it was asked
 	// for (nil: an agent before it). Additive.
 	Cards *CardReport `json:"cards,omitempty"`
+	// Logs: the agent keeps its last log lines and answers MsgLogs. Additive.
+	Logs bool `json:"logs,omitempty"`
 	// Ingest (protocol 28): the agent takes own encoders (Channel.Ingest):
 	// its ports and what the encoders do. nil: it does not know them.
 	Ingest *IngestReport `json:"ingest,omitempty"`

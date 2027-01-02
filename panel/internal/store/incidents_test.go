@@ -42,16 +42,16 @@ func TestOpsIncidents(t *testing.T) {
 	if err != nil || i.Level != "critical" || i.Occurrences != 3 || i.State != "open" || len(i.Notes) != 2 {
 		t.Fatalf("after three: %+v %v", i, err)
 	}
-	if list, _ := s.OpsIncidentsToRemind(ctx, 0); len(list) != 1 {
+	if list, _ := s.OpsIncidentsToRemind(ctx, 0, ""); len(list) != 1 {
 		t.Fatalf("remind: %d", len(list))
 	}
-	if list, _ := s.OpsIncidentsToRemind(ctx, time.Hour); len(list) != 0 {
+	if list, _ := s.OpsIncidentsToRemind(ctx, time.Hour, ""); len(list) != 0 {
 		t.Fatal("reminded twice within the hour")
 	}
 	if err := s.AckOpsIncident(ctx, id, "alice"); err != nil {
 		t.Fatal(err)
 	}
-	if list, _ := s.OpsIncidentsToRemind(ctx, 0); len(list) != 0 {
+	if list, _ := s.OpsIncidentsToRemind(ctx, 0, ""); len(list) != 0 {
 		t.Fatal("an acknowledged one is reminded")
 	}
 	if rid, err := s.ResolveOpsIncident(ctx, "health:lb1", "auto"); err != nil || rid != id {

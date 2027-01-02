@@ -188,6 +188,7 @@ are part of the page's address, so a filtered view can be bookmarked or sent.
 | **IP address** | Flag, address and the internet provider below |
 | **Client** | The player (user agent). The tooltip shows the full text. |
 | **Since** | How long the connection has been open |
+| **Quality** | **Good**, **Fair** or **Poor** with the reason below, for live channels: how well the connection keeps up (chapter [Events, alert thresholds, logs](./events-and-logs.md), section 6) |
 | **Data sent** | What the server has sent to this connection so far. Below it, **jumps**: how often the viewer's connection was too slow, so that the picture jumped ahead (MPEG-TS only) |
 
 The newest connections are at the top, 50 per page; the pager offers 25, 50,

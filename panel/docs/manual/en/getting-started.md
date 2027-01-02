@@ -121,7 +121,7 @@ The menu is divided into sections. In the admin panel these are:
 |---|---|
 | **Monitor** | Dashboard, Servers, Incidents (with the tab Restream suspects), Live Connections, Refusals, Statistics |
 | **Customers & sales** | Customers, Lines, Packages, Orders, Shop, Resellers, On-screen messages, Mass Edit |
-| **Streams** | Live Streams, Custom Channels, Providers, EPG, Categories, Bouquets, Order |
+| **Streams** | Live Streams, Events, Custom Channels, Providers, EPG, Categories, Bouquets, Order |
 | **Library** | VOD OS, Movies, Series, Requests, Libraries |
 | **Support & Reports** | Tickets, Problem Reports |
 | **Settings** | Settings, Team, Maintenance, Audit Log |
@@ -150,7 +150,7 @@ an icon to see its name. **Expand the menu** brings the full menu back.
 
 Some entries combine several pages, e.g. **Shop** (Storefronts, Payments,
 Shop statistics, Newsletter), **Resellers** (Resellers, Reseller Reports) and
-**Maintenance** (Tools, Backups, Updates). A click opens the first page. You
+**Maintenance** (Tools, Backups, Updates, Logs, Support bundle). A click opens the first page. You
 reach the others through the tabs at the top of the page.
 
 ### BETA and ALPHA

@@ -2,6 +2,7 @@ import { useCallback, type ReactNode } from 'react';
 import {
   Activity, ArrowUpDown, BellRing, Boxes, Captions, Briefcase, Cable, CalendarClock, CalendarPlus, ChartLine, Clapperboard, Coins, Store, Contact, Flag, FolderTree, HardDrive, History, Inbox,
   ArrowRightLeft, BarChart3, DatabaseBackup, PackageCheck, Puzzle, Eye, LayoutTemplate, FileBarChart, LayoutDashboard, Layers, Megaphone, Library, LifeBuoy, MonitorPlay, Package, Receipt, Server, Settings, ShieldX, ShoppingBag, Siren, Sparkles, Truck, Tv, UserCog, Users, Wrench } from 'lucide-react';
+import { FileArchive, ListTree, ScrollText } from 'lucide-react';
 import type { Accent } from '../ui';
 import { useAuth } from '../../lib/auth';
 import { isResellerRole } from '../../lib/types';
@@ -90,6 +91,8 @@ export const staffNav: NavSection[] = [
   {
     label: 'admin.nav_section_streams', accent: 'teal', items: [
       { to: '/channels', icon: <Tv />, label: 'admin.nav_streams', also: ['/import'], add: { label: 'admin.new_stream', to: '/channels/new' } },
+      // what goes wrong with the channels and servers, now and before; when it becomes an alert (a tab)
+      { to: '/events', icon: <ListTree />, label: 'admin.nav_events' },
       // VOD streams are listed under Library › Movies with their source (#450); /vod-streams stays for their bulk actions
       { to: '/playout', icon: <MonitorPlay />, label: 'admin.nav_playout', add: { label: 'admin.playout_new', to: '/playout/new' } },
       { to: '/recordings', icon: <CalendarPlus />, label: 'admin.nav_recordings' },
@@ -131,6 +134,9 @@ export const staffNav: NavSection[] = [
           // moving the panel to another server (#147)
           { to: '/move-main', icon: <Truck />, label: 'admin.nav_move_main', only: 'owner' },
           { beta: true, to: '/migrate', icon: <ArrowRightLeft />, label: 'admin.nav_migrate', only: 'admin' },
+          // the last log lines of the panel and the stream servers; one file for support
+          { to: '/logs', icon: <ScrollText />, label: 'admin.nav_logs' },
+          { to: '/support-bundle', icon: <FileArchive />, label: 'admin.nav_support_bundle', only: 'owner' },
         ],
       },
       { to: '/audit', icon: <History />, label: 'admin.nav_audit' },

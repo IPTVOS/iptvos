@@ -124,10 +124,30 @@ func (s *Store) OpenOpsIncidentKeys(ctx context.Context) ([]string, error) {
 	return out, rows.Err()
 }
 
-// OpsIncidentsToRemind: critical, open, not acknowledged, quiet about it for every.
-func (s *Store) OpsIncidentsToRemind(ctx context.Context, every time.Duration) ([]OpsIncident, error) {
-	rows, err := s.pool.Query(ctx, `UPDATE ops_incidents SET reminded_at = now() WHERE state = 'open' AND level = 'critical'
-		AND COALESCE(reminded_at, opened_at) < now() - make_interval(secs => $1) RETURNING `+opsIncidentCols, every.Seconds())
+// OpsIncidentsWith: the incidents whose key begins with prefix that are open or
+// were raised since.
+func (s *Store) OpsIncidentsWith(ctx context.Context, prefix string, since time.Time) ([]OpsIncident, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+opsIncidentCols+` FROM ops_incidents WHERE starts_with(key, $1) AND (state <> 'resolved' OR last_seen_at >= $2) ORDER BY id`, prefix, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []OpsIncident
+	for rows.Next() {
+		i, err := scanOpsIncident(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *i)
+	}
+	return out, rows.Err()
+}
+
+// OpsIncidentsToRemind: critical, open, not acknowledged, quiet about it for
+// every; except: without those whose key begins so, they stay due ("": all).
+func (s *Store) OpsIncidentsToRemind(ctx context.Context, every time.Duration, except string) ([]OpsIncident, error) {
+	rows, err := s.pool.Query(ctx, `UPDATE ops_incidents SET reminded_at = now() WHERE state = 'open' AND level = 'critical' AND ($2 = '' OR NOT starts_with(key, $2))
+		AND COALESCE(reminded_at, opened_at) < now() - make_interval(secs => $1) RETURNING `+opsIncidentCols, every.Seconds(), except)
 	if err != nil {
 		return nil, err
 	}
