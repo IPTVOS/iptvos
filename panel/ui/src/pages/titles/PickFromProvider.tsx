@@ -87,16 +87,18 @@ export function PickFromProviderModal({ kind, onClose }: { kind: Kind; onClose: 
                   <Checkbox checked={!!picked[idOf(x)]} disabled={x.in_library} onChange={(on) => toggle(x, on)}
                     label={<span className="sr-only">{x.title}</span>} />
                   <Poster item={{ poster: x.poster, title: '' }} className="w-9 shrink-0" />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-medium text-text">{x.title}{x.year > 0 && <span className="font-normal text-muted"> ({x.year})</span>}</div>
-                    <div className="truncate text-xs text-muted">
-                      {[name(x.provider_id), x.group, kind === 'series' ? t('admin.pick_seasons', { seasons: x.seasons ?? 0, episodes: x.episodes ?? 0 }) : ''].filter(Boolean).join(' · ')}
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+                    <div className="min-w-0 flex-1 basis-48">
+                      <div className="truncate text-sm font-medium text-text">{x.title}{x.year > 0 && <span className="font-normal text-muted"> ({x.year})</span>}</div>
+                      <div className="truncate text-xs text-muted">
+                        {[name(x.provider_id), x.group, kind === 'series' ? t('admin.pick_seasons', { seasons: x.seasons ?? 0, episodes: x.episodes ?? 0 }) : ''].filter(Boolean).join(' · ')}
+                      </div>
                     </div>
-                  </div>
-                  <div className="flex shrink-0 flex-wrap justify-end gap-1">
-                    {x.quality && <Badge>{x.quality}</Badge>}
-                    {x.language && <Badge>{x.language.toUpperCase()}</Badge>}
-                    {x.in_library && <Badge tone="success">{t('admin.pick_in_library')}</Badge>}
+                    <div className="flex shrink-0 flex-wrap gap-1">
+                      {x.quality && <Badge>{x.quality}</Badge>}
+                      {x.language && <Badge>{x.language.toUpperCase()}</Badge>}
+                      {x.in_library && <Badge tone="success">{t('admin.pick_in_library')}</Badge>}
+                    </div>
                   </div>
                 </li>
               ))}
