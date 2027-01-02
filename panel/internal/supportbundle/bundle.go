@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -77,10 +78,21 @@ What is in it
 
 What is not in it
   No password, token, key or certificate. No customer's name or e-mail
-  address. No line's user name or password, no provider's login: where one
-  stood, a placeholder stands ("line-3fa2b1c9"), the same for the same value.
-  No network address: each is a placeholder ("ip-5c01d2aa"). A setting that
-  holds a name, an address, a path or a text reads "[not included]".
+  address. No line's user name or password, no login of a provider or source,
+  no address of a box: where one stood, a placeholder stands
+  ("line-3fa2b1c9"), the same for the same value, or "[removed]".
+  No network address and no host name, neither this panel's nor a source's:
+  each is a placeholder ("ip-5c01d2aa", "host-77b0c3e1"). Only the names of
+  public services stay:
+  %s.
+  A setting that holds a name, an address, a path or a text reads
+  "[not included]".
+
+What you should know
+  The names given to channels, providers and stream servers are in it. So are
+  error texts as they were logged, without what is listed above. The panel
+  cannot know a name or an address somebody typed into a free text: look
+  through the files before you hand them on.
 `
 
 // Build makes the bundle's files.
@@ -93,7 +105,9 @@ func Build(ctx context.Context, src Source) ([]File, *Sanitizer, error) {
 		return nil, nil, err
 	}
 	var files []File
-	add := func(name string, v any) error {
+	// clean: own texts of the panel (names of tables, numbers) are not searched for
+	// what it knows: a line may be called "users"
+	add := func(name string, v any, clean func(any) any) error {
 		b, err := json.Marshal(v)
 		if err != nil {
 			return err
@@ -102,14 +116,14 @@ func Build(ctx context.Context, src Source) ([]File, *Sanitizer, error) {
 		if err := json.Unmarshal(b, &plain); err != nil {
 			return err
 		}
-		out, err := json.MarshalIndent(san.Value(plain), "", "  ")
+		out, err := json.MarshalIndent(clean(plain), "", "  ")
 		if err != nil {
 			return err
 		}
 		files = append(files, File{Name: name, Text: string(out) + "\n"})
 		return nil
 	}
-	files = append(files, File{Name: "README.txt", Text: readme})
+	files = append(files, File{Name: "README.txt", Text: fmt.Sprintf(readme, strings.Join(PublicHosts, ", "))})
 
 	versions, err := src.versions(ctx)
 	if err != nil {
@@ -121,34 +135,34 @@ func Build(ctx context.Context, src Source) ([]File, *Sanitizer, error) {
 			return nil, nil, err
 		}
 	}
-	if err := add("versions.json", versions); err != nil {
+	if err := add("versions.json", versions, san.Value); err != nil {
 		return nil, nil, err
 	}
 	dbInfo, err := src.database(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := add("database.json", dbInfo); err != nil {
+	if err := add("database.json", dbInfo, san.PlainValue); err != nil {
 		return nil, nil, err
 	}
 	counts, err := src.counts(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := add("counts.json", counts); err != nil {
+	if err := add("counts.json", counts, san.PlainValue); err != nil {
 		return nil, nil, err
 	}
 	set, err := src.settings(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := add("settings.json", set); err != nil {
+	if err := add("settings.json", set, san.PlainValue); err != nil {
 		return nil, nil, err
 	}
 	if servers == nil {
 		servers = []any{}
 	}
-	if err := add("servers.json", servers); err != nil {
+	if err := add("servers.json", servers, san.Value); err != nil {
 		return nil, nil, err
 	}
 	var evs any = []any{}
@@ -157,7 +171,7 @@ func Build(ctx context.Context, src Source) ([]File, *Sanitizer, error) {
 			return nil, nil, err
 		}
 	}
-	if err := add("events.json", evs); err != nil {
+	if err := add("events.json", evs, san.Value); err != nil {
 		return nil, nil, err
 	}
 	logFile := func(name string, lines []LogLine) {
@@ -239,43 +253,74 @@ func (src Source) learn(ctx context.Context, san *Sanitizer) error {
 		}
 		return rows.Err()
 	}
+	line := func(v string) { san.Add("line", v) }
+	source := func(v string) { san.AddURL("provider", v) }
+	customer := func(v string) { san.Add("customer", v) }
+	// what a path to a file of a source ends with says nothing: a library has a few logins and many titles
+	lastOff := func(col string) string { return `regexp_replace(` + col + `, '/[^/?]*(\?.*)?$', '/1.ts\1')` }
 	steps := []struct {
 		sql string
-		f   func(v []string)
+		f   []func(string) // one per column
 	}{
-		{`SELECT username, COALESCE(password_enc, '') FROM users`, func(v []string) {
-			san.Add("line", v[0])
-			san.Add("line", open(v[1]))
-		}},
-		{`SELECT email, name FROM customers`, func(v []string) {
-			san.Add("customer", v[0])
-			san.Add("customer", v[1])
-		}},
-		{`SELECT username, email FROM admins`, func(v []string) {
-			san.Add("account", v[0])
-			san.Add("account", v[1])
-		}},
-		{`SELECT url_enc, COALESCE(proxy_enc, '') FROM providers`, func(v []string) {
-			san.AddURL("provider", open(v[0]))
-			san.AddURL("provider", open(v[1]))
-		}},
-		{`SELECT username, password_enc FROM provider_accounts`, func(v []string) {
-			san.Add("provider", v[0])
-			san.Add("provider", open(v[1]))
-		}},
-		{`SELECT DISTINCT source_url FROM streams WHERE source_url LIKE '%://%'`, func(v []string) { san.AddURL("provider", v[0]) }},
-		{`SELECT mac FROM stb_devices`, func(v []string) {
-			san.Add("box", strings.ToUpper(v[0]))
-			san.Add("box", strings.ToLower(v[0]))
-		}},
+		{`SELECT username, COALESCE(password_enc, ''), COALESCE(portal_token, '') FROM users`, []func(string){line, func(v string) { line(open(v)) }, line}},
+		{`SELECT email, name, COALESCE(news_token, '') FROM customers`, []func(string){customer, customer, customer}},
+		{`SELECT DISTINCT email, COALESCE(mac, '') FROM orders`, []func(string){customer, func(v string) { san.Add("box", v) }}},
+		{`SELECT ref FROM orders`, []func(string){func(v string) { san.Add("order", v) }}},
+		{`SELECT DISTINCT COALESCE(requester_email, ''), COALESCE(requester_name, '') FROM tickets`, []func(string){customer, customer}},
+		{`SELECT COALESCE(reply_token, '') FROM tickets`, []func(string){customer}},
+		{`SELECT username, email, company, COALESCE(dns, '') FROM admins`, []func(string){func(v string) { san.Add("account", v) }, func(v string) { san.Add("account", v) }, func(v string) { san.Add("account", v) }, san.AddHost}},
+		{`SELECT url_enc, COALESCE(proxy_enc, ''), host FROM providers`, []func(string){func(v string) { source(open(v)) }, func(v string) { source(open(v)) }, san.AddHost}},
+		{`SELECT username, password_enc FROM provider_accounts`, []func(string){func(v string) { san.Add("provider", v) }, func(v string) { san.Add("provider", open(v)) }}},
+		{`SELECT DISTINCT ` + lastOff("source_url") + ` FROM streams WHERE source_url LIKE '%://%'`, []func(string){source}},
+		{`SELECT DISTINCT ` + lastOff("source_url") + ` FROM stream_sources WHERE source_url LIKE '%://%'`, []func(string){source}},
+		{`SELECT DISTINCT ` + lastOff("source_url") + ` FROM vod_files WHERE source_url LIKE '%://%'`, []func(string){source}},
+		{`SELECT DISTINCT playlist_url FROM vod_files WHERE playlist_url LIKE '%://%'`, []func(string){source}},
+		{`SELECT url FROM epg_sources`, []func(string){source}},
+		{`SELECT url, stream_key_enc FROM engine_channel_pushes`, []func(string){func(v string) { san.AddURL("push", v) }, func(v string) { san.Add("push", open(v)) }}},
+		{`SELECT device_id, mac, serial FROM stb_devices`, []func(string){func(v string) { san.Add("box", v) }, func(v string) { san.Add("box", v) }, func(v string) { san.Add("box", v) }}},
+		// the panel's own servers and addresses
+		{`SELECT play_url, ssh_host, relay_addr FROM engine_servers`, []func(string){san.AddHost, san.AddHost, san.AddHost}},
+		{`SELECT url FROM engine_play_addresses`, []func(string){san.AddHost}},
+		{`SELECT api_url, public_url, stream_url, ssh_host FROM nodes`, []func(string){san.AddHost, san.AddHost, san.AddHost, san.AddHost}},
+		{`SELECT host FROM domains`, []func(string){san.AddHost}},
+		{`SELECT ssh_host, public_ip FROM ha_peers`, []func(string){san.AddHost, san.AddHost}},
+		{`SELECT ssh_host, endpoint, agent_url FROM vpn_servers`, []func(string){san.AddHost, san.AddHost, san.AddHost}},
+		{`SELECT url, secret_enc FROM webhooks`, []func(string){func(v string) { san.AddURL("webhook", v) }, func(v string) { san.Add("webhook", open(v)) }}},
+		{`SELECT config_enc FROM notify_channels`, []func(string){func(v string) {
+			var conf map[string]any
+			_ = json.Unmarshal([]byte(open(v)), &conf)
+			for _, x := range conf {
+				if t, ok := x.(string); ok {
+					san.AddURL("notify", t)
+					san.Add("notify", t)
+				}
+			}
+		}}},
 	}
 	for _, st := range steps {
-		if err := each(st.sql, st.f); err != nil {
-			return err
+		if err := each(st.sql, func(v []string) {
+			for i, f := range st.f {
+				f(v[i])
+			}
+		}); err != nil {
+			return fmt.Errorf("%s: %w", st.sql, err)
 		}
 	}
-	return nil
+	// the settings that name the panel, its paths and addresses, or hold a secret
+	return each(`SELECT key, value FROM settings WHERE length(value) BETWEEN 3 AND 300`, func(v []string) {
+		if settings.Shareable(v[0], v[1]) || strings.ContainsAny(v[1], "{[") {
+			return
+		}
+		san.AddURL("setting", v[1])
+		if settingRe.MatchString(v[0]) {
+			san.Add("setting", v[1])
+		} else if strings.HasSuffix(v[0], "_host") {
+			san.AddHost(v[1])
+		}
+	})
 }
+
+var settingRe = regexp.MustCompile(`(?:^|_)(?:name|path|secret|token|key|password|pass|user|username|email|from|to|enc)$`)
 
 func (src Source) versions(ctx context.Context) (map[string]any, error) {
 	var pg string

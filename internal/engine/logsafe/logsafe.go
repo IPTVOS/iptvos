@@ -14,7 +14,7 @@ import (
 // password in it, and closes it only where the text goes on after it.
 var (
 	urlRe     = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s"]+`)
-	urlEndRe  = regexp.MustCompile(`(?:\\+|'[:,;.)\]}]*|[,;)\]}]+)$`)
+	urlEndRe  = regexp.MustCompile(`(?:\\+|'[:,;.)\]}]*|[:.,;)}]+)$`)
 	urlHostRe = regexp.MustCompile(`^[\pL\pN._\-\[\]:%]+$`)
 )
 

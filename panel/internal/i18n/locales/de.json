@@ -5378,7 +5378,7 @@
   "admin.sb_out_1": "Passwörter, Tokens, Schlüssel und Zertifikate",
   "admin.sb_out_2": "Namen und E-Mail-Adressen von Kunden sowie die Namen der Konten des Panels",
   "admin.sb_out_3": "Benutzernamen und Passwörter von Lines, Zugangsdaten von Providern",
-  "admin.sb_out_4": "Netzwerkadressen von Zuschauern und Servern",
+  "admin.sb_out_4": "Netzwerkadressen und Hostnamen: die des Panels, der Zuschauer und der Quellen",
   "admin.sb_out_5": "Einstellungen, die einen Namen, eine Adresse, einen Pfad oder einen Text enthalten",
   "admin.sb_preview_title": "Das Paket",
   "admin.sb_preview_none": "Noch nichts erstellt.",

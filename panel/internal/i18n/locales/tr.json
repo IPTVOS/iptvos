@@ -5378,7 +5378,7 @@
   "admin.sb_out_1": "Parolalar, token'lar, anahtarlar ve sertifikalar",
   "admin.sb_out_2": "Müşterilerin adları ve e-posta adresleri ile panel hesaplarının adları",
   "admin.sb_out_3": "Hatların kullanıcı adları ve parolaları, sağlayıcıların erişim bilgileri",
-  "admin.sb_out_4": "İzleyicilerin ve sunucuların ağ adresleri",
+  "admin.sb_out_4": "Ağ adresleri ve sunucu adları: panelin, izleyicilerin ve kaynakların",
   "admin.sb_out_5": "Ad, adres, yol ya da metin içeren ayarlar",
   "admin.sb_preview_title": "Paket",
   "admin.sb_preview_none": "Henüz bir şey oluşturulmadı.",

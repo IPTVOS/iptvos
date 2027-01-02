@@ -5378,7 +5378,7 @@
   "admin.sb_out_1": "Passwords, tokens, keys and certificates",
   "admin.sb_out_2": "Customers' names and e-mail addresses, and the names of the panel's accounts",
   "admin.sb_out_3": "Lines' user names and passwords, providers' access data",
-  "admin.sb_out_4": "Network addresses of viewers and servers",
+  "admin.sb_out_4": "Network addresses and host names: the panel's own, the viewers' and the sources'",
   "admin.sb_out_5": "Settings that hold a name, an address, a path or a text",
   "admin.sb_preview_title": "The bundle",
   "admin.sb_preview_none": "Nothing made yet.",

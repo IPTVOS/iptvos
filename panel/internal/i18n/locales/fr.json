@@ -5378,7 +5378,7 @@
   "admin.sb_out_1": "Mots de passe, jetons, clés et certificats",
   "admin.sb_out_2": "Noms et adresses e-mail des clients, et noms des comptes du panel",
   "admin.sb_out_3": "Noms d’utilisateur et mots de passe des lignes, données d’accès des fournisseurs",
-  "admin.sb_out_4": "Adresses réseau des spectateurs et des serveurs",
+  "admin.sb_out_4": "Les adresses réseau et les noms d’hôte : ceux du panneau, des spectateurs et des sources",
   "admin.sb_out_5": "Paramètres contenant un nom, une adresse, un chemin ou un texte",
   "admin.sb_preview_title": "Le dossier",
   "admin.sb_preview_none": "Rien n’a encore été créé.",

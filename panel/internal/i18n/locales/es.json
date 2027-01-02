@@ -5378,7 +5378,7 @@
   "admin.sb_out_1": "Contraseñas, tokens, claves y certificados",
   "admin.sb_out_2": "Nombres y direcciones de correo de los clientes, y los nombres de las cuentas del panel",
   "admin.sb_out_3": "Nombres de usuario y contraseñas de las líneas, datos de acceso de los proveedores",
-  "admin.sb_out_4": "Direcciones de red de espectadores y servidores",
+  "admin.sb_out_4": "Direcciones de red y nombres de host: los del panel, los de los espectadores y los de las fuentes",
   "admin.sb_out_5": "Ajustes que contienen un nombre, una dirección, una ruta o un texto",
   "admin.sb_preview_title": "El paquete",
   "admin.sb_preview_none": "Aún no se ha creado nada.",

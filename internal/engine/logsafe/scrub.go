@@ -34,7 +34,7 @@ var (
 	bearerRe = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[^\s"']{8,}`)
 	// name=value, name: value, "name":"value" where the name says it is
 	// access data. A quoted value ends at its quote, any other at a blank.
-	pairRe = regexp.MustCompile(`(?i)\b("?(?:` + secretName + `)"?\s*[=:]\s*)("(?:[^"\\]|\\.)*(?:"|$)|'[^']*(?:'|$)|[^\s]+)`)
+	pairRe = regexp.MustCompile(`(?i)\b((?:` + secretName + `)["']?\s*[=:]\s*)("(?:[^"\\]|\\.)*(?:"|$)|'[^']*(?:'|$)|[^\s]+)`)
 	// -password value, --api-key value: how a program is called.
 	flagRe = regexp.MustCompile(`(?i)(^|\s)(--?(?:` + secretName + `)\s+)("[^"]*"|'[^']*'|[^\s-][^\s]*)`)
 	// "the password is x1", "invalid token x1": a word with a digit in it
@@ -134,7 +134,7 @@ func rules(text string, keep func(string) bool) string {
 		text = proxyRe.ReplaceAllString(text, "${1}:"+Removed)
 		text = pairRe.ReplaceAllStringFunc(text, func(m string) string {
 			sub := pairRe.FindStringSubmatch(m)
-			name := strings.ToLower(strings.Trim(strings.TrimRight(strings.TrimSpace(sub[1]), "=: \t"), `"`))
+			name := strings.ToLower(strings.Trim(strings.TrimRight(strings.TrimSpace(sub[1]), "=: \t"), `"'`))
 			if v := strings.Trim(sub[2], `"'`); plainNames[name] || v == "" || strings.HasPrefix(v, Removed) || stays(v) {
 				return m
 			}
@@ -144,7 +144,13 @@ func rules(text string, keep func(string) bool) string {
 	if strings.Contains(text, "-") {
 		text = flagRe.ReplaceAllString(text, "${1}${2}"+Removed)
 	}
-	text = proseRe.ReplaceAllString(text, "${1}"+Removed)
+	text = proseRe.ReplaceAllStringFunc(text, func(m string) string {
+		i := strings.LastIndexAny(m, " \t\n") + 1
+		if stays(m[i:]) {
+			return m
+		}
+		return m[:i] + Removed
+	})
 	if strings.Contains(text, "?") {
 		text = queryRe.ReplaceAllString(text, "?"+Removed)
 	}
@@ -213,6 +219,10 @@ var pathWords = func() map[string]bool {
 	return out
 }()
 
+// accessAfter are the words a login or a token follows at once.
+var accessAfter = map[string]bool{"live": true, "movie": true, "series": true, "timeshift": true, "play": true, "playlist": true, "player_api": true,
+	"epg": true, "xmltv": true, "vodrelay": true}
+
 // fileRoots are where the files of a server are: such a path names no viewer.
 var fileRoots = map[string]bool{"var": true, "etc": true, "usr": true, "opt": true, "home": true, "tmp": true, "root": true, "srv": true, "run": true,
 	"proc": true, "dev": true, "mnt": true, "data": true, "lib": true, "bin": true, "sbin": true, "sys": true}
@@ -246,7 +256,7 @@ func path(s string, stays func(string) bool) string {
 		host := head[strings.LastIndexAny(head, "=(,;{@")+1:]
 		if !hostRe.MatchString(host) && !strings.HasSuffix(host, "]") {
 			// user/password/12.ts, live/user/password/12.ts; not a date, not a/b
-			if !pathWords[name] && ((len(segs) < 2 && !filmRe.MatchString(last)) || !lastRe.MatchString(last) || dateRe.MatchString(name+"/"+rest)) || (pathWords[name] && len(segs) < 2) {
+			if !pathWords[name] && ((len(segs) < 2 && !filmRe.MatchString(last)) || !lastRe.MatchString(last) || dateRe.MatchString(name+"/"+rest)) || (pathWords[name] && len(segs) < 2 && !accessAfter[name]) {
 				return s
 			}
 			if !pathWords[name] && !stays(name) {

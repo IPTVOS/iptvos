@@ -70,6 +70,7 @@ func TestScrubKeepsTheRest(t *testing.T) {
 		"video/mp2t, audio/mp4; TCP/IP 12/50 MB/s n/a 12/30/2026",
 		"100% of 250 frames at 25 fps", "VLC/3.0.20 LibVLC/3.0.20",
 		"dial tcp prov.example:8080: connect: connection refused",
+		"open http://[2001:db8::1]:8080: refused", "open http://[2001:db8::1]",
 		"channel c12: source 2 (http://prov.example:8080) took over",
 	} {
 		if out := Scrub(l); out != l {
