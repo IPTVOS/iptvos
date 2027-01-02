@@ -10,7 +10,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
 	"github.com/IPTVOS/iptvos/panel/internal/cache"
+	"github.com/IPTVOS/iptvos/panel/internal/proxyset"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
@@ -33,6 +35,16 @@ type Gate struct {
 
 	running RunningFunc
 	titles  func(provider int64) int
+
+	// the operator's source proxies (proxies.go)
+	pool  *srcproxy.Pool
+	setMu sync.Mutex
+	set   *proxyset.Set
+	setAt time.Time
+	// the check of a proxy (proxycheck.go)
+	echoes   proxyEchoes
+	panelURL func() string
+	country  func(ip string) string
 }
 
 // RunningFunc lists the live channels that run on the stream servers now,
@@ -41,7 +53,7 @@ type Gate struct {
 type RunningFunc func() map[int64]int
 
 func newGate(st *store.Store, box *secure.Box, c *cache.Cache) *Gate {
-	return &Gate{st: st, box: box, c: c, checking: map[int64]bool{}, lastEnd: map[int64]time.Time{}}
+	return &Gate{st: st, box: box, c: c, checking: map[int64]bool{}, lastEnd: map[int64]time.Time{}, pool: srcproxy.NewPool()}
 }
 
 // SetRunning plugs in the stream engine's running channels.
@@ -70,7 +82,14 @@ func (e *BusyError) Error() string { return "provider busy: " + strings.Join(e.R
 
 // Conn holds a provider's decrypted access data.
 type Conn struct {
-	URL       string
+	URL string
+	// Route is the provider's proxy or group with its table (nil: none).
+	// Single is the same as the one HTTP proxy of before, when that says
+	// it ("": it does not), for a stream server that knows no other.
+	Route  *srcproxy.Route
+	Single string
+	// Proxy is the single proxy of before, of a provider whose proxy was
+	// not taken over (proxies.go).
 	Proxy     *url.URL
 	ProxyRaw  string
 	UserAgent string
@@ -85,6 +104,14 @@ func (s *Gate) Open(p *store.Provider) (Conn, error) {
 			return Conn{}, err
 		}
 		c.URL = u
+	}
+	route, single, err := s.proxyRoute(p)
+	if err != nil {
+		return Conn{}, err
+	}
+	if route != nil {
+		c.Route, c.Single = route, single
+		return c, nil
 	}
 	if p.ProxyEnc != "" {
 		raw, err := s.box.Open(p.ProxyEnc)

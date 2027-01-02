@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/pace"
+	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
@@ -112,6 +113,10 @@ func (h *Handler) film(r *http.Request, w http.ResponseWriter, u *store.User, f 
 
 // SetTitleSources plugs in the providers.
 func (h *Handler) SetTitleSources(t TitleSources) { h.titles = t }
+
+// SetSourceProxies plugs in the panel's pool of source proxies: a title of
+// a provider with a proxy or a group goes out through them.
+func (h *Handler) SetSourceProxies(p *srcproxy.Pool) { h.relay.Proxies = p }
 
 func (h *Handler) registerRelay(mux playerMux) {
 	mux.HandleFunc("GET /vodrelay/{token}", h.vodRelay)

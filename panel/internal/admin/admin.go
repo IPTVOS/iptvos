@@ -164,6 +164,9 @@ func New(cfg *config.Config, b *i18n.Bundle, log *i18n.Logger, a *auth.Service, 
 	if g != nil {
 		g.SetResellerReadOnly(h.ResellerReadOnly) // a maintenance window may leave the reseller panel read only
 	}
+	if prov != nil {
+		h.relay.Proxies = prov.Pool() // a title of a provider with source proxies (sourceproxies.go)
+	}
 	return h
 }
 

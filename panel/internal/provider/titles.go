@@ -41,5 +41,8 @@ func (s *Gate) TitleSource(ctx context.Context, rawURL string, req store.SourceR
 		return vodremote.Source{}, err
 	}
 	src.Proxy = conn.ProxyRaw
+	if conn.Route != nil { // Proxy beside it: for a stream server that knows no routes (streamlink strips what it cannot use)
+		src.Route, src.Proxy = conn.Route, conn.Single
+	}
 	return src, nil
 }

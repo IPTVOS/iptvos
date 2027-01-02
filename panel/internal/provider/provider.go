@@ -135,7 +135,9 @@ func (s *Service) Playlist(ctx context.Context, p *store.Provider, force bool) (
 	if err != nil {
 		return nil, err
 	}
-	parsed, err := m3u.Fetch(ctx, conn.URL, m3u.FetchOptions{UserAgent: conn.UserAgent, Proxy: conn.Proxy})
+	client, done := s.client(m3u.FetchTimeout, conn, p.ID)
+	parsed, err := m3u.Fetch(ctx, conn.URL, m3u.FetchOptions{UserAgent: conn.UserAgent, Client: client})
+	done()
 	entries := parsed.Entries
 	if err == nil && len(entries) == 0 {
 		err = errors.New("the playlist has no entries") // a provider in trouble answers so: nothing is known to be gone
@@ -203,6 +205,9 @@ func (s *Service) Check(ctx context.Context, p *store.Provider, rawURL, ua, refe
 			return probe.Result{}, err
 		}
 		opts.UserAgent, opts.Proxy = conn.UserAgent, conn.Proxy
+		var done func()
+		opts.Transport, done = s.transport(conn, p.ID)
+		defer done()
 	}
 	if ua != "" {
 		opts.UserAgent = ua
