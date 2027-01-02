@@ -432,7 +432,11 @@ func (v *vodImporter) keep(ctx context.Context, im *vodImp, dst string) error {
 		return err
 	}
 	first, _, _ := arch.Span() // after Range: deletions go on
-	if err := wholePart(first, recs, im.Record.From, im.Record.To); err != nil {
+	if im.Record.Partial {     // a planned recording: what there is of it
+		if len(recs) == 0 {
+			return errNothingRecorded
+		}
+	} else if err := wholePart(first, recs, im.Record.From, im.Record.To); err != nil {
 		return err
 	}
 	var size int64

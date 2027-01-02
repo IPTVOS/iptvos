@@ -106,6 +106,8 @@ import "time"
 // MsgVODWatch, VODStatus.Watch and VODReady.Folder: the panel manages a
 // server's Watch Folders (an agent without VODStatus.Watch gets none of it
 // and scans its config's folders).
+// Channel.RecordMinutes, Channel.RecordYields and VODRecord.Partial: planned
+// recordings. Main asks only agents of 28 for these.
 const ProtocolVersion = 28
 
 // SetLastContact carries the last contact with Main over an agent upgrade,
