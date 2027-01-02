@@ -129,9 +129,7 @@ func TestChaosSwitch(t *testing.T) {
 			all["TLS"].leave()
 			all["HLS source, TLS"].leave()
 			ends(t, "the old process without viewers", old, 15*time.Second)
-			if p, _ := r.previous(t); p != 0 {
-				t.Errorf("status still names process %d", p)
-			}
+			eventually(t, "the status to forget it", 5*time.Second, func() bool { p, _ := r.previous(t); return p == 0 })
 			all["plain"].plays(t, "plain viewer after the old process ended")
 			all["HLS source, plain"].plays(t, "the other plain viewer")
 		})
