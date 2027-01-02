@@ -893,7 +893,6 @@ func (h *Handler) accountRenew(w http.ResponseWriter, r *http.Request, _ *sessio
 	httpx.JSON(w, http.StatusCreated, orderView(o))
 }
 
-// orderView is an order as its buyer sees it.
 // accountLineAddons: the add-ons a line has (each included until a day) and
 // those its shop sells for it, priced to the line's end. A line that buys
 // nothing here still sees what it has.
@@ -943,6 +942,7 @@ func (h *Handler) accountBuyLineAddons(w http.ResponseWriter, r *http.Request, _
 	httpx.JSON(w, http.StatusCreated, orderView(o))
 }
 
+// orderView is an order as its buyer sees it.
 func orderView(o *store.Order) map[string]any {
 	pay := o.CheckoutURL
 	if o.Method == "btcpay" {
