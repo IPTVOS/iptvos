@@ -65,7 +65,7 @@ func LibraryPreview(ctx context.Context, st *store.Store, vod *catalog.Catalog, 
 		items := v.items()
 		for i := range items {
 			it := &items[i]
-			for _, id := range v.itemCats(it) {
+			for _, id := range v.listCats(it) {
 				p := byCat[id]
 				if p == nil {
 					p = &PreviewCategory{ID: id, Samples: []PreviewTitle{}}

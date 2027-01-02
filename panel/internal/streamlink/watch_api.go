@@ -22,8 +22,9 @@ import (
 //
 //	GET    /api/admin/vod/watch-folders           the folders (the panel's and the servers' own) with their last
 //	                                              results, the servers, and what a folder can be given
-//	POST   /api/admin/vod/watch-folders           {server_id, path, kind, library_id, category_id, bouquet_ids, language}
-//	PUT    /api/admin/vod/watch-folders/{id}      {library_id, category_id, bouquet_ids, language} and / or {enabled};
+//	POST   /api/admin/vod/watch-folders           {server_id, path, kind, library_id, category_ids, bouquet_ids, language}
+//	                                              category_ids: the main category first (category_id alone: that one)
+//	PUT    /api/admin/vod/watch-folders/{id}      {library_id, category_ids, bouquet_ids, language} and / or {enabled};
 //	                                              updated_at: the folder as the change was made from (409 when it is another by now)
 //	DELETE /api/admin/vod/watch-folders/{id}      the folder; no file and no title
 //	POST   /api/admin/vod/watch-folders/scan      {server_id, folder, dry}: scan now; dry: only say what would come in
@@ -257,15 +258,14 @@ func (a api) watchDefaults(r *http.Request, f WatchFolder) (string, error) {
 	if f.Kind == "series" {
 		typ = "series"
 	}
-	var ok bool
-	if err := a.e.o.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM categories WHERE id = $1 AND category_type = $2 AND auto_rule IS NULL)`,
-		*f.CategoryID, typ).Scan(&ok); err != nil {
+	var n int
+	if err := a.e.o.Pool.QueryRow(ctx, `SELECT count(*) FROM categories WHERE id = ANY($1) AND category_type = $2 AND auto_rule IS NULL`,
+		int32s(f.CategoryIDs), typ).Scan(&n); err != nil {
 		return "", err
 	}
-	if !ok {
+	if n != len(f.CategoryIDs) || n > watchMaxCategories {
 		return "error.watch_category", nil
 	}
-	var n int
 	if err := a.e.o.Pool.QueryRow(ctx, `SELECT count(*) FROM bouquets WHERE id = ANY($1)`, int32s(f.BouquetIDs)).Scan(&n); err != nil {
 		return "", err
 	}
@@ -295,6 +295,7 @@ func (a api) watchAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.ID, in.Enabled, in.Path, in.BouquetIDs = 0, true, strings.TrimSpace(in.Path), uniqueInts(in.BouquetIDs)
+	in.setCategories()
 	if in.Kind != "movie" && in.Kind != "series" {
 		a.fail(w, r, errBadVOD)
 		return
@@ -386,11 +387,13 @@ func (a api) watchSave(w http.ResponseWriter, r *http.Request) {
 	// with library_id: the four defaults as a whole (no category_id: none);
 	// without: only enabled changes
 	var in struct {
-		LibraryID  *int   `json:"library_id"`
-		CategoryID *int   `json:"category_id"`
-		BouquetIDs []int  `json:"bouquet_ids"`
-		Language   string `json:"language"`
-		Enabled    *bool  `json:"enabled"`
+		LibraryID  *int `json:"library_id"`
+		CategoryID *int `json:"category_id"`
+		// CategoryIDs: all of them, the main one first (without: category_id alone)
+		CategoryIDs []int  `json:"category_ids"`
+		BouquetIDs  []int  `json:"bouquet_ids"`
+		Language    string `json:"language"`
+		Enabled     *bool  `json:"enabled"`
 		// UpdatedAt: the folder as the admin saw it (WatchFolder.UpdatedAt)
 		UpdatedAt *time.Time `json:"updated_at"`
 	}
@@ -405,6 +408,8 @@ func (a api) watchSave(w http.ResponseWriter, r *http.Request) {
 	defaults := in.LibraryID != nil
 	if defaults {
 		f.LibraryID, f.CategoryID, f.BouquetIDs, f.Language = in.LibraryID, in.CategoryID, uniqueInts(in.BouquetIDs), in.Language
+		f.CategoryIDs = in.CategoryIDs
+		f.setCategories()
 	}
 	if in.Enabled != nil {
 		f.Enabled = *in.Enabled

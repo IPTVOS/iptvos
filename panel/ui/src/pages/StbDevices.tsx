@@ -27,9 +27,9 @@ export function StbDeviceList({ lineId, disabled, onBox }: { lineId: number; dis
   return (
     <ul className="divide-y divide-border rounded-md border border-border text-[13px]">
       {devices.data.map((d) => (
-        <li key={d.id} className="flex items-center gap-3 px-3 py-2.5">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
+        <li key={d.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5">
+          <div className="min-w-0 flex-1 basis-56">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="font-mono text-text">{d.mac}</span>
               {d.bound_at ? <Badge tone="success" dot>{t('admin.stb_state_bound')}</Badge> : <Badge tone="warning" dot>{t('admin.stb_state_new')}</Badge>}
             </div>

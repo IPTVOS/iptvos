@@ -85,7 +85,7 @@ func (h *Handler) lineProgress(w http.ResponseWriter, r *http.Request, u *store.
 		// Positions behind the line's PIN stay under their own keys and are
 		// nobody's "latest": a player shows a position with the entry it
 		// finds it under, and that one may need no PIN.
-		if u.AdultMode == "pin" {
+		if u.AdultMode == "pin" || u.AgePin > 0 {
 			list = slices.DeleteFunc(list, func(i int) bool {
 				if !h.progressPIN(ctx, u, rows[i]) {
 					return false

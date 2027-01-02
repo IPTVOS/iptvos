@@ -30,6 +30,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -48,24 +49,55 @@ type WatchFolder struct {
 	Path       string `json:"path"`
 	Kind       string `json:"kind"` // movie | series
 	LibraryID  *int   `json:"library_id"`
-	CategoryID *int   `json:"category_id"`
-	BouquetIDs []int  `json:"bouquet_ids"`
-	Language   string `json:"language"`
-	Enabled    bool   `json:"enabled"`
+	CategoryID *int   `json:"category_id"` // the main category of a new title (nil: none)
+	// CategoryIDs: every category a new title is put in, the main one first
+	// (several since 2.1.0; one that was deleted is not among them).
+	CategoryIDs []int  `json:"category_ids"`
+	BouquetIDs  []int  `json:"bouquet_ids"`
+	Language    string `json:"language"`
+	Enabled     bool   `json:"enabled"`
 	// UpdatedAt: the last change. A change says which state it was made
 	// from (saveWatchFolder). Key: the folder's random name for its server.
 	UpdatedAt time.Time `json:"updated_at"`
 	Key       string    `json:"-"`
 }
 
-const watchCols = `id, server_id, path, kind, library_id, category_id, bouquet_ids, language, enabled, updated_at, key`
+const watchCols = `id, server_id, path, kind, library_id, category_id, bouquet_ids, language, enabled, updated_at, key,
+	ARRAY(SELECT u.c FROM unnest(category_ids) WITH ORDINALITY u(c, n) WHERE EXISTS (SELECT 1 FROM categories x WHERE x.id = u.c) ORDER BY u.n)`
+
+// watchMaxCategories: how many categories a folder gives a title.
+const watchMaxCategories = 20
+
+// setCategories puts the folder's categories in order: the main one first,
+// each once. A request names them as category_ids, or the one as
+// category_id (older clients); a main one that is not among them is the
+// first of them.
+func (f *WatchFolder) setCategories() {
+	ids := make([]int, 0, len(f.CategoryIDs)+1)
+	if f.CategoryID != nil && (len(f.CategoryIDs) == 0 || slices.Contains(f.CategoryIDs, *f.CategoryID)) {
+		ids = append(ids, *f.CategoryID)
+	}
+	for _, c := range f.CategoryIDs {
+		if !slices.Contains(ids, c) {
+			ids = append(ids, c)
+		}
+	}
+	f.CategoryIDs, f.CategoryID = ids, nil
+	if len(ids) > 0 {
+		f.CategoryID = &ids[0]
+	}
+}
 
 func scanWatch(row pgx.Row) (WatchFolder, error) {
 	var f WatchFolder
 	var server int32
-	var bouquets []int32
-	err := row.Scan(&f.ID, &server, &f.Path, &f.Kind, &f.LibraryID, &f.CategoryID, &bouquets, &f.Language, &f.Enabled, &f.UpdatedAt, &f.Key)
+	var bouquets, cats []int32
+	err := row.Scan(&f.ID, &server, &f.Path, &f.Kind, &f.LibraryID, &f.CategoryID, &bouquets, &f.Language, &f.Enabled, &f.UpdatedAt, &f.Key, &cats)
 	f.ServerID = uint32(server)
+	for _, c := range cats {
+		f.CategoryIDs = append(f.CategoryIDs, int(c))
+	}
+	f.setCategories() // the main one was deleted: the next one is it
 	f.BouquetIDs = make([]int, 0, len(bouquets))
 	for _, b := range bouquets {
 		f.BouquetIDs = append(f.BouquetIDs, int(b))
@@ -98,9 +130,9 @@ func int32s(list []int) []int32 {
 }
 
 func (d db) addWatchFolder(ctx context.Context, f WatchFolder) (WatchFolder, error) {
-	return scanWatch(d.pool.QueryRow(ctx, `INSERT INTO engine_watch_folders (server_id, path, kind, library_id, category_id, bouquet_ids, language, enabled)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING `+watchCols,
-		int32(f.ServerID), f.Path, f.Kind, f.LibraryID, f.CategoryID, int32s(f.BouquetIDs), f.Language, f.Enabled))
+	return scanWatch(d.pool.QueryRow(ctx, `INSERT INTO engine_watch_folders (server_id, path, kind, library_id, category_id, bouquet_ids, language, enabled, category_ids)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING `+watchCols,
+		int32(f.ServerID), f.Path, f.Kind, f.LibraryID, f.CategoryID, int32s(f.BouquetIDs), f.Language, f.Enabled, int32s(f.CategoryIDs)))
 }
 
 // errWatchChanged: the folder was changed by someone else meanwhile.
@@ -114,8 +146,8 @@ func (d db) saveWatchFolder(ctx context.Context, f WatchFolder) (WatchFolder, er
 		from = &f.UpdatedAt
 	}
 	out, err := scanWatch(d.pool.QueryRow(ctx, `UPDATE engine_watch_folders SET library_id = $2, category_id = $3, bouquet_ids = $4, language = $5,
-		enabled = $6, updated_at = clock_timestamp() WHERE id = $1 AND ($7::timestamptz IS NULL OR updated_at = $7) RETURNING `+watchCols,
-		f.ID, f.LibraryID, f.CategoryID, int32s(f.BouquetIDs), f.Language, f.Enabled, from))
+		enabled = $6, category_ids = $8, updated_at = clock_timestamp() WHERE id = $1 AND ($7::timestamptz IS NULL OR updated_at = $7) RETURNING `+watchCols,
+		f.ID, f.LibraryID, f.CategoryID, int32s(f.BouquetIDs), f.Language, f.Enabled, from, int32s(f.CategoryIDs)))
 	if errors.Is(err, pgx.ErrNoRows) {
 		if _, err := d.watchFolder(ctx, f.ID); err != nil {
 			return out, err // removed meanwhile: not found
@@ -321,19 +353,30 @@ func (e *Engine) watchFolderOf(ctx context.Context, f *VODFile) *WatchFolder {
 }
 
 // watchPlace puts a new title where its Watch Folder says: into the
-// category (a title that is in one already stays there), and the category
-// into the folder's bouquets. A failure leaves the title where every new
-// one is: it is logged, the title stays.
+// categories, the first one its main one (a title that is in a category
+// already stays as it is: the file is one more of a title somebody placed),
+// and the categories into the folder's bouquets. A failure leaves the title
+// where every new one is: it is logged, the title stays.
 func (e *Engine) watchPlace(ctx context.Context, st *store.Store, wf *WatchFolder, item int64) {
 	if wf == nil || wf.CategoryID == nil {
 		return
 	}
-	if _, err := st.GiveItemsCategory(ctx, []int64{item}, *wf.CategoryID); err != nil {
+	given, err := st.GiveItemsCategory(ctx, []int64{item}, *wf.CategoryID)
+	if err != nil {
 		e.log.Warn("title of a Watch Folder not put in its category", "folder", wf.ID, "item", item, "err", err)
 		return
 	}
-	if err := st.PutCategoryInBouquets(ctx, *wf.CategoryID, wf.BouquetIDs); err != nil {
-		e.log.Warn("category of a Watch Folder not put in its bouquets", "folder", wf.ID, "err", err)
+	if given > 0 { // a title that had none: the others as well
+		for _, c := range wf.CategoryIDs[1:] {
+			if _, err := st.ChangeItemsCategory(ctx, []int64{item}, c, store.CategoryAdd); err != nil {
+				e.log.Warn("title of a Watch Folder not put in its category", "folder", wf.ID, "item", item, "category", c, "err", err)
+			}
+		}
+	}
+	for _, c := range wf.CategoryIDs {
+		if err := st.PutCategoryInBouquets(ctx, c, wf.BouquetIDs); err != nil {
+			e.log.Warn("category of a Watch Folder not put in its bouquets", "folder", wf.ID, "category", c, "err", err)
+		}
 	}
 }
 

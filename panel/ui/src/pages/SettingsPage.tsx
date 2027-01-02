@@ -4,6 +4,7 @@ import { Activity, ArrowLeftRight, Ban, Bell, Bot, Clock, Database, EyeOff, Film
 import { CountryRule, LineNetworks, SecurityListView, UserAgentSwitch, useSecurityCounts, type ListView } from './SecurityPage';
 import { useI18n } from '../lib/i18n';
 import { GUIDE_LANGUAGES, LANGUAGES, keptGuideLanguages } from '../lib/languages';
+import { countryName } from '../lib/countries';
 import { useAuth } from '../lib/auth';
 import { useSaveSettings, useSendExpiryMails, useSettings } from '../lib/queries';
 import { afterSave, changes, withEdits } from '../lib/edits';
@@ -34,10 +35,14 @@ import { ResellerGroupsSettings } from './resellers/ResellerGroupsSettings';
 import { useResellerGroups } from '../lib/resellers';
 import { useSettingsSections } from './settingsSections';
 import { ChangedSettings, SettingsSearch, SettingsTransfer, SystemStatus, flashLabel, pageKeys } from './SettingsTools';
+
 import {
   Alert, Button, Card, CardBody, CardGrid, CardHeader, Field, PageHeader, Skeleton, Switch, Textarea, useToast,
   Select, SubNav, InfoTip, TipPart, FormBar, MultiSelect, useLeaveGuard,
 } from '../components/ui';
+
+/** The countries whose age ratings a panel can choose: the ones it reads well (internal/tmdb/certification.go). */
+const RATING_COUNTRIES = ['AU', 'BR', 'CA', 'DE', 'ES', 'FR', 'GB', 'IT', 'NL', 'TR', 'US'];
 
 const TABS = ['general', 'integrations', 'domains', 'status-page', 'streaming', 'playlist', 'security', 'mail', 'notify', 'stb', 'logos', 'transcoding', 'data'] as const;
 // Sections of the page's menu (#general, #protection …): the old tabs, the security sections, and the panel's own pages.
@@ -69,7 +74,7 @@ const tabsOf = (k: string): Section[] => {
 };
 
 export function SettingsPage() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { canWrite, can, isOwner } = useAuth();
   // the logo library is part of the channels (its API too): shown with their right
   const logosOK = can('channels', 'read');
@@ -243,6 +248,14 @@ export function SettingsPage() {
                 <Select id={id} value={v.vod_listing || 'each'} disabled={ro}
                   onChange={(e) => set('vod_listing')(e.target.value as SettingsValues['vod_listing'])}>
                   {(['each', 'work'] as const).map((m) => <option key={m} value={m}>{t(`admin.vod_listing_${m}`)}</option>)}
+                </Select>
+              )}
+            </Field>
+            <Field label={t('admin.set_rating_country')} hint={t('admin.set_rating_country_hint')}>
+              {(id) => (
+                <Select id={id} value={v.rating_country ?? ''} disabled={ro} onChange={(e) => set('rating_country')(e.target.value)}>
+                  <option value="">{t('admin.rating_country_auto')}</option>
+                  {RATING_COUNTRIES.map((c) => <option key={c} value={c}>{countryName(c, lang)} ({c})</option>)}
                 </Select>
               )}
             </Field>

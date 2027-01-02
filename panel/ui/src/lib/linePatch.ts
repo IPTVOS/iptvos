@@ -32,6 +32,7 @@ export interface LineFields {
   username: string; notes: string; admin_notes: string; status: string; lang_preference: string;
   max_connections: number; exp: string; is_trial: boolean; bouquet_ids: number[]; owner: string; vod_mode: string; adult_mode: string; vod_language: string; vod_listing: string;
   allowed_ips: string[]; allowed_countries: string[]; allowed_uas: string[]; isp_lock: boolean; allow_vpn: boolean; play_scheme: string; parent_pin: string;
+  age_pin: number; age_unrated: boolean; age_leave_out: boolean;
 }
 
 /** A line as the form shows it. */
@@ -40,6 +41,7 @@ export const lineFields = (u: User): LineFields => ({
   max_connections: u.max_connections, exp: dateField(u.exp_date), is_trial: u.is_trial, bouquet_ids: u.bouquet_ids, owner: ownerKeyOf(u),
   vod_mode: u.vod_mode ?? 'auto', adult_mode: u.adult_mode, vod_language: u.vod_language ?? '', vod_listing: u.vod_listing ?? '', allowed_ips: u.allowed_ips ?? [], allowed_countries: u.allowed_countries ?? [],
   allowed_uas: u.allowed_uas ?? [], isp_lock: u.isp_lock, allow_vpn: u.allow_vpn, play_scheme: u.play_scheme ?? 'auto', parent_pin: u.parent_pin ?? '',
+  age_pin: u.age_pin ?? 0, age_unrated: u.age_unrated ?? false, age_leave_out: u.age_leave_out ?? false,
 });
 
 const same = (a: unknown, b: unknown): boolean => Array.isArray(a) && Array.isArray(b)

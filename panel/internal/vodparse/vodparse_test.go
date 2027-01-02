@@ -53,6 +53,13 @@ func TestSeries(t *testing.T) {
 			t.Errorf("%s\n got %+v", c.in, in)
 		}
 	}
+	// a number that is no id counts as none
+	if in := Parse("Made Up (2020) {tvdb-99999999999} {tmdb-2147483648}.mkv", true); in.TVDB != 0 || in.TMDB != 0 || in.Title != "Made Up" {
+		t.Errorf("ids beyond 32 bits: %+v", in)
+	}
+	if in := Parse("Made Up (2020) {tmdb-2147483647}.mkv", false); in.TMDB != 2147483647 {
+		t.Errorf("the highest id: %+v", in)
+	}
 	if !Parse("Movie (2020)/Extras/Making of.mkv", false).Sample || !Parse("Movie (2020)/movie-sample.mkv", false).Sample {
 		t.Error("extras not detected")
 	}

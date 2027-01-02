@@ -473,10 +473,25 @@ func TestLineSearch(t *testing.T) {
 	if search("arzt"); len(out.Movies) != 1 || out.Movies[0].Name != "Arzt im Dienst" || len(out.Series) != 0 {
 		t.Errorf("titles of a line with a PIN: %+v %+v", out.Movies, out.Series)
 	}
+	// the line's age lock: a held title is found once the player says the PIN was entered
+	p.insert(`UPDATE vod_items SET age = 16 WHERE id = $1`, ids["a"])
+	p.h.vod.Invalidate()
+	p.setLine(box, `adult_mode = 'pin', age_pin = 12`)
+	if search("arzt"); len(out.Movies) != 0 {
+		t.Errorf("a title the age lock holds: %+v", out.Movies)
+	}
+	if search("arzt&unlocked=1"); len(out.Movies) != 0 {
+		t.Errorf("unlocked is a word of the search: %+v", out.Movies)
+	}
+	w := p.do("GET", "/api/line/search?"+creds.Encode()+"&q=arzt&unlocked=1", nil)
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || len(out.Movies) != 1 {
+		t.Errorf("after the PIN: %v %s", err, w.Body)
+	}
+	p.setLine(box, `adult_mode = 'pin', age_pin = 0`)
 	if search("zzz"); len(out.Channels)+len(out.Movies)+len(out.Series) != 0 {
 		t.Errorf("nothing: %+v", out)
 	}
-	w := p.do("GET", "/api/line/search?"+creds.Encode()+"&q=ar&limit=1", nil)
+	w = p.do("GET", "/api/line/search?"+creds.Encode()+"&q=ar&limit=1", nil)
 	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || len(out.Channels) != 1 {
 		t.Errorf("limit: %s", w.Body)
 	}

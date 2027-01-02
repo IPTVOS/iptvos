@@ -139,6 +139,9 @@ func (h *Handler) editTitle(w http.ResponseWriter, r *http.Request) {
 	case in.Rating != nil && (*in.Rating < 0 || *in.Rating > 10):
 		h.badRequest(w, r, "rating: 0 to 10")
 		return
+	case in.Age != nil && *in.Age != "" && !validAge(*in.Age):
+		h.badRequest(w, r, "age: 0 to 21, or empty for none")
+		return
 	case in.Poster != nil && !validLogo(*in.Poster) || in.Backdrop != nil && !validLogo(*in.Backdrop):
 		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.picture_url")
 		return
@@ -346,4 +349,10 @@ func (h *Handler) deleteMatchRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// validAge: an age rating as a number from 0 to 21.
+func validAge(v string) bool {
+	n, err := strconv.Atoi(v)
+	return err == nil && n >= 0 && n <= 21 && strconv.Itoa(n) == v
 }

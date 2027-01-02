@@ -5,7 +5,7 @@ export interface Quality { resolution: number; hdr: boolean }
 /** One version of a title the line may see. A film has stream_id, a series series_id and what it holds. */
 export interface Version {
   stream_id?: number; series_id?: number; name: string; languages: string[]; subtitles?: string[]; quality?: Quality;
-  container_extension?: string; default?: boolean; current?: boolean; /** "1": an adult title (adult.ts) */ is_adult?: string;
+  container_extension?: string; default?: boolean; current?: boolean; /** "1": an adult title, one the age lock holds (adult.ts) */ is_adult?: string; age_lock?: string;
   episodes?: Record<string, { episode_num: number; id: string; container_extension: string }[]>;
 }
 

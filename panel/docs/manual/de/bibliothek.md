@@ -299,7 +299,19 @@ freien Platz jedes Heimservers. Hinweise erscheinen, wenn etwas fehlt, z. B.:
    `Muster Serie S01E02.mkv`. `Muster Serie E02.mkv` ist Staffel 1. Eine Datei
    mit zwei Folgen (`Muster Serie S01E01E02.mkv`) spielt bei beiden. Mit
    `{tmdb-12345}` im Namen nimmt das Panel genau diesen Titel aus TMDB, bei
-   Filmen und Serien.
+   Filmen und Serien. `{imdb-tt1234567}` und bei Serien `{tvdb-12345}` wirken
+   genauso: Das Panel fragt TMDB, welcher Titel diese IMDb- oder TVDB-Nummer
+   hat, und sucht nur dann nach dem Namen, wenn TMDB keinen kennt. Bei IMDb oder
+   TVDB selbst wird nichts abgefragt.
+   Eine Serie, deren Dateien über alle Staffeln durchnummeriert sind
+   (`Muster Serie E137.mkv` oder `Muster Serie S01E137.mkv`), wird als Staffel 1
+   mit diesen Nummern gespeichert. Führt TMDB die Serie in mehreren Staffeln
+   und ist eine Nummer höher, als seine Staffel 1 reicht, bekommt jede Folge
+   die Details der Folge, die TMDB an dieser Stelle hat: nach der absoluten
+   Reihenfolge der Serie, wo TMDB eine hat, sonst nach seinen Staffeln in der
+   Reihenfolge der Ausstrahlung, ohne Specials. Die Folgen behalten in den Apps
+   ihre Nummern. Eine Serie, die du selbst in Staffeln führst, wird nicht
+   angefasst.
 3. **Heimserver**: **Automatisch** (der Server mit VOD-Bibliothek und dem
    meisten freien Platz) oder ein bestimmter Server.
 4. **Quelle**:
@@ -537,13 +549,19 @@ Servers an.
    Folge im Namen (`Sample Show S01E02.mkv`), wie bei jedem Import.
 5. **Bibliothek**: „Neue Titel aus diesem Ordner kommen in diese Bibliothek.“
    Eine Bibliothek mit der Quelle „URLs“ derselben Art.
-6. **Kategorie** (optional): „Neue Titel kommen zusätzlich in diese eigene
-   Kategorie.“
-7. **Bouquets** (optional, nur mit Kategorie): „Die Kategorie bleibt in diesen
+6. **Kategorien** (optional): „Neue Titel kommen zusätzlich in diese eigenen
+   Kategorien. Die erste ist ihre primäre Kategorie.“ Wähle eine oder mehrere;
+   **Als primär festlegen** an einer gewählten setzt sie an die erste Stelle.
+   Eine Datei, die zu einem Titel gehört, den du schon in eine Kategorie gelegt
+   hast, lässt diesen Titel, wo er ist.
+7. **Bouquets** (optional, nur mit Kategorie): „Die Kategorien bleiben in diesen
    Bouquets, damit Lines mit ihnen die neuen Titel sehen.“ Ein Bouquet enthält
    Kategorien, keine einzelnen Titel; deshalb braucht das Feld eine Kategorie.
-8. **Inhaltssprache** (optional): „Die Sprache, in der neue Titel ihre Details
-   bekommen.“ Ohne sie gilt die Sprache der Bibliothek.
+8. **Inhaltssprache** (optional): „Die Sprache neuer Titel: Ihre Details werden
+   in ihr geladen, und ein Titel, den es in einer anderen Sprache gibt, bekommt
+   eine Version in dieser.“ Ohne sie gilt die Sprache der Bibliothek. Ein Ordner
+   mit den deutschen und einer mit den englischen Dateien derselben Filme
+   ergeben so einen Film in zwei Versionen (Abschnitt 5.5).
 9. **Watch Folder hinzufügen**. Der Server prüft den Pfad selbst und durchsucht
    den Ordner sofort.
 
@@ -764,6 +782,33 @@ Nur Lines ohne Bouquets sehen den Titel.
 Ohne Titel bietet die Seite **M3U importieren** und **Bibliotheken** an: Fehlt
 eine Bibliothek, legt der Import sie an.
 
+**Vom Provider auswählen.** Um einen einzelnen Film oder eine einzelne Serie
+hinzuzufügen, ohne eine ganze Gruppe zu importieren, klickst du über der Liste
+**Filme** oder **Serien** auf **Vom Provider auswählen**. Gib einen Namen ein,
+gern mit Jahr, und wähle **Alle Provider** oder einen davon. Das Panel
+durchsucht die Playlists, die es bereits geladen hat: Für die Suche wird nichts
+heruntergeladen, und ein Provider ohne geladene Playlist wird über den
+Ergebnissen genannt (**Playlist neu laden** auf seiner Seite lädt sie). Jedes
+Ergebnis zeigt sein Cover, den Provider und die Gruppe, aus der es stammt, die
+Qualität und Sprache, die sein Name oder seine Gruppe nennt, und **In der
+Bibliothek**, wenn du es schon hast; eine Serie zeigt ihre Staffeln und Folgen.
+Es werden höchstens 50 Ergebnisse gezeigt: Gib mehr vom Namen ein, um
+einzugrenzen. Hake die Titel an, wähle die **Kategorie**, in der die Apps sie
+listen, und die **Bibliothek** (**Wie ein Import** ist die Bibliothek, die der
+Playlist-Import verwendet), und klicke dann auf die Schaltfläche, die nennt,
+wie viele du angehakt hast (**3 hinzufügen**). Die Titel
+kommen so herein, wie ein Import sie hinzufügt: eine Serie mit allen Folgen,
+die die Playlist für sie hat, die Details von TMDB gleich danach. Was schon in
+der Bibliothek ist, wird nicht noch einmal hinzugefügt. Ein Film, den du in eine
+Kategorie für Erwachsene legst oder dessen Adresse einen User-Agent oder Referer
+braucht, bleibt ein VOD-Stream, wie nach einem Import: Die Meldung sagt es, und
+**In der Bibliothek** zählt ihn mit. Eine Serie, die du schon hast und aus einer
+anderen Gruppe auswählst, bekommt die Folgen dieser Gruppe und ist zusätzlich in
+der gewählten Kategorie. Ein Mitarbeiterkonto braucht zum
+Hinzufügen die Rechte **Filme & Serien** und **Kanäle**. Ist für den Provider **Automatisch
+ergänzen** an, werden neue Einträge einer Gruppe, aus der du ausgewählt hast,
+von da an ergänzt, wie nach einem Import.
+
 ### 5.2 Die Seite eines Titels
 
 Ein Klick auf einen Titel öffnet seine Seite, auch bei Titeln, die TMDB nicht
@@ -848,10 +893,19 @@ mit einer älteren Version; aktualisiere ihn (Kapitel [Server](./server.md)),
 dann folgen die Untertitel. Titel aus Erwachsenen-Bibliotheken bekommen hier
 keine Untertitel.
 
-**In den Apps** zeigt die Kategorien und Bouquets. Unter **Kategorie in den
-Apps** ordnest du den Titel von Hand einer Kategorie zu; **Automatisch (Genre)**
-folgt der Einstellung der Bibliothek. Ein späterer Import lässt eine von dir
-gesetzte Kategorie unverändert.
+**In den Apps** zeigt die Kategorien und Bouquets. Unter **Kategorien in den
+Apps** ordnest du den Titel von Hand einer oder mehreren Kategorien zu; in den
+automatischen Kategorien seiner Bibliothek bleibt er ebenfalls. Die Kategorie mit
+dem Stern ist die **Primäre Kategorie**: Apps, die nur eine Kategorie pro Titel
+kennen (und Playlists), zeigen ihn dort; öffnet eine App eine seiner Kategorien,
+steht er in jeder davon, und „Alle“ nennt ihn einmal. Ein Klick auf den Stern
+einer anderen Kategorie macht diese zur primären. Eine Line, die den Titel über
+eine Kategorie ihrer Bouquets hat, sieht ihn in denen deiner Kategorien, die in
+ihren Bouquets sind, in den anderen nicht. Ohne gewählte Kategorie ist der
+Titel nur in seinen automatischen. Ein späterer Import lässt von dir gesetzte
+Kategorien unverändert. Hat jemand anders die Kategorien geändert, während du die
+Seite offen hattest, wird deine Änderung nicht gespeichert: Die Seite sagt es und
+zeigt die neuen, und du machst deine Änderung noch einmal.
 
 **Titel in zwei Sprachen.** Derselbe Film oder dieselbe Serie aus einer deutschen
 und einer englischen Gruppe sind zwei Titel, jeder mit eigener Kategorie und
@@ -878,13 +932,26 @@ bekommt, wenn nichts sagt, welche Sprache sie möchte.
 **Details von Hand.** Für eigene Aufnahmen, Sport oder Titel, die TMDB nicht
 kennt, öffnet **Details bearbeiten…** jedes Feld: **Titel**, **Jahr**,
 **Erscheinungsdatum**, **Handlung**, **Genres**, **Besetzung**, **Regie**,
-**Land**, **Laufzeit**, **Bewertung**, **Trailer**, **Poster** und
+**Land**, **Laufzeit**, **Bewertung**, **Altersfreigabe**, **Trailer**, **Poster** und
 **Hintergrundbild**. Für ein Bild trägst du eine Adresse (`https://…`) ein oder
 klickst **Hochladen…** und wählst ein PNG oder JPEG mit höchstens 4 MB; das
 Panel verkleinert große Bilder und liefert sie von deinem Server aus.
 Ein hochgeladenes Bild, das kein Titel, keine Staffel und keine Folge mehr
 verwendet, wird nach einem Tag vom Server entfernt.
 **Trailer** nimmt die Adresse eines YouTube-Videos oder seinen Schlüssel.
+
+**Altersfreigabe.** Mit seinen Details bekommt ein Film oder eine Serie die
+Altersfreigabe eines Landes von TMDB: des Landes unter **Einstellungen ›
+Allgemein › Land der Altersfreigaben**, und wo dieses Land den Titel nicht
+eingestuft hat, des nächstbesten, das es getan hat. Das Panel speichert das
+Alter, für das die Freigabe steht (0 bis 21), und die Freigabe selbst mit ihrem
+Land, zum Beispiel „PG-13 (US)“; eine Freigabe, aus der sich kein Alter lesen
+lässt, wird weggelassen. Die Seite des Titels zeigt beides. **Altersfreigabe**
+in **Details bearbeiten…** nimmt ein Alter von Hand; leer heißt nicht
+eingestuft. Wie jedes dort eingetragene Feld bleibt es deins, bis du es
+zurückgibst. Lines nutzen das Alter für ihre Alterssperre (Kapitel
+[Lines](./lines.md), Schritt 4), und der Web-Player und das Portal zeigen es auf
+der Seite eines Titels.
 
 Ein Titel hat seine Texte in einer Sprache: in der, in der seine Details
 abgerufen werden (die seiner Kategorie, sonst die der Bibliothek). Das Fenster
@@ -914,7 +981,7 @@ Markierst du Titel in der Liste, erscheint eine Leiste:
 | Knopf | Wirkung |
 |---|---|
 | **Metadaten aktualisieren** | Holt die Angaben neu von TMDB. |
-| **Kategorie…** | Setzt die Kategorie in den Apps, oder zurück auf **Automatisch (Genre)**. |
+| **Kategorie…** | **Zu dieser Kategorie hinzufügen**, **Aus dieser Kategorie entfernen**, **Ihre Kategorien durch diese ersetzen** (oder durch **Automatisch (Genre)**: aus allen von Hand gesetzten Kategorien heraus) oder **Diese zu ihrer primären Kategorie machen**. |
 | **Server…** | Setzt die Server, von denen die Links spielen; keiner = Main. Titel mit nur eigenen Dateien bleiben unverändert, und das Panel nennt ihre Zahl. |
 | **Bibliothek…** | Verschiebt die Titel in eine andere Bibliothek derselben Art. |
 | **Dateien erneut prüfen** | Nur mit fehlerhaften Dateien in der Auswahl; die Zahl sagt, wie viele. Ihre Heimserver prüfen sie sofort. |

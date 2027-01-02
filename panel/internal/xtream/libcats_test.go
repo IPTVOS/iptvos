@@ -42,7 +42,7 @@ func TestLibraryManualCategories(t *testing.T) {
 		{ID: 20, Name: "DE | Comedy", Type: "series", SortOrder: 4, Auto: &store.AutoRule{Library: 2, Type: "genre", Genre: 35}},
 		{ID: 21, Name: "DE | Recently added", Type: "series", SortOrder: 1, Auto: &store.AutoRule{Library: 2, Type: "smart", Smart: "recent"}},
 	}
-	newLC := func(assign map[int64]int) *libCats {
+	newLC := func(assign map[int64][]int) *libCats {
 		lc := &libCats{assign: assign, cats: map[int]store.Category{}, ordered: cats, granted: map[int]bool{}, now: time.Now()} // the titles were added long ago: not "recent"
 		for _, c := range cats {
 			lc.cats[c.ID] = c
@@ -58,8 +58,8 @@ func TestLibraryManualCategories(t *testing.T) {
 	}}
 	l := store.Library{ID: 2, Name: "Series", Kind: "series", Prefix: "DE"}
 
-	// 1 → Netflix, 2 → Türk Dizileri, 3 into a movie category (ignored), 5 → adult
-	lc := newLC(map[int64]int{1: 7, 2: 5, 3: 3, 5: 9})
+	// 1 → Netflix (main) and Türk Dizileri, 2 → Türk Dizileri, 3 into a movie category (ignored), 5 → adult
+	lc := newLC(map[int64][]int{1: {7, 5}, 2: {5}, 3: {3}, 5: {9}})
 	v := newLibraryView(l, lib, true, lc)
 	got := catIDs(libraryCategories([]libraryView{v}, nil))
 	// panel order as listed in cats (manual and automatic alike), then the catch-all for titles matching nothing
@@ -73,7 +73,7 @@ func TestLibraryManualCategories(t *testing.T) {
 		}
 	}
 	// the main category skips smart rows (here listed first)
-	top := newLC(map[int64]int{})
+	top := newLC(map[int64][]int{})
 	top.ordered = []store.Category{cats[5], cats[4]}
 	tv := newLibraryView(l, lib, true, top)
 	recent := store.VODItem{ID: 6, Title: "New", LibraryID: 2, GenreIDs: []int{35}, ContentAt: time.Now()}
@@ -83,6 +83,13 @@ func TestLibraryManualCategories(t *testing.T) {
 	// Drama only had assigned series: no automatic Drama category any more.
 	if it, _ := lib.Item(1); v.itemCat(it) != 7 {
 		t.Fatalf("Dark in %d, want 7", v.itemCat(it))
+	}
+	// in two by hand: the main one first, and that is what a one-category app is told
+	if it, _ := lib.Item(1); len(v.itemCats(it)) != 2 || v.itemCats(it)[0] != 7 || v.itemCats(it)[1] != 5 {
+		t.Fatalf("Dark in %v, want [7 5]", v.itemCats(it))
+	}
+	if it, _ := lib.Item(1); len(inCats(v.itemCats(it), v.itemCat(it), "")) != 1 || len(inCats(v.itemCats(it), v.itemCat(it), "5")) != 1 {
+		t.Fatal("Dark is listed once without a filter and once in its second category")
 	}
 	if it, _ := lib.Item(3); v.itemCat(it) != 20 {
 		t.Fatalf("Friends in %d, want its genre category", v.itemCat(it))
@@ -132,7 +139,7 @@ func TestLibraryManualCategories(t *testing.T) {
 	}
 
 	// Library outside the line's bouquets: only titles of granted categories.
-	lc = newLC(map[int64]int{1: 7, 2: 5})
+	lc = newLC(map[int64][]int{1: {7}, 2: {5}})
 	lc.granted[7] = true
 	v = newLibraryView(l, lib, false, lc)
 	items := v.items()
@@ -146,7 +153,7 @@ func TestLibraryManualCategories(t *testing.T) {
 
 	// Movies: a manual VOD category already listed for streams is not repeated.
 	ml := store.Library{ID: 3, Name: "Filme", Kind: "movie"}
-	mv := newLibraryView(ml, fakeLib{items: []store.VODItem{{ID: 3, Title: "Movie"}}}, true, newLC(map[int64]int{3: 3}))
+	mv := newLibraryView(ml, fakeLib{items: []store.VODItem{{ID: 3, Title: "Movie"}}}, true, newLC(map[int64][]int{3: {3}}))
 	if got := libraryCategories([]libraryView{mv}, []category{{CategoryID: "3", CategoryName: "Movies DE"}}); len(got) != 0 {
 		t.Fatalf("movie categories %v, want none (already listed)", catIDs(got))
 	}

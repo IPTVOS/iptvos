@@ -30,6 +30,7 @@ type RemoteTitle struct {
 	Year          int             `json:"year"`
 	TMDB          int             `json:"tmdb_id"`
 	IMDB          string          `json:"imdb_id"`
+	TVDB          int             `json:"tvdb_id"` // a series' TVDB id ("{tvdb-…}" in a file's name): looked up at TMDB
 	Overview      string          `json:"overview"`
 	Poster        string          `json:"poster"`
 	Backdrop      string          `json:"backdrop"`
@@ -181,13 +182,13 @@ func upsertRemoteTitles(ctx context.Context, tx pgx.Tx, libraryID int, kind stri
 		var itemID int64
 		var inserted bool
 		// COALESCE / NULLIF: the given details fill empty fields, never blank filled ones
-		if err := tx.QueryRow(ctx, `INSERT INTO vod_items (library_id, kind, folder, title, original_title, year, tmdb_id, imdb_id, overview, poster, backdrop, genres, rating, runtime, release_date, actors, director, trailer, language)
-			VALUES ($1, $2, $3, $4, $5, NULLIF($6, 0), NULLIF($7, 0), $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+		if err := tx.QueryRow(ctx, `INSERT INTO vod_items (library_id, kind, folder, title, original_title, year, tmdb_id, imdb_id, overview, poster, backdrop, genres, rating, runtime, release_date, actors, director, trailer, language, tvdb_id)
+			VALUES ($1, $2, $3, $4, $5, NULLIF($6, 0), NULLIF($7, 0), $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, NULLIF($20, 0))
 			ON CONFLICT (library_id, folder) DO UPDATE SET updated_at = now(),
 				title = `+own("vod_items", "title", `CASE WHEN vod_items.metadata_at IS NULL AND cardinality(vod_items.genre_ids) = 0 THEN EXCLUDED.title ELSE vod_items.title END`)+`,
 				original_title = COALESCE(NULLIF(vod_items.original_title, ''), EXCLUDED.original_title),
 				year = `+own("vod_items", "year", `COALESCE(vod_items.year, EXCLUDED.year)`)+`, tmdb_id = COALESCE(vod_items.tmdb_id, EXCLUDED.tmdb_id),
-				imdb_id = COALESCE(NULLIF(vod_items.imdb_id, ''), EXCLUDED.imdb_id), overview = `+own("vod_items", "overview", `COALESCE(NULLIF(vod_items.overview, ''), EXCLUDED.overview)`)+`,
+				imdb_id = COALESCE(NULLIF(vod_items.imdb_id, ''), EXCLUDED.imdb_id), tvdb_id = COALESCE(vod_items.tvdb_id, EXCLUDED.tvdb_id), overview = `+own("vod_items", "overview", `COALESCE(NULLIF(vod_items.overview, ''), EXCLUDED.overview)`)+`,
 				poster = `+own("vod_items", "poster", `COALESCE(NULLIF(vod_items.poster, ''), EXCLUDED.poster)`)+`,
 				backdrop = `+own("vod_items", "backdrop", `COALESCE(NULLIF(vod_items.backdrop, ''), EXCLUDED.backdrop)`)+`,
 				genres = `+own("vod_items", "genres", `CASE WHEN cardinality(vod_items.genres) = 0 THEN EXCLUDED.genres ELSE vod_items.genres END`)+`,
@@ -199,7 +200,7 @@ func upsertRemoteTitles(ctx context.Context, tx pgx.Tx, libraryID int, kind stri
 				trailer = `+own("vod_items", "trailer", `COALESCE(NULLIF(vod_items.trailer, ''), EXCLUDED.trailer)`)+`,
 				language = COALESCE(NULLIF(vod_items.language, ''), EXCLUDED.language)
 			RETURNING id, (xmax = 0)`,
-			lib, kind, key, strings.TrimSpace(t.Title), t.OriginalTitle, t.Year, t.TMDB, t.IMDB, t.Overview, t.Poster, t.Backdrop, genres, t.Rating, t.Runtime, t.ReleaseDate, t.Actors, t.Director, t.Trailer, t.Language).
+			lib, kind, key, strings.TrimSpace(t.Title), t.OriginalTitle, t.Year, t.TMDB, t.IMDB, t.Overview, t.Poster, t.Backdrop, genres, t.Rating, t.Runtime, t.ReleaseDate, t.Actors, t.Director, t.Trailer, t.Language, t.TVDB).
 			Scan(&itemID, &inserted); err != nil {
 			return nil, mapErr(err)
 		}
