@@ -6,7 +6,7 @@ import { Checkbox, CreditInput, Input, MultiSelect, Segmented } from '../../comp
 type T = (k: string, v?: Record<string, string | number>) => string;
 
 /** The permissions in the order the forms show them; the yes/no ones as one kind. */
-export const BOOL_KEYS = ['create_subs', 'brand', 'api', 'delete_lines', 'require_2fa', 'see_passwords', 'edit_restrictions'] as const;
+export const BOOL_KEYS = ['create_subs', 'brand', 'api', 'delete_lines', 'require_2fa', 'see_passwords', 'edit_restrictions', 'cards'] as const;
 /** Amounts of credits (0 = none). */
 export const isCreditKey = (k: PermissionKey): k is 'trial_min_credits' | 'sub_fee' => k === 'trial_min_credits' || k === 'sub_fee';
 export const isBoolKey = (k: PermissionKey): k is (typeof BOOL_KEYS)[number] => (BOOL_KEYS as readonly string[]).includes(k);

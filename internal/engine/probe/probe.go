@@ -18,6 +18,7 @@ type Video struct {
 	Height  int     //
 	FPS     float64 // frames per second from the timestamps (0: unknown)
 	Profile string  // "High", "Main 10" … ("" unknown)
+	Fields  bool    // H.264: pictures may be coded as fields (interlaced)
 	Tag     string  // the codec in a playlist's CODECS (RFC 6381): "avc1.640028", "hvc1.1.6.L120.90" ("": another codec, or not read yet)
 }
 

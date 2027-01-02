@@ -85,9 +85,13 @@ type Segment struct {
 	Disc     bool  // EXT-X-DISCONTINUITY before it
 	Slate    bool
 	Size     int64
-	Picture  uint8 // the stream type of its picture (0: it has none, or it is not known)
-	path     string
-	at       time.Time // published (zero: taken over from before an upgrade)
+	// At and End: the positions in the channel's buffer of its first packet
+	// and of the start point it ended at, when its bytes are the channel's own
+	// between two start points (End > At); else both 0.
+	At, End int64
+	Picture uint8 // the stream type of its picture (0: it has none, or it is not known)
+	path    string
+	at      time.Time // published (zero: taken over from before an upgrade)
 }
 
 // Status is a snapshot of an output.
@@ -331,6 +335,19 @@ func (o *Output) render(pl []Segment, disc uint64, prefix, query string) []byte 
 	return []byte(b.String())
 }
 
+// Span returns where segment seq lies in the channel's buffer (Segment.At,
+// End); false: it is not the channel's own bytes between two start points
+// (a slate, a cut, shifted timestamps), or it is gone.
+func (o *Output) Span(seq uint64) (at, end int64, ok bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if len(o.segs) == 0 || seq < o.segs[0].Seq || seq >= o.nextSeq {
+		return 0, 0, false
+	}
+	s := o.segs[seq-o.segs[0].Seq]
+	return s.At, s.End, s.End > s.At
+}
+
 // Lookup results.
 const (
 	Found  = iota
@@ -399,6 +416,8 @@ type openFile struct {
 	tmp       string
 	size      int64
 	disc      bool
+	at        int64 // the channel's position of its first packet
+	own       bool  // the channel's bytes as they are (no shift)
 	first     int64 // first DTS of the key stream
 	haveFirst bool
 	last      int64 // last DTS of the key stream

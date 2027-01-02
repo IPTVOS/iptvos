@@ -285,7 +285,7 @@ func (a *Agent) serveDirect(w http.ResponseWriter, r *http.Request, cfg channel.
 	}
 	if a.ho.frozen() && r.Context().Err() == nil {
 		release() // the new process counts it
-		a.handOffTS(w, r, cfg.ID, pass)
+		a.handOffTS(w, r, cfg.ID, pass, nil)
 	}
 }
 

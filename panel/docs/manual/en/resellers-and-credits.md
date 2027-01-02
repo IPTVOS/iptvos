@@ -95,6 +95,7 @@ the account above it."
 | **Delete lines** | "Deletes its lines (credits back by the refund rule)." |
 | **See line passwords** | "Reads the passwords of its lines and the links that contain them. Off: a password is shown once when it is set." |
 | **Change line restrictions** | "Sets a line's countries, apps, IP addresses and ISP lock." |
+| **Own renewal reminder** | "Writes the text and the address its lines see in the renewal reminder on the screen." Whether and when it is shown is yours (chapter [Lines](./lines.md), section 10). |
 | **Require two-factor sign-in** | "Must set up an authenticator app or a passkey at the next sign-in, before anything else. API keys keep working." |
 
 What the newer permissions do in detail:
@@ -166,6 +167,7 @@ The presets of a new panel:
 | **Delete lines** | Yes | Yes | Yes |
 | **See line passwords** | Yes | Yes | Yes |
 | **Change line restrictions** | Yes | Yes | Yes |
+| **Own renewal reminder** | No | No | No |
 | **Require two-factor sign-in** | No | No | No |
 
 The presets ask for no credits before test lines and no fee for a sub-reseller.

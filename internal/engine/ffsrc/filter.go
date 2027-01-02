@@ -27,6 +27,46 @@ func (r *Runner) StartFilter(args []string) (*Filter, error) {
 	return &Filter{p: p}, nil
 }
 
+// ErrVariantLimit: a card's variant does not fit into the server's limits now.
+var ErrVariantLimit = errors.New("ffmpeg: the limit of the conversions is reached")
+
+// StartVariant is StartFilter for a card's variant of a channel, whose picture
+// has that codec ("h264", "hevc"), height and frame rate. It counts against
+// the server's limits of conversions (ErrVariantLimit) and is the first to go
+// when they are passed; serving viewers and reading sources go first on a busy
+// server.
+func (r *Runner) StartVariant(channel, codec string, height int, fps float64, args []string) (*Filter, error) {
+	j := &conv{channel: channel}
+	if !r.admitVariant(j, Profile{Codec: codec, Height: height, FPS: int(fps + 0.5)}) {
+		return nil, ErrVariantLimit
+	}
+	p, err := r.startIO(args, true, transcodeNice, r.transcodeAS())
+	if err != nil {
+		r.leave(j)
+		return nil, err
+	}
+	p.hard = true // what it still holds when it is stopped is of no use
+	r.runs(j, p.cmd.Process.Pid, p.stop)
+	go func() {
+		<-p.done
+		r.leave(j)
+	}()
+	return &Filter{p: p}, nil
+}
+
+// CPU is the processor time FFmpeg used, once it has ended (0 before).
+func (f *Filter) CPU() time.Duration {
+	select {
+	case <-f.p.done:
+	default:
+		return 0
+	}
+	if st := f.p.cmd.ProcessState; st != nil {
+		return st.UserTime() + st.SystemTime()
+	}
+	return 0
+}
+
 // In is FFmpeg's stdin; closing it ends FFmpeg's input.
 func (f *Filter) In() io.WriteCloser { return f.p.in }
 
@@ -56,12 +96,22 @@ func (f *Filter) Pid() int { return f.p.cmd.Process.Pid }
 // same rules as a Filter, in less memory (convertMem), and is stopped when ctx
 // ends. Should the server run out of memory, it goes before anything else.
 func (r *Runner) Convert(ctx context.Context, args []string, in []byte, max int) ([]byte, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
 	as := r.RlimitAS
 	if as > convertMem {
 		as = convertMem
+	}
+	return r.once(ctx, args, in, max, as)
+}
+
+// Film is Convert for args that encode a short film: an encoder's threads need
+// the memory of a transcode (with less, x265 waits for ever).
+func (r *Runner) Film(ctx context.Context, args []string, max int) ([]byte, error) {
+	return r.once(ctx, args, nil, max, r.transcodeAS())
+}
+
+func (r *Runner) once(ctx context.Context, args []string, in []byte, max int, as uint64) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	p, err := r.startIO(args, true, lowPriority, as)
 	if err != nil {

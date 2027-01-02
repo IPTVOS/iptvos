@@ -68,6 +68,7 @@ import { ReportsPage } from './pages/acq/ReportsPage';
 import { RegisterPage, VerifyPage } from './pages/auth/RegisterPages';
 import { IncidentPage, IncidentsPage } from './pages/IncidentsPage';
 import { NewsletterPage } from './pages/NewsletterPage';
+import { CardsPage } from './pages/CardsPage';
 import { NewsletterEditorPage } from './pages/NewsletterEditor';
 import { StorefrontsPage } from './pages/storefronts/StorefrontsPage';
 import { StorefrontWizard } from './pages/storefronts/Wizard';
@@ -220,6 +221,8 @@ function Pages() {
         <Route path="newsletter" element={<StaffOnly><NewsletterPage /></StaffOnly>} />
         <Route path="newsletter/new" element={<StaffOnly><NewsletterEditorPage /></StaffOnly>} />
         <Route path="newsletter/:id" element={<StaffOnly><NewsletterEditorPage /></StaffOnly>} />
+        {/* on-screen messages; a reseller with the right: its own renewal reminder */}
+        <Route path="cards" element={<CardsPage />} />
         <Route path="mass-edit" element={<StaffOnly><MassEditPage /></StaffOnly>} />
         <Route path="import" element={<StaffOnly><ImportPage /></StaffOnly>} />
         <Route path="migrate" element={<StaffOnly><XuiImportPage /></StaffOnly>} />

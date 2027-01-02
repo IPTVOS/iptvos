@@ -91,6 +91,7 @@ Which entries you see depends on your permissions:
 | **Tickets** | everyone |
 | **Requests** | everyone |
 | **Problem Reports** | everyone |
+| **Renewal reminder** | with the permission **Own renewal reminder** (your text and address in the reminder your lines see on the screen before they end; without an address of yours they see none, unless the operator shows its own; whether and when it is shown is set by the operator) |
 | **My Account** (at the foot of the menu: your name) | everyone |
 
 ---
