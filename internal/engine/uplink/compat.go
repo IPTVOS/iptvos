@@ -94,9 +94,11 @@ import "time"
 // platforms. Playout.Zone: 24/7 channels with titles at fixed times.
 // Channel.Transcode (an older agent passes the channel on as it is).
 // Channel.KeepRunning (an older agent starts the channel on demand). Main
-// asks only agents of 28 for these. MsgVODWatch, VODStatus.Watch and
-// VODReady.Folder: the panel manages a server's Watch Folders (an agent
-// without VODStatus.Watch gets none of it and scans its config's folders).
+// asks only agents of 28 for these. ChannelState.Input: damaged packets of
+// the playing source (an agent that does not count them sends none).
+// MsgVODWatch, VODStatus.Watch and VODReady.Folder: the panel manages a
+// server's Watch Folders (an agent without VODStatus.Watch gets none of it
+// and scans its config's folders).
 const ProtocolVersion = 28
 
 // SetLastContact carries the last contact with Main over an agent upgrade,

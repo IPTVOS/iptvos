@@ -45,6 +45,9 @@ const (
 	CodePriceTooLow             = "price_too_low"             // a price below 0.1 credit (400)
 	CodeLinesPausedByTeam       = "lines_paused_by_team"      // the team paused the lines: only the team resumes them (403)
 	CodeStreamServerUnavailable = "stream_server_unavailable" // the stream servers did not answer (502)
+	CodeMaintenanceReadOnly     = "maintenance_read_only"     // maintenance: reseller accounts read, they change nothing (503)
+	CodeTrialMinCredits         = "trial_min_credits"         // fewer credits than the account needs to make trial lines (409)
+	CodeRestrictionsOff         = "restrictions_off"          // the reseller may not change a line's restrictions (403)
 )
 
 // v1Codes maps panel message keys to v1 codes. A key that is not listed
@@ -90,6 +93,10 @@ var v1Codes = map[string]string{
 	"error.price_min_credit":          CodePriceTooLow,
 	"error.lines_paused_by_team":      CodeLinesPausedByTeam,
 	"error.stream_server_unavailable": CodeStreamServerUnavailable,
+	"error.maintenance_read_only":     CodeMaintenanceReadOnly,
+	"error.trial_min_credits":         CodeTrialMinCredits,
+	"error.restrictions_off":          CodeRestrictionsOff,
+	"error.sub_fee_credits":           CodeInsufficientCredits,
 }
 
 // IsV1 tells whether a request goes to the Reseller API v1.

@@ -227,6 +227,14 @@ export function SettingsPage() {
                 </Select>
               )}
             </Field>
+            <Field label={t('admin.set_vod_listing')} hint={t(`admin.vod_listing_${v.vod_listing || 'each'}_hint`)}>
+              {(id) => (
+                <Select id={id} value={v.vod_listing || 'each'} disabled={ro}
+                  onChange={(e) => set('vod_listing')(e.target.value as SettingsValues['vod_listing'])}>
+                  {(['each', 'work'] as const).map((m) => <option key={m} value={m}>{t(`admin.vod_listing_${m}`)}</option>)}
+                </Select>
+              )}
+            </Field>
           </CardBody>
         </Card>
       </CardGrid>

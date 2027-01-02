@@ -135,6 +135,12 @@ func keepMarks(m []time.Time, now time.Time) []time.Time {
 	return m
 }
 
+// inputOf is a channel's input meter as the report and the status page
+// carry it.
+func inputOf(in channel.Input) *uplink.ChannelInput {
+	return &uplink.ChannelInput{Seconds: in.Seconds, Lost: in.Lost, Dropped: in.Dropped, Flagged: in.Flagged, Realigned: in.Realigned}
+}
+
 // detailReport adds the channel states, the processes and the rates to a
 // report.
 func (a *Agent) detailReport(rep *uplink.Report, now time.Time) {
@@ -194,6 +200,9 @@ func (a *Agent) detailReport(rep *uplink.Report, now time.Time) {
 		if cs.State == uplink.ChannelRunning {
 			if q := c.Quality(); q != (channel.Quality{}) {
 				cs.Quality = &uplink.ChannelQuality{Frozen: q.Frozen, NoAudio: q.NoAudio, Silent: q.Silent, Loops: q.Loops}
+			}
+			if in := st.Input; in.Damaged() {
+				cs.Input = inputOf(in)
 			}
 		}
 		cs.LastFailure = redactURLs(cs.LastFailure)

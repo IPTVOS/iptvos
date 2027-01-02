@@ -169,13 +169,15 @@ type Maintenance struct {
 	AnnounceFrom *time.Time `json:"announce_from,omitempty"` // nil: at once
 	State        string     `json:"state"`                   // scheduled | running | done | cancelled
 	Broadcast    bool       `json:"broadcast"`
-	BroadcastSet *string    `json:"-"`
-	BroadcastWas *string    `json:"-"`
-	Emergency    bool       `json:"emergency"`
-	CreatedBy    string     `json:"created_by"`
-	CreatedAt    time.Time  `json:"created_at"`
-	StartedAt    *time.Time `json:"started_at,omitempty"`
-	EndedAt      *time.Time `json:"ended_at,omitempty"`
+	// ResellerReadOnly: while it runs, resellers read their panel but change nothing.
+	ResellerReadOnly bool       `json:"reseller_read_only"`
+	BroadcastSet     *string    `json:"-"`
+	BroadcastWas     *string    `json:"-"`
+	Emergency        bool       `json:"emergency"`
+	CreatedBy        string     `json:"created_by"`
+	CreatedAt        time.Time  `json:"created_at"`
+	StartedAt        *time.Time `json:"started_at,omitempty"`
+	EndedAt          *time.Time `json:"ended_at,omitempty"`
 }
 
 // Announced: the window is public now (from its announcement until it ends).
@@ -199,12 +201,12 @@ func (m Maintenance) Covers(key string) bool {
 	return false
 }
 
-const maintCols = `id, title, body, components, starts_at, ends_at, announce_from, state, broadcast, broadcast_set, broadcast_was, emergency, created_by, created_at, started_at, ended_at`
+const maintCols = `id, title, body, components, starts_at, ends_at, announce_from, state, broadcast, broadcast_set, broadcast_was, emergency, created_by, created_at, started_at, ended_at, reseller_read_only`
 
 func scanMaint(row pgx.Row) (Maintenance, error) {
 	var m Maintenance
 	err := row.Scan(&m.ID, &m.Title, &m.Body, &m.Components, &m.StartsAt, &m.EndsAt, &m.AnnounceFrom, &m.State, &m.Broadcast, &m.BroadcastSet,
-		&m.BroadcastWas, &m.Emergency, &m.CreatedBy, &m.CreatedAt, &m.StartedAt, &m.EndedAt)
+		&m.BroadcastWas, &m.Emergency, &m.CreatedBy, &m.CreatedAt, &m.StartedAt, &m.EndedAt, &m.ResellerReadOnly)
 	if m.Components == nil {
 		m.Components = []string{}
 	}
@@ -258,13 +260,20 @@ func (s *Store) SaveMaintenance(ctx context.Context, m Maintenance) (int64, erro
 		m.Components = []string{}
 	}
 	if m.ID == 0 {
-		err := s.pool.QueryRow(ctx, `INSERT INTO status_maintenance (title, body, components, starts_at, ends_at, announce_from, broadcast, emergency, created_by, state, started_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`, m.Title, m.Body, m.Components, m.StartsAt, m.EndsAt, m.AnnounceFrom, m.Broadcast,
-			m.Emergency, m.CreatedBy, defaultStr(m.State, "scheduled"), m.StartedAt).Scan(&m.ID)
+		err := s.pool.QueryRow(ctx, `INSERT INTO status_maintenance (title, body, components, starts_at, ends_at, announce_from, broadcast, emergency, created_by, state, started_at, reseller_read_only)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`, m.Title, m.Body, m.Components, m.StartsAt, m.EndsAt, m.AnnounceFrom, m.Broadcast,
+			m.Emergency, m.CreatedBy, defaultStr(m.State, "scheduled"), m.StartedAt, m.ResellerReadOnly).Scan(&m.ID)
 		return m.ID, mapErr(err)
 	}
-	return m.ID, s.exec1(ctx, `UPDATE status_maintenance SET title = $2, body = $3, components = $4, starts_at = $5, ends_at = $6, announce_from = $7, broadcast = $8
-		WHERE id = $1 AND state IN ('scheduled', 'running')`, m.ID, m.Title, m.Body, m.Components, m.StartsAt, m.EndsAt, m.AnnounceFrom, m.Broadcast)
+	return m.ID, s.exec1(ctx, `UPDATE status_maintenance SET title = $2, body = $3, components = $4, starts_at = $5, ends_at = $6, announce_from = $7, broadcast = $8, reseller_read_only = $9
+		WHERE id = $1 AND state IN ('scheduled', 'running')`, m.ID, m.Title, m.Body, m.Components, m.StartsAt, m.EndsAt, m.AnnounceFrom, m.Broadcast, m.ResellerReadOnly)
+}
+
+// ResellerReadOnly: a running window keeps the reseller panel read only.
+func (s *Store) ResellerReadOnly(ctx context.Context) (bool, error) {
+	var on bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM status_maintenance WHERE state = 'running' AND reseller_read_only)`).Scan(&on)
+	return on, err
 }
 
 func defaultStr(s, def string) string {

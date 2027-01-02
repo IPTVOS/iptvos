@@ -267,6 +267,12 @@ func (h *Handler) runBulkJob(j *bulkJob, r *http.Request, fields map[string]json
 		}
 	}()
 	for from := 0; from < len(ids); from += maxBulk {
+		if h.heldForMaintenance(r) { // read-only since the job began: it ends here, the rest is in failed_ids
+			fb := &jobRecorder{header: http.Header{}}
+			httpx.Error(fb, r, h.b, http.StatusServiceUnavailable, "error.maintenance_read_only")
+			j.stop(fb.status, fb.body.Bytes())
+			return
+		}
 		chunk := ids[from:min(from+maxBulk, len(ids))]
 		fields["ids"], _ = json.Marshal(chunk)
 		payload, _ := json.Marshal(fields)

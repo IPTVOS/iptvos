@@ -1,5 +1,5 @@
 import type { EngineChannelView } from './engineStatus';
-import type { ChannelState, HealthData, Stream } from './types';
+import type { ChannelState, DamagedInput, HealthData, Stream } from './types';
 
 // One status per channel, for the channel list, its filters and counters and
 // the channel editor (tested in scripts/channelstatus.test.mjs).
@@ -53,7 +53,7 @@ export const sourceFailing = (st: ChannelStatus) => st === 'down' || st === 'pro
 export const canRestartDown = (engine?: EngineChannelView) => engine?.reason !== 'no_server' && engine?.reason !== 'provider_disabled';
 
 /** Quality problems of a running channel as the stream servers see them. */
-export interface QualityFlags { frozen: boolean; noAudio: boolean; loops: number; lowBitrate: boolean; slow: boolean }
+export interface QualityFlags { frozen: boolean; noAudio: boolean; loops: number; lowBitrate: boolean; slow: boolean; input?: DamagedInput }
 
 /** The live state (every few seconds) first, the health records as a fallback. */
 export function qualityOf(live?: ChannelState, health?: HealthData, id?: number): QualityFlags {
@@ -65,14 +65,15 @@ export function qualityOf(live?: ChannelState, health?: HealthData, id?: number)
     loops: live.loops ?? q?.loops ?? 0,
     lowBitrate: !!(live.low_bitrate ?? q?.low_bitrate),
     slow: !!live.transcode_slow,
+    input: live.input,
   };
 }
 
-/** Frozen, looping, silent or converted too slowly: listed under "Problems" (low bitrate is only a hint). */
-export const hasQualityProblem = (f: QualityFlags) => f.frozen || f.noAudio || f.loops > 0 || f.slow;
+/** Frozen, looping, silent, converted too slowly or read from damaged data: listed under "Problems" (low bitrate is only a hint). */
+export const hasQualityProblem = (f: QualityFlags) => f.frozen || f.noAudio || f.loops > 0 || f.slow || !!f.input;
 
-export type IssueFilter = '' | 'any' | 'frozen' | 'no_audio' | 'looping' | 'low_bitrate' | 'failing' | 'no_epg' | 'no_server';
-export const ISSUES: readonly IssueFilter[] = ['', 'any', 'frozen', 'no_audio', 'looping', 'low_bitrate', 'failing', 'no_epg', 'no_server'];
+export type IssueFilter = '' | 'any' | 'frozen' | 'no_audio' | 'looping' | 'damaged_input' | 'low_bitrate' | 'failing' | 'no_epg' | 'no_server';
+export const ISSUES: readonly IssueFilter[] = ['', 'any', 'frozen', 'no_audio', 'looping', 'damaged_input', 'low_bitrate', 'failing', 'no_epg', 'no_server'];
 
 /** The issue filter; any: a failing source, a frozen, silent or looping picture, or no stream server. */
 export function matchesIssue(f: IssueFilter, x: { status: ChannelStatus; quality: QualityFlags; noServer: boolean; noEPG: boolean }): boolean {
@@ -82,6 +83,7 @@ export function matchesIssue(f: IssueFilter, x: { status: ChannelStatus; quality
     case 'frozen': return x.quality.frozen;
     case 'no_audio': return x.quality.noAudio;
     case 'looping': return x.quality.loops > 0;
+    case 'damaged_input': return !!x.quality.input;
     case 'low_bitrate': return x.quality.lowBitrate;
     case 'failing': return sourceFailing(x.status);
     case 'no_epg': return x.noEPG;

@@ -36,6 +36,7 @@ func (h *Handler) registerTitles(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/admin/titles/metadata", h.guard.Protect("admin", h.queueMetadata))
 	mux.HandleFunc("DELETE /api/admin/titles/metadata", h.guard.Protect("admin", h.stopMetadata))
 	h.registerTitleEdit(mux)
+	h.registerTitleWorks(mux)
 }
 
 // titleQuery reads the list's filters (kind is required).
