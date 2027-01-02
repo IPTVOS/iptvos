@@ -343,6 +343,8 @@ type line struct {
 	HideAdult bool
 	Bouquets  []int  // none: every channel
 	VODMode   string // auto | direct | variant (store.VODModes)
+	Prefer    uint32 // the stream server its viewers go to first (0: none)
+	Rule      string // when all its connections are in use (store.ConnRules)
 }
 
 // lines returns the lines that may watch now (not disabled, banned or
@@ -353,7 +355,7 @@ func (d db) lines(ctx context.Context) ([]line, map[int64]*int64, error) {
 		CASE WHEN u.kind = 'restream' THEN 0 ELSE u.max_connections END, u.kind, u.exp_date,
 		u.adult_mode = 'hide', u.owner_id,
 		COALESCE((SELECT array_agg(ub.bouquet_id ORDER BY ub.bouquet_id) FROM user_bouquets ub WHERE ub.user_id = u.id), '{}'),
-		u.vod_mode
+		u.vod_mode, COALESCE(u.prefer_server, 0), u.conn_rule
 		FROM users u WHERE u.status NOT IN ('disabled', 'banned') AND (u.exp_date IS NULL OR u.exp_date > now())
 		ORDER BY u.id`)
 	if err != nil {
@@ -366,12 +368,14 @@ func (d db) lines(ctx context.Context) ([]line, map[int64]*int64, error) {
 		var l line
 		var owner *int64
 		var bq []int32
-		if err := rows.Scan(&l.ID, &l.User, &l.PassHash, &l.MaxConn, &l.Kind, &l.Expires, &l.HideAdult, &owner, &bq, &l.VODMode); err != nil {
+		var prefer int32
+		if err := rows.Scan(&l.ID, &l.User, &l.PassHash, &l.MaxConn, &l.Kind, &l.Expires, &l.HideAdult, &owner, &bq, &l.VODMode, &prefer, &l.Rule); err != nil {
 			return nil, nil, err
 		}
 		for _, b := range bq {
 			l.Bouquets = append(l.Bouquets, int(b))
 		}
+		l.Prefer = uint32(prefer)
 		owners[l.ID] = owner
 		out = append(out, l)
 	}

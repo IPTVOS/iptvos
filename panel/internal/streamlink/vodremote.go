@@ -56,6 +56,14 @@ func (e *Engine) panelConnections(ctx context.Context, line int64, maxConn int, 
 	if e.panelConns == nil || maxConn <= 0 {
 		return 0
 	}
+	if e.panelAddrs != nil && e.panelEnd != nil { // a line with a rule (linerule.go)
+		e.mu.Lock()
+		rule := e.ruleOf(line)
+		e.mu.Unlock()
+		if a, err := netip.ParseAddr(ip); err == nil && rule != "" {
+			return e.panelByRule(ctx, rule, line, maxConn, a.Unmap())
+		}
+	}
 	return e.panelConns(ctx, line, ip)
 }
 

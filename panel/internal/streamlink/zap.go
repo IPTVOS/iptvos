@@ -110,8 +110,18 @@ func (e *Engine) roomFor(ln uint64, addr netip.Addr, ch int64, maxConn int, agen
 	if maxConn <= 0 {
 		return room{}
 	}
-	n, before, coming := e.lineUse(ln, addr, ch, now)
+	all := e.screens(ln, now)
+	n, before, coming := e.lineUseOf(all, ln, addr, ch)
 	n -= e.zapsElsewhere(ln, addr, now, false)
+	var r room
+	if rule := e.ruleOf(int64(ln)); rule != "" { // what other addresses play (linerule.go)
+		freed, old, why := e.ruleRoom(rule, all, ln, addr, n-maxConn+1, now)
+		if why != "" {
+			e.refuse(lineAt{ln, addr}, why, now)
+			return room{limited: true}
+		}
+		n, r.old = n-freed, old
+	}
 	if n >= maxConn {
 		return room{limited: true}
 	}
@@ -122,7 +132,6 @@ func (e *Engine) roomFor(ln uint64, addr netip.Addr, ch int64, maxConn int, agen
 	}
 	z := e.zaps[lineAt{ln, addr}]
 	one, live := maxConn == 1 && e.snapshot[int64(ln)].maxConn <= 1, !isTitle(uint64(ch))
-	var r room
 	take := func(p *played) {
 		total -= p.connections()
 		r.old = append(r.old, p.refs...)
