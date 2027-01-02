@@ -20,7 +20,8 @@
 //
 // Damaged and protected sources (tstest.Faults), for the readers' handling of
 // them: /torn/<n>.ts cuts a packet short in the middle of a write and
-// /flip/<n>.ts sends one without its sync byte, each about every two seconds;
+// /flip/<n>.ts sends one without its sync byte, /lose/<n>.ts leaves one out,
+// each about every two seconds;
 // /wide192/<n>.ts and /wide204/<n>.ts send 192- and 204-byte packets;
 // /cookie/<n>.ts sets a cookie and redirects to /cookied/<n>.ts, which
 // answers 403 without it; /empty/<n>.ts answers 200 without a byte. As HLS,
