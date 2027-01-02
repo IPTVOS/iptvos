@@ -17,6 +17,7 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"github.com/IPTVOS/iptvos/internal/engine/pace"
 	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 	"github.com/IPTVOS/iptvos/panel/internal/clientip"
 	"io"
@@ -73,6 +74,10 @@ type Handler struct {
 	// their providers want to be asked (nil: the address alone)
 	relay  *vodremote.Relay
 	titles TitleSources
+	// pace sends the titles the panel passes on at about watching speed;
+	// fetches counts what the lines fetch of them (vodrelay.go)
+	pace    pace.Set
+	fetches Fetches
 	// readers: the sessions whose title a request reads right now (vodsession.go)
 	readers relayReaders
 }
@@ -154,6 +159,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /stb/api/login", h.stbLogin)
 	mux.HandleFunc("POST "+portalTokenPrefix+"/stb/api/login", h.stbLogin) // the per-line portal's sign-in
 	mux.HandleFunc("GET /stb/api/ping", h.stbPing)
+	mux.HandleFunc("POST /stb/api/command", h.stbCommandDone)
+	mux.HandleFunc("GET /stb/api/settings", h.stbSettings)
+	mux.HandleFunc("POST /stb/api/settings", h.stbSaveSettings)
 	h.registerPortal(mux) // the customer area's routes: package account
 	h.registerStalker(mux)
 	player.HandleFunc("GET /xmltv.php", h.xmltv)
@@ -772,6 +780,10 @@ func (h *Handler) playerAPI(w http.ResponseWriter, r *http.Request) {
 	case "get_play_tracks": // web player: languages of a library movie or episode
 		id, _ := strconv.ParseInt(r.Form.Get("stream_id"), 10, 64)
 		httpx.JSON(w, http.StatusOK, h.playTracks(ctx, u, id))
+	case "get_subtitle": // web player: a subtitle added to a title that plays without HLS of ours
+		id, _ := strconv.ParseInt(r.Form.Get("stream_id"), 10, 64)
+		sub, _ := strconv.ParseInt(r.Form.Get("sub"), 10, 64)
+		h.subtitle(w, r, u, id, sub)
 	case "get_short_epg", "get_simple_data_table":
 		h.shortEPG(w, r, u, action)
 	default:
@@ -970,6 +982,12 @@ func (h *Handler) streamEntry(base string, num int, s store.Stream, catID string
 		e["container_extension"] = streamContainer(&s)
 	} else {
 		e["stream_type"] = "live"
+		if s.Radio {
+			e["radio"] = 1             // for players that know it (the web player shows the logo)
+			if h.set.Get().RadioType { // what apps with a radio section look for; others drop the channel
+				e["stream_type"] = "radio_streams"
+			}
+		}
 		e["custom_sid"] = s.EngineOptions.CustomSID // the channel's Custom Channel SID (#102): Enigma2 links the guide by it
 		e["epg_channel_id"] = s.EPGKey()
 		e["tv_archive"], e["tv_archive_duration"] = archiveFlags(s)
@@ -1086,15 +1104,20 @@ func (h *Handler) lineMessage(r *http.Request, u *store.User) string {
 	return strings.Join(parts, " · ")
 }
 
-// m3uCatchup tells the player in a channel's #EXTINF line that it has
+// m3uCatchup is what a channel's #EXTINF line says beside the usual: that it
+// is a radio station, and that it has
 // catch-up: with "shift" it asks for the channel's own address with
 // ?utc=<start>&lutc=<now> (shiftOf).
 func m3uCatchup(s store.Stream) string {
+	radio := ""
+	if s.Radio && s.StreamType == "live" {
+		radio = ` radio="true"`
+	}
 	on, days := archiveFlags(s)
 	if on == 0 || s.StreamType != "live" {
-		return ""
+		return radio
 	}
-	return ` catchup="shift" catchup-days="` + strconv.Itoa(days) + `"`
+	return radio + ` catchup="shift" catchup-days="` + strconv.Itoa(days) + `"`
 }
 
 // shiftOf reads utc and lutc of a channel's address: from when to play, and

@@ -123,6 +123,10 @@ type File struct {
 	Pinned       bool
 	HLS          bool
 	WantMedia    bool           // Main asks what is in it (WantedMedia)
+	SubsRev      string         // the set of subtitles Main added to it ("": none), subs.go
+	SubsURL      string         // where its home node reads them from Main
+	SubsAsk      bool           // Main asks its home node which set it has (SubsTaken)
+	DurationMS   int64          // its length (0: Main did not say); what it is paced by
 	Origins      []cache.Origin // home node first, then mirrors (the node itself left out)
 }
 
@@ -152,14 +156,19 @@ type Node struct {
 	cancel  context.CancelFunc
 	wg      sync.WaitGroup
 
+	masterMissed map[string]time.Time // master playlists whose named set the home did not have (subs.go)
+
 	prefetch   chan struct{}       // a pinned file may be missing from the cache
 	fetching   map[string]bool     // pinned files being fetched
 	pinsTooBig map[string]bool     // pinned files larger than the cache (mirror.go)
 	pinRetry   map[string]pinRetry // pinned files that failed: their next try
 	noSubs     map[string]bool     // pinned files whose origins have no subtitle list (older servers): not asked again
-	ffmpeg     bool                // the import uses FFmpeg (not a test's fake)
-	check      *checker            // the library's files (nil without one)
-	onLoad     func()              // the library is back (OnLoad)
+	subsKick   chan struct{}       // the list of files changed: added subtitles may have (subs.go)
+	subsRetry  map[string]pinRetry // files whose added subtitles failed: their next try
+	subsFetch  func(ctx context.Context, url string) ([]byte, error)
+	ffmpeg     bool     // the import uses FFmpeg (not a test's fake)
+	check      *checker // the library's files (nil without one)
+	onLoad     func()   // the library is back (OnLoad)
 	clientFor  func(cache.Origin) *http.Client
 }
 
@@ -207,7 +216,7 @@ func newNode(cfg Config, client *http.Client, log *slog.Logger, media ingest.Med
 	}
 	n := &Node{cfg: cfg, client: client, log: log.With("part", "vod"), byNum: map[uint64]File{}, byID: map[string]File{}, lines: map[uint64]variant.Mode{},
 		prefetch: make(chan struct{}, 1), fetching: map[string]bool{}, pinsTooBig: map[string]bool{}, pinRetry: map[string]pinRetry{},
-		noSubs: map[string]bool{}}
+		noSubs: map[string]bool{}, subsKick: make(chan struct{}, 1), subsRetry: map[string]pinRetry{}}
 	total, vcap := cfg.FFmpegSlots, cfg.VariantSlots
 	if total <= 0 {
 		total = 2
@@ -324,6 +333,8 @@ func (n *Node) Start() {
 			n.log.Error("vod: FFmpeg not found: the import waits", "err", err)
 		}
 		n.pipe.Start()
+		n.wg.Add(1)
+		go func() { defer n.wg.Done(); n.subsLoop(ctx) }()
 	}
 	if n.check != nil {
 		n.wg.Add(1)
@@ -381,6 +392,7 @@ func (n *Node) SetCatalog(files []File, removed []string, full bool) {
 	}
 	n.mu.Unlock()
 	n.setPins()
+	n.kickSubs()
 }
 
 func (n *Node) setPins() {
@@ -517,6 +529,9 @@ type SubFile struct {
 func subsList(subs []ingest.Subtitle) SubList {
 	out := SubList{Subtitles: []SubFile{}}
 	for _, s := range subs {
+		if s.Added != "" { // Main gives them to a new home itself
+			continue
+		}
 		out.Subtitles = append(out.Subtitles, SubFile{Name: s.File, Language: s.Language, Forced: s.Forced})
 	}
 	return out
@@ -524,6 +539,19 @@ func subsList(subs []ingest.Subtitle) SubList {
 
 // Valid reports whether its name is a subtitle's derivative name.
 func (s SubFile) Valid() bool { return strings.HasPrefix(s.Name, "subs/") && ValidName(s.Name) }
+
+// Segment reports whether the derivative name is a piece of the film's HLS
+// (not a playlist, a subtitle or a trickplay picture).
+func Segment(name string) bool {
+	if !strings.HasPrefix(name, "hls/") || strings.HasPrefix(name, "hls/trick/") {
+		return false
+	}
+	switch path.Ext(name) {
+	case ".ts", ".m4s", ".mp4":
+		return true
+	}
+	return false
+}
 
 // ValidName reports whether name is a derivative a viewer may ask for.
 func ValidName(name string) bool { return derivName.MatchString(name) && path.Clean(name) == name }
@@ -575,6 +603,9 @@ func (n *Node) Serve(w http.ResponseWriter, r *http.Request, f File, name string
 	if n.pull.Load() == nil {
 		n.unavailable(w, key, errors.New("not in the library and no cache"))
 		return
+	}
+	if name == masterName {
+		want = n.masterWant(r.Context(), f, key, want)
 	}
 	if name != "" && rewritable(name) && query != "" {
 		n.serveRewritten(w, r, key, f.Origins, want, query)
@@ -636,6 +667,9 @@ func (n *Node) serveLocal(w http.ResponseWriter, r *http.Request, j ingest.Job, 
 		p, m.ETag, m.Size, m.ModTime = n.variants.Path(j.ID), vm.ETag, vm.Size, vm.ModTime
 	default:
 		p = filepath.Join(dir, filepath.FromSlash(name))
+		if name == masterName && j.Output.SubsRev != "" { // a mirror tells by it which set the playlist lists
+			m.ETag = subsETag(j.Output.SubsRev)
+		}
 	}
 	f, err := os.Open(p)
 	if err != nil {
@@ -855,6 +889,9 @@ func (n *Node) WantedMedia(max int) []Media {
 		p := *j.Output.Probe // subtitles are files of their own beside vod.mp4
 		p.Streams = slices.DeleteFunc(slices.Clone(p.Streams), func(s ffx.Stream) bool { return s.Type == "subtitle" })
 		for i, s := range j.Output.Subtitles {
+			if s.Added != "" { // Main knows its own
+				continue
+			}
 			p.Streams = append(p.Streams, ffx.Stream{Index: i, Type: "subtitle", Codec: s.Codec, Language: s.Language, Forced: s.Forced})
 		}
 		if out = append(out, Media{ID: id, Probe: &p}); len(out) >= max {

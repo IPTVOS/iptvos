@@ -42,6 +42,7 @@ func (e *Engine) registerVOD(mux *http.ServeMux, protect func(http.HandlerFunc) 
 	mux.HandleFunc("POST /api/admin/engine/vod/upload", protect(a.vodUpload))
 	mux.HandleFunc("GET /api/admin/engine/channels/{id}/recording", protect(a.keepList))
 	mux.HandleFunc("POST /api/admin/engine/channels/{id}/recording", protect(a.keep))
+	a.registerPlanned(mux, protect) // planned_api.go: recordings of programmes that have not begun
 	mux.HandleFunc("POST /api/admin/engine/vod/{id}/retry", protect(a.vodRetry))
 	mux.HandleFunc("POST /api/admin/engine/vod/{id}/check", protect(a.vodCheck))
 	mux.HandleFunc("POST /api/admin/engine/vod/{id}/use", protect(a.vodUse))

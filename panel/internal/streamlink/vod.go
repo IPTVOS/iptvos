@@ -66,6 +66,9 @@ type vodMain struct {
 	modes   map[uint64]string               // lines on "variant"
 	popular []int64                         // the most played titles (item ids)
 	popAt   time.Time
+	// the sets of subtitles added to titles (vodsubs.go)
+	subRevs map[titleKey]string
+	subsAt  time.Time
 	retryAt map[int64]time.Time // files retried: a report from before says nothing about them
 	// files retried while their server was away: the Retry goes when it is
 	// back (the value: when it was retried; a tick whose rows were loaded
@@ -126,8 +129,10 @@ type vodSrv struct {
 	st        *uplink.VODStatus
 	ready     []uplink.VODReady
 	media     []uplink.VODMedia // what is in the files the catalog asked about (vodmedia.go)
-	repAt     time.Time         // when the panel got the report
-	addr      string            // relay listener (origin requests)
+	subs      []uplink.VODSubsState
+	protocol  int
+	repAt     time.Time // when the panel got the report
+	addr      string    // relay listener (origin requests)
 }
 
 // vodServers snapshots the servers.
@@ -145,6 +150,7 @@ func (e *Engine) vodServers(now time.Time) map[uint32]vodSrv {
 			fresh := !l.repAt.IsZero() && now.Sub(l.repAt) <= reportFresh
 			if fresh {
 				vs.st, vs.ready, vs.media, vs.repAt = l.rep.VOD, l.rep.VODReady, l.rep.VODMedia, l.repAt
+				vs.subs, vs.protocol = l.rep.VODSubs, l.rep.Protocol
 			}
 			vs.usable = e.usable(id, now) && s.PlayURL != "" && l.rep.VOD != nil // as the planner
 		}
@@ -324,6 +330,15 @@ func (e *Engine) vodTick(ctx context.Context, now time.Time) {
 			}
 		}
 	}
+	subsHave := map[int64]string{} // by the file's row, as its home server says
+	subsFrom := map[int64]uint32{}
+	for id, s := range srv {
+		for _, x := range s.subs {
+			if row, ok := known[id][x.ID]; ok {
+				subsHave[row], subsFrom[row] = x.Rev, id
+			}
+		}
+	}
 	faults := vodFaults(srv)
 	mirrored := map[uint32]int{}
 	for _, f := range files {
@@ -351,6 +366,9 @@ func (e *Engine) vodTick(ctx context.Context, now time.Time) {
 			}
 			if p := media[f.ID]; p != nil && f.Media == nil {
 				f.Media = mediaOf(p)
+			}
+			if rev, ok := subsHave[f.ID]; ok && f.Home != nil && *f.Home == subsFrom[f.ID] {
+				f.SubsHave = rev
 			}
 		}
 		if f.State != vodQueued && f.State != vodImporting {
@@ -881,6 +899,7 @@ func (e *Engine) vodPublish(ctx context.Context, files []VODFile, srv map[uint32
 		ids = append(ids, id)
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	subRevs := e.vodSubRevs(ctx, now)
 	for _, id := range ids {
 		s := srv[id]
 		if !s.connected || s.st == nil {
@@ -888,12 +907,13 @@ func (e *Engine) vodPublish(ctx context.Context, files []VODFile, srv map[uint32
 		}
 		msg := &uplink.VOD{Full: true, Files: []uplink.VODFile{}, Lines: modes, LinesFull: true, Popular: popIDs}
 		for _, f := range ready {
-			vf := uplink.VODFile{ID: *f.FileID, Size: f.Size, ETag: f.ETag, NeedsVariant: f.NeedsVariant, HLS: f.HLS,
+			vf := uplink.VODFile{ID: *f.FileID, Size: f.Size, ETag: f.ETag, NeedsVariant: f.NeedsVariant, HLS: f.HLS, DurationMS: int64(f.Duration * 1000),
 				WantMedia: f.Media == nil && f.Home != nil && *f.Home == id,
 				Pinned:    s.st.Cache && (containsLB(f.Mirrors, id) || pinned[f.ID])}
 			if current[f.ID] {
 				vf.Num = f.Num()
 			}
+			vf.SubsRev, vf.SubsURL, vf.SubsAsk = e.vodSubsFor(f, id, subRevs, srv)
 			for _, o := range append(homeOf(f), f.Mirrors...) {
 				if origin, ok := srv[o]; ok && origin.addr != "" {
 					vf.Origins = append(vf.Origins, uplink.VODOrigin{LB: o, Addr: origin.addr})

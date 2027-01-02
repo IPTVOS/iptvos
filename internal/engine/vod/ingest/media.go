@@ -235,10 +235,7 @@ func (m *FFmedia) subtitleRenditions(ctx context.Context, dir, mp4, segType stri
 	if mpegts < 0 {
 		mpegts = 0
 	}
-	dur := int(math.Ceil(out.Duration))
-	if dur < 1 {
-		dur = 1
-	}
+	dur := subDuration(out.Duration)
 	var list []subRendition
 	for i, sub := range out.Subtitles {
 		b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(sub.File)))
@@ -246,7 +243,7 @@ func (m *FFmedia) subtitleRenditions(ctx context.Context, dir, mp4, segType stri
 			return nil, err
 		}
 		vtt := withTimestampMap(b, mpegts)
-		name := "sub" + strconv.Itoa(i)
+		name := hlsSubName(sub, i)
 		if err := writeAtomic(filepath.Join(hls, name+".vtt"), vtt); err != nil {
 			return nil, err
 		}
@@ -388,20 +385,11 @@ func vttTime(s float64) string {
 	return fmt.Sprintf("%02d:%02d:%02d.%03d", ms/3600000, ms/60000%60, ms/1000%60, ms%1000)
 }
 
-// writeMaster writes the master playlist: the one variant with its
-// subtitle renditions and, with trickplay, the image stream.
-func writeMaster(path string, out *Output, v ffx.Stream, hasVideo bool, trick *trickInfo, subs []subRendition) error {
-	st, err := os.Stat(filepath.Join(filepath.Dir(path), "..", "vod.mp4"))
-	if err != nil {
-		return err
-	}
-	bw := int64(2_000_000)
-	if out.Duration > 0 {
-		bw = int64(float64(st.Size())*8/out.Duration*1.2) + 1
-	}
+// mediaLines lists subtitle renditions in a master playlist.
+func mediaLines(subs []subRendition) string {
 	var b strings.Builder
-	b.WriteString("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n")
-	used := map[string]int{} // a player tells them apart by their names
+	used := map[string]int{}  // a player tells them apart by their names
+	auto := map[string]bool{} // and picks by itself among those of a language: one of them, the first
 	for _, s := range subs {
 		name, lang := s.lang, ""
 		if s.lang != "" && s.lang != "und" {
@@ -415,8 +403,31 @@ func writeMaster(path string, out *Output, v ffx.Stream, hasVideo bool, trick *t
 		if used[name]++; used[name] > 1 {
 			name = fmt.Sprintf("%s %d", name, used[name])
 		}
-		fmt.Fprintf(&b, "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=%q%s,DEFAULT=NO,AUTOSELECT=YES,URI=%q\n", name, lang, s.playlist)
+		pick := "YES"
+		if k := fmt.Sprintf("%s %t", s.lang, s.forced); auto[k] {
+			pick = "NO" // a second one of the language (in the file and added): chosen by hand
+		} else {
+			auto[k] = true
+		}
+		fmt.Fprintf(&b, "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=%q%s,DEFAULT=NO,AUTOSELECT=%s,URI=%q\n", name, lang, pick, s.playlist)
 	}
+	return b.String()
+}
+
+// writeMaster writes the master playlist: the one variant with its
+// subtitle renditions and, with trickplay, the image stream.
+func writeMaster(path string, out *Output, v ffx.Stream, hasVideo bool, trick *trickInfo, subs []subRendition) error {
+	st, err := os.Stat(filepath.Join(filepath.Dir(path), "..", "vod.mp4"))
+	if err != nil {
+		return err
+	}
+	bw := int64(2_000_000)
+	if out.Duration > 0 {
+		bw = int64(float64(st.Size())*8/out.Duration*1.2) + 1
+	}
+	var b strings.Builder
+	b.WriteString("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n")
+	b.WriteString(mediaLines(subs))
 	fmt.Fprintf(&b, "#EXT-X-STREAM-INF:BANDWIDTH=%d", bw)
 	if hasVideo && v.Width > 0 {
 		fmt.Fprintf(&b, ",RESOLUTION=%dx%d", v.Width, v.Height)

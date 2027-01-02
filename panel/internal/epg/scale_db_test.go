@@ -27,8 +27,9 @@ import (
 // writeScaleGuide writes a made-up XMLTV guide (gzip) of the given size: every
 // programme inside the window an import keeps, with a title, a sub-title for
 // every second one, a description of some twenty words and a category. The
-// names and texts are invented (no real channel or programme).
-func writeScaleGuide(w io.Writer, channels, programmes int, now time.Time) error {
+// names and texts are invented (no real channel or programme). more: further
+// languages every title and description is given in.
+func writeScaleGuide(w io.Writer, channels, programmes int, now time.Time, more ...string) error {
 	gz := gzip.NewWriter(w)
 	bw := bufio.NewWriterSize(gz, 1<<20)
 	rnd := rand.New(rand.NewSource(551))
@@ -68,6 +69,9 @@ func writeScaleGuide(w io.Writer, channels, programmes int, now time.Time) error
 			if n%2 == 0 {
 				fmt.Fprintf(bw, `<sub-title lang="en">%s</sub-title>`, text(4))
 			}
+			for _, l := range more {
+				fmt.Fprintf(bw, `<title lang="%s">%s</title><desc lang="%s">%s</desc>`, l, text(3), l, text(22))
+			}
 			fmt.Fprintf(bw, `<desc lang="en">%s</desc><category lang="en">%s</category></programme>`, text(22), text(1))
 			n++
 		}
@@ -88,6 +92,12 @@ func writeScaleGuide(w io.Writer, channels, programmes int, now time.Time) error
 //
 // EPG_SCALE_FILE=/path writes the guide there first (to read it with another
 // version of the code) and serves it from the file.
+//
+// EPG_SCALE_LANGS=de,fr gives every programme in these languages too and
+// EPG_SCALE_KEEP=de keeps those of them (the setting); the size of the tables
+// is reported. EPG_SCALE_STREAMS=20000 makes that many channels (half named
+// like the guide's, a quarter as a "+1" feed of one, a quarter like nothing)
+// and measures the matching.
 func TestScaleImport(t *testing.T) {
 	scale := os.Getenv("EPG_SCALE")
 	if scale == "" {
@@ -118,6 +128,13 @@ func TestScaleImport(t *testing.T) {
 	defer clean()
 
 	now := time.Now().UTC().Truncate(time.Hour)
+	var more, keep []string
+	if v := os.Getenv("EPG_SCALE_LANGS"); v != "" {
+		more = strings.Split(v, ",")
+	}
+	if v := os.Getenv("EPG_SCALE_KEEP"); v != "" {
+		keep = strings.Split(v, ",")
+	}
 	file := os.Getenv("EPG_SCALE_FILE")
 	if file != "" {
 		if _, err := os.Stat(file); err != nil {
@@ -125,7 +142,7 @@ func TestScaleImport(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := writeScaleGuide(f, channels, programmes, now); err != nil {
+			if err := writeScaleGuide(f, channels, programmes, now, more...); err != nil {
 				t.Fatal(err)
 			}
 			f.Close()
@@ -139,7 +156,7 @@ func TestScaleImport(t *testing.T) {
 			http.ServeFile(w, r, file)
 			return
 		}
-		if err := writeScaleGuide(w, channels, programmes, now); err != nil {
+		if err := writeScaleGuide(w, channels, programmes, now, more...); err != nil {
 			t.Logf("guide: %v", err)
 		}
 	}))
@@ -150,6 +167,8 @@ func TestScaleImport(t *testing.T) {
 	}
 	s := New(st, i18n.NewLogger(bundle, "en", slog.Default()))
 	s.client = srv.Client()
+	s.SetLanguages(func() []string { return keep })
+	s.SetAutoMap(func() bool { return false }) // measured on its own below
 	var id int
 	if err := pool.QueryRow(ctx, `INSERT INTO epg_sources (name, url) VALUES ('Scale import test', $1) RETURNING id`, srv.URL+"/scale.xml.gz").Scan(&id); err != nil {
 		t.Fatal(err)
@@ -190,4 +209,31 @@ func TestScaleImport(t *testing.T) {
 	if nc != channels || np != programmes {
 		t.Fatalf("stored %d channels, %d programmes, want %d and %d", nc, np, channels, programmes)
 	}
+	var texts int
+	var size, textSize int64
+	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM epg_programme_texts WHERE source_id = $1),
+		pg_total_relation_size('epg_programmes'), pg_total_relation_size('epg_programme_texts')`, id).Scan(&texts, &size, &textSize); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("tables: epg_programmes %.0f MB, epg_programme_texts %.0f MB (%d texts in further languages)", float64(size)/(1<<20), float64(textSize)/(1<<20), texts)
+
+	streams, _ := strconv.Atoi(os.Getenv("EPG_SCALE_STREAMS"))
+	if streams <= 0 {
+		return
+	}
+	drop := func() { _, _ = pool.Exec(ctx, `DELETE FROM streams WHERE stream_slug LIKE 'scale-match-%'`) }
+	drop()
+	defer drop()
+	if _, err := pool.Exec(ctx, `INSERT INTO streams (name, stream_slug, source_url, stream_type)
+		SELECT CASE WHEN n % 4 < 2 THEN 'Scale ' || n % $2 || ' FHD' WHEN n % 4 = 2 THEN 'Scale ' || n % $2 || ' +1' ELSE 'Nothing like it ' || n END,
+			'scale-match-' || n, 'http://src.example/scale/' || n, 'live' FROM generate_series(1, $1) n`, streams, channels); err != nil {
+		t.Fatal(err)
+	}
+	start = time.Now()
+	res, err := s.AutoMap(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("matching %d channels against %d guide channels took %s: %d sure, %d unsure, %d without a match",
+		res.Checked, channels, time.Since(start).Round(time.Millisecond), res.Mapped, res.Unsure, res.NoMatch)
 }

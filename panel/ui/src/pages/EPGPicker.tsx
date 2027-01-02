@@ -3,7 +3,8 @@ import { Link } from 'react-router';
 import { CalendarClock, Check, Unlink } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { fmtTime } from '../lib/format';
-import { useEPGChannels, useEPGProgrammes, useEPGSources } from '../lib/queries';
+import { useEPGChannels, useEPGProgrammes, useEPGSources, useSettings } from '../lib/queries';
+import { guideLanguageName, keptGuideLanguages } from '../lib/languages';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, Field, Input, SearchInput, Select, cn } from '../components/ui';
 
 // "DE: ZDF HD | RAW" -> "ZDF" as a first search term.
@@ -11,9 +12,12 @@ const searchTerm = (name: string) =>
   name.replace(/^[A-Za-z0-9]{2,4}\s*[:|]\s*/, '').replace(/\b(UHD|FHD|HD|SD|4K|RAW|HEVC)\b/gi, '').replace(/[|[\]()]/g, ' ').replace(/\s+/g, ' ').trim();
 
 /** EPG tab: pick the guide channel (tvg-id) and preview what is on. */
-export function EPGPanel({ channelName, value, onChange, offset, onOffset, disabled }: {
-  channelName: string; value: string; onChange: (id: string) => void; offset: number; onOffset: (min: number) => void; disabled?: boolean;
+export function EPGPanel({ channelName, value, onChange, offset, onOffset, language, onLanguage, disabled }: {
+  channelName: string; value: string; onChange: (id: string) => void; offset: number; onOffset: (min: number) => void;
+  /** the language the guide is shown in, of those the panel keeps ('' = the category's) */
+  language: string; onLanguage: (code: string) => void; disabled?: boolean;
 }) {
+  const kept = keptGuideLanguages(useSettings().data?.values.epg_languages);
   const { t, lang } = useI18n();
   const sources = useEPGSources();
   const [q, setQ] = useState(() => searchTerm(channelName));
@@ -39,6 +43,16 @@ export function EPGPanel({ channelName, value, onChange, offset, onOffset, disab
           <Field label={t('admin.epg_offset')} hint={t('admin.epg_offset_hint')}>
             {(id) => <OffsetSelect id={id} value={offset} onChange={onOffset} disabled={disabled} />}
           </Field>
+          {kept.length > 0 && (
+            <Field label={t('admin.epg_language')} hint={t('admin.epg_language_hint')}>
+              {(id) => (
+                <Select id={id} value={kept.includes(language) ? language : ''} onChange={(e) => onLanguage(e.target.value)} disabled={disabled}>
+                  <option value="">{t('admin.epg_language_category')}</option>
+                  {kept.map((code) => <option key={code} value={code}>{guideLanguageName(code)}</option>)}
+                </Select>
+              )}
+            </Field>
+          )}
           {!disabled && (
             <div className="space-y-2">
               <SearchInput value={q} onChange={setQ} placeholder={t('admin.epg_search')} className="sm:w-full" />
