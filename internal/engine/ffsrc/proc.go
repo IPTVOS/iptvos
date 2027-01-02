@@ -65,6 +65,11 @@ type Runner struct {
 	// server does not convert the channel as fast as it plays (30 s).
 	slowAfter time.Duration
 
+	hw        hardware                     // the graphics cards and the conversions that run (hardware.go)
+	devRoot   string                       // where /dev and /sys are looked up ("/"; tests)
+	nvidiaSMI string                       // NVIDIA's tool for the card's name and load
+	cpuTicks  func(pid int) (uint64, bool) // the processor time of a process (tests)
+
 	probe  *ffx.Runner
 	procs  atomic.Int64
 	mu     sync.Mutex
@@ -81,7 +86,7 @@ func New(c Config, log *slog.Logger) *Runner {
 		log = slog.Default()
 	}
 	r := &Runner{FFmpeg: c.FFmpeg, FFprobe: c.FFprobe, Dir: c.RuntimeDir, Root: c.PlayoutRoot, Grace: 3 * time.Second,
-		slowAfter: 30 * time.Second, Lead: time.Second, Timeout: 10 * time.Second, Log: log, media: map[string]mediaInfo{}, live: map[*proc]struct{}{}}
+		slowAfter: 30 * time.Second, devRoot: "/", nvidiaSMI: "nvidia-smi", cpuTicks: procTicks, Lead: time.Second, Timeout: 10 * time.Second, Log: log, media: map[string]mediaInfo{}, live: map[*proc]struct{}{}}
 	if r.FFmpeg == "" {
 		r.FFmpeg = "ffmpeg"
 	}

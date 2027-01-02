@@ -1,0 +1,535 @@
+package ffsrc
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/channel"
+	"github.com/IPTVOS/iptvos/internal/engine/source"
+	"github.com/IPTVOS/iptvos/internal/engine/tstest"
+)
+
+// No server with a graphics card runs these tests: a stand-in "ffmpeg" (a
+// shell script) plays the build and the driver. What it shows is the agent's
+// side: which test encodes it runs, what it concludes, and the way down the
+// ladder. That a real card makes a good picture it cannot show.
+
+// standIn is an ffmpeg that lists encoders, fails the test encodes whose
+// arguments match a pattern of fail, and as a converter passes its input on,
+// unless its encoder matches a pattern of dead (then it fails at once). It
+// writes every encoder it converts with to the file log.
+func standIn(t *testing.T, encoders, fail, dead string) (path, log string) {
+	t.Helper()
+	log = filepath.Join(t.TempDir(), "log")
+	return fakeFFmpeg(t, `
+case " $* " in
+*" -encoders "*) for e in `+encoders+`; do echo " V....D $e x"; done; exit 0 ;;
+esac
+enc=; prev=
+for a in "$@"; do [ "$prev" = "-c:v" ] && enc=$a; prev=$a; done
+case " $* " in
+*" lavfi "*)
+	case "$enc" in `+orNone(fail)+`) echo "Cannot load the driver's library" >&2; exit 1 ;; esac
+	case " $* " in *" -re "*) sleep 0.2 ;; esac
+	exit 0 ;;
+esac
+echo "$enc" >>`+log+`
+case "$enc" in `+orNone(dead)+`) echo "the card is gone" >&2; exit 1 ;; esac
+exec cat`), log
+}
+
+func orNone(p string) string {
+	if p == "" {
+		return "-"
+	}
+	return p
+}
+
+// devices makes the device files of a server under a root of its own.
+func devices(t *testing.T, r *Runner, files ...string) {
+	t.Helper()
+	r.devRoot = t.TempDir()
+	for _, f := range files {
+		p := filepath.Join(r.devRoot, f)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("0x8086\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func cardsOf(r *Runner) map[string]Card {
+	out := map[string]Card{}
+	for _, c := range r.State(time.Now()).Cards {
+		out[c.Kind] = c
+	}
+	return out
+}
+
+func TestDetect(t *testing.T) {
+	all := "libx264 libx265 h264_nvenc hevc_nvenc h264_qsv hevc_qsv h264_vaapi hevc_vaapi"
+	t.Run("no card", func(t *testing.T) {
+		r := testRunner(t)
+		r.FFmpeg, _ = standIn(t, all, "", "")
+		devices(t, r)
+		r.Detected(t.Context())
+		if s := r.State(time.Now()); len(s.Cards) != 0 || !s.Detected {
+			t.Errorf("%+v", s)
+		}
+	})
+	t.Run("NVIDIA", func(t *testing.T) {
+		r := testRunner(t)
+		r.FFmpeg, _ = standIn(t, all, "", "")
+		r.nvidiaSMI = fakeFFmpeg(t, `case "$*" in *name*) echo "Test Card 1, 550.1" ;; *) echo "3, 42" ;; esac`)
+		devices(t, r, "dev/nvidia0")
+		r.Detected(t.Context())
+		c := cardsOf(r)[EncNVENC]
+		if c.Why != "" || !slices.Equal(c.Codecs, []string{"h264", "hevc"}) || c.Name != "Test Card 1" || c.Driver != "nvidia 550.1" || c.Max != 0 {
+			t.Errorf("%+v", c)
+		}
+		if len(cardsOf(r)) != 1 {
+			t.Errorf("no render node, no other card: %+v", cardsOf(r))
+		}
+		// what the driver says of all programs comes with a later report
+		for end := time.Now().Add(3 * time.Second); time.Now().Before(end) && cardsOf(r)[EncNVENC].Load != 42; time.Sleep(20 * time.Millisecond) {
+		}
+		if c := cardsOf(r)[EncNVENC]; c.Load != 42 || c.Sessions != 3 {
+			t.Errorf("load %d, sessions %d", c.Load, c.Sessions)
+		}
+	})
+	t.Run("the driver limits the sessions", func(t *testing.T) {
+		r := testRunner(t)
+		dir := t.TempDir()
+		// three encodes at once, as a consumer card's driver allows
+		r.FFmpeg = fakeFFmpeg(t, `
+case " $* " in *" -encoders "*) echo " V h264_nvenc x"; exit 0 ;; esac
+case " $* " in *" -re "*) ;; *) exit 0 ;; esac
+for i in 1 2 3; do if mkdir `+dir+`/$i 2>/dev/null; then sleep 0.5; exit 0; fi; done
+echo "OpenEncodeSessionEx failed: out of memory (10)" >&2; exit 1`)
+		devices(t, r, "dev/nvidia0")
+		r.Detected(t.Context())
+		if c := cardsOf(r)[EncNVENC]; c.Max != 3 || !slices.Equal(c.Codecs, []string{"h264"}) {
+			t.Errorf("%+v", c)
+		}
+	})
+	t.Run("the build has no encoder", func(t *testing.T) {
+		r := testRunner(t)
+		r.FFmpeg, _ = standIn(t, "libx264 h264_vaapi hevc_vaapi", "", "")
+		devices(t, r, "dev/nvidia0", "dev/dri/renderD128", "sys/class/drm/renderD128/device/vendor")
+		r.Detected(t.Context())
+		c := cardsOf(r)
+		if n := c[EncNVENC]; len(n.Codecs) != 0 || !strings.Contains(n.Why, "built without the encoder h264_nvenc") {
+			t.Errorf("%+v", n)
+		}
+		if q := c[EncQSV]; len(q.Codecs) != 0 || !strings.Contains(q.Why, "h264_qsv") || q.Name != "Intel" {
+			t.Errorf("%+v", q)
+		}
+		if v := c[EncVAAPI]; v.Why != "" || len(v.Codecs) != 2 {
+			t.Errorf("%+v", v)
+		}
+	})
+	t.Run("the driver is missing", func(t *testing.T) {
+		r := testRunner(t)
+		r.FFmpeg, _ = standIn(t, all, "*_nvenc", "")
+		devices(t, r, "dev/nvidia0")
+		r.Detected(t.Context())
+		if c := cardsOf(r)[EncNVENC]; len(c.Codecs) != 0 || c.Why != "the test encode failed: Cannot load the driver's library" {
+			t.Errorf("%+v", c)
+		}
+	})
+	t.Run("one codec only", func(t *testing.T) {
+		r := testRunner(t)
+		r.FFmpeg, _ = standIn(t, all, "hevc_vaapi|*_qsv", "")
+		devices(t, r, "dev/dri/renderD128")
+		r.Detected(t.Context())
+		if c := cardsOf(r)[EncVAAPI]; c.Why != "" || !slices.Equal(c.Codecs, []string{"h264"}) {
+			t.Errorf("%+v", c)
+		}
+	})
+	t.Run("no FFmpeg", func(t *testing.T) {
+		r := testRunner(t)
+		r.FFmpeg = filepath.Join(t.TempDir(), "none")
+		devices(t, r, "dev/nvidia0")
+		r.Detected(t.Context())
+		if c := cardsOf(r)[EncNVENC]; c.Why != "FFmpeg does not run on this server" {
+			t.Errorf("%+v", c)
+		}
+	})
+}
+
+// endless sends a test stream until it is stopped; it counts its sessions.
+func endless(sessions *atomic.Int32) func(context.Context, func([]byte)) error {
+	return func(ctx context.Context, sink func([]byte)) error {
+		sessions.Add(1)
+		for g := (&tstest.Gen{}); ctx.Err() == nil; {
+			sink(append(source.GetBatch(batchPackets), g.Next()...))
+			time.Sleep(5 * time.Millisecond)
+		}
+		return &source.Error{Kind: source.KindStopped, Err: ctx.Err()}
+	}
+}
+
+// convert runs one conversion for d and returns its state shortly before the
+// end, the encoders the stand-in was started with, and how many bytes and
+// joints came out.
+func convert(t *testing.T, r *Runner, log string, p Profile, d time.Duration) (js JobState, encoders []string, bytes, joints int) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), d)
+	defer cancel()
+	var sessions atomic.Int32
+	var mu sync.Mutex
+	go func() {
+		time.Sleep(d - 200*time.Millisecond)
+		mu.Lock()
+		js = r.State(time.Now()).Jobs["ch"]
+		mu.Unlock()
+	}()
+	err := r.Transcode(ctx, Job{Channel: "ch", Profile: p}, func(b []byte) {
+		if len(b) == 0 {
+			joints++
+		}
+		bytes += len(b)
+		source.PutBatch(b)
+	}, endless(&sessions))
+	if source.KindOf(err) != source.KindStopped || sessions.Load() != 1 {
+		t.Errorf("the source's session: %v, %d sessions", err, sessions.Load())
+	}
+	if b, err := os.ReadFile(log); err == nil {
+		encoders = strings.Fields(string(b))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	return js, encoders, bytes, joints
+}
+
+func TestTranscodeLadder(t *testing.T) {
+	all := "libx264 libx265 h264_nvenc hevc_nvenc"
+	nvidia := func(t *testing.T, fail, dead string) (*Runner, string) {
+		r := testRunner(t)
+		var log string
+		r.FFmpeg, log = standIn(t, all, fail, dead)
+		r.Grace = 200 * time.Millisecond
+		r.nvidiaSMI = fakeFFmpeg(t, "exit 1")
+		devices(t, r, "dev/nvidia0")
+		r.Detected(t.Context())
+		return r, log
+	}
+	auto := Profile{Height: 480, MaxKbps: 1500}
+	t.Run("the card", func(t *testing.T) {
+		r, log := nvidia(t, "", "")
+		js, enc, n, _ := convert(t, r, log, auto, time.Second)
+		if js.Encoder != EncNVENC || js.Note != "" || !slices.Equal(enc, []string{"h264_nvenc"}) || n == 0 {
+			t.Errorf("%+v %v %d bytes", js, enc, n)
+		}
+		if c := cardsOf(r)[EncNVENC]; c.InUse != 0 {
+			t.Errorf("%d sessions still counted", c.InUse)
+		}
+	})
+	t.Run("HEVC on the card", func(t *testing.T) {
+		r, log := nvidia(t, "", "")
+		p := auto
+		p.Codec = "hevc"
+		if js, enc, _, _ := convert(t, r, log, p, time.Second); js.Encoder != EncNVENC || !slices.Equal(enc, []string{"hevc_nvenc"}) {
+			t.Errorf("%+v %v", js, enc)
+		}
+	})
+	t.Run("the processor, as the profile says", func(t *testing.T) {
+		r, log := nvidia(t, "", "")
+		p := auto
+		p.Hardware = HardwareCPU
+		if js, enc, _, _ := convert(t, r, log, p, time.Second); js.Encoder != EncCPU || js.Note != "" || !slices.Equal(enc, []string{"libx264"}) {
+			t.Errorf("%+v %v", js, enc)
+		}
+	})
+	t.Run("no card", func(t *testing.T) {
+		r := testRunner(t)
+		var log string
+		r.FFmpeg, log = standIn(t, all, "", "")
+		devices(t, r)
+		r.Detected(t.Context())
+		if js, enc, _, _ := convert(t, r, log, auto, time.Second); js.Encoder != EncCPU || js.Note != "" || !slices.Equal(enc, []string{"libx264"}) {
+			t.Errorf("automatic: %+v %v", js, enc)
+		}
+		p := auto
+		p.Hardware = HardwareCard
+		if js, _, _, _ := convert(t, r, log, p, time.Second); js.Encoder != EncCPU || js.Note != NoteNoCard {
+			t.Errorf("a card wanted: %+v", js)
+		}
+	})
+	t.Run("the card cannot make the codec", func(t *testing.T) {
+		r, log := nvidia(t, "hevc_nvenc", "")
+		p := auto
+		p.Codec = "hevc"
+		if js, enc, _, _ := convert(t, r, log, p, time.Second); js.Encoder != EncCPU || !slices.Equal(enc, []string{"libx265"}) {
+			t.Errorf("%+v %v", js, enc)
+		}
+	})
+	t.Run("the card is gone", func(t *testing.T) {
+		r, log := nvidia(t, "", "*_nvenc")
+		js, enc, n, joints := convert(t, r, log, auto, 1500*time.Millisecond)
+		if js.Encoder != EncCPU || js.Note != NoteCardFailed || js.Detail != "the card is gone" || !slices.Equal(enc, []string{"h264_nvenc", "libx264"}) || n == 0 || joints != 1 {
+			t.Errorf("%+v %v %d bytes, %d joints", js, enc, n, joints)
+		}
+		// the next channel does not try it again at once
+		if js, enc, _, _ := convert(t, r, log, auto, time.Second); js.Encoder != EncCPU || js.Note != NoteCardFailed || len(enc) != 3 || enc[2] != "libx264" {
+			t.Errorf("the next one: %+v %v", js, enc)
+		}
+	})
+	t.Run("the card is full", func(t *testing.T) {
+		r, log := nvidia(t, "", "")
+		r.hw.cards[0].Max = 1
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		var n atomic.Int32
+		go func() {
+			defer close(done)
+			_ = r.Transcode(ctx, Job{Channel: "first", Profile: auto}, func(b []byte) { source.PutBatch(b) }, endless(&n))
+		}()
+		for end := time.Now().Add(2 * time.Second); time.Now().Before(end) && cardsOf(r)[EncNVENC].InUse == 0; time.Sleep(10 * time.Millisecond) {
+		}
+		js, _, _, _ := convert(t, r, log, auto, time.Second)
+		if js.Encoder != EncCPU || js.Note != NoteCardFull {
+			t.Errorf("%+v", js)
+		}
+		if s := r.State(time.Now()); s.Jobs["first"].Encoder != EncNVENC || s.Running != 1 {
+			t.Errorf("%+v", s)
+		}
+		cancel()
+		<-done
+	})
+	t.Run("everything fails", func(t *testing.T) {
+		r, log := nvidia(t, "", "*")
+		js, enc, n, _ := convert(t, r, log, auto, 1500*time.Millisecond)
+		if js.Encoder != "" || js.Note != NoteFailed || js.Detail != "the card is gone" || !slices.Equal(enc, []string{"h264_nvenc", "libx264"}) {
+			t.Errorf("%+v %v", js, enc)
+		}
+		if n == 0 {
+			t.Error("the channel is black: nothing was passed on")
+		}
+	})
+	t.Run("the limit of channels", func(t *testing.T) {
+		r, log := nvidia(t, "", "")
+		r.SetLimits(Limits{Channels: 1})
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		var n atomic.Int32
+		go func() {
+			defer close(done)
+			_ = r.Transcode(ctx, Job{Channel: "first", Profile: auto}, func(b []byte) { source.PutBatch(b) }, endless(&n))
+		}()
+		for end := time.Now().Add(2 * time.Second); time.Now().Before(end) && r.State(time.Now()).Running == 0; time.Sleep(10 * time.Millisecond) {
+		}
+		js, enc, bytes, _ := convert(t, r, log, auto, time.Second)
+		if js.Encoder != "" || js.Note != NoteLimit || len(enc) != 1 || bytes == 0 {
+			t.Errorf("%+v %v %d bytes", js, enc, bytes)
+		}
+		cancel()
+		<-done
+	})
+	t.Run("the processor's share", func(t *testing.T) {
+		r := testRunner(t)
+		var log string
+		r.FFmpeg, log = standIn(t, all, "", "")
+		r.Grace = 200 * time.Millisecond
+		devices(t, r)
+		r.Detected(t.Context())
+		r.SetLimits(Limits{CPU: 50})
+		// every conversion "uses" all cores
+		var ticks atomic.Uint64
+		began := time.Now()
+		r.cpuTicks = func(int) (uint64, bool) {
+			ticks.Store(uint64(time.Since(began).Seconds() * ticksPerSecond * float64(runtime.NumCPU())))
+			return ticks.Load(), true
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		var n atomic.Int32
+		go func() {
+			defer close(done)
+			_ = r.Transcode(ctx, Job{Channel: "first", Profile: auto}, func(b []byte) { source.PutBatch(b) }, endless(&n))
+		}()
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && r.State(time.Now()).CPU < 90; time.Sleep(100 * time.Millisecond) {
+		}
+		s := r.State(time.Now())
+		if s.CPU < 90 || s.CPU > 110 || s.Jobs["first"].CPU < 90 {
+			t.Fatalf("measured %+v", s)
+		}
+		if js, _, bytes, _ := convert(t, r, log, auto, time.Second); js.Encoder != "" || js.Note != NoteLimit || bytes == 0 {
+			t.Errorf("%+v %d bytes", js, bytes)
+		}
+		cancel()
+		<-done
+	})
+}
+
+// TestEncoderFailureIsNotTheSource: FFmpeg that fails again and again opens
+// no breaker and changes to no backup; the channel plays its main source,
+// passed on as it is.
+func TestEncoderFailureIsNotTheSource(t *testing.T) {
+	r := testRunner(t)
+	r.FFmpeg = fakeFFmpeg(t, "echo 'Cannot allocate memory' >&2; exit 1")
+	r.Grace = 200 * time.Millisecond
+	defer r.StopAll()
+	var opened [2]atomic.Int32
+	x := tcRun{r: r, run: func(ctx context.Context, spec source.Spec, sink func([]byte)) error {
+		if spec.URL == "http://a/backup" {
+			opened[1].Add(1)
+		} else {
+			opened[0].Add(1)
+		}
+		for g := (&tstest.Gen{}); ctx.Err() == nil; {
+			sink(append(source.GetBatch(batchPackets), g.Next()...))
+			time.Sleep(10 * time.Millisecond)
+		}
+		return &source.Error{Kind: source.KindStopped, Err: ctx.Err()}
+	}}
+	c := channel.Start(context.Background(), channel.Config{ID: "b", Sources: []source.Spec{{URL: "http://a/main"}, {URL: "http://a/backup"}}},
+		channel.Timing{Backoff: time.Millisecond}, x, nil)
+	defer c.Stop()
+	_, release, err := c.Attach(context.Background(), 5*time.Second)
+	if err != nil {
+		t.Fatalf("a black channel: %v, %+v", err, c.Status())
+	}
+	defer release()
+	time.Sleep(time.Second)
+	st := c.Status()
+	if opened[0].Load() != 1 || opened[1].Load() != 0 || st.Failures != 0 || st.ActiveSource != 0 || slices.Contains(st.BreakerOpen, true) {
+		t.Errorf("main opened %d times, backup %d times, %+v", opened[0].Load(), opened[1].Load(), st)
+	}
+}
+
+func TestProfileCheck(t *testing.T) {
+	good := Profile{Codec: "hevc", Height: 720, FPS: 25, Quality: 24, MaxKbps: 3000, Keyframe: 2, AudioCodec: "ac3", AudioKbps: 384, AudioChannels: 6, Hardware: HardwareCard}
+	if err := good.Check(); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*Profile){
+		"codec":       func(p *Profile) { p.Codec = "vp9 -i /etc/passwd" },
+		"height":      func(p *Profile) { p.Height = 9000 },
+		"fps":         func(p *Profile) { p.FPS = 500 },
+		"quality":     func(p *Profile) { p.Quality = 5 },
+		"no bit rate": func(p *Profile) { p.MaxKbps = 0 },
+		"keyframe":    func(p *Profile) { p.Keyframe = 60 },
+		"audio codec": func(p *Profile) { p.AudioCodec = "copy" },
+		"audio rate":  func(p *Profile) { p.AudioKbps = 5000 },
+		"channels":    func(p *Profile) { p.AudioChannels = 3 },
+		"MP2 5.1":     func(p *Profile) { p.AudioCodec = "mp2" },
+		"hardware":    func(p *Profile) { p.Hardware = "gpu1" },
+		"logo corner": func(p *Profile) { p.Logo = &Logo{PNG: onePixel, Corner: "x", Size: 10, Opacity: 100} },
+		"logo size":   func(p *Profile) { p.Logo = &Logo{PNG: onePixel, Corner: "tl", Size: 80, Opacity: 100} },
+		"no PNG":      func(p *Profile) { p.Logo = &Logo{PNG: []byte("GIF89a"), Corner: "tl", Size: 10, Opacity: 100} },
+	} {
+		p := good
+		if change(&p); p.Check() == nil {
+			t.Errorf("%s: taken", name)
+		}
+	}
+	for name, p := range Profiles {
+		if err := p.Check(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// onePixel is a PNG of one transparent pixel.
+var onePixel = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82")
+
+func TestTranscodeArgs(t *testing.T) {
+	has := func(args []string, want ...string) bool {
+		return strings.Contains(" "+strings.Join(args, " ")+" ", " "+strings.Join(want, " ")+" ")
+	}
+	// the built-in profile gives the command line it always gave
+	a := Profiles["720p"].transcodeArgs(EncCPU, "", []uint16{257}, picture{1920, 1080, true}, "")
+	for _, want := range [][]string{
+		{"-protocol_whitelist", "pipe", "-analyzeduration", "500000", "-threads", "4", "-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0?"},
+		{"-vf", "bwdif=mode=send_frame:deint=interlaced,scale=w=-2:h='2*trunc(min(720,ih)/2)',format=yuv420p"},
+		{"-map", "0:i:257?"},
+		{"-c:v", "libx264", "-threads", "6", "-preset", "veryfast", "-x264-params", "rc-lookahead=5:sync-lookahead=0:sliced-threads=1", "-profile:v", "high", "-crf", "23", "-maxrate", "3500k", "-bufsize", "7000k", "-force_key_frames", "expr:gte(t,n_forced*2)"},
+		{"-c:a", "aac", "-b:a", "160k", "-ac", "2", "-ar", "48000", "-af", "aresample=async=1000", "-max_interleave_delta", "500000"},
+	} {
+		if !has(a, want...) {
+			t.Errorf("720p: no %v in\n%v", want, a)
+		}
+	}
+	p := Profile{Codec: "hevc", Height: 1080, FPS: 30, Quality: 20, MaxKbps: 8000, Keyframe: 4, AudioCodec: "ac3", AudioKbps: 384, AudioChannels: 6, Normalize: true,
+		Logo: &Logo{PNG: onePixel, Corner: "br", Size: 10, Margin: 2, Opacity: 80}}
+	a = p.transcodeArgs(EncNVENC, "", nil, picture{3840, 2160, true}, "/run/logo.png")
+	for _, want := range [][]string{
+		{"-hwaccel", "cuda", "-protocol_whitelist", "pipe"},
+		{"-i", "/run/logo.png", "-filter_complex", "[0:v:0]fps=30,scale=w=-2:h='2*trunc(min(1080,ih)/2)'[m];[1:v]format=rgba,colorchannelmixer=aa=0.80,scale=192:-1[l];[m][l]overlay=x=main_w-overlay_w-38:y=main_h-overlay_h-38,format=yuv420p[v]", "-map", "[v]"},
+		{"-c:v", "hevc_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "20", "-b:v", "0", "-maxrate", "8000k", "-bufsize", "16000k", "-forced-idr", "1", "-force_key_frames", "expr:gte(t,n_forced*4)"},
+		{"-c:a", "ac3", "-b:a", "384k", "-ac", "6", "-ar", "48000", "-af", "aresample=async=1000,dynaudnorm=f=200:g=11"},
+	} {
+		if !has(a, want...) {
+			t.Errorf("own profile: no %v in\n%v", want, a)
+		}
+	}
+	// a radio channel gets no logo: the graph would name a picture that is not there
+	if a := p.transcodeArgs(EncCPU, "", nil, picture{}, "/run/logo.png"); has(a, "-filter_complex") || !has(a, "-c:v", "libx265") || !has(a, "-crf", "25") {
+		t.Errorf("%v", a)
+	}
+	// a picture whose size is not known yet: the logo's is that of a 16:9 picture
+	if a := p.transcodeArgs(EncCPU, "", nil, picture{video: true}, "/run/logo.png"); !has(a, "-map", "[v]") || !strings.Contains(strings.Join(a, " "), "scale=192:-1[l]") {
+		t.Errorf("%v", a)
+	}
+	if a := (Profile{MaxKbps: 2000}).transcodeArgs(EncVAAPI, "/dev/dri/renderD128", nil, picture{}, ""); !has(a, "-vaapi_device", "/dev/dri/renderD128") || !has(a, "-vf", "format=nv12,hwupload") || !has(a, "-c:v", "h264_vaapi", "-b:v", "1500k", "-maxrate", "2000k") {
+		t.Errorf("%v", a)
+	}
+	if a := (Profile{MaxKbps: 2000}).testArgs(EncQSV, ""); !has(a, "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25", "-frames:v", "25", "-vf", "format=nv12", "-c:v", "h264_qsv") || !has(a, "-an", "-f", "null", "-") {
+		t.Errorf("%v", a)
+	}
+}
+
+func TestParseTicks(t *testing.T) {
+	line := "4242 (ffmpeg (x) y) S 1 4242 4242 0 -1 4194304 500 0 0 0 1234 66 0 0 25 5 9 0 100 1000 200 18446744073709551615 1 1 0 0 0 0 0 0 0 0 0 0 17 3 0 0 0 0 0\n"
+	if n, ok := parseTicks(line); !ok || n != 1300 {
+		t.Errorf("%d %v", n, ok)
+	}
+	if _, ok := parseTicks("garbage"); ok {
+		t.Error("garbage taken")
+	}
+}
+
+// TestTranscodeLoop: a source that plays the same file again and again is
+// seen before the conversion (FFmpeg never makes the same bytes twice of it,
+// and its timestamps run on).
+func TestTranscodeLoop(t *testing.T) {
+	r := testRunner(t)
+	r.FFmpeg = fakeFFmpeg(t, "exec cat")
+	r.Grace = 200 * time.Millisecond
+	loop := channel.NewLoopMeter()
+	file := (&tstest.Gen{}).Frames(150)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	err := r.Transcode(ctx, Job{Profile: Profiles["480p"], Tap: loop.Packet, Jumps: loop.Jumped}, func(b []byte) { source.PutBatch(b) },
+		func(ctx context.Context, sink func([]byte)) error {
+			for range 4 {
+				for b := file; len(b) > 0 && ctx.Err() == nil; {
+					k := min(len(b), batchPackets*188)
+					sink(append(source.GetBatch(batchPackets), b[:k]...))
+					b = b[k:]
+				}
+			}
+			return &source.Error{Kind: source.KindDead, Status: 404}
+		})
+	if source.KindOf(err) != source.KindDead {
+		t.Fatal(err)
+	}
+	if n := loop.Loops(time.Now()); n < 3 {
+		t.Errorf("%d loops seen, the file was played four times", n)
+	}
+	loop.Restart()
+	if n := loop.Loops(time.Now()); n < 3 {
+		t.Errorf("%d loops after a reconnect: they stay", n)
+	}
+}
