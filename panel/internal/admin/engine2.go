@@ -50,6 +50,8 @@ type StreamEngine interface {
 	Replan(ctx context.Context)
 	// KeptRunning: the channels the servers keep running without a viewer now.
 	KeptRunning() map[int64]bool
+	// RunStates: what each live channel does now (run_state; runmode.go).
+	RunStates() map[int64]streamlink.RunState
 	// SourceProxyStates: what the panel and each server see of the source
 	// proxies (set aside, connections), by proxy.
 	SourceProxyStates() map[int64][]streamlink.SourceProxyOn

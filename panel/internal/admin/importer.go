@@ -476,6 +476,9 @@ type importRequest struct {
 	// catch-up days of each channel, at most 30) and the stream server that records.
 	ArchiveDays     *int `json:"archive_days"`
 	ArchiveServerID *int `json:"archive_server_id"` // one of server_ids (0: the engine picks)
+	// RunMode: the new live channels' mode ("" = on_demand; store/runmode.go).
+	// Existing ones keep theirs.
+	RunMode string `json:"run_mode"`
 	// What the existing live channels take over when they are updated: without
 	// these they keep their stream servers, their catch-up and an EPG id they
 	// have (an empty one is filled).
@@ -655,6 +658,7 @@ type groupMapping struct {
 	ServerIDs       *[]int `json:"server_ids"`
 	ArchiveDays     *int   `json:"archive_days"`
 	ArchiveServerID *int   `json:"archive_server_id"`
+	RunMode         string `json:"run_mode"`
 	// Duplicates: action for every entry with a match ("" = the defaults).
 	Duplicates string `json:"duplicates"`
 	// AsSeries: the group's series episodes go to the request's series library.
@@ -746,6 +750,8 @@ func checkDelivery(d *store.ImportDelivery) string {
 	switch {
 	case len(clean) > 1000:
 		return "too many servers"
+	case d.RunMode != "" && !store.ValidRunMode(d.RunMode):
+		return badRunMode
 	case d.ArchiveDays < archiveFromPlaylist || d.ArchiveDays > 30:
 		return "archive_days must be 0-30 (-1 = as in the playlist)"
 	case d.ArchiveServerID < 0, d.ArchiveServerID > 0 && !seen[d.ArchiveServerID]:
@@ -773,6 +779,9 @@ func groupDelivery(def store.ImportDelivery, m groupMapping) (store.ImportDelive
 	}
 	if m.ArchiveServerID != nil {
 		d.ArchiveServerID = *m.ArchiveServerID
+	}
+	if m.RunMode != "" {
+		d.RunMode = m.RunMode
 	}
 	return d, checkDelivery(&d)
 }
@@ -1115,7 +1124,7 @@ func (h *Handler) serversNamed(ctx context.Context, p importPlan) (bool, error) 
 
 func (h *Handler) importMapped(w http.ResponseWriter, r *http.Request, in *importRequest) {
 	ctx := r.Context()
-	def := store.ImportDelivery{ServerIDs: in.ServerIDs}
+	def := store.ImportDelivery{ServerIDs: in.ServerIDs, RunMode: in.RunMode}
 	if in.Direct != nil {
 		def.Direct = *in.Direct
 	}

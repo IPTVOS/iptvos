@@ -62,6 +62,9 @@ func (h *Handler) updateStream(w http.ResponseWriter, r *http.Request) {
 		// The options the caller read to work out engine_options (a mass edit):
 		// changed by another since, nothing is saved (409).
 		EngineOptionsWas *store.ChannelOptions `json:"engine_options_was"`
+		// RunMode: a live channel's mode, live | on_demand | stopped (runmode.go);
+		// named together with engine_options it decides their keep_running.
+		RunMode *string `json:"run_mode"`
 		// The backup sources, as PUT …/sources takes them, stored in one step
 		// with the main one: a source that moves between them is never missing
 		// for a channel that plays it.
@@ -89,6 +92,10 @@ func (h *Handler) updateStream(w http.ResponseWriter, r *http.Request) {
 		if h.transcodeKnown(w, r, append([]string{in.EngineOptions.Transcode}, in.EngineOptions.Qualities...)...) {
 			return
 		}
+	}
+	if in.RunMode != nil && !store.ValidRunMode(*in.RunMode) {
+		h.badRequest(w, r, badRunMode)
+		return
 	}
 	if in.EPGOffset != nil && (*in.EPGOffset < -1440 || *in.EPGOffset > 1440) {
 		h.badRequest(w, r, "epg_offset must be between -1440 and 1440 minutes")
@@ -200,6 +207,7 @@ func (h *Handler) updateStream(w http.ResponseWriter, r *http.Request) {
 		SourceUserAgent: in.SourceUserAgent, SourceReferer: in.SourceReferer, SourceHeaders: in.SourceHeaders,
 		SourceHLSMaxBandwidth: in.SourceHLSMaxBandwidth, EngineOptions: in.EngineOptions, Backups: in.Backups,
 		EngineOptionsWas: in.EngineOptionsWas, EPGLanguage: in.EPGLanguage, Radio: in.Radio,
+		RunMode: in.RunMode, RunModeBy: adminID(r),
 	})
 	if errors.Is(err, store.ErrChangedMeanwhile) {
 		httpx.Error(w, r, h.b, http.StatusConflict, "error.changed_meanwhile")
@@ -213,6 +221,10 @@ func (h *Handler) updateStream(w http.ResponseWriter, r *http.Request) {
 		h.epg.Remember(r.Context(), s.ID, s.Name, before.EPGChannelID, s.CategoryName, s.EPGChannelID) // for channels of this name that come later
 	}
 	h.c.FlushAccessCache(r.Context()) // enabled/disabled affects entitlements
+	if in.RunMode != nil {
+		h.runModeSet(r.Context(), s.RunMode, []int64{s.ID})
+	}
+	h.withRunState(s)
 	httpx.JSON(w, http.StatusOK, s)
 }
 
