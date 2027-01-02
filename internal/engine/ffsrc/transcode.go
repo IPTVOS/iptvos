@@ -80,6 +80,9 @@ func (r *Runner) Transcode(ctx context.Context, job Job, sink func([]byte), run 
 		audio []uint16 // of a fresh one: the PIDs of its sound
 		pic   picture  // and the size of its picture
 	}
+	// before the source is opened: one that is connected and not read would be
+	// taken for a source that stalls
+	r.awaitCards(ctx, p)
 	queue := make(chan chunk, transcodeQueue)
 	heard := make(chan struct{}) // the source sent something
 
@@ -200,7 +203,6 @@ func (r *Runner) Transcode(ctx context.Context, job Job, sink func([]byte), run 
 	if slow != nil {
 		defer slow(false)
 	}
-	r.awaitCards(ctx, p)
 	j := &conv{channel: job.Channel}
 	r.admit(j, p)
 	defer r.leave(j)

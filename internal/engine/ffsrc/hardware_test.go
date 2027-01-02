@@ -639,6 +639,23 @@ func TestStartWhileCardsAreLookedFor(t *testing.T) {
 			t.Errorf("%+v", js)
 		}
 	})
+	t.Run("the source waits with it", func(t *testing.T) {
+		r := testRunner(t)
+		r.cardWait = 400 * time.Millisecond
+		devices(t, r, "dev/nvidia0")
+		block := make(chan struct{})
+		r.hw.started, r.hw.done = true, block // a look that never ends
+		defer close(block)
+		began := time.Now()
+		var opened time.Duration
+		err := r.Transcode(t.Context(), Job{Channel: "a", Profile: p}, func(b []byte) { source.PutBatch(b) }, func(context.Context, func([]byte)) error {
+			opened = time.Since(began)
+			return &source.Error{Kind: source.KindDead, Status: 404}
+		})
+		if opened < r.cardWait || source.KindOf(err) != source.KindDead {
+			t.Errorf("opened after %v (%v): a source nobody reads is one that stalls", opened, err)
+		}
+	})
 	t.Run("the look takes too long", func(t *testing.T) {
 		r := testRunner(t)
 		r.FFmpeg, _ = standIn(t, "libx264 h264_nvenc", "", "")
