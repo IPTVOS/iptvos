@@ -33,6 +33,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
 	"github.com/IPTVOS/iptvos/panel/internal/branding"
 	"github.com/IPTVOS/iptvos/panel/internal/cache"
+	"github.com/IPTVOS/iptvos/panel/internal/cards"
 	"github.com/IPTVOS/iptvos/panel/internal/config"
 	"github.com/IPTVOS/iptvos/panel/internal/domains"
 	"github.com/IPTVOS/iptvos/panel/internal/edge"
@@ -68,6 +69,9 @@ type Handler struct {
 	brands *branding.Service
 	clips  *statusclip.Service // videos instead of playback errors
 	maint  maintCache          // whether maintenance of the live channels runs (outclip.go)
+	// cards over the picture for players that draw them (cards.go)
+	cards       *cards.Service
+	cardCountry func(ip string) string
 	// engine2 is the stream engine (engine2.go); nil: nothing plays
 	engine2 StreamEngine
 	// relay passes titles of playlists on (vodrelay.go); titles says how

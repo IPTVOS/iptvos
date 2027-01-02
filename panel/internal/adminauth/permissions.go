@@ -18,6 +18,7 @@ var areaOfPrefix = map[string][]string{
 	"features": {"monitor"}, "docs": {"monitor"}, // the plan's features and the release notes: read by every page
 	"lines": {"lines"}, "packages": {"lines"}, "customers": {"lines"}, "restream": {"lines"},
 	"newsletters": {"lines"}, "newsletter-templates": {"lines"}, // the newsletter goes to the customers
+	"cards":   {"lines"}, // announcements and the renewal reminder over the picture: to the lines' viewers
 	"streams": {"channels"}, "categories": {"channels"}, "bouquets": {"channels"}, "catalog": {"channels"}, "providers": {"channels"},
 	"epg": {"channels"}, "logos": {"channels"}, "import": {"channels"},
 	"adult": {"vod"}, "vod": {"vod"}, "titles": {"vod"}, "playout": {"vod"},
