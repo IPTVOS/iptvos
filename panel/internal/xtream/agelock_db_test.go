@@ -31,7 +31,9 @@ func TestAgeLock(t *testing.T) {
 		for _, m := range r.h.libraryVODStreams(ctx, "", u, "", 0) {
 			for key, id := range ids {
 				if m["stream_id"].(int64)-movieOffset == id {
-					out[key] = m["age_lock"].(string) + "/" + m["age"].(string)
+					lock, _ := m["age_lock"].(string) // an entry names only what there is to say (ageFields)
+					age, _ := m["age"].(string)
+					out[key] = lock + "/" + age
 				}
 			}
 		}
@@ -48,24 +50,24 @@ func TestAgeLock(t *testing.T) {
 			}
 		}
 	}
-	open := map[string]string{"kids": "0/0", "teen": "0/16", "none": "0/"}
+	open := map[string]string{"kids": "/0", "teen": "/16", "none": "/"}
 	same("no lock", list(r.ctx), open)
 
 	u.AgePin = 16
-	held := map[string]string{"kids": "0/0", "teen": "1/16", "none": "0/"}
+	held := map[string]string{"kids": "/0", "teen": "1/16", "none": "/"}
 	same("a player that asks", list(asks), held)
 	same("a player that cannot ask, nothing left out", list(r.ctx), held)
 
 	u.AgeLeaveOut = true
-	same("left out where nobody asks", list(r.ctx), map[string]string{"kids": "0/0", "none": "0/"})
+	same("left out where nobody asks", list(r.ctx), map[string]string{"kids": "/0", "none": "/"})
 	same("not left out where the player asks", list(asks), held)
 	if !r.h.libraryAccess(r.ctx, u, ids["teen"], 0) {
 		t.Error("leaving out of the lists took the title from the line")
 	}
 
 	u.AgeUnrated = true
-	same("unrated too", list(asks), map[string]string{"kids": "0/0", "teen": "1/16", "none": "1/"})
-	same("unrated left out", list(r.ctx), map[string]string{"kids": "0/0"})
+	same("unrated too", list(asks), map[string]string{"kids": "/0", "teen": "1/16", "none": "1/"})
+	same("unrated left out", list(r.ctx), map[string]string{"kids": "/0"})
 
 	u.AgePin = 0 // the two switches alone do nothing
 	same("off", list(r.ctx), open)

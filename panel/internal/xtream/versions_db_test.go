@@ -543,8 +543,8 @@ func TestVersionAgeLock(t *testing.T) {
 	for _, m := range r.h.libraryVODStreams(r.ctx, "", u, "", 0) {
 		id := m["stream_id"].(int64) - movieOffset
 		others, _ := m["other_versions"].([]int64)
-		if want := map[bool]string{true: "1", false: "0"}[id == r.fr]; m["age_lock"] != want {
-			t.Errorf("listed %d: age_lock %v, want %s", id, m["age_lock"], want)
+		if want := id == r.fr; (m["age_lock"] == "1") != want {
+			t.Errorf("listed %d: age_lock %v, want held %v", id, m["age_lock"], want)
 		}
 		if id == r.de && !slices.Equal(others, []int64{movieOffset + r.en}) || id == r.fr && others != nil {
 			t.Errorf("listed %d: other_versions %v", id, others)

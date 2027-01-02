@@ -39,6 +39,7 @@ type libCats struct {
 	cats      map[int]store.Category // by id
 	ordered   []store.Category       // panel order
 	granted   map[int]bool           // in the line's bouquets: titles visible even without their library
+	foreign   map[int]bool           // filled by hand and in none of the line's bouquets (listCats)
 	hideAdult bool                   // adult_mode hide: titles of adult categories are left out
 	age       ageLock                // the line's age lock (agelock.go); the zero value: none
 	now       time.Time
@@ -64,11 +65,14 @@ func newLibCats(ctx context.Context, st *store.Store, granted map[int]bool, hide
 
 // libCatsOf is newLibCats with the manual categories given.
 func libCatsOf(ctx context.Context, st *store.Store, granted map[int]bool, hideAdult bool, assign map[int64][]int) *libCats {
-	lc := &libCats{assign: assign, cats: map[int]store.Category{}, granted: granted, hideAdult: hideAdult, now: time.Now()}
+	lc := &libCats{assign: assign, cats: map[int]store.Category{}, granted: granted, foreign: map[int]bool{}, hideAdult: hideAdult, now: time.Now()}
 	if cs, err := st.CachedCategories(ctx); err == nil {
 		lc.ordered = cs
 		for _, c := range cs {
 			lc.cats[c.ID] = c
+			if c.Auto == nil && !granted[c.ID] {
+				lc.foreign[c.ID] = true
+			}
 		}
 	}
 	return lc
@@ -212,7 +216,7 @@ func (v libraryView) itemCats(it *store.VODItem) []int {
 // visible ask itemCats: an adult category counts whoever it belongs to.)
 func (v libraryView) listCats(it *store.VODItem) []int {
 	ids := v.itemCats(it)
-	if v.full || !slices.ContainsFunc(ids, v.foreign) {
+	if v.full || len(ids) == 1 || !slices.ContainsFunc(ids, v.foreign) { // alone it is what the title is listed in
 		return ids
 	}
 	if out := slices.DeleteFunc(slices.Clone(ids), v.foreign); len(out) > 0 {
@@ -221,11 +225,7 @@ func (v libraryView) listCats(it *store.VODItem) []int {
 	return ids
 }
 
-// foreign: a category filled by hand that is in none of the line's bouquets.
-func (v libraryView) foreign(id int) bool {
-	c, ok := v.lc.cats[id]
-	return ok && c.Auto == nil && !v.lc.granted[id]
-}
+func (v libraryView) foreign(id int) bool { return v.lc.foreign[id] }
 
 // itemCat: the title's main category – its main manual one, else its first
 // automatic one that is not a smart row (rows like "Recently added" change;
@@ -234,6 +234,9 @@ func (v libraryView) foreign(id int) bool {
 // Unfiltered lists and single-category outputs list it there.
 func (v libraryView) itemCat(it *store.VODItem) int {
 	cats, first := v.listCats(it), 0
+	if len(cats) == 1 {
+		return cats[0]
+	}
 	for _, id := range cats {
 		if c, ok := v.lc.cats[id]; ok && c.Auto != nil && c.Auto.Type == "smart" {
 			continue
@@ -356,6 +359,14 @@ func inCats(cats []int, main int, filter string) []int {
 	return nil
 }
 
+// listedUnder is inCats for a title of the view, listed in cats.
+func (v libraryView) listedUnder(it *store.VODItem, cats []int, filter string) []int {
+	if filter != "" {
+		return inCats(cats, 0, filter)
+	}
+	return []int{v.itemCat(it)}
+}
+
 func displayName(it *store.VODItem) string {
 	if it.Year != nil && *it.Year > 0 {
 		return fmt.Sprintf("%s (%d)", it.Title, *it.Year)
@@ -396,15 +407,16 @@ func (h *Handler) libraryVODStreams(ctx context.Context, base string, u *store.U
 		for i := range items {
 			it := &items[i]
 			cats := v.listCats(it)
-			for _, cat := range inCats(cats, v.itemCat(it), catFilter) {
+			for _, cat := range v.listedUnder(it, cats, catFilter) {
 				e := map[string]any{
 					"num": start + len(out) + 1, "name": displayName(it), "title": it.Title, "year": yearStr(it),
 					"stream_type": "movie", "stream_id": movieOffset + it.ID, "stream_icon": logo(base, it.Poster),
 					"rating": ratingStr(it.Rating), "rating_5based": float64(int(it.Rating*5)) / 10,
-					"added": strconv.FormatInt(it.AddedAt.Unix(), 10), "is_adult": adultFlag(v.adult(it)), "age": ageStr(it), "age_lock": v.ageLockFlag(it),
+					"added": strconv.FormatInt(it.AddedAt.Unix(), 10), "is_adult": adultFlag(v.adult(it)),
 					"category_id": strconv.Itoa(cat), "category_ids": cats,
 					"container_extension": containerExt(it.Container), "custom_sid": "", "direct_source": "", "tmdb": tmdbStr(it),
 				}
+				v.ageFields(e, it)
 				v.otherVersions(e, it.ID, movieOffset)
 				out = append(out, e)
 			}
@@ -518,15 +530,17 @@ func (h *Handler) seriesCategories(ctx context.Context, u *store.User) []categor
 }
 
 func (h *Handler) seriesEntry(base string, num int, v libraryView, it *store.VODItem, cat int) map[string]any {
-	return map[string]any{
+	e := map[string]any{
 		"num": num, "name": displayName(it), "title": it.Title, "year": yearStr(it), "series_id": it.ID, "cover": logo(base, it.Poster),
 		"plot": it.Overview, "cast": it.Actors, "director": it.Director, "genre": strings.Join(it.Genres, ", "),
 		"releaseDate": dateStr(it), "release_date": dateStr(it), "last_modified": strconv.FormatInt(it.ContentAt.Unix(), 10),
 		"rating": ratingStr(it.Rating), "rating_5based": float64(int(it.Rating*5)) / 10, "backdrop_path": backdrops(base, it),
 		"youtube_trailer": it.Trailer, "episode_run_time": strconv.Itoa(it.Runtime),
 		"category_id": strconv.Itoa(cat), "category_ids": v.listCats(it), "tmdb": tmdbStr(it),
-		"is_adult": adultFlag(v.adult(it)), "age": ageStr(it), "age_rating": it.AgeText, "age_lock": v.ageLockFlag(it),
+		"is_adult": adultFlag(v.adult(it)),
 	}
+	v.ageFields(e, it)
+	return e
 }
 
 func (h *Handler) seriesList(ctx context.Context, base string, u *store.User, catFilter string) []map[string]any {
@@ -535,7 +549,7 @@ func (h *Handler) seriesList(ctx context.Context, base string, u *store.User, ca
 		items := v.items()
 		for i := range items {
 			it := &items[i]
-			for _, cat := range inCats(v.listCats(it), v.itemCat(it), catFilter) {
+			for _, cat := range v.listedUnder(it, v.listCats(it), catFilter) {
 				e := h.seriesEntry(base, len(out)+1, v, it, cat)
 				v.otherVersions(e, it.ID, 0)
 				out = append(out, e)

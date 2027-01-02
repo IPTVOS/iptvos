@@ -275,9 +275,11 @@ func (h *Handler) lineSearch(w http.ResponseWriter, r *http.Request, u *store.Us
 				if l.kind == "series" {
 					return l.hits.add(wordStart, h.seriesEntry(base, 0, v, it, v.itemCat(it)))
 				}
-				return l.hits.add(wordStart, map[string]any{"name": displayName(it), "title": it.Title, "year": yearStr(it), "stream_type": "movie",
-					"stream_id": it.ID + movieOffset, "stream_icon": logo(base, it.Poster), "rating": ratingStr(it.Rating), "is_adult": adultFlag(v.adult(it)), "age": ageStr(it), "age_lock": v.ageLockFlag(it),
-					"category_id": strconv.Itoa(v.itemCat(it)), "container_extension": containerExt(it.Container)})
+				e := map[string]any{"name": displayName(it), "title": it.Title, "year": yearStr(it), "stream_type": "movie",
+					"stream_id": it.ID + movieOffset, "stream_icon": logo(base, it.Poster), "rating": ratingStr(it.Rating), "is_adult": adultFlag(v.adult(it)),
+					"category_id": strconv.Itoa(v.itemCat(it)), "container_extension": containerExt(it.Container)}
+				v.ageFields(e, it)
+				return l.hits.add(wordStart, e)
 			})
 		}
 	}

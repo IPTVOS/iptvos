@@ -1,6 +1,7 @@
 package xtream
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -49,7 +50,7 @@ func TestAgeLockVODStreams(t *testing.T) {
 		out := map[int64]string{}
 		for _, r := range rows {
 			id, _ := strconv.ParseInt(strings.TrimSuffix(fmt.Sprintf("%.0f", r.ID), ".0"), 10, 64)
-			out[id] = r.Lock
+			out[id] = cmp.Or(r.Lock, "0") // named only where the lock holds (ageFields)
 		}
 		return out
 	}
@@ -196,8 +197,8 @@ func TestAgeLockAdultTitle(t *testing.T) {
 		r.exec(`UPDATE vod_items SET age = $2 WHERE id = $1`, ids["late"], age)
 		r.h.vod.Invalidate()
 		for _, m := range r.h.libraryVODStreams(r.ctx, "", u, "", 0) {
-			if want := adultFlag(m["stream_id"] == movieOffset+ids["late"]); m["age_lock"] != want {
-				t.Errorf("rated %v: %v is marked %v, want %v", age, m["name"], m["age_lock"], want)
+			if want := m["stream_id"] == movieOffset+ids["late"]; (m["age_lock"] == "1") != want {
+				t.Errorf("rated %v: %v is marked %v, want held %v", age, m["name"], m["age_lock"], want)
 			}
 		}
 	}

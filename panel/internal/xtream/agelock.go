@@ -134,6 +134,18 @@ func mpaaStr(it *store.VODItem) string {
 // ageLockFlag is "1" for a title the player is to ask the PIN for.
 func (v libraryView) ageLockFlag(it *store.VODItem) string { return adultFlag(v.ageLocked(it)) }
 
+// ageFields adds to a list's entry what there is to say: the title's rating
+// when it has one, and the mark when the lock holds it. A list of 150,000
+// titles does not say "not rated, not locked" for each of them.
+func (v libraryView) ageFields(e map[string]any, it *store.VODItem) {
+	if it.Age != nil {
+		e["age"], e["age_rating"] = ageStr(it), it.AgeText
+	}
+	if v.ageLocked(it) {
+		e["age_lock"] = "1"
+	}
+}
+
 // ageLabel is the age as boxes show it ("16+"; "" = not rated).
 func ageLabel(it *store.VODItem) string {
 	if it.Age == nil {

@@ -984,7 +984,9 @@ func (h *Handler) streamEntry(base string, num int, s store.Stream, catID string
 		e["stream_type"] = "movie"
 		e["rating"] = ""
 		e["rating_5based"] = 0
-		e["age"], e["age_lock"] = "", adultFlag(lock.holdsStream(&s))
+		if lock.holdsStream(&s) {
+			e["age_lock"] = "1"
+		}
 		e["container_extension"] = streamContainer(&s)
 	} else {
 		e["stream_type"] = "live"
