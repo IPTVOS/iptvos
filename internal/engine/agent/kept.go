@@ -50,6 +50,9 @@ const (
 	// keptSpreadShort.
 	keptSpread      = 30 * time.Second
 	keptSpreadShort = 5 * time.Second
+	// keptHard is how long after its time the old process waits for an answer
+	// that does not end when it is told to.
+	keptHard = 10 * time.Second
 	// keptTell is how often the old process tells what it sent.
 	keptTell = time.Second
 )
@@ -321,6 +324,9 @@ func (a *Agent) goBack() {
 	}
 	s.away, s.gone, s.link = false, nil, nil
 	clear(s.last)
+	for _, k := range s.all {
+		k.late = false // the next update takes it along like the others
+	}
 	var halted []*channel.Channel // by this update; an earlier one's go on being fed
 	for ch, f := range s.feeds {
 		if !f.on {
@@ -459,6 +465,8 @@ func (a *Agent) Stay(stop <-chan struct{}) (now bool) {
 	defer look.Stop()
 	late := time.NewTimer(UpgradeLinger)
 	defer late.Stop()
+	hard := time.NewTimer(time.Until(until) + keptHard) // whatever happens
+	defer hard.Stop()
 	if n := s.count(); n > 0 {
 		a.log.Info("upgrade: viewers stay with this process until they leave", "answers", n, "until", until)
 	}
@@ -477,6 +485,9 @@ func (a *Agent) Stay(stop <-chan struct{}) (now bool) {
 		case <-over.C:
 			a.log.Info("upgrade: the time is over: the viewers left here come back", "answers", s.count())
 			s.endAll(min(keptSpread, time.Until(until)), nil)
+		case <-hard.C:
+			a.log.Warn("upgrade: answers that do not end are cut off", "answers", s.count())
+			return true
 		case <-look.C:
 			if a.memShort() {
 				a.log.Warn("upgrade: little memory: the viewers left here come back", "answers", s.count())

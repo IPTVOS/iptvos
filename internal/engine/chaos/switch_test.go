@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -132,6 +133,86 @@ func TestChaosSwitch(t *testing.T) {
 			eventually(t, "the status to forget it", 5*time.Second, func() bool { p, _ := r.previous(t); return p == 0 })
 			all["plain"].plays(t, "plain viewer after the old process ended")
 			all["HLS source, plain"].plays(t, "the other plain viewer")
+		})
+	}
+}
+
+// paused is a player over plain HTTP that stays connected and reads nothing.
+func (l *lbRig) paused(t *testing.T, line, num uint64) {
+	t.Helper()
+	get := func(path string) (c net.Conn, head string) {
+		c, err := net.Dial("tcp", l.web)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		_ = c.(*net.TCPConn).SetReadBuffer(4096)
+		fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: x\r\n\r\n", path)
+		b := make([]byte, 600)
+		n, _ := c.Read(b)
+		return c, string(b[:n])
+	}
+	_, head := get(fmt.Sprintf("/live/%d.ts?t=%s", num, l.m.token(line, num)))
+	_, loc, _ := strings.Cut(head, "Location: ")
+	loc, _, _ = strings.Cut(loc, "\r\n")
+	if _, head = get(loc); !strings.HasPrefix(head, "HTTP/1.1 200") {
+		t.Fatalf("the paused viewer: %s", head)
+	}
+}
+
+// TestChaosSwitchPaused: a paused player does not hold up the others.
+func TestChaosSwitchPaused(t *testing.T) {
+	src := newPlainSource(t, false)
+	r := newLBRig(t, newFakeMain(t), nil, src.srv.URL+"/ch.ts")
+	all := map[string]*player{"plain": r.watchTS(t, false, 1, 101), "TLS": r.watchTS(t, true, 2, 101)}
+	r.paused(t, 3, 101)
+	time.Sleep(16 * time.Second) // the sockets are full
+	for _, p := range all {
+		p.resetGap()
+	}
+	r.upgrade(t)
+	for name, p := range all {
+		p.plays(t, name)
+		_, conns, gap, gone := p.state()
+		t.Logf("%-6s longest wait %s", name, gap.Round(time.Millisecond))
+		if conns != 1 || gone != "" || gap > maxSwitchGap {
+			t.Errorf("%s: %d connections, longest wait %s, %s", name, conns, gap, gone)
+		}
+		p.whole(t, name)
+	}
+	if c, n := src.conns.Load(), src.refused.Load(); c != 1 || n != 0 {
+		t.Errorf("source connections %d, refused %d", c, n)
+	}
+}
+
+// TestChaosSwitchSegments: an HLS source with long segments and no viewer who
+// stays with the old process: it passes on what it was downloading to the end.
+func TestChaosSwitchSegments(t *testing.T) {
+	const secs = 20
+	for _, at := range []int{1, 7, 13} { // seconds into a segment
+		t.Run(strconv.Itoa(at), func(t *testing.T) {
+			t.Parallel()
+			h := &tstest.HLS{Segs: tstest.HLSSegments(&tstest.Gen{FPS: 25, GOP: 50, KeySize: 100000, FrameSize: 30000, ADTS: true}, 9, 25*secs),
+				Window: 5, Initial: 5, Target: secs, Start: time.Now()}
+			srv := httptest.NewServer(h)
+			t.Cleanup(srv.Close)
+			r := newLBRig(t, newFakeMain(t), nil, srv.URL+"/live/index.m3u8")
+			p := r.watchTS(t, false, 1, 101)
+			time.Sleep(time.Duration(at) * time.Second)
+			p.resetGap()
+			old := r.cmd.Process.Pid
+			r.upgrade(t)
+			ends(t, "the old process", old, 60*time.Second)
+			time.Sleep(3 * time.Second)
+			_, conns, gap, gone := p.state()
+			st := r.status(t)
+			if conns != 1 || gone != "" || gap > maxSwitchGap || len(st.Channels) != 1 || st.Channels[0].Joints != 0 {
+				t.Errorf("%d connections, longest wait %s %s; channels %+v", conns, gap, gone, st.Channels)
+			}
+			p.whole(t, "the viewer")
+			if twice := fetchedTwice(h); len(twice) > 0 {
+				t.Errorf("segments read twice: %v", twice)
+			}
 		})
 	}
 }

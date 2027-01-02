@@ -346,11 +346,20 @@ wait:
 	sctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	grace := time.AfterFunc(5*time.Second, cancel)
+	stopped := make(chan struct{}) // by a signal, after an update
 	if upgraded.Load() {
 		grace.Stop()
 		go func() {
+			for s := range sig {
+				if s == syscall.SIGTERM || s == syscall.SIGINT {
+					close(stopped)
+					return
+				}
+			}
+		}()
+		go func() {
 			defer cancel()
-			finish(a, sig)
+			finish(a, stopped)
 		}()
 	}
 	var wg sync.WaitGroup
@@ -372,7 +381,7 @@ wait:
 		}
 	}
 	if upgraded.Load() {
-		a.FinishSources(10 * time.Second)
+		a.FinishSources(stopped)
 	}
 	closeAgent()
 	cancel()
@@ -382,16 +391,7 @@ wait:
 // finish returns when the old process has to end after an update: nobody is
 // left whom only it can serve (agent.Stay), and the other requests had their
 // time. A signal to stop ends it at once.
-func finish(a *agent.Agent, sig <-chan os.Signal) {
-	stop := make(chan struct{})
-	go func() {
-		for s := range sig {
-			if s == syscall.SIGTERM || s == syscall.SIGINT {
-				close(stop)
-				return
-			}
-		}
-	}()
+func finish(a *agent.Agent, stop <-chan struct{}) {
 	others := time.After(agent.UpgradeLinger)
 	if a.Stay(stop) {
 		time.Sleep(2 * time.Second) // the last answers end properly

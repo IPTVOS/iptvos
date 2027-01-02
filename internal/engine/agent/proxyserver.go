@@ -257,8 +257,11 @@ func (a *Agent) serveProxy(w http.ResponseWriter, r *http.Request) {
 			refuse(w, http.StatusBadGateway, "stream server not reached")
 		},
 	}
-	ctx, end := context.WithCancel(r.Context())
-	kept := l.a.keepAnswer(keptView{Kind: keptForward}, nil, end) // an agent upgrade leaves it here
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	stop, over := stopWrites(w)
+	defer over()
+	kept := l.a.keepAnswer(keptView{Kind: keptForward}, nil, func() { cancel(); stop() }) // an agent upgrade leaves it here
 	defer kept.drop()
 	r = r.WithContext(ctx)
 	cw := &countingWriter{ResponseWriter: w, n: &l.fwd.bytes, kept: kept}

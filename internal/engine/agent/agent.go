@@ -614,7 +614,8 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 		kept = a.keepAnswer(keptView{Kind: keptLive, Channel: id, SID: sid, Num: pass.num, IP: ipString(pass.ip)}, ch, end)
 		defer kept.drop()
 	}
-	ctx, leave, ok := a.ho.enter(ctx, kept != nil) // an agent upgrade takes any other connection over
+	rc := http.NewResponseController(w)
+	ctx, leave, ok := a.ho.enter(ctx, kept != nil, rc.SetWriteDeadline) // an agent upgrade takes any other connection over
 	if !ok {
 		w.Header().Set("Retry-After", "1")
 		http.Error(w, "upgrading", http.StatusServiceUnavailable)
@@ -628,7 +629,6 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "video/mp2t")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
-	rc := http.NewResponseController(w)
 	var renew time.Time // the write deadline is set about once a second, not for every piece
 	write := func(b []byte) error {
 		if now := time.Now(); now.After(renew) {

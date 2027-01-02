@@ -77,13 +77,17 @@ type handover struct {
 type leavers struct {
 	ctx    context.Context
 	cancel context.CancelFunc
-	n      int
+	all    map[*leaver]struct{}
+}
+
+type leaver struct {
+	expire func() // ends a write that is blocked
 }
 
 // enter registers a TS viewer; its context ends at a freeze, unless it stays
-// (kept.go) and the next process can stand in for it. ok is false while
-// frozen.
-func (h *handover) enter(parent context.Context, stays bool) (context.Context, func(), bool) {
+// (kept.go) and the next process can stand in for it. deadline sets its
+// connection's write deadline. ok is false while frozen.
+func (h *handover) enter(parent context.Context, stays bool, deadline func(time.Time) error) (context.Context, func(), bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.isFrozen {
@@ -96,14 +100,18 @@ func (h *handover) enter(parent context.Context, stays bool) (context.Context, f
 	if l.ctx == nil {
 		l.ctx, l.cancel = context.WithCancel(context.Background())
 	}
-	l.n++
+	if l.all == nil {
+		l.all = map[*leaver]struct{}{}
+	}
+	v := &leaver{expire: func() { _ = deadline(time.Now()) }}
+	l.all[v] = struct{}{}
 	ctx, cancel := context.WithCancel(parent)
 	stop := context.AfterFunc(l.ctx, cancel)
 	return ctx, sync.OnceFunc(func() {
 		stop()
 		cancel()
 		h.mu.Lock()
-		l.n--
+		delete(l.all, v)
 		h.mu.Unlock()
 	}), true
 }
@@ -122,8 +130,9 @@ func (h *handover) block() {
 }
 
 // wake ends the TS viewers' loops (they read their channel's halted buffer
-// to its end and hand off) and waits up to d for them. keep: not those of
-// the viewers that stay.
+// to its end and hand off) and waits up to d for them. Nobody waits for a
+// viewer whose player does not read, a paused one: its connection ends after
+// stalledWait. keep: not those of the viewers that stay.
 func (h *handover) wake(d time.Duration, keep bool) (conns []upgrade.HandedConn, tlsLeft int) {
 	h.mu.Lock()
 	groups := []*leavers{&h.moving}
@@ -136,12 +145,17 @@ func (h *handover) wake(d time.Duration, keep bool) (conns []upgrade.HandedConn,
 		}
 	}
 	h.mu.Unlock()
-	deadline := time.Now().Add(d)
+	stalled, deadline := time.Now().Add(stalledWait), time.Now().Add(d)
 	for {
 		h.mu.Lock()
-		n := 0
+		n, expire := 0, time.Now().After(stalled)
 		for _, l := range groups {
-			n += l.n
+			n += len(l.all)
+			for v := range l.all {
+				if expire {
+					v.expire()
+				}
+			}
 		}
 		h.mu.Unlock()
 		if n == 0 || time.Now().After(deadline) {
@@ -159,7 +173,11 @@ func (h *handover) wake(d time.Duration, keep bool) (conns []upgrade.HandedConn,
 
 // drainWait bounds how long a TS viewer reads its halted channel's buffer
 // to the end before it is handed over (a slow viewer then skips the rest).
-const drainWait = 2 * time.Second
+const drainWait = 300 * time.Millisecond
+
+// stalledWait is how long a write to a viewer may block at a handover: every
+// other viewer waits for it. More than drainWait.
+const stalledWait = 500 * time.Millisecond
 
 // drainOut sends a TS viewer what its halted channel still holds for it, so
 // the new process continues right after the channel's last packet. false:
@@ -335,7 +353,7 @@ func (a *Agent) serveHanded(conn net.Conn, m viewerMeta) {
 		return
 	}
 	defer release()
-	vctx, leave, ok := a.ho.enter(ctx, false)
+	vctx, leave, ok := a.ho.enter(ctx, false, conn.SetWriteDeadline)
 	if !ok {
 		return
 	}

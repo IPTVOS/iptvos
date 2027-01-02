@@ -3,10 +3,13 @@ package agent
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,7 +25,7 @@ import (
 )
 
 // everything is an update to a program that knows all this one does.
-var everything = Freezing{Sources: true, Keep: time.Minute}
+var everything = Freezing{Sources: true, Workers: true, Past: true, Ingest: true, Keep: time.Minute}
 
 // keptRig is an agent in LB mode with one viewer over TLS, and the agent an
 // update starts beside it (both in this process).
@@ -415,4 +418,74 @@ func TestUpgradeKeepConfig(t *testing.T) {
 			t.Errorf("%d: %s", secs, got)
 		}
 	}
+}
+
+// TestKeptForwardBlocked: a viewer of a proxy server stays connected and reads
+// nothing any more. The old process ends at its time all the same.
+func TestKeptForwardBlocked(t *testing.T) {
+	src, _ := countedEvery(t, 2*time.Millisecond)
+	m, stream, proxy, proxyURL := proxyPair(t)
+	stream.a.ApplyChannels([]channel.Config{{ID: "c501", Num: 501, Sources: []source.Spec{{URL: src.URL}}}})
+	m.hub.Send(13, uplink.Message{Type: uplink.MsgProxy, Proxy: &uplink.ProxyConfig{Upstreams: []uplink.ProxyUpstream{{LB: 12, Addr: relayFront(t, stream)}}}})
+	waitUntil(t, "proxy settings", 5*time.Second, func() bool { st := proxy.lb.proxy.Load(); return st != nil && st.ups[12] != "" })
+	resp, _ := get(t, noRedirect, proxyURL+"/x/12/live/501.ts?t="+m.token(12, 3, 501, "::1"))
+	c, err := net.Dial("tcp", strings.TrimPrefix(proxyURL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_ = c.(*net.TCPConn).SetReadBuffer(4096)
+	fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: x\r\n\r\n", resp.Header.Get("Location"))
+	b := make([]byte, 400)
+	if _, err := io.ReadAtLeast(c, b, 100); err != nil || !strings.HasPrefix(string(b), "HTTP/1.1 200") {
+		t.Fatalf("%v %s", err, b)
+	}
+	for last, same := int64(-1), 0; same < 20; time.Sleep(50 * time.Millisecond) { // until nothing goes out any more
+		n := proxy.lb.fwd.bytes.Load()
+		if same++; n != last {
+			last, same = n, 0
+		}
+	}
+	f := everything
+	f.Keep = 2 * time.Second
+	res, err := proxy.a.Freeze(f)
+	if err != nil || res.Kept != 1 {
+		t.Fatalf("kept %d: %v", res.Kept, err)
+	}
+	next := newLBRig(t, m, 14, uplink.Policy{})
+	if err := next.a.ResumeFrom(res.State, res.Conns); err != nil {
+		t.Fatal(err)
+	}
+	proxy.a.HandedOver()
+	began := time.Now()
+	proxy.a.Stay(nil)
+	if d := time.Since(began); d > 5*time.Second {
+		t.Errorf("the old process ended %s after the update", d)
+	}
+}
+
+// TestKeptLateAnswer: an answer that began while an update failed is taken
+// along by the next one, which hears of its end.
+func TestKeptLateAnswer(t *testing.T) {
+	r := newKeptRig(t)
+	failed, err := r.a.Freeze(everything)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range failed.Conns {
+		c.File.Close()
+	}
+	k := r.a.keepAnswer(keptView{Kind: keptForward}, nil, func() {}) // a request on a connection that was open
+	r.a.Thaw()
+	r.more(t, "after the rollback", r.over)
+	res, err := r.a.Freeze(everything)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := r.next(t, res, 32)
+	r.a.HandedOver()
+	viewers := func() int { o := n.a.Older(); return o.Viewers }
+	waitUntil(t, "two stand-ins", 5*time.Second, func() bool { return n.a.Older() != nil && viewers() == 2 })
+	k.drop()
+	waitUntil(t, "its end", 5*time.Second, func() bool { return viewers() == 1 && n.lb.fwd.active.Load() == 0 })
 }

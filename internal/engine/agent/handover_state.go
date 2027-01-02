@@ -92,30 +92,38 @@ func (a *Agent) halt(chs []*channel.Channel, carry bool) (map[string]carriedSour
 }
 
 // waitTails waits until this process has passed on what it still downloads
-// for the sources that went to the next one, at most d.
-func (h *handover) waitTails(d time.Duration) {
+// for the sources that went to the next one, at most d, or until stop.
+func (h *handover) waitTails(d time.Duration, stop <-chan struct{}) {
 	h.mu.Lock()
 	out := h.out
 	h.out = nil
 	h.mu.Unlock()
 	late := time.After(d)
+	over := false
 	for _, s := range out {
-		if s.Tail != nil {
+		if s.Tail != nil && !over {
 			select {
 			case <-s.Tail:
+			case <-stop:
+				over = true
 			case <-late:
-				late = time.After(0)
+				over = true
 			}
 		}
 		s.Close()
 	}
 }
 
-// FinishSources waits at most d until the old process has passed on what it
-// still downloads for the sources that went to the next one.
-func (a *Agent) FinishSources(d time.Duration) {
-	a.past.wait(d)
-	a.ho.waitTails(d)
+// SourcesLinger is the longest the old process stays for the HLS segments it
+// was downloading: the next one plays them in real time, and a segment that
+// does not come any more ends before by the source's own limits.
+const SourcesLinger = 3 * time.Minute
+
+// FinishSources waits until the old process has passed on what it still
+// downloads for the sources that went to the next one, or until stop.
+func (a *Agent) FinishSources(stop <-chan struct{}) {
+	a.past.wait(10 * time.Second)
+	a.ho.waitTails(SourcesLinger, stop)
 }
 
 // takeBack gives up the handed sources after a failed update: nothing may
