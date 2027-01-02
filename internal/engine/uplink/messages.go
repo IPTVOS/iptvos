@@ -1074,6 +1074,18 @@ type Report struct {
 	Pictures bool `json:"pictures,omitempty"`
 	// ReachCheck: the agent answers MsgReachCheck. Additive.
 	ReachCheck bool `json:"reach_check,omitempty"`
+	// Arrivals: the viewer tokens that were shown to the server in the last
+	// seconds (the same one in several reports), so that Main sees which of
+	// the viewers it sent never came. TellsArrivals: the agent reports them;
+	// of an older one Main cannot tell. Additive.
+	TellsArrivals bool      `json:"tells_arrivals,omitempty"`
+	Arrivals      []Arrival `json:"arrivals,omitempty"`
+}
+
+// Arrival is a viewer token that came to the server.
+type Arrival struct {
+	Nonce uint64 `json:"n"`
+	MS    int64  `json:"ms,omitempty"` // since Main issued it, by the server's clock (0: not known)
 }
 
 // Update states of an agent (UpdateStatus.State).

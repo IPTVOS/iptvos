@@ -43,6 +43,11 @@ func TestCheckPlain(t *testing.T) {
 	if r := (Checker{}).Check(context.Background(), target(t, srv5, "127.0.0.1", false)); r.HTTP != BadCode || r.Fine() {
 		t.Fatalf("a 503: %+v", r)
 	}
+	other := httptest.NewServer(http.NotFoundHandler()) // some other web server behind the name
+	defer other.Close()
+	if r := (Checker{}).Check(context.Background(), target(t, other, "127.0.0.1", false)); r.HTTP != BadCode || r.Status != 404 {
+		t.Fatalf("another web server: %+v", r)
+	}
 }
 
 func TestCheckPortClosed(t *testing.T) {

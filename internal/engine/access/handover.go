@@ -31,6 +31,9 @@ func (v *Verifier) Import(s VerifierState) {
 	defer v.mu.Unlock()
 	for k, t := range s.Used {
 		v.used[k] = t
+		if _, ok := v.arrived[k]; !ok && len(v.arrived) < maxArrivals { // perhaps in no report yet
+			v.arrived[k] = arrival{at: v.now()}
+		}
 	}
 	for k, t := range s.Revoked {
 		if at, ok := v.revoked[k]; !ok || t.After(at) {

@@ -109,6 +109,9 @@ import "time"
 // and scans its config's folders).
 // Channel.RecordMinutes, Channel.RecordYields and VODRecord.Partial: planned
 // recordings. Main asks only agents of 28 for these.
+// MsgReachCheck and Report.ReachCheck: this server looks at the other servers'
+// play addresses when Main asks. Report.TellsArrivals and Arrivals: which
+// viewer tokens came to it (of an older agent Main does not say who arrives).
 const ProtocolVersion = 28
 
 // SetLastContact carries the last contact with Main over an agent upgrade,

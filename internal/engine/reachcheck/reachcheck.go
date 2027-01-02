@@ -50,7 +50,7 @@ const (
 	Untrusted = "untrusted"  // its issuer is not trusted
 	// HTTP
 	NoAnswer = "no_answer" // the connection gave no HTTP answer
-	BadCode  = "bad_code"  // an answer of 500 or above
+	BadCode  = "bad_code"  // another answer than a stream server's 200
 )
 
 // Result is what one place saw of a target.
@@ -142,7 +142,7 @@ func (c Checker) Check(ctx context.Context, t Target) Result {
 	resp.Body.Close()
 	res.Status, res.MS = resp.StatusCode, int(time.Since(start).Milliseconds())
 	res.HTTP = OK
-	if resp.StatusCode >= 500 {
+	if resp.StatusCode != http.StatusOK {
 		res.HTTP = BadCode
 	}
 	return res
