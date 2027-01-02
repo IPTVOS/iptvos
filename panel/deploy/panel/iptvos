@@ -804,6 +804,9 @@ main_enroll() {
     elif grep -q '"main"' "$AGENT_CONF" && ! grep -q '"proxy_listen"' "$AGENT_CONF"; then
       warn "$AGENT_CONF has no proxy_listen: the panel's server takes no viewers – add $MAIN_LISTEN to its \"main\""
     fi
+    # once: the ports a newer release listens on (own encoders); a rule the
+    # operator removes afterwards stays removed
+    if [ ! -e "$MAIN_STATE/.fw-encoders" ]; then main_firewall; : > "$MAIN_STATE/.fw-encoders"; fi
     return 0
   fi
   as_svc test -f "$f" || return 0   # the 2.0 engine is off, or it is enrolled
@@ -831,7 +834,8 @@ main_enroll() {
 
 # main_firewall: an install whose firewall the installer set up (its 443 rule
 # is there) opens the load balancers' ports too: the control port (8444) and
-# the relays from this server's agent (8445). Others are left alone.
+# the relays from this server's agent (8445), and the ports own encoders send
+# to (8890/udp for SRT, 1935 for RTMP). Others are left alone.
 main_firewall() {
   command -v ufw >/dev/null || return 0
   local added
@@ -839,6 +843,8 @@ main_firewall() {
   grep -q 'allow 443/tcp' <<< "$added" || return 0
   grep -q 'allow 8444/tcp' <<< "$added" || ufw allow 8444/tcp >/dev/null || true
   grep -q "allow $AGENT_PLAY_PORT/tcp" <<< "$added" || ufw allow "$AGENT_PLAY_PORT/tcp" >/dev/null || true
+  grep -q 'allow 8890/udp' <<< "$added" || ufw allow 8890/udp >/dev/null || true
+  grep -q 'allow 1935/tcp' <<< "$added" || ufw allow 1935/tcp >/dev/null || true
 }
 
 # ---- the release source (the same lines in install-panel.sh and panel/iptvos) ----
@@ -2541,7 +2547,7 @@ cmd_firewall() {
     if [ "$st" != active ]; then printf '  %-10s %-8s %s\n' "$p" "-" "$desc"
     elif ufw_allows "$p"; then printf '  %-10s %s%-8s%s %s\n' "$p" "$C_G" yes "$C_0" "$desc"
     else printf '  %-10s %s%-8s%s %s\n' "$p" "$C_R" NO "$C_0" "$desc"; fi
-  done < <(printf '%s\n' "80/tcp:HTTP (ACME, redirect)" "443/tcp:HTTPS (panel, customer area, players)" "8444/tcp:the stream servers' control link" "8445/tcp:relays from load balancers to Main's agent")
+  done < <(printf '%s\n' "80/tcp:HTTP (ACME, redirect)" "443/tcp:HTTPS (panel, customer area, players)" "8444/tcp:the stream servers' control link" "8445/tcp:relays from load balancers to Main's agent" "8890/udp:own encoders over SRT" "1935/tcp:own encoders over RTMP")
   if [ "$st" = active ]; then echo; ufw status verbose 2>/dev/null | sed 's/^/  /'; fi
 }
 
@@ -2943,7 +2949,7 @@ EOF
 
 ${C_B}diagnostics${C_0}
   iptvos doctor                     every check of this server and the panel, with the next step for each problem
-  iptvos firewall status            ufw and the panel's ports (80, 443, 8444, 8445)
+  iptvos firewall status            ufw and the panel's ports (80, 443, 8444, 8445, own encoders)
   iptvos ports                      what listens on this server and whether it is reachable from outside
   iptvos support-bundle             logs and settings without secrets in one file to send
 

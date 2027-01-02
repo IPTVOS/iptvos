@@ -396,9 +396,12 @@ start() {
 		journalctl -u iptvos-agent -n 5 --no-pager -o cat >&2 2>/dev/null || true
 		exit 40
 	fi
-	# viewers and the certificate's HTTP check: 80 and 443 (only when ufw is on)
+	# viewers and the certificate's HTTP check: 80 and 443; own encoders: 8890
+	# (SRT, UDP) and 1935 (RTMP), where the agent listens only while a channel
+	# takes one (only when ufw is on)
 	if command -v ufw >/dev/null && grep -q '^Status: active' <<<"$(ufw status 2>/dev/null)"; then
 		ufw allow 80/tcp >/dev/null && ufw allow 443/tcp >/dev/null
+		ufw allow 8890/udp >/dev/null && ufw allow 1935/tcp >/dev/null || true
 	fi
 	setup_updater
 	echo running
@@ -562,7 +565,7 @@ ${C_B}iptvos${C_0} – IPTV OS load balancer (agent $("$BIN/iptv-agent" version 
   iptvos enroll <code> [--url https://main:8444]   connect to the panel again with a code from Servers
   iptvos main-address <address> the panel (Main) moved to another server: connect there (its link CA is checked;
                                 --show prints the address in use)
-  iptvos firewall status        ufw and the ports viewers use (80, 443)
+  iptvos firewall status        ufw and the ports viewers (80, 443) and own encoders use
   iptvos ports                  what listens on this server
   iptvos test <channel>         a channel's state here (c12 or 12) and whether the play ports answer
   iptvos support-bundle         logs and settings without secrets in one file to send
@@ -769,6 +772,10 @@ lb_firewall() {
 	for p in 80 443; do
 		if lb_allows "$p/tcp"; then printf '  %-8s %syes%s  viewers (%s)\n' "$p/tcp" "$C_G" "$C_0" "$([ "$p" = 80 ] && echo 'HTTP, certificate checks' || echo HTTPS)"
 		else printf '  %-8s %sNO%s   viewers – sudo ufw allow %s/tcp\n' "$p/tcp" "$C_R" "$C_0" "$p"; fi
+	done
+	for p in 8890/udp 1935/tcp; do
+		if lb_allows "$p"; then printf '  %-8s %syes%s  own encoders (%s)\n' "$p" "$C_G" "$C_0" "$([ "$p" = 8890/udp ] && echo SRT || echo RTMP)"
+		else printf '  %-8s %sno%s   own encoders – sudo ufw allow %s\n' "$p" "$C_Y" "$C_0" "$p"; fi
 	done
 	ufw status verbose 2>/dev/null | sed 's/^/  /'
 }

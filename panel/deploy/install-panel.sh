@@ -388,7 +388,7 @@ if [ "$DRY" = 1 ]; then
   fi
   plan "check the panel and the stream engine separately and print the next step if one is not ready"
   plan "give the stream agent a VOD library, cache, Watch Folders and a recording directory on the disk with the most free space (what it has stays)"
-  [ "$NO_FIREWALL" = 1 ] || plan "firewall (ufw, added to the rules there): SSH, 80, 443, 8444 and 8445 (the stream servers' link and relays)"
+  [ "$NO_FIREWALL" = 1 ] || plan "firewall (ufw, added to the rules there): SSH, 80, 443, 8444 and 8445 (the stream servers' link and relays), 8890/udp and 1935 (own encoders over SRT and RTMP)"
   plan "print the panel's address${DOMAIN:+ (https://$DOMAIN)}$([ -n "$EXISTING" ] || echo ' and the setup token, once')"
   exit 0
 fi
@@ -679,7 +679,7 @@ fi
 # ---- firewall ------------------------------------------------------------------------------
 if [ "$NO_FIREWALL" = 1 ]; then
   stage "Firewall: left alone (--no-firewall)" ""
-  warn "open these ports yourself: 80, 443, and for load balancers 8444 and 8445"
+  warn "open these ports yourself: 80, 443, for load balancers 8444 and 8445, for own encoders 8890/udp (SRT) and 1935/tcp (RTMP)"
 else
   stage "Firewall" "sudo ufw status (the panel runs; only the firewall rules are missing), then run the installer again"
   # every port SSH is reached on: sshd's addresses (its words in lower or mixed
@@ -687,7 +687,7 @@ else
   SSH_PORTS="$( { sshd -T 2>/dev/null | awk 'tolower($1) == "listenaddress" { sub(/.*:/, "", $2); print $2; a = 1 } tolower($1) == "port" { p = p $2 "\n" } END { if (!a) printf "%s", p }'
     systemctl is-active -q ssh.socket && systemctl show -p Listen ssh.socket 2>/dev/null | sed -n 's/^Listen=.*:\([0-9]*\) (Stream)$/\1/p'; } | sort -un | tr '\n' ' ' || true)"
   SSH_PORTS="${SSH_PORTS% }"; SSH_PORTS="${SSH_PORTS:-22}"
-  say "SSH $SSH_PORTS, HTTP 80, HTTPS 443, stream servers 8444 and 8445"
+  say "SSH $SSH_PORTS, HTTP 80, HTTPS 443, stream servers 8444 and 8445, own encoders 8890/udp and 1935"
   # added to what is there, never reset
   if ! grep -q '^Status: active' <<< "$(ufw status)"; then
     ufw default deny incoming >/dev/null
@@ -702,6 +702,10 @@ else
   # from this server's agent (mutual TLS with the link certificates)
   ufw allow 8444/tcp >/dev/null
   ufw allow 8445/tcp >/dev/null
+  # own encoders (SRT, RTMP): the agent listens there only while a channel
+  # takes one
+  ufw allow 8890/udp >/dev/null
+  ufw allow 1935/tcp >/dev/null
   ufw --force enable >/dev/null
 fi
 
