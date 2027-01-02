@@ -355,21 +355,30 @@ type detailsJSON struct {
 }
 
 // certifications: a film's rating per country is that of its cinema release
-// (type 3) when that has one, else of the first release that has; a series
-// has one per country.
+// (types 2 and 3), else of any other release. A country can name several (a
+// shorter cut, a later release): the highest age counts, and one Age cannot
+// read never takes the place of one it can. A series' ratings likewise.
 func (d *detailsJSON) certifications() map[string]string {
 	out := map[string]string{}
+	type rank struct {
+		cinema bool
+		age    int
+	}
+	best := map[string]rank{}
+	add := func(country, text string, cinema bool) {
+		age, ok := Age(country, text)
+		if b, have := best[country]; !ok || have && (b.cinema && !cinema || b.cinema == cinema && b.age >= age) {
+			return
+		}
+		best[country], out[country] = rank{cinema, age}, strings.TrimSpace(text)
+	}
 	for _, c := range d.ReleaseDates.Results {
 		for _, r := range c.Dates {
-			if t := strings.TrimSpace(r.Certification); t != "" && (out[c.Country] == "" || r.Type == 3) {
-				out[c.Country] = t
-			}
+			add(c.Country, r.Certification, r.Type == 2 || r.Type == 3)
 		}
 	}
 	for _, c := range d.ContentRatings.Results {
-		if t := strings.TrimSpace(c.Rating); t != "" {
-			out[c.Country] = t
-		}
+		add(c.Country, c.Rating, false)
 	}
 	return out
 }

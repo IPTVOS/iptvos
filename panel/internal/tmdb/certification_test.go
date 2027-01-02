@@ -1,6 +1,9 @@
 package tmdb
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestAge(t *testing.T) {
 	for _, c := range []struct {
@@ -33,18 +36,40 @@ func TestPickCertification(t *testing.T) {
 	if _, ok := PickCertification(map[string]string{"US": "NR"}, "US"); ok {
 		t.Error("a title that is not rated has a rating")
 	}
-	d := detailsJSON{}
-	d.ReleaseDates.Results = append(d.ReleaseDates.Results, struct {
-		Country string `json:"iso_3166_1"`
-		Dates   []struct {
-			Certification string `json:"certification"`
-			Type          int    `json:"type"`
-		} `json:"release_dates"`
-	}{Country: "DE", Dates: []struct {
-		Certification string `json:"certification"`
-		Type          int    `json:"type"`
-	}{{"", 1}, {"16", 4}, {"12", 3}, {"18", 5}}})
-	if got := d.certifications()["DE"]; got != "12" {
-		t.Errorf("the cinema release counts: %q", got)
+}
+
+// TestCertifications: of the ratings a country has for a title the cinema's
+// count first, of several the highest, and one that says no age replaces none.
+func TestCertifications(t *testing.T) {
+	release := func(country, dates string) string {
+		return `{"iso_3166_1":"` + country + `","release_dates":[` + dates + `]}`
+	}
+	for name, c := range map[string]struct{ js, want string }{
+		"the cinema before the others": {release("DE", `{"certification":"","type":1},{"certification":"16","type":4},{"certification":"12","type":3},{"certification":"18","type":5}`), "12 (DE)"},
+		"two cinema releases":          {release("DE", `{"certification":"16","type":3},{"certification":"12","type":3}`), "16 (DE)"},
+		"in either order":              {release("DE", `{"certification":"12","type":2},{"certification":"16","type":3}`), "16 (DE)"},
+		"two releases at home":         {release("DE", `{"certification":"12","type":4},{"certification":"16","type":5},{"certification":"6","type":6}`), "16 (DE)"},
+		"not rated in the cinema":      {release("US", `{"certification":"R","type":4},{"certification":"NR","type":3}`), "R (US)"},
+		"not rated anywhere":           {release("US", `{"certification":"NR","type":3}`), ""},
+		"none in the wanted country":   {release("DE", `{"certification":"","type":3}`) + "," + release("US", `{"certification":"PG","type":3}`), "PG (US)"},
+	} {
+		var d detailsJSON
+		if err := json.Unmarshal([]byte(`{"release_dates":{"results":[`+c.js+`]}}`), &d); err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		if x, ok := PickCertification(d.certifications(), "DE"); ok {
+			got = x.Label()
+		}
+		if got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+	var d detailsJSON
+	if err := json.Unmarshal([]byte(`{"content_ratings":{"results":[{"iso_3166_1":"US","rating":"TV-14"},{"iso_3166_1":"US","rating":"TV-MA"},{"iso_3166_1":"US","rating":"NR"}]}}`), &d); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.certifications()["US"]; got != "TV-MA" {
+		t.Errorf("a series: %q, want TV-MA", got)
 	}
 }
