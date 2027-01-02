@@ -1,10 +1,10 @@
 // Package probe checks a single upstream stream without FFmpeg: it opens one
-// connection, reads a short sample (MPEG-TS) or one segment (HLS), detects
-// codecs, resolution and bitrate, and closes the connection again.
+// connection, reads a short sample (MPEG-TS) or one segment (HLS, DASH),
+// detects codecs, resolution and bitrate, and closes the connection again.
 //
-// Exactly one connection is open at any time (HLS playlists and the segment
-// are fetched one after another, keep-alive is off), so a check never uses
-// more than one slot of a provider line.
+// Exactly one connection is open at any time (HLS playlists or the DASH
+// manifest and the segment are fetched one after another, keep-alive is
+// off), so a check never uses more than one slot of a provider line.
 package probe
 
 import (
@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/source"
 )
 
 type Options struct {
@@ -40,15 +42,16 @@ const DefaultUserAgent = "Lavf/61.7.100"
 type Result struct {
 	OK          bool      `json:"ok"`
 	Error       string    `json:"error,omitempty"`
+	ErrorKey    string    `json:"error_key,omitempty"` // the text of Error in the reader's language, where there is one (DASH)
 	HTTPStatus  int       `json:"http_status,omitempty"`
-	Format      string    `json:"format,omitempty"` // mpegts | hls | mp4 | mkv | unknown
+	Format      string    `json:"format,omitempty"` // mpegts | hls | dash | mp4 | mkv | unknown
 	LatencyMS   int       `json:"latency_ms"`
 	BitrateKbps int       `json:"bitrate_kbps,omitempty"`
 	Video       string    `json:"video,omitempty"`
 	Audio       []string  `json:"audio,omitempty"`
 	Width       int       `json:"width,omitempty"`
 	Height      int       `json:"height,omitempty"`
-	Variants    int       `json:"variants,omitempty"` // HLS master playlists
+	Variants    int       `json:"variants,omitempty"` // HLS master playlists; the pictures of a DASH manifest
 	CheckedAt   time.Time `json:"checked_at"`
 }
 
@@ -112,6 +115,9 @@ func Probe(ctx context.Context, raw string, o Options) Result {
 	case bytes.Contains(head, []byte("#EXTM3U")):
 		res.Format = "hls"
 		p.hls(ctx, br, resp.Request.URL, &res)
+	case bytes.Contains(head, []byte("<MPD")):
+		res.Format = "dash"
+		p.dash(ctx, br, resp, &res)
 	case syncOffset(head) >= 0:
 		res.Format = "mpegts"
 		p.mpegts(ctx, br, o.Sample, &res)
@@ -175,6 +181,61 @@ func (p *prober) mpegts(ctx context.Context, r io.Reader, d time.Duration, res *
 	res.OK = res.Video != "" || len(res.Audio) > 0
 	if !res.OK {
 		res.Error = "no audio or video tracks found"
+	}
+}
+
+// dash reads a manifest as the stream servers do (source.DescribeDASH): what
+// would play comes from the manifest, and one segment of it is asked for to
+// see that it is there. The bitrate is the one the manifest names.
+func (p *prober) dash(ctx context.Context, r io.Reader, resp *http.Response, res *Result) {
+	body, _ := io.ReadAll(io.LimitReader(r, 8<<20+1))
+	now := time.Now()
+	if at, err := http.ParseTime(resp.Header.Get("Date")); err == nil {
+		now = at // a live manifest counts by its server's clock
+	}
+	info, err := source.DescribeDASH(body, resp.Request.URL, 0, now)
+	res.Video, res.Width, res.Height, res.Variants = info.Video, info.Width, info.Height, info.Representations
+	res.BitrateKbps = int(info.Bandwidth / 1000)
+	if info.Audio != "" {
+		res.Audio = []string{info.Audio}
+	}
+	switch {
+	case errors.Is(err, source.ErrDASHEncrypted):
+		res.Error, res.ErrorKey = err.Error(), "admin.chk_err_dash_encrypted"
+		return
+	case errors.Is(err, source.ErrDASHEmpty):
+		res.Error, res.ErrorKey = err.Error(), "admin.chk_err_dash_empty"
+		return
+	case err != nil:
+		res.Error, res.ErrorKey = err.Error(), "admin.chk_err_dash_unsupported"
+		return
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, info.Segment.String(), nil)
+	if err != nil {
+		res.Error = "bad segment URL"
+		return
+	}
+	req.Header.Set("User-Agent", p.ua)
+	if p.ref != "" {
+		req.Header.Set("Referer", p.ref)
+	}
+	if info.Size >= 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", info.Offset, info.Offset+info.Size-1))
+	}
+	seg, err := p.client.Do(req)
+	if err != nil {
+		res.Error = cleanErr(err)
+		return
+	}
+	n, _ := io.Copy(io.Discard, io.LimitReader(seg.Body, 16<<20))
+	seg.Body.Close()
+	switch {
+	case seg.StatusCode != http.StatusOK && seg.StatusCode != http.StatusPartialContent:
+		res.Error, res.ErrorKey = "segment: HTTP "+seg.Status, "admin.chk_err_dash_segment"
+	case n == 0:
+		res.Error = "empty segment"
+	default:
+		res.OK = true
 	}
 }
 

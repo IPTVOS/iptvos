@@ -446,3 +446,25 @@ func TestParseOtherLists(t *testing.T) {
 		t.Errorf("guides %q", res.EPGURLs)
 	}
 }
+
+// A DASH address stays as it is, and is a channel (the stream servers read
+// the manifest; what comes with it for a player's key handling is left out).
+func TestParseKeepsDASH(t *testing.T) {
+	in := strings.Join([]string{
+		"#EXTM3U",
+		`#EXTINF:-1 tvg-id="one" group-title="News",Channel One`,
+		"#KODIPROP:inputstream.adaptive.manifest_type=mpd",
+		"https://source.example/live/one/manifest.mpd?token=abc",
+		`#EXTINF:-1,Channel Two`,
+		"http://source.example/two/Manifest.MPD",
+	}, "\n")
+	res, err := Parse(strings.NewReader(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := res.Entries
+	if len(got) != 2 || res.Rejected != 0 || got[0].URL != "https://source.example/live/one/manifest.mpd?token=abc" || got[0].Type != "live" ||
+		got[1].URL != "http://source.example/two/Manifest.MPD" || got[1].Type != "live" {
+		t.Fatalf("got %+v", got)
+	}
+}

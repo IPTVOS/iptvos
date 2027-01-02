@@ -25,6 +25,7 @@ import (
 const (
 	sourcesProtocol = 8
 	hlsProtocol     = 9
+	dashProtocol    = 28 // source.IsDASH
 )
 
 // A custom channel's source server that goes away is waited for (playoutGrace)
@@ -41,6 +42,8 @@ func sourceProtocol(s uplink.Source) int {
 	switch {
 	case s.Playout != nil && s.Playout.Zone != "":
 		return timetable.Protocol
+	case source.IsDASH(s.URL):
+		return dashProtocol
 	case source.IsHLS(s.URL) || s.HLSMaxBandwidth > 0:
 		return hlsProtocol
 	case s.Playout != nil || source.IsUDP(s.URL) || source.ViaFFmpeg(source.Spec{URL: s.URL}):

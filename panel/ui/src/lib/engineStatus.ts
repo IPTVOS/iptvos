@@ -3,7 +3,7 @@ import { fixed } from './format.ts';
 // shapes and the pure helpers the pages share (tested in scripts/engine.test.mjs).
 
 export type EngineChannelState = 'running' | 'starting' | 'down' | 'idle' | 'unknown';
-export type EngineReason = 'source_failed' | 'breaker_open' | 'no_server' | 'provider_disabled' | 'not_running' | '';
+export type EngineReason = 'source_failed' | 'breaker_open' | 'no_server' | 'update_agent' | 'provider_disabled' | 'not_running' | '';
 
 export interface EngineProblem { level: 'critical' | 'warning'; key: string; args?: Record<string, string>; link: string }
 
@@ -75,6 +75,10 @@ export function sourceText(source: number, sources: number): [string, Record<str
   if (source < 0 || sources === 0) return ['admin.proc_src_none'];
   return source === 0 ? ['admin.proc_src_primary'] : ['admin.proc_src_backup', { n: source }];
 }
+
+/** Why a source check failed: the text in the reader's language where the check names one (error_key), else what it said. */
+export const probeError = (r: { error?: string; error_key?: string }, t: (key: string, vars?: Record<string, string | number>) => string) =>
+  (r.error_key ? t(r.error_key, { error: r.error ?? '' }) : r.error ?? '');
 
 /** The i18n key that says why a channel is down ('' when it is not). */
 export const reasonKey = (r?: EngineReason) => (r ? `admin.ch2_reason_${r}` : '');

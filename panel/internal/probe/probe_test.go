@@ -2,8 +2,15 @@ package probe
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/tstest"
 )
 
 func TestParsePlaylist(t *testing.T) {
@@ -27,5 +34,50 @@ func TestLive(t *testing.T) {
 	t.Logf("%+v  %s", r, r.Summary())
 	if !r.OK {
 		t.Fatal(r.Error)
+	}
+}
+
+// A DASH manifest is read as the stream servers read it: what would play,
+// one segment asked for, and a reason with a text of its own when not.
+func TestDASH(t *testing.T) {
+	d := &tstest.DASH{SegDur: time.Second}
+	mux := http.NewServeMux()
+	d.Register(mux)
+	var segments atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, ".m4s") {
+			segments.Add(1)
+		}
+		mux.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	for _, mode := range []string{"number", "time", "periods", "token", "static"} {
+		segments.Store(0)
+		r := Probe(context.Background(), srv.URL+"/dash/"+mode+"/1/manifest.mpd", Options{})
+		if !r.OK || r.Format != "dash" || r.Video != "H.264" || len(r.Audio) != 1 || r.Audio[0] != "AAC" || r.Width != 1280 || r.Height != 720 ||
+			r.Variants != 2 || r.BitrateKbps == 0 || segments.Load() != 1 {
+			t.Errorf("%s: %+v after %d segments", mode, r, segments.Load())
+		}
+	}
+	if r := Probe(context.Background(), srv.URL+"/dash/drm/1/manifest.mpd", Options{}); r.OK || r.ErrorKey != "admin.chk_err_dash_encrypted" || r.Error == "" {
+		t.Errorf("encrypted: %+v", r)
+	}
+	for body, key := range map[string]string{
+		`<MPD type="static"><Period><AdaptationSet contentType="video" mimeType="video/webm" codecs="vp09.00.40.08"><Representation id="v" bandwidth="1"/></AdaptationSet></Period></MPD>`: "admin.chk_err_dash_unsupported",
+		`<!DOCTYPE MPD [<!ENTITY a SYSTEM "file:///etc/hostname">]><MPD><Period/></MPD>`:                                                                                                   "admin.chk_err_dash_unsupported",
+		`<MPD type="static"><Period/></MPD>`: "admin.chk_err_dash_empty",
+		`<MPD type="static" mediaPresentationDuration="PT4S"><Period><AdaptationSet mimeType="video/mp4" codecs="avc1.64001f"><Representation id="v" bandwidth="1"><SegmentTemplate media="gone-$Number$.m4s" duration="2"/></Representation></AdaptationSet></Period></MPD>`: "admin.chk_err_dash_segment",
+	} {
+		one := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/a.mpd" {
+				http.NotFound(w, r)
+				return
+			}
+			_, _ = w.Write([]byte(body))
+		}))
+		if r := Probe(context.Background(), one.URL+"/a.mpd", Options{}); r.OK || r.ErrorKey != key || r.Error == "" {
+			t.Errorf("%s: %+v", key, r)
+		}
+		one.Close()
 	}
 }
