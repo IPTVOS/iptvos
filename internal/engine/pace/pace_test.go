@@ -384,8 +384,8 @@ func TestWriterOverHTTP2(t *testing.T) {
 		data[i] = byte(i >> 12)
 	}
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// 90 s of film in 34 MiB (3 Mbit/s): 32 MiB at once, then ten times its bitrate
-		pw := s.Writer(r.Context(), w, "viewer", "s", Title{Size: int64(len(data)), DurationMS: 90_000}, times(10))
+		// 200 s of film in 34 MiB (1.4 Mbit/s): 32 MiB at once (more than StartSeconds of it), then ten times its bitrate
+		pw := s.Writer(r.Context(), w, "viewer", "s", Title{Size: int64(len(data)), DurationMS: 200_000}, times(10))
 		defer pw.End()
 		http.ServeContent(pw, r, "film.mp4", time.Unix(1, 0), bytes.NewReader(data))
 	}))
@@ -402,8 +402,8 @@ func TestWriterOverHTTP2(t *testing.T) {
 	if err != nil || resp.ProtoMajor != 2 || !bytes.Equal(got, data) {
 		t.Fatalf("HTTP/%d: %d bytes, %v", resp.ProtoMajor, len(got), err)
 	}
-	if d := time.Since(start); d < 300*time.Millisecond {
-		t.Fatalf("2 MiB over the start at 3.8 MiB/s came in %v", d)
+	if d := time.Since(start); d < time.Second {
+		t.Fatalf("2 MiB over the start at 1.7 MiB/s came in %v", d)
 	}
 	req, _ := http.NewRequest("GET", srv.URL, nil)
 	req.Header.Set("Range", "bytes=1048576-1049599")
