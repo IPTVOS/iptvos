@@ -37,6 +37,7 @@ export const pages: Record<string, Partial<Record<Exclude<Lang, 'en'>, string>>>
   'dashboard-and-statistics': { de: 'dashboard-und-statistiken' },
   'servers': { de: 'server' },
   'incidents-and-restream': { de: 'vorfaelle-und-restream' },
+  'events-and-logs': { de: 'ereignisse-und-logs' },
   'status-page': { de: 'statusseite' },
   'tickets-and-reports': { de: 'tickets-und-meldungen' },
   'settings': { de: 'einstellungen' },

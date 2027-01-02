@@ -167,7 +167,7 @@ func TestEventsInDatabase(t *testing.T) {
 // TestEventsWriteCost measures what the events cost with 20,000 channels on
 // 20 servers: the worst moment (a provider fails and every channel goes down
 // on every server), an hour of flapping, and the page over a full table.
-// IPTVOS_EVENTS_MEASURE=1 runs it; the numbers stand in docs/events.md.
+// IPTVOS_EVENTS_MEASURE=1 runs it; it prints the numbers.
 func TestEventsWriteCost(t *testing.T) {
 	if os.Getenv("IPTVOS_EVENTS_MEASURE") == "" {
 		t.Skip("IPTVOS_EVENTS_MEASURE is not set")
