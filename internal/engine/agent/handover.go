@@ -423,12 +423,15 @@ func (a *Agent) Freeze(stopWorkers bool) (FreezeResult, error) {
 	a.pushP.Load().close()
 	a.recr().close()
 	a.closeVOD()
+	chs := a.runningChannels()
+	for _, c := range chs { // a channel whose worker is let go ends by itself: its viewers still read to its end
+		c.KeepBuffer()
+	}
 	if stopWorkers {
 		a.pool.Shutdown()
 	} else {
 		a.pool.Detach()
 	}
-	chs := a.runningChannels()
 	for _, c := range chs {
 		c.Halt() // the source stops; the buffer stays for the viewers to finish
 	}
