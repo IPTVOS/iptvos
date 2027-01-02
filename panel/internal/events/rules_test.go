@@ -49,7 +49,7 @@ func TestChannelDown(t *testing.T) {
 	r := DefaultRules()
 	r.ChannelDown.On = true
 	w := &Watcher{}
-	f := Facts{Now: t0, Down: down(t0, 0, 7)}
+	f := Facts{Now: t0, Down: down(t0, 0, 7), Plays: map[int64]bool{7: false}}
 	if got := w.Step(r, f, nil); len(got) != 0 {
 		t.Fatalf("at once: %s", keys(got))
 	}
@@ -68,17 +68,25 @@ func TestChannelDown(t *testing.T) {
 			t.Fatalf("again: %s", keys(got))
 		}
 	}
-	// a server stops reporting: the channel is out of sight, not over
-	f.Down, f.Doubt = nil, true
-	f.Now = f.Now.Add(time.Minute)
-	if got := w.Step(r, f, nil); len(got) != 0 {
-		t.Fatalf("in doubt: %s", keys(got))
+	// its server stops reporting: the channel is out of sight, not over
+	f.Down[0].Lost = true
+	for i := 0; i < 30; i++ {
+		f.Now = f.Now.Add(time.Minute)
+		if got := w.Step(r, f, nil); len(got) != 0 {
+			t.Fatalf("in doubt: %s", keys(got))
+		}
 	}
-	f.Doubt = false
+	// it plays: over once it has played for as long as it had to be down
+	f.Down, f.Plays[7] = nil, true
+	if got := w.Step(r, f, nil); len(got) != 0 {
+		t.Fatalf("over at once: %s", keys(got))
+	}
+	f.Now = f.Now.Add(5 * time.Minute)
 	got = w.Step(r, f, nil)
 	if keys(got) != "notify.rule_channel_down_ok/rule:channel_down:7 " || got[0].Level != alert.LevelResolved {
 		t.Fatalf("over: %s", keys(got))
 	}
+	w.sent["channel_down:7"] = f.Now
 	// down again ten minutes later: the same alert is not sent within the hour, and no "over" for what was not said
 	f.Down = down(f.Now, 0, 7)
 	f.Now = f.Now.Add(10 * time.Minute)
@@ -105,7 +113,7 @@ func TestProviderDownIsOneMessage(t *testing.T) {
 	r.ChannelDown.On, r.ProviderDown.On = true, true
 	r.ChannelDown.Value = 1
 	w := &Watcher{}
-	f := Facts{Now: t0, Down: down(t0.Add(-10*time.Minute), 5, 1, 2)}
+	f := Facts{Now: t0, Down: down(t0.Add(-10*time.Minute), 5, 1, 2), Plays: map[int64]bool{1: true, 2: true}}
 	if got := w.Step(r, f, map[int64]string{5: "Feed"}); len(got) != 2 {
 		t.Fatalf("two single channels: %s", keys(got))
 	}
@@ -129,7 +137,9 @@ func TestProviderDownIsOneMessage(t *testing.T) {
 	}
 	f.Down = nil
 	f.Now = f.Now.Add(time.Minute)
-	if got := w.Step(r, f, nil); len(got) != 3 { // the provider and the two channels said before
+	w.Step(r, f, nil)
+	f.Now = f.Now.Add(2 * time.Minute)
+	if got := w.Step(r, f, nil); len(got) != 3 || got[2].Args["left"] != "0" { // the provider and the two channels said before
 		t.Fatalf("over: %s", keys(got))
 	}
 }
@@ -159,11 +169,13 @@ func TestServerLoad(t *testing.T) {
 	if keys(got) != "notify.rule_server_cpu/rule:server_cpu:3 " || got[0].Type != alert.TypeHealth || got[0].Args["server"] != "edge" {
 		t.Fatalf("after 10 min: %s", keys(got))
 	}
-	f.Now, f.Servers, f.Doubt = f.Now.Add(time.Minute), srv(-1, -1, false), true
+	f.Now, f.Servers = f.Now.Add(time.Minute), srv(-1, -1, false)
 	if got := w.Step(r, f, nil); len(got) != 0 {
 		t.Fatalf("server silent: %s", keys(got))
 	}
-	f.Now, f.Servers, f.Doubt = f.Now.Add(time.Minute), srv(20, 50, true), false
+	f.Now, f.Servers = f.Now.Add(time.Minute), srv(20, 50, true)
+	w.Step(r, f, nil)
+	f.Now = f.Now.Add(5 * time.Minute)
 	if got := w.Step(r, f, nil); keys(got) != "notify.rule_server_cpu_ok/rule:server_cpu:3 " {
 		t.Fatalf("over: %s", keys(got))
 	}
@@ -209,14 +221,14 @@ func TestSwitchedOff(t *testing.T) {
 	r.CertExpiry.On = true
 	r.CertExpiry.Only = []int{4}
 	w := &Watcher{}
-	f := Facts{Now: t0, Certs: []Cert{{Server: "edge", Name: "tv.example", NotAfter: t0.Add(72 * time.Hour)}, {Server: "edge", Name: "ok.example", NotAfter: t0.Add(60 * 24 * time.Hour)}}}
+	f := Facts{Now: t0, Certs: []Cert{{ServerID: 3, Server: "edge", Name: "tv.example", NotAfter: t0.Add(72 * time.Hour)}, {Server: "edge", Name: "ok.example", NotAfter: t0.Add(60 * 24 * time.Hour)}}}
 	got := w.Step(r, f, nil)
-	if keys(got) != "notify.rule_cert/rule:cert:edge/tv.example " || got[0].Args["days"] != "3" || len(got[0].Only) != 1 {
+	if keys(got) != "notify.rule_cert/rule:cert:3/tv.example " || got[0].Args["days"] != "3" || len(got[0].Only) != 1 {
 		t.Fatalf("cert: %s", keys(got))
 	}
 	r.CertExpiry.On = false
 	f.Now = t0.Add(time.Minute)
-	if got := w.Step(r, f, nil); keys(got) != "notify.rule_cert_ok/rule:cert:edge/tv.example(silent) " {
+	if got := w.Step(r, f, nil); keys(got) != "notify.rule_cert_ok/rule:cert:3/tv.example(silent) " {
 		t.Fatalf("switched off: %s", keys(got))
 	}
 	r = DefaultRules()
@@ -231,6 +243,8 @@ func TestSwitchedOff(t *testing.T) {
 	}
 	f.Providers[0].Used = 1
 	f.Now = t0.Add(2 * time.Minute)
+	w.Step(r, f, nil)
+	f.Now = t0.Add(3 * time.Minute)
 	if got := w.Step(r, f, nil); keys(got) != "notify.rule_provider_conns_ok/rule:provider_conns:1(silent) " {
 		t.Fatalf("no message wanted: %s", keys(got))
 	}

@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/alert"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
 // Alert thresholds (Streams › Events › Alert thresholds): when something that
@@ -125,27 +128,55 @@ func (r Rules) Check() error {
 	return nil
 }
 
-// on tells whether the rule of a message is switched on.
-func (r Rules) on(msg string) bool {
+// of is the rule behind a message.
+func (r Rules) of(msg string) Rule {
 	switch msg {
 	case "channel_down":
-		return r.ChannelDown.On
+		return r.ChannelDown
 	case "provider_down":
-		return r.ProviderDown.On
+		return r.ProviderDown
 	case "server_cpu":
-		return r.ServerCPU.On
+		return r.ServerCPU
 	case "server_memory":
-		return r.ServerMemory.On
+		return r.ServerMemory
 	case "server_disk":
-		return r.ServerDisk.On
+		return r.ServerDisk
 	case "server_traffic":
-		return r.ServerTraffic.On
+		return r.ServerTraffic
 	case "provider_conns":
-		return r.ProviderConns.On
+		return r.ProviderConns
 	case "cert":
-		return r.CertExpiry.On
+		return r.CertExpiry
 	}
-	return false
+	return Rule{}
+}
+
+// Reminder says how the hourly reminder of an open alert of these rules goes
+// out now: to the same channels as the alert, and not at all while the quiet
+// hours hold the critical ones back (key: its incident's).
+func (r Rules) Reminder(key string, now time.Time) (only []int, hold bool) {
+	return r.of(msgOf(strings.TrimPrefix(key, IncidentPrefix))).Only, r.quiet(now, alert.LevelCritical)
+}
+
+// IncidentPrefix begins the key of every incident of these rules.
+const IncidentPrefix = "rule:"
+
+// msgOf is the message of an alert's key ("channel_down:7").
+func msgOf(key string) string {
+	msg, _, _ := strings.Cut(key, ":")
+	return msg
+}
+
+// settle is how long the problem of an alert must stay away before the alert
+// is called over: as long as it had to last, at most five minutes. A dip of
+// half a minute ends nothing.
+func (r Rules) settle(msg string) time.Duration {
+	x := r.of(msg)
+	m := x.Minutes
+	if msg == "channel_down" {
+		m = x.Value
+	}
+	return min(time.Duration(m)*time.Minute, 5*time.Minute)
 }
 
 // quiet tells whether the quiet hours hold an alert of level back at now.
@@ -162,18 +193,30 @@ func (r Rules) quiet(now time.Time, level string) bool {
 	return m >= from || m < to // over midnight
 }
 
+// quietSince is when the quiet hours that hold an alert of level now began
+// (zero: none do).
+func (r Rules) quietSince(now time.Time, level string) time.Time {
+	if !r.quiet(now, level) {
+		return time.Time{}
+	}
+	from, _ := clock(r.QuietFrom)
+	at := time.Date(now.Year(), now.Month(), now.Day(), from/60, from%60, 0, 0, now.Location())
+	if at.After(now) {
+		at = at.AddDate(0, 0, -1)
+	}
+	return at
+}
+
 // ---- what the rules look at -----------------------------------------------------------------------
 
 // Facts is the state the rules are checked against, as the stream engine
 // sees it now.
 type Facts struct {
-	Now time.Time
-	// Doubt: a server does not report, so a channel that is no longer listed
-	// as down may only be out of sight: nothing is called over.
-	Doubt     bool
+	Now       time.Time
 	Down      []DownChannel
-	Servers   []ServerLoad
-	Providers []ProviderUse
+	Plays     map[int64]bool // the channels asked for that exist: a server shows it playing
+	Servers   []ServerLoad   // every server that should report
+	Providers []ProviderUse  // every provider with a limit
 	Certs     []Cert
 }
 
@@ -183,6 +226,9 @@ type DownChannel struct {
 	Name     string
 	Provider int64 // of its main source (0: none)
 	Since    time.Time
+	// Lost: it was down on a server that does not report now. Nobody knows
+	// whether it still is: no reason for an alert, and none to call one over.
+	Lost bool
 }
 
 // ServerLoad is a server's load; a value below 0 is not known.
@@ -205,44 +251,59 @@ type ProviderUse struct {
 
 // Cert is a certificate a server serves.
 type Cert struct {
+	ServerID uint32
 	Server   string
 	Name     string
 	NotAfter time.Time
 }
 
+// away tells whether a server does not report.
+func (f Facts) away() bool {
+	return slices.ContainsFunc(f.Servers, func(s ServerLoad) bool { return !s.Fresh })
+}
+
 // ---- the watcher ---------------------------------------------------------------------------------
 
+// cond is something over its threshold now, and what its alert says.
 type cond struct {
-	key   string
-	rule  Rule
+	key   string // "<msg>:<whose>"
 	typ   string
 	level string
-	msg   string // notify.rule_<msg>, and notify.rule_<msg>_ok when it is over
 	args  map[string]string
 	link  string
 	since time.Time     // zero: since the watcher first saw it
 	wait  time.Duration // how long it must last
-	doubt bool          // Facts.Doubt holds its all-clear back
 	mute  bool          // there, but another alert says it: no message of its own
 }
 
 type condState struct {
-	since   time.Time
-	alerted bool
-	last    cond
+	since    time.Time
+	alerted  bool
+	gone     time.Time // alerted: since when it is not there any more (zero: it is)
+	restored bool      // alerted before the panel's start, and not seen since
+	last     cond
 }
 
-// Watcher turns the facts into alerts by the rules.
+// Watcher turns the facts into alerts by the rules. What it sent is in the
+// panel's incidents; a start reads them (Past), so an alert sent before is
+// not sent again and its end is still said.
 type Watcher struct {
-	Rules  func() Rules
-	Facts  func() Facts
+	Rules  func() (Rules, error)
+	Facts  func(channels []int64) Facts               // channels: whose Plays it asks for
 	Names  func(ctx context.Context) map[int64]string // the providers' names
+	Past   func(ctx context.Context) ([]store.OpsIncident, error)
 	Notify alert.Notifier
 	Every  time.Duration // default 30 s
 
-	state map[string]*condState
-	sent  map[string]time.Time // when each alert went out last
+	state   map[string]*condState
+	sent    map[string]time.Time // when each alert went out last
+	owed    map[string]cond      // over during the quiet hours: said when they end
+	started time.Time            // when Past was read
 }
+
+// restoreGrace: after a start the servers report again first, and a channel
+// that is down has to fail once more, before an alert of before is over.
+const restoreGrace = 3 * time.Minute
 
 // Run checks the rules until ctx ends.
 func (w *Watcher) Run(ctx context.Context) {
@@ -252,20 +313,87 @@ func (w *Watcher) Run(ctx context.Context) {
 	}
 	t := time.NewTicker(every)
 	defer t.Stop()
+	loaded := w.Past == nil
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			rules, err := w.Rules()
+			if err != nil { // not known is not "all off": that would close every alert
+				continue
+			}
+			if !loaded { // without what was sent before, nothing can be told from it
+				past, err := w.Past(ctx)
+				if err != nil {
+					continue
+				}
+				w.restore(rules, w.Facts(nil).Now, past)
+				loaded = true
+			}
 			var names map[int64]string
 			if w.Names != nil {
 				names = w.Names(ctx)
 			}
-			for _, ev := range w.Step(w.Rules(), w.Facts(), names) {
+			for i, ev := range w.Step(rules, w.Facts(w.watched()), names) {
+				if i > 0 && i%100 == 0 { // the incidents take them one by one: none may get lost
+					select {
+					case <-ctx.Done():
+						return
+					case <-time.After(time.Second):
+					}
+				}
 				alert.Send(w.Notify, ev)
 			}
 		}
 	}
+}
+
+func (w *Watcher) init() {
+	if w.state == nil {
+		w.state, w.sent, w.owed = map[string]*condState{}, map[string]time.Time{}, map[string]cond{}
+	}
+}
+
+// restore takes up the alerts of before the panel's start.
+func (w *Watcher) restore(r Rules, now time.Time, past []store.OpsIncident) {
+	w.init()
+	w.started = now
+	for _, i := range past {
+		key, ok := strings.CutPrefix(i.Key, IncidentPrefix)
+		if !ok {
+			continue
+		}
+		if i.LastSeenAt.After(w.sent[key]) {
+			w.sent[key] = i.LastSeenAt
+		}
+		c := cond{key: key, typ: i.Type, level: i.Level, args: i.Args, link: i.Link}
+		if i.State != "resolved" {
+			w.state[key] = &condState{since: i.OpenedAt, alerted: true, restored: true, last: c}
+		} else if at := r.quietSince(now, i.Level); !at.IsZero() && i.ResolvedBy == "auto" && i.ResolvedAt != nil && !i.ResolvedAt.Before(at) && i.LastSeenAt.Before(at) {
+			w.owed[key] = c
+		}
+	}
+}
+
+// watched lists the channels whose end somebody waits for.
+func (w *Watcher) watched() []int64 {
+	var out []int64
+	add := func(key string) {
+		if id, ok := strings.CutPrefix(key, "channel_down:"); ok {
+			n, _ := strconv.ParseInt(id, 10, 64)
+			out = append(out, n)
+		}
+	}
+	for key, st := range w.state {
+		if st.alerted {
+			add(key)
+		}
+	}
+	for key := range w.owed {
+		add(key)
+	}
+	return out
 }
 
 func provName(names map[int64]string, id int64) string {
@@ -275,59 +403,75 @@ func provName(names map[int64]string, id int64) string {
 	return "#" + strconv.FormatInt(id, 10)
 }
 
-// conds lists what is over its threshold now.
-func conds(r Rules, f Facts, names map[int64]string) []cond {
+// condKey names an alert; its incident's key has a limit (notify).
+func condKey(msg, whose string) string { return store.CutUTF8(msg+":"+whose, 190) }
+
+func num(id int64) string { return strconv.FormatInt(id, 10) }
+
+func (w *Watcher) alerted(key string) bool {
+	st := w.state[key]
+	return st != nil && st.alerted
+}
+
+// conds lists what is over its threshold now, and the alerts that stay.
+func (w *Watcher) conds(r Rules, f Facts, names map[int64]string) []cond {
 	var out []cond
-	// the channels that are down, by provider: many of one provider are one alert
-	byProv := map[int64][]DownChannel{}
+	// the channels that are down, by provider: many of one provider are one
+	// alert. It lasts until fewer than half of its number are down, and until
+	// it is called over its channels are its own: a provider that comes back
+	// channel by channel is no news about the channels that are still to come
+	total, known := map[int64]int{}, map[int64]int{}
 	for _, d := range f.Down {
-		byProv[d.Provider] = append(byProv[d.Provider], d)
+		total[d.Provider]++
+		if !d.Lost {
+			known[d.Provider]++
+		}
 	}
 	grouped := map[int64]bool{}
 	if r.ProviderDown.On {
-		for p, list := range byProv {
-			if p == 0 || len(list) < r.ProviderDown.Value {
+		for p, n := range total {
+			key := condKey("provider_down", num(p))
+			grouped[p] = w.alerted(key)
+			if p == 0 || (known[p] < r.ProviderDown.Value && !(w.alerted(key) && n >= (r.ProviderDown.Value+1)/2)) {
 				continue
 			}
 			grouped[p] = true
-			out = append(out, cond{key: "provider_down:" + strconv.FormatInt(p, 10), rule: r.ProviderDown, typ: alert.TypeStream, level: alert.LevelCritical,
-				msg: "provider_down", args: map[string]string{"provider": provName(names, p), "n": strconv.Itoa(len(list))},
-				link: "/events?view=now&provider=" + strconv.FormatInt(p, 10), wait: time.Duration(r.ProviderDown.Minutes) * time.Minute, doubt: true})
+			out = append(out, cond{key: key, typ: alert.TypeStream, level: alert.LevelCritical,
+				args: map[string]string{"provider": provName(names, p), "n": strconv.Itoa(n)},
+				link: "/events?view=now&provider=" + num(p), wait: time.Duration(r.ProviderDown.Minutes) * time.Minute})
 		}
 	}
 	if r.ChannelDown.On {
 		for _, d := range f.Down {
+			key := condKey("channel_down", num(d.ID))
+			if d.Lost && !w.alerted(key) {
+				continue
+			}
 			// one of many of its provider: said with the provider, and not called over meanwhile
-			out = append(out, cond{mute: grouped[d.Provider], key: "channel_down:" + strconv.FormatInt(d.ID, 10), rule: r.ChannelDown, typ: alert.TypeStream, level: alert.LevelCritical,
-				msg: "channel_down", args: map[string]string{"channel": d.Name, "minutes": strconv.Itoa(r.ChannelDown.Value)},
-				link: "/channels/" + strconv.FormatInt(d.ID, 10), since: d.Since, wait: time.Duration(r.ChannelDown.Value) * time.Minute, doubt: true})
+			out = append(out, cond{mute: grouped[d.Provider], key: key, typ: alert.TypeStream, level: alert.LevelCritical,
+				args: map[string]string{"channel": d.Name, "minutes": strconv.Itoa(r.ChannelDown.Value)},
+				link: "/channels/" + num(d.ID), since: d.Since, wait: time.Duration(r.ChannelDown.Value) * time.Minute})
 		}
-	}
-	load := func(rule Rule, name string, s ServerLoad, v float64) {
-		if !rule.On || v < float64(rule.Value) {
-			return
-		}
-		out = append(out, cond{key: name + ":" + strconv.FormatUint(uint64(s.ID), 10), rule: rule, typ: alert.TypeHealth, level: alert.LevelWarning, msg: name,
-			args: map[string]string{"server": s.Name, "value": strconv.Itoa(int(v)), "minutes": strconv.Itoa(rule.Minutes)},
-			link: "/servers/" + strconv.FormatUint(uint64(s.ID), 10), wait: time.Duration(rule.Minutes) * time.Minute})
 	}
 	for _, s := range f.Servers {
-		if !s.Fresh {
-			continue
+		for _, msg := range []string{"server_cpu", "server_memory", "server_disk", "server_traffic"} {
+			rule, v := r.of(msg), s.value(msg)
+			if !rule.On || !s.Fresh || v < float64(rule.Value) {
+				continue
+			}
+			out = append(out, cond{key: condKey(msg, num(int64(s.ID))), typ: alert.TypeHealth, level: alert.LevelWarning,
+				args: map[string]string{"server": s.Name, "value": strconv.Itoa(int(v)), "minutes": strconv.Itoa(rule.Minutes)},
+				link: "/servers/" + num(int64(s.ID)), wait: time.Duration(rule.Minutes) * time.Minute})
 		}
-		load(r.ServerCPU, "server_cpu", s, s.CPU)
-		load(r.ServerMemory, "server_memory", s, s.Memory)
-		load(r.ServerDisk, "server_disk", s, s.Disk)
-		load(r.ServerTraffic, "server_traffic", s, s.Traffic)
 	}
 	if r.ProviderConns.On {
 		for _, p := range f.Providers {
 			if p.Max <= 0 || p.Used*100 < p.Max*r.ProviderConns.Value {
 				continue
 			}
-			out = append(out, cond{key: "provider_conns:" + strconv.FormatInt(p.ID, 10), rule: r.ProviderConns, typ: alert.TypeHealth, level: alert.LevelWarning,
-				msg: "provider_conns", args: map[string]string{"provider": provName(names, p.ID), "used": strconv.Itoa(p.Used), "max": strconv.Itoa(p.Max)},
-				link: "/providers/" + strconv.FormatInt(p.ID, 10), wait: time.Duration(r.ProviderConns.Minutes) * time.Minute, doubt: true})
+			out = append(out, cond{key: condKey("provider_conns", num(p.ID)), typ: alert.TypeHealth, level: alert.LevelWarning,
+				args: map[string]string{"provider": provName(names, p.ID), "used": strconv.Itoa(p.Used), "max": strconv.Itoa(p.Max)},
+				link: "/providers/" + num(p.ID), wait: time.Duration(r.ProviderConns.Minutes) * time.Minute})
 		}
 	}
 	if r.CertExpiry.On {
@@ -336,31 +480,120 @@ func conds(r Rules, f Facts, names map[int64]string) []cond {
 			if c.NotAfter.IsZero() || left > time.Duration(r.CertExpiry.Value)*24*time.Hour {
 				continue
 			}
-			out = append(out, cond{key: "cert:" + c.Server + "/" + c.Name, rule: r.CertExpiry, typ: alert.TypeHealth, level: alert.LevelWarning, msg: "cert",
-				args: map[string]string{"server": c.Server, "name": c.Name, "days": strconv.Itoa(max(0, int(left.Hours()/24)))}, link: "/servers", doubt: true})
+			out = append(out, cond{key: c.key(), typ: alert.TypeHealth, level: alert.LevelWarning,
+				args: map[string]string{"server": c.Server, "name": c.Name, "days": strconv.Itoa(max(0, int(left.Hours()/24)))}, link: "/servers"})
 		}
 	}
 	return out
 }
 
-// Step checks the rules once and returns the alerts to send.
-func (w *Watcher) Step(r Rules, f Facts, names map[int64]string) []alert.Event {
-	if w.state == nil {
-		w.state, w.sent = map[string]*condState{}, map[string]time.Time{}
+func (c Cert) key() string { return condKey("cert", num(int64(c.ServerID))+"/"+c.Name) }
+
+// value is the load a server rule looks at.
+func (s ServerLoad) value(msg string) float64 {
+	switch msg {
+	case "server_cpu":
+		return s.CPU
+	case "server_memory":
+		return s.Memory
+	case "server_disk":
+		return s.Disk
 	}
-	now := f.Now
-	again := time.Duration(r.AgainMinutes) * time.Minute
-	held := map[string]bool{} // servers that do not report: their alerts stay as they are
-	for _, s := range f.Servers {
-		if !s.Fresh {
-			held[strconv.FormatUint(uint64(s.ID), 10)] = true
+	return s.Traffic
+}
+
+// How an alert ended, as far as the facts show it.
+const (
+	endUnknown = iota // who knew does not report: the alert stays
+	endSilent         // what it was about is not there any more: closed without a message
+	endOver           // it is over, and the facts show it
+)
+
+// end tells how the alert of c ended, now that nothing is over its
+// threshold: no message says more than the facts show. left: the channels of
+// a provider that are still down.
+func (w *Watcher) end(c cond, f Facts) (how int, text string) {
+	msg, whose, _ := strings.Cut(c.key, ":")
+	id, _ := strconv.ParseInt(whose, 10, 64)
+	st := w.state[c.key]
+	blind := st != nil && st.restored && f.away() // nobody remembers which server it was on
+	ok := "notify.rule_" + msg + "_ok"
+	switch msg {
+	case "channel_down":
+		plays, exists := f.Plays[id]
+		if !exists {
+			return endSilent, "" // the channel was deleted
+		}
+		if plays {
+			return endOver, ok
+		}
+		if blind {
+			return endUnknown, ""
+		}
+		return endOver, "notify.rule_channel_down_off" // neither down nor playing: nobody watches it
+	case "provider_down":
+		if blind {
+			return endUnknown, ""
+		}
+		return endOver, ok
+	case "provider_conns":
+		if !slices.ContainsFunc(f.Providers, func(p ProviderUse) bool { return p.ID == id && p.Max > 0 }) {
+			return endSilent, "" // no limit any more
+		}
+		if f.away() { // its connections are not in the sum
+			return endUnknown, ""
+		}
+		return endOver, ok
+	case "cert":
+		server, _, _ := strings.Cut(whose, "/")
+		for _, s := range f.Servers {
+			if num(int64(s.ID)) == server && !s.Fresh {
+				return endUnknown, ""
+			}
+		}
+		if slices.ContainsFunc(f.Certs, func(x Cert) bool { return x.key() == c.key }) {
+			return endOver, ok
+		}
+		return endSilent, ""
+	}
+	for _, s := range f.Servers { // the load of a server
+		if int64(s.ID) == id {
+			if !s.Fresh || s.value(msg) < 0 {
+				return endUnknown, ""
+			}
+			return endOver, ok
 		}
 	}
+	return endSilent, "" // the server was removed
+}
+
+// Step checks the rules once and returns the alerts to send.
+func (w *Watcher) Step(r Rules, f Facts, names map[int64]string) []alert.Event {
+	w.init()
+	now := f.Now
+	again := time.Duration(r.AgainMinutes) * time.Minute
 	var out []alert.Event
+	over := func(c cond, text string, silent bool) {
+		args := maps.Clone(c.args)
+		if msgOf(c.key) == "provider_down" {
+			left := 0
+			for _, d := range f.Down {
+				if "provider_down:"+num(d.Provider) == c.key {
+					left++
+				}
+			}
+			args["left"] = strconv.Itoa(left)
+		}
+		out = append(out, alert.Event{Type: c.typ, Level: alert.LevelResolved, Key: text, Args: args, Link: c.link,
+			Incident: IncidentPrefix + c.key, Only: r.of(msgOf(c.key)).Only, Repeat: silent})
+	}
 	present := map[string]bool{}
-	list := conds(r, f, names)
+	list := w.conds(r, f, names)
 	sort.Slice(list, func(i, j int) bool { return list[i].key < list[j].key })
 	for _, c := range list {
+		if present[c.key] {
+			continue
+		}
 		present[c.key] = true
 		st := w.state[c.key]
 		if st == nil {
@@ -370,42 +603,69 @@ func (w *Watcher) Step(r Rules, f Facts, names map[int64]string) []alert.Event {
 			}
 			w.state[c.key] = st
 		}
-		st.last = c
-		if c.mute {
-			continue
-		}
-		if st.alerted || now.Sub(st.since) < c.wait || r.quiet(now, c.level) {
+		st.last, st.gone, st.restored = c, time.Time{}, false
+		if last, ok := w.sent[c.key]; c.mute || st.alerted || now.Sub(st.since) < c.wait || r.quiet(now, c.level) || (ok && now.Sub(last) < again) {
 			continue
 		}
 		st.alerted = true
-		if last, ok := w.sent[c.key]; ok && now.Sub(last) < again {
-			st.alerted = false // said lately: neither again, nor that it is over
-			st.since = now.Add(again - now.Sub(last) - c.wait)
-			continue
-		}
 		w.sent[c.key] = now
-		out = append(out, alert.Event{Type: c.typ, Level: c.level, Key: "notify.rule_" + c.msg, Args: c.args, Link: c.link,
-			Incident: "rule:" + c.key, ResolveAfter: -1, Only: c.rule.Only})
+		out = append(out, alert.Event{Type: c.typ, Level: c.level, Key: "notify.rule_" + msgOf(c.key), Args: c.args, Link: c.link,
+			Incident: IncidentPrefix + c.key, ResolveAfter: -1, Only: r.of(msgOf(c.key)).Only})
 	}
 	for key, st := range w.state {
 		if present[key] {
 			continue
 		}
-		if (st.last.doubt && f.Doubt) || held[serverOf(key)] {
-			continue // out of sight, not over
+		if !st.alerted { // not said, so not over either
+			delete(w.state, key)
+			continue
 		}
-		if st.alerted {
-			// the incident closes in any case; the message goes out when it is
-			// wanted, the quiet hours do not hold it, and the rule was not
-			// just switched off (then nothing is known to be over)
-			silent := !r.Resolved || r.quiet(now, st.last.level) || !r.on(st.last.msg)
-			out = append(out, alert.Event{Type: st.last.typ, Level: alert.LevelResolved, Key: "notify.rule_" + st.last.msg + "_ok", Args: st.last.args, Link: st.last.link,
-				Incident: "rule:" + key, Only: st.last.rule.Only, Repeat: silent})
+		ok := "notify.rule_" + msgOf(key) + "_ok"
+		if !r.of(msgOf(key)).On { // switched off: nothing is known to be over
+			over(st.last, ok, true)
+			delete(w.state, key)
+			continue
 		}
+		how, text := w.end(st.last, f)
+		if how == endUnknown || (st.restored && now.Sub(w.started) < restoreGrace) {
+			st.gone = time.Time{}
+			continue
+		}
+		if how == endSilent {
+			over(st.last, ok, true)
+			delete(w.state, key)
+			continue
+		}
+		if st.gone.IsZero() {
+			st.gone = now
+		}
+		if now.Sub(st.gone) < r.settle(msgOf(key)) {
+			continue
+		}
+		quiet := r.quiet(now, st.last.level)
+		if quiet && r.Resolved {
+			w.owed[key] = st.last
+		}
+		over(st.last, text, quiet || !r.Resolved)
 		delete(w.state, key)
 	}
+	for key, c := range w.owed { // over in the quiet hours, and they ended
+		if !r.Resolved || !r.of(msgOf(key)).On || w.alerted(key) {
+			delete(w.owed, key)
+			continue
+		}
+		if present[key] || r.quiet(now, c.level) { // there again: not over
+			continue
+		}
+		if how, text := w.end(c, f); how == endOver {
+			over(c, text, false)
+		} else if how == endUnknown {
+			continue
+		}
+		delete(w.owed, key)
+	}
 	for k, t := range w.sent {
-		if now.Sub(t) > 8*24*time.Hour {
+		if now.Sub(t) > pastDays*24*time.Hour {
 			delete(w.sent, k)
 		}
 	}
@@ -413,12 +673,9 @@ func (w *Watcher) Step(r Rules, f Facts, names map[int64]string) []alert.Event {
 	return out
 }
 
-// serverOf is the server a load rule's key names ("": another rule's).
-func serverOf(key string) string {
-	for _, p := range []string{"server_cpu:", "server_memory:", "server_disk:", "server_traffic:"} {
-		if len(key) > len(p) && key[:len(p)] == p {
-			return key[len(p):]
-		}
-	}
-	return ""
-}
+// pastDays: how long an alert that went out is remembered ("Not again
+// within" is at most a week).
+const pastDays = 8
+
+// PastSince is how far back Past has to look.
+func PastSince(now time.Time) time.Time { return now.Add(-pastDays * 24 * time.Hour) }

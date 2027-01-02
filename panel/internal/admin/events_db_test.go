@@ -193,7 +193,7 @@ func TestEventsLogsBundleRights(t *testing.T) {
 	if w := call("settings", "PUT", "/api/admin/alert-rules", good); w.Code != http.StatusOK {
 		t.Fatalf("saving: %d %s", w.Code, w.Body)
 	}
-	if got := h.AlertRules(ctx); !got.ChannelDown.On || got.ChannelDown.Value != 3 || got.ServerCPU.On {
+	if got, err := h.AlertRules(ctx); err != nil || !got.ChannelDown.On || got.ChannelDown.Value != 3 || got.ServerCPU.On {
 		t.Errorf("saved rules: %+v", got)
 	}
 

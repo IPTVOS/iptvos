@@ -84,7 +84,7 @@ func TestOnlyChannels(t *testing.T) {
 		t.Fatalf("without: %v", got)
 	}
 	for _, msg := range []string{"channel_down", "provider_down", "server_cpu", "server_memory", "server_disk", "server_traffic", "provider_conns", "cert"} {
-		for _, key := range []string{"notify.rule_" + msg, "notify.rule_" + msg + "_ok"} {
+		for _, key := range []string{"notify.rule_" + msg, "notify.rule_" + msg + "_ok", "notify.rule_channel_down_off"} {
 			for _, lang := range []string{"en", "tr", "de", "fr", "es"} {
 				if text := b.T(lang, key); text == key || text == "" {
 					t.Errorf("%s has no text in %s", key, lang)

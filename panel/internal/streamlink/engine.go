@@ -372,6 +372,7 @@ type lbLive struct {
 	clock           clockWatch            // its clock against the panel's (clock.go)
 
 	events map[string]*chanEvents // its channels' problems as the last report showed them (events.go)
+	lost   map[string]time.Time   // away: the channels that were down on it then, and since when
 }
 
 type issued struct {

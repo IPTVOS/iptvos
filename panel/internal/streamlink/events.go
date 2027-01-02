@@ -1,6 +1,7 @@
 package streamlink
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -92,6 +93,7 @@ func (e *Engine) eventsReport(id uint32, l *lbLive, rep uplink.Report, now time.
 	if sink == nil || rep.Protocol < adminProtocol {
 		return
 	}
+	l.lost = nil
 	if l.events == nil {
 		l.events = map[string]*chanEvents{}
 	}
@@ -189,6 +191,12 @@ func (e *Engine) eventsTick(now time.Time) {
 			}
 			sink.Begin(events.Event{Key: key, At: since})
 			if l != nil && l.events != nil { // nobody knows how its channels do
+				l.lost = map[string]time.Time{}
+				for ch, c := range l.events {
+					if c.mask&evDown != 0 {
+						l.lost[ch] = c.down
+					}
+				}
 				l.events = nil
 				sink.EndServer(id, now)
 			}
@@ -278,22 +286,44 @@ func alarmDetail(args map[string]string) string {
 	return args["error"]
 }
 
-// AlertFacts is what the alert thresholds are checked against (events.Watcher).
-func (e *Engine) AlertFacts() events.Facts {
+// AlertFacts is what the alert thresholds are checked against
+// (events.Watcher); watched: the channels whose Plays it asks for.
+func (e *Engine) AlertFacts(watched []int64) events.Facts {
 	now := time.Now()
-	f := events.Facts{Now: now}
+	f := events.Facts{Now: now, Plays: make(map[int64]bool, len(watched))}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	down := map[string]time.Time{}
+	type downAt struct {
+		since time.Time
+		known bool // a server that reports says so
+	}
+	down := map[string]downAt{}
+	add := func(key string, since time.Time, known bool) {
+		t, had := down[key]
+		if !had || since.Before(t.since) {
+			t.since = since
+		}
+		t.known = t.known || known
+		down[key] = t
+	}
 	for id, s := range e.servers {
 		if s.Status != StatusActive || s.CertFP == "" {
 			continue
 		}
 		l := e.live[id]
-		fresh := l != nil && l.connected && !l.repAt.IsZero() && now.Sub(l.repAt) <= reportFresh
-		sl := events.ServerLoad{ID: id, Name: s.Name, Fresh: fresh, CPU: -1, Memory: -1, Disk: -1, Traffic: -1}
-		if !fresh {
-			f.Doubt = true
+		sl := events.ServerLoad{ID: id, Name: s.Name, CPU: -1, Memory: -1, Disk: -1, Traffic: -1}
+		sl.Fresh = l != nil && l.connected && !l.repAt.IsZero() && now.Sub(l.repAt) <= reportFresh
+		if l != nil {
+			for key, c := range l.events {
+				if c.mask&evDown != 0 {
+					add(key, c.down, sl.Fresh)
+				}
+			}
+			for key, since := range l.lost {
+				add(key, since, false)
+			}
+		}
+		if !sl.Fresh {
 			f.Servers = append(f.Servers, sl)
 			continue
 		}
@@ -310,24 +340,17 @@ func (e *Engine) AlertFacts() events.Facts {
 			sl.Traffic = pct
 		}
 		f.Servers = append(f.Servers, sl)
-		for _, c := range append([]uplink.CertInfo{}, l.rep.NamedCerts...) {
+		certs := slices.Clone(l.rep.NamedCerts)
+		if c := l.rep.Cert; c != nil {
+			certs = append(certs, *c)
+		}
+		for _, c := range certs {
 			if len(c.Names) > 0 {
-				f.Certs = append(f.Certs, events.Cert{Server: s.Name, Name: c.Names[0], NotAfter: c.NotAfter})
-			}
-		}
-		if c := l.rep.Cert; c != nil && len(c.Names) > 0 {
-			f.Certs = append(f.Certs, events.Cert{Server: s.Name, Name: c.Names[0], NotAfter: c.NotAfter})
-		}
-		for key, c := range l.events {
-			if c.mask&evDown == 0 {
-				continue
-			}
-			if t, ok := down[key]; !ok || c.down.Before(t) {
-				down[key] = c.down
+				f.Certs = append(f.Certs, events.Cert{ServerID: id, Server: s.Name, Name: c.Names[0], NotAfter: c.NotAfter})
 			}
 		}
 	}
-	for key, since := range down {
+	for key, d := range down {
 		if e.playsAnywhere(key, now) {
 			continue
 		}
@@ -336,7 +359,12 @@ func (e *Engine) AlertFacts() events.Facts {
 		if !ok {
 			continue
 		}
-		f.Down = append(f.Down, events.DownChannel{ID: stream, Name: info.Name, Provider: info.Provider, Since: since})
+		f.Down = append(f.Down, events.DownChannel{ID: stream, Name: info.Name, Provider: info.Provider, Since: d.since, Lost: !d.known})
+	}
+	for _, id := range watched {
+		if key := chanID(id); e.chanInfo[key].Name != "" {
+			f.Plays[id] = e.playsAnywhere(key, now)
+		}
 	}
 	// the providers with a connection limit: what the servers hold of them
 	used := map[int64]int{}

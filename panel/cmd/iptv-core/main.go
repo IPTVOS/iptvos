@@ -609,13 +609,23 @@ func run() error {
 		// statistics and the lines' connection counts from the servers' reports
 		adm.SetStreamEngine(engine2)
 		// The alert thresholds (Streams › Events): all off until the operator switches one on.
-		thresholds := &events.Watcher{Notify: alerts, Rules: func() events.Rules { return adm.AlertRules(ctx) },
-			Facts: func() events.Facts {
-				f := engine2.AlertFacts()
+		thresholds := &events.Watcher{Notify: alerts, Rules: func() (events.Rules, error) { return adm.AlertRules(ctx) },
+			Past: func(ctx context.Context) ([]store.OpsIncident, error) {
+				return st.OpsIncidentsWith(ctx, events.IncidentPrefix, events.PastSince(time.Now()))
+			},
+			Facts: func(channels []int64) events.Facts {
+				f := engine2.AlertFacts(channels)
 				f.Now = f.Now.In(set.Get().Location()) // the quiet hours are the panel's time of day
 				return f
 			},
 			Names: func(ctx context.Context) map[int64]string { names, _ := st.ProviderNames(ctx); return names }}
+		alerts.SetReminderRules(notify.ReminderRules{Prefix: events.IncidentPrefix, Rule: func(key string) ([]int, bool) {
+			rules, err := adm.AlertRules(ctx)
+			if err != nil { // the next round has them
+				return nil, true
+			}
+			return rules.Reminder(key, time.Now().In(set.Get().Location()))
+		}})
 		workers.Go("alert thresholds", thresholds.Run)
 		subs.OnChange(engine2.SubsChanged) // the stream servers take a title's added subtitles
 		subsOld = engine2.SubtitlesNeedUpdate

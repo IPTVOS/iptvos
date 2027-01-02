@@ -148,12 +148,12 @@ func (h *Handler) openEventCount(ctx context.Context) (int64, error) {
 const AlertRulesKey = "alert_thresholds"
 
 // AlertRules reads the thresholds (the defaults while none are stored).
-func (h *Handler) AlertRules(ctx context.Context) events.Rules {
+func (h *Handler) AlertRules(ctx context.Context) (events.Rules, error) {
 	doc, err := h.st.Setting(ctx, AlertRulesKey, "")
 	if err != nil {
-		return events.DefaultRules()
+		return events.Rules{}, err
 	}
-	return events.ParseRules(doc)
+	return events.ParseRules(doc), nil
 }
 
 type alertChannelView struct {
@@ -174,7 +174,12 @@ func (h *Handler) getAlertRules(w http.ResponseWriter, r *http.Request) {
 	for _, c := range chans {
 		out = append(out, alertChannelView{ID: c.ID, Name: c.Name, Kind: c.Kind, Enabled: c.Enabled, Events: c.Events})
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"rules": h.AlertRules(r.Context()), "defaults": events.DefaultRules(), "channels": out,
+	rules, err := h.AlertRules(r.Context())
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"rules": rules, "defaults": events.DefaultRules(), "channels": out,
 		"timezone": h.set.Get().Timezone})
 }
 

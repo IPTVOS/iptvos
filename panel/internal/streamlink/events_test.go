@@ -170,3 +170,48 @@ func TestEventsOfAlarms(t *testing.T) {
 		t.Fatalf("%s", got)
 	}
 }
+
+// What the alert thresholds see of a channel: down where a server says so,
+// lost when its server stops reporting, and playing only when one shows it.
+func TestAlertFacts(t *testing.T) {
+	e := eventEngine(&sinkLog{})
+	e.chanInfo["c8"] = liveChannel{Name: "Eight"}
+	now := time.Now()
+	e.servers[1] = Server{ID: 1, Name: "one", Status: StatusActive, CertFP: "x"}
+	e.servers[2] = Server{ID: 2, Name: "two", Status: StatusActive, CertFP: "y"}
+	for id := range e.servers {
+		e.live[id] = &lbLive{connected: true, repAt: now, tracks: map[string]*chanTrack{}}
+	}
+	downOn := func(id uint32) {
+		e.eventsReport(id, e.live[id], uplink.Report{Protocol: uplink.ProtocolVersion, ChannelStates: []uplink.ChannelState{{ID: "c7", State: uplink.ChannelDown}}}, now)
+	}
+	downOn(1)
+	downOn(2)
+	f := e.AlertFacts([]int64{7, 8, 9})
+	if len(f.Down) != 1 || f.Down[0].Lost || f.Down[0].Provider != 3 || len(f.Plays) != 2 || f.Plays[7] {
+		t.Fatalf("down on two: %+v", f)
+	}
+	// server 2 goes away for long: 1 still says so
+	e.live[2].connected, e.live[2].lostAt = false, now.Add(-time.Hour)
+	e.eventsTick(now)
+	if f = e.AlertFacts(nil); len(f.Down) != 1 || f.Down[0].Lost {
+		t.Fatalf("still down on one: %+v", f.Down)
+	}
+	// it is down no longer on 1: nobody knows of 2
+	e.live[1].events = map[string]*chanEvents{}
+	if f = e.AlertFacts(nil); len(f.Down) != 1 || !f.Down[0].Lost {
+		t.Fatalf("lost: %+v", f.Down)
+	}
+	// it plays on 1: that is known
+	e.live[1].tracks["c7"] = &chanTrack{plays: true}
+	if f = e.AlertFacts([]int64{7}); len(f.Down) != 0 || !f.Plays[7] {
+		t.Fatalf("plays: %+v", f)
+	}
+	// 2 reports again, and the channel is not started there
+	delete(e.live[1].tracks, "c7")
+	e.live[2].connected = true
+	e.eventsReport(2, e.live[2], uplink.Report{Protocol: uplink.ProtocolVersion}, now)
+	if f = e.AlertFacts([]int64{7}); len(f.Down) != 0 || f.Plays[7] {
+		t.Fatalf("not started: %+v", f)
+	}
+}
