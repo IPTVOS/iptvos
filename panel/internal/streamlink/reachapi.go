@@ -164,7 +164,7 @@ func (a api) reachOverview(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, v)
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"findings": out, "servers": servers, "on": conf.On, "judged_from": conf.MinStarts,
+	httpx.JSON(w, http.StatusOK, map[string]any{"findings": out, "servers": servers, "on": conf.On, "judged_from": conf.MinSent,
 		"networks_known": e.networksKnown()})
 }
 
@@ -183,7 +183,7 @@ func (e *Engine) networksKnown() bool {
 // serverState is how a server's viewers arrive, all networks together.
 func serverState(s ReachServer, conf ReachSettings) string {
 	c := reachCase{sent: s.Sent, failed: s.Sent - s.Arrived}
-	if c.sent < conf.MinStarts {
+	if c.sent < conf.MinSent {
 		return ""
 	}
 	usual := 0.0

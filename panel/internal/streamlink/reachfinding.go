@@ -6,12 +6,12 @@ package streamlink
 //
 // Judged once a minute over the lines sent in the last ten minutes, each by
 // its last start, per network and server:
-//   - at least MinStarts lines of the network were sent there, and at least
+//   - at least MinSent lines of the network were sent there, and at least
 //     MinLines of them and FailPct of them did not arrive
 //   - in its own past (seven days, the quarters without a finding) less than
 //     half of that share did not arrive, with enough lines to compare with: a
 //     network that always arrives badly is not new
-//   - other networks arrive there in the same minutes, at least MinStarts
+//   - other networks arrive there in the same minutes, at least MinSent
 //     lines of them. Networks that fail as well are not asked: several of one
 //     country often stop together, and each of them is a finding
 //   - it is far more than chance makes of what is usual (chance)
@@ -95,7 +95,7 @@ func (c reachCase) share(s ReachSettings) string {
 
 // judge tells how the network arrives (pure).
 func (c reachCase) judge(s ReachSettings) string {
-	if !c.fresh || c.sent < s.MinStarts || c.failed < s.MinLines || c.baseSent < int64(2*s.MinStarts) || c.oSent < s.MinStarts {
+	if !c.fresh || c.sent < s.MinSent || c.failed < s.MinLines || c.baseSent < int64(2*s.MinSent) || c.oSent < s.MinSent {
 		return ReachFine
 	}
 	usual := max(1-float64(c.baseArrived)/float64(c.baseSent), float64(c.oFailed)/float64(c.oSent))
@@ -391,7 +391,7 @@ func (r *reachState) look(now time.Time, conf ReachSettings, servers map[uint32]
 		case c.fresh && c.sent > 0:
 			f.good = 0
 			// what it says follows the numbers, not whether it would open now
-			if st := r.pairs[k].stateSince(max(from, f.since.Unix()), conf); c.sent >= conf.MinStarts && st != ReachFine && st != f.state {
+			if st := r.pairs[k].stateSince(max(from, f.since.Unix()), conf); c.sent >= conf.MinSent && st != ReachFine && st != f.state {
 				f.state, f.dirty = st, true
 			}
 		}

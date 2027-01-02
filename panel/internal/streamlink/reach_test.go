@@ -149,12 +149,12 @@ func TestReachSettingsValid(t *testing.T) {
 		t.Fatal("default")
 	}
 	for _, c := range []ReachSettings{
-		{MinViewers: 4, DropPct: 90, MinStarts: 10, FailPct: 50, MinLines: 5},
-		{MinViewers: 20, DropPct: 49, MinStarts: 10, FailPct: 50, MinLines: 5},
-		{MinViewers: 20, DropPct: 90, MinStarts: 4, FailPct: 50, MinLines: 5},
-		{MinViewers: 20, DropPct: 90, MinStarts: 10, FailPct: 101, MinLines: 5},
-		{MinViewers: 20, DropPct: 90, MinStarts: 10, FailPct: 50, MinLines: 0},
-		{MinViewers: 20, DropPct: 90, MinStarts: 10, FailPct: 50, MinLines: 51},
+		{MinViewers: 4, DropPct: 90, MinSent: 10, FailPct: 50, MinLines: 5},
+		{MinViewers: 20, DropPct: 49, MinSent: 10, FailPct: 50, MinLines: 5},
+		{MinViewers: 20, DropPct: 90, MinSent: 4, FailPct: 50, MinLines: 5},
+		{MinViewers: 20, DropPct: 90, MinSent: 10, FailPct: 101, MinLines: 5},
+		{MinViewers: 20, DropPct: 90, MinSent: 10, FailPct: 50, MinLines: 0},
+		{MinViewers: 20, DropPct: 90, MinSent: 10, FailPct: 50, MinLines: 51},
 	} {
 		if c.valid() {
 			t.Errorf("%+v valid", c)

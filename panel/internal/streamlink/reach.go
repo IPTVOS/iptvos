@@ -40,18 +40,18 @@ type ReachSettings struct {
 	On         bool `json:"on"`
 	MinViewers int  `json:"min_viewers"` // a group watched for a drop has at least this many viewers usually (5–10000)
 	DropPct    int  `json:"drop_pct"`    // a drop: this much below its usual number (50–100)
-	MinStarts  int  `json:"min_starts"`  // arrivals are judged from this many different lines sent in 10 minutes (5–10000)
+	MinSent    int  `json:"min_sent"`    // arrivals are judged from this many different lines sent in 10 minutes (5–10000)
 	FailPct    int  `json:"fail_pct"`    // this share of them did not arrive (10–100)
 	MinLines   int  `json:"min_lines"`   // … and at least this many lines (1–50)
 }
 
 // DefaultReach: on, 20 viewers falling by 90 %, half of 10 lines and at
 // least 5 of them not arriving.
-var DefaultReach = ReachSettings{On: true, MinViewers: 20, DropPct: 90, MinStarts: 10, FailPct: 50, MinLines: 5}
+var DefaultReach = ReachSettings{On: true, MinViewers: 20, DropPct: 90, MinSent: 10, FailPct: 50, MinLines: 5}
 
 func (s ReachSettings) valid() bool {
 	return s.MinViewers >= 5 && s.MinViewers <= 10000 && s.DropPct >= 50 && s.DropPct <= 100 &&
-		s.MinStarts >= 5 && s.MinStarts <= 10000 && s.FailPct >= 10 && s.FailPct <= 100 &&
+		s.MinSent >= 5 && s.MinSent <= 10000 && s.FailPct >= 10 && s.FailPct <= 100 &&
 		s.MinLines >= 1 && s.MinLines <= 50
 }
 
@@ -637,11 +637,31 @@ func (e *Engine) ReachSettings(ctx context.Context) (ReachSettings, error) {
 	}
 	c := DefaultReach
 	if raw != "" {
-		if err := json.Unmarshal([]byte(raw), &c); err != nil || !c.valid() {
+		if err := json.Unmarshal([]byte(raw), &c); err != nil {
+			return DefaultReach, nil
+		}
+		c.fromStarts(raw)
+		if !c.valid() {
 			c = DefaultReach
 		}
 	}
 	return c, nil
+}
+
+// fromStarts takes over what was saved before 2.1.0, when starts were counted
+// (at least 25 by default, failing from at least 5 addresses) and not lines:
+// the default becomes the default, another number keeps its proportion.
+func (s *ReachSettings) fromStarts(raw string) {
+	var old struct {
+		Sent   *int `json:"min_sent"`
+		Starts int  `json:"min_starts"`
+		IPs    int  `json:"min_ips"`
+	}
+	if json.Unmarshal([]byte(raw), &old) != nil || old.Sent != nil || old.Starts == 0 {
+		return
+	}
+	s.MinSent = min(max(old.Starts*DefaultReach.MinSent/25, 5), 10000)
+	s.MinLines = min(max(old.IPs, 1), 50)
 }
 
 // SetReachSettings saves them; the next check uses them.

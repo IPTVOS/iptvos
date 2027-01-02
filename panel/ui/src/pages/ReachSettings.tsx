@@ -19,7 +19,7 @@ export function ReachWatchCard() {
   const toastError = useToastError();
   const q = useQuery({ queryKey: REACH_KEY, queryFn: () => api<ReachValues>('GET', '/api/admin/engine/reach') });
   const init = (v?: ReachValues) => ({
-    min_viewers: String(v?.min_viewers ?? ''), drop_pct: String(v?.drop_pct ?? ''), min_starts: String(v?.min_starts ?? ''), fail_pct: String(v?.fail_pct ?? ''),
+    min_viewers: String(v?.min_viewers ?? ''), drop_pct: String(v?.drop_pct ?? ''), min_sent: String(v?.min_sent ?? ''), fail_pct: String(v?.fail_pct ?? ''),
     min_lines: String(v?.min_lines ?? ''),
   });
   const [f, setF] = useState(() => init(q.data));
@@ -51,7 +51,7 @@ export function ReachWatchCard() {
         <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-5">
           {num('min_viewers', t('admin.reach_min_viewers'), t('admin.reach_min_viewers_hint'))}
           {num('drop_pct', t('admin.reach_drop_pct'), t('admin.reach_drop_pct_hint'), '%')}
-          {num('min_starts', t('admin.reach_min_starts'), t('admin.reach_min_starts_hint'))}
+          {num('min_sent', t('admin.reach_min_starts'), t('admin.reach_min_starts_hint'))}
           {num('fail_pct', t('admin.reach_fail_pct'), t('admin.reach_fail_pct_hint'), '%')}
           {num('min_lines', t('admin.reach_min_lines'), t('admin.reach_min_lines_hint'))}
         </div>

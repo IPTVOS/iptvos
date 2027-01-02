@@ -3,15 +3,15 @@ import assert from 'node:assert/strict';
 import { networkName, reachFieldOk, reachParse, reachShare, verdictKey } from '../src/lib/reach.ts';
 
 test('reach watch settings: ranges as the panel checks them (#193)', () => {
-  const ok = { min_viewers: '20', drop_pct: '90', min_starts: '25', fail_pct: '50', min_lines: '5' };
-  assert.deepEqual(reachParse(ok, true), { on: true, min_viewers: 20, drop_pct: 90, min_starts: 25, fail_pct: 50, min_lines: 5 });
+  const ok = { min_viewers: '20', drop_pct: '90', min_sent: '25', fail_pct: '50', min_lines: '5' };
+  assert.deepEqual(reachParse(ok, true), { on: true, min_viewers: 20, drop_pct: 90, min_sent: 25, fail_pct: 50, min_lines: 5 });
   assert.equal(reachParse({ ...ok, min_lines: '0' }, true), null);
   assert.equal(reachParse({ ...ok, min_lines: '51' }, true), null);
   assert.equal(reachParse({ ...ok, drop_pct: '49' }, true), null);
   assert.equal(reachParse({ ...ok, min_viewers: '4' }, true), null);
   assert.equal(reachParse({ ...ok, fail_pct: '101' }, false), null);
-  assert.equal(reachParse({ ...ok, min_starts: '1.5' }, true), null);
-  assert.equal(reachParse({ ...ok, min_starts: '' }, true), null);
+  assert.equal(reachParse({ ...ok, min_sent: '1.5' }, true), null);
+  assert.equal(reachParse({ ...ok, min_sent: '' }, true), null);
   assert.equal(reachFieldOk('drop_pct', ' 100 '), true);
   assert.equal(reachFieldOk('min_viewers', '10001'), false);
 });

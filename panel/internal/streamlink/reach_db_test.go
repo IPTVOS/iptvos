@@ -35,7 +35,7 @@ func TestReachDB(t *testing.T) {
 	}
 	clean := func() {
 		for _, q := range []string{`DELETE FROM reach_quarters`, `DELETE FROM reach_findings`, `DELETE FROM reach_networks`,
-			`DELETE FROM engine_servers WHERE name LIKE 'reach-%'`, `DELETE FROM panel_settings WHERE key = 'engine_reach'`} {
+			`DELETE FROM engine_servers WHERE name LIKE 'reach-%'`, `DELETE FROM settings WHERE key = 'engine_reach'`} {
 			if _, err := pool.Exec(context.Background(), q); err != nil {
 				t.Log(err)
 			}
@@ -210,6 +210,26 @@ func TestReachDB(t *testing.T) {
 	base, err := e.d.reachBase(ctx, now.Add(-24*time.Hour))
 	if err != nil || base[reachPairKey{ids[0], netKey{64999, "DE"}}] != (reachBase{10, 8}) {
 		t.Fatalf("added up: %+v %v", base, err)
+	}
+	// limits saved when starts were counted
+	for raw, want := range map[string]ReachSettings{
+		`{"on":true,"min_viewers":20,"drop_pct":90,"min_starts":25,"fail_pct":50,"min_ips":5}`:   DefaultReach,
+		`{"on":false,"min_viewers":30,"drop_pct":80,"min_starts":200,"fail_pct":60,"min_ips":8}`: {false, 30, 80, 80, 60, 8},
+		`{"on":true,"min_viewers":20,"drop_pct":90,"min_starts":5,"fail_pct":50,"min_ips":1}`:    {true, 20, 90, 5, 50, 1},
+		`{"on":true,"min_viewers":20,"drop_pct":90,"min_sent":25,"fail_pct":50,"min_lines":3}`:   {true, 20, 90, 25, 50, 3},
+	} {
+		if err := e.d.setSetting(ctx, settingReach, raw); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := e.ReachSettings(ctx); err != nil || got != want {
+			t.Errorf("%s: %+v %v, want %+v", raw, got, err, want)
+		}
+	}
+	if err := e.SetReachSettings(ctx, ReachSettings{true, 20, 90, 12, 50, 4}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := e.ReachSettings(ctx); err != nil || got.MinSent != 12 || got.MinLines != 4 {
+		t.Errorf("saved: %+v %v", got, err)
 	}
 	// the cleanup: at most so many rows, whole quarters, and nothing older
 	count := func() (n int) {

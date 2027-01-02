@@ -1,11 +1,11 @@
 // The reach watch (#193): Monitor › Reach (pages/ReachPage.tsx) and its settings form (pages/ReachSettings.tsx), ranges as the panel checks them
 // (streamlink.ReachSettings.valid).
 
-export interface ReachValues { on: boolean; min_viewers: number; drop_pct: number; min_starts: number; fail_pct: number; min_lines: number }
+export interface ReachValues { on: boolean; min_viewers: number; drop_pct: number; min_sent: number; fail_pct: number; min_lines: number }
 
 /** The limits the panel accepts (streamlink.ReachSettings.valid). */
-export const REACH_LIMITS: Record<'min_viewers' | 'drop_pct' | 'min_starts' | 'fail_pct' | 'min_lines', [number, number]> = {
-  min_viewers: [5, 10000], drop_pct: [50, 100], min_starts: [5, 10000], fail_pct: [10, 100], min_lines: [1, 50],
+export const REACH_LIMITS: Record<'min_viewers' | 'drop_pct' | 'min_sent' | 'fail_pct' | 'min_lines', [number, number]> = {
+  min_viewers: [5, 10000], drop_pct: [50, 100], min_sent: [5, 10000], fail_pct: [10, 100], min_lines: [1, 50],
 };
 
 type ReachField = Exclude<keyof ReachValues, 'on'>;
@@ -18,7 +18,7 @@ export const reachFieldOk = (k: ReachField, s: string) => {
 
 /** The form's values as numbers, or null when one is out of its range. */
 export function reachParse(f: Record<ReachField, string>, on: boolean): ReachValues | null {
-  const out: ReachValues = { on, min_viewers: 0, drop_pct: 0, min_starts: 0, fail_pct: 0, min_lines: 0 };
+  const out: ReachValues = { on, min_viewers: 0, drop_pct: 0, min_sent: 0, fail_pct: 0, min_lines: 0 };
   for (const k of Object.keys(REACH_LIMITS) as ReachField[]) {
     if (!reachFieldOk(k, f[k])) return null;
     out[k] = Number(f[k].trim());
