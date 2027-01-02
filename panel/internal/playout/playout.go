@@ -5,7 +5,8 @@
 // computed from the file durations. The stream servers play the list from the
 // same epoch, and list and guide come from the same plan (store.PlayoutPlans):
 // the EPG is exact and needs no import. The servers copy the files, they never
-// encode them; what they cannot play is left out of both.
+// encode them while they play; what they cannot play is left out of both, or,
+// in a channel with a format, plays as a copy made beforehand.
 package playout
 
 import (
@@ -56,6 +57,32 @@ func New(st *store.Store, box *secure.Box, log *i18n.Logger) *Service {
 	return &Service{st: st, box: box, log: log, cache: map[string]cached{}}
 }
 
+// setsEvery is how often the channels' folders, series and categories are
+// compared with what these have now.
+const setsEvery = time.Minute
+
+// Run keeps the lists of channels with a whole folder, series or category
+// in step with it: new titles join, titles that are gone are dropped. The
+// servers and the guide follow the list; the title on air is never cut.
+func (s *Service) Run(ctx context.Context) {
+	t := time.NewTicker(setsEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		changed, err := s.st.RefreshPlayoutSets(ctx, 0)
+		if err != nil && ctx.Err() == nil && s.log != nil {
+			s.log.Warn("log.playout_sets_failed", "err", err.Error())
+		}
+		if len(changed) > 0 {
+			s.Invalidate()
+		}
+	}
+}
+
 // Invalidate drops cached schedules (after edits or analyses).
 func (s *Service) Invalidate() {
 	s.mu.Lock()
@@ -83,9 +110,11 @@ func (s *Service) Load(ctx context.Context, slug string) (*store.PlayoutChannel,
 	if err != nil {
 		return nil, nil, err
 	}
-	s.mu.Lock()
-	s.cache[slug] = cached{ch, entries, time.Now()}
-	s.mu.Unlock()
+	if p := plans[ch.StreamID]; p == nil || !p.Moved() { // a change that is not noted yet is looked at again
+		s.mu.Lock()
+		s.cache[slug] = cached{ch, entries, time.Now()}
+		s.mu.Unlock()
+	}
 	return ch, entries, nil
 }
 
@@ -93,13 +122,22 @@ func (s *Service) Load(ctx context.Context, slug string) (*store.PlayoutChannel,
 // number of titles and the length of its loop.
 func Entries(ctx context.Context, st *store.Store, ch *store.PlayoutChannel, plan *store.PlayoutPlan) ([]store.PlayoutEntry, error) {
 	if plan == nil { // deleted a moment ago
-		plan = &store.PlayoutPlan{}
+		plan = &store.PlayoutPlan{Line: store.PlayoutLine{Epoch: ch.Epoch}}
 	}
 	entries, err := st.PlayoutEntries(ctx, ch.StreamID, plan)
 	if err != nil {
 		return nil, err
 	}
 	Evaluate(entries)
+	line := plan.Line
+	line.Known() // read once here: the cached channel is used by many requests
+	ch.Line, ch.Gone = &line, nil
+	ch.Epoch = line.Epoch
+	if keys := plan.Line.Keys(); len(keys) > 0 { // what was on air when the list changed may not be in it
+		if ch.Gone, err = st.PlayoutTitles(ctx, keys); err != nil {
+			return nil, err
+		}
+	}
 	ch.Items, ch.DurationMS = len(entries), 0
 	for i := range entries {
 		if playable(&entries[i]) {
@@ -136,6 +174,10 @@ func Evaluate(entries []store.PlayoutEntry) {
 	for i := range entries {
 		e := &entries[i]
 		c := store.FileCheck{Status: "ok", Reasons: []string{}}
+		c.Percent, c.Copy = e.Percent, e.Copy
+		if len(e.Audio) > 0 && !e.Copy {
+			c.AudioIndex = e.Audio[0]
+		}
 		if e.Skip != "" {
 			c.Status, c.Reasons = "skip", append(c.Reasons, e.Skip)
 		} else if m := e.Media; m != nil && m.Video != nil {
@@ -150,6 +192,7 @@ func Evaluate(entries []store.PlayoutEntry) {
 				c.AudioIndex = -1
 				c.Reasons = append(c.Reasons, "no_audio")
 			}
+			c.Reasons = append(c.Reasons, e.Notes...) // lang: the first track plays, none is in the channel's language
 			if len(c.Reasons) > 0 {
 				c.Status = "warn"
 			}
@@ -197,7 +240,7 @@ func Schedule(epoch time.Time, zone string, entries []store.PlayoutEntry, from, 
 		return nil
 	}
 	if max <= 0 {
-		max = 20160 // a week back and a week ahead of one-minute files
+		max = maxSlots
 	}
 	if from.Before(epoch) {
 		from = epoch
@@ -222,6 +265,37 @@ func Schedule(epoch time.Time, zone string, entries []store.PlayoutEntry, from, 
 			out = append(out, Slot{Entry: list[i], Start: t, Stop: stop})
 		}
 		t = t.Add(d)
+	}
+	return out
+}
+
+const maxSlots = 20160 // a week back and a week ahead of one-minute files
+
+// ScheduleOf is Schedule for a channel whose entries Entries made: what its
+// servers play (store.PlayoutLine), in their order, with what was on air when
+// the list changed and before.
+func ScheduleOf(ch *store.PlayoutChannel, entries []store.PlayoutEntry, from, to time.Time, max int) []Slot {
+	if ch.Line == nil || !ch.Line.Known() { // a length is not known: the best guess
+		return Schedule(ch.Epoch, ch.Zone, entries, from, to, max)
+	}
+	if max <= 0 {
+		max = maxSlots
+	}
+	at := make(map[int]*store.PlayoutEntry, len(entries))
+	for i := range entries {
+		if entries[i].Pos >= 0 {
+			at[entries[i].Pos] = &entries[i]
+		}
+	}
+	var out []Slot
+	for _, a := range ch.Line.Airings(from, to, max) {
+		e := ch.Gone[a.Key]
+		if a.Pos >= 0 {
+			e = at[a.Pos]
+		}
+		if e != nil { // nil: deleted from the library since
+			out = append(out, Slot{Entry: e, Start: a.Start, Stop: a.Stop})
+		}
 	}
 	return out
 }
@@ -329,7 +403,7 @@ func (s *Service) programmes(ctx context.Context, ids []string, from, to time.Ti
 		if err != nil {
 			continue
 		}
-		for _, sl := range Schedule(ch.Epoch, ch.Zone, entries, from, to, perChannel) {
+		for _, sl := range ScheduleOf(ch, entries, from, to, perChannel) {
 			out = append(out, Programme(id, sl))
 		}
 	}

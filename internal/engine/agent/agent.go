@@ -257,6 +257,7 @@ func New(cfg Config, t channel.Timing, log *slog.Logger) *Agent {
 	a.ff = ffsrc.New(cfg.FFmpeg, log)
 	a.profileGap = profileGap
 	a.ff.Library = a.libraryFile
+	a.ff.Prepared = a.preparedFile
 	a.ingest, a.ingestCfg = ingest.New(cfg.Ingest, log), cfg.Ingest
 	a.ingest.OnPublish = a.encoderArrived
 	a.chans.Store(newChanTable(cfg.Channels, nil))

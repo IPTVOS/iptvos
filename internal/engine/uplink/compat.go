@@ -115,6 +115,10 @@ import "time"
 // own encoder (Main sends one only to an agent whose report has Ingest).
 // Channel.RecordMinutes, Channel.RecordYields and VODRecord.Partial: planned
 // recordings. Main asks only agents of 28 for these.
+// MsgVODCopies, VODStatus.Copies, PlayoutFile.Copy and PlayoutFile.Audio:
+// 24/7 channels of titles in several formats and with a chosen sound
+// language (an older agent gets none of it, plays the first sound track and
+// leaves out the titles that differ from the first).
 // MsgLogs and Report.Logs: the panel shows
 // the last lines of an agent's log (an agent that does not say Logs is not
 // asked). ReportSession.LagMS, StartMS, NeedBytes, Late and Missed: how well
