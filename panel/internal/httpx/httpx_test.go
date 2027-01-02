@@ -1,8 +1,12 @@
 package httpx
 
 import (
+	"encoding/json"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/IPTVOS/iptvos/panel/internal/i18n"
 )
 
 func TestClientIPTrustedProxy(t *testing.T) {
@@ -44,4 +48,31 @@ func TestSetTrustedProxiesInvalid(t *testing.T) {
 		t.Fatal("expected error")
 	}
 	SetTrustedProxies("")
+}
+
+// TestErrorWithoutDetail: an error that knows nothing more shows no
+// placeholder, in every language.
+func TestErrorWithoutDetail(t *testing.T) {
+	b, err := i18n.Load("en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := func(lang string, args ...string) string {
+		r := httptest.NewRequest("GET", "/api/admin/x", nil)
+		w := httptest.NewRecorder()
+		Error(w, r.WithContext(i18n.WithLang(r.Context(), lang)), b, 400, "error.bad_request", args...)
+		var body errorBody
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		return body.Error.Message
+	}
+	for _, lang := range []string{"en", "tr", "de", "fr", "es"} {
+		if m := said(lang); m == "" || strings.ContainsAny(m, "{:") || strings.TrimSpace(m) != m {
+			t.Errorf("%s: %q", lang, m)
+		}
+	}
+	if m := said("en", "detail", "no name"); m != "Bad request: no name" {
+		t.Errorf("with a detail: %q", m)
+	}
 }

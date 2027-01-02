@@ -181,6 +181,7 @@ export function SearchInput({ value, onChange, placeholder, className, id }: {
       <Input
         id={id}
         type="search"
+        className="[&::-webkit-search-cancel-button]:appearance-none" // the button below clears it
         value={text}
         onChange={(e) => change(e.target.value)}
         placeholder={placeholder}
