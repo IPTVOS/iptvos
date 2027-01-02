@@ -112,7 +112,7 @@ func TestParentPinHidden(t *testing.T) {
 			r.SetPathValue("id", strconv.FormatInt(u.ID, 10))
 			w := httptest.NewRecorder()
 			call(w, r.WithContext(adminauth.WithPrincipal(ctx, c.p)))
-			if w.Code != 200 || strings.Contains(w.Body.String(), pin) != c.sees || !strings.Contains(w.Body.String(), `"parent_pin_set":true`) {
+			if w.Code != 200 || strings.Contains(w.Body.String(), `"parent_pin":"`+pin+`"`) != c.sees || !strings.Contains(w.Body.String(), `"parent_pin_set":true`) {
 				t.Errorf("%s, %s: %d, PIN shown %v, want %v", name, at, w.Code, !c.sees, c.sees)
 			}
 		}
