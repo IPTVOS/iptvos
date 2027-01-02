@@ -143,10 +143,27 @@ type proc struct {
 // start runs FFmpeg with args; its stdout is p.out.
 func (r *Runner) start(args []string) (*proc, error) { return r.startIO(args, false, 0, r.RlimitAS) }
 
+// proxyEnv is the environment of an FFmpeg that reads through the HTTP proxy
+// raw. A no_proxy of the agent's would lead past it.
+func proxyEnv(env []string, raw string) []string {
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if k, _, _ := strings.Cut(kv, "="); !strings.EqualFold(k, "http_proxy") && !strings.EqualFold(k, "no_proxy") {
+			out = append(out, kv)
+		}
+	}
+	return append(out, "http_proxy="+raw)
+}
+
 // startIO runs FFmpeg with args; its stdout is p.out and, with stdin, its
 // stdin p.in. nice lowers its priority (0: unchanged), as is its address-space
 // limit in bytes (0: none).
 func (r *Runner) startIO(args []string, stdin bool, nice int, as uint64) (*proc, error) {
+	return r.startEnv(args, nil, stdin, nice, as)
+}
+
+// startEnv is startIO with FFmpeg's environment (nil: the agent's).
+func (r *Runner) startEnv(args, env []string, stdin bool, nice int, as uint64) (*proc, error) {
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -167,6 +184,7 @@ func (r *Runner) startIO(args []string, stdin bool, nice int, as uint64) (*proc,
 		}
 	}
 	cmd := exec.Command(r.FFmpeg, args...)
+	cmd.Env = env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // stopped as a group
 	cmd.WaitDelay = time.Second                           // a child left holding stderr does not hold up Wait
 	p := &proc{r: r, cmd: cmd, out: pr, in: iw, done: make(chan struct{})}

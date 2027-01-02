@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
 	"regexp"
 	"sort"
@@ -48,11 +49,6 @@ func isHTTPFile(u *url.URL) bool {
 // only the protocols its scheme needs, every stream copied into MPEG-TS on
 // stdout (the normalizer picks the streams it passes).
 func pullArgs(spec source.Spec, timeout time.Duration) []string {
-	return pullArgsVia(spec, spec.Proxy, timeout)
-}
-
-// pullArgsVia is pullArgs with the HTTP proxy to go through ("": none).
-func pullArgsVia(spec source.Spec, proxy string, timeout time.Duration) []string {
 	u, _ := url.Parse(spec.URL)
 	scheme := strings.ToLower(u.Scheme)
 	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error",
@@ -64,13 +60,10 @@ func pullArgsVia(spec source.Spec, proxy string, timeout time.Duration) []string
 			ua = "Mozilla/5.0"
 		}
 		protocols := "http,https,tls,tcp"
-		if proxy != "" {
+		if spec.Proxy != "" || spec.Route != nil { // the proxy itself: proxyEnv
 			protocols += ",httpproxy" // FFmpeg's CONNECT, for https
 		}
 		args = append(args, "-protocol_whitelist", protocols, "-user_agent", ua)
-		if proxy != "" {
-			args = append(args, "-http_proxy", proxy)
-		}
 		var h strings.Builder
 		if spec.Cookie != "" {
 			h.WriteString("Cookie: " + spec.Cookie + "\r\n")
@@ -238,7 +231,11 @@ func proxyFault(ctx context.Context, d *srcproxy.Dialer, via srcproxy.Proxy, u *
 
 // pull runs FFmpeg once, through the HTTP proxy when there is one.
 func (r *Runner) pull(ctx context.Context, spec source.Spec, proxy string, u *url.URL, stall func() time.Duration, sink func([]byte)) error {
-	p, err := r.start(pullArgsVia(spec, proxy, r.Timeout))
+	var env []string
+	if proxy != "" && isHTTPFile(u) {
+		env = proxyEnv(os.Environ(), proxy)
+	}
+	p, err := r.startEnv(pullArgs(spec, r.Timeout), env, false, 0, r.RlimitAS)
 	if err != nil {
 		return &source.Error{Kind: source.KindTransient, Err: fmt.Errorf("ffmpeg: %w", err)}
 	}

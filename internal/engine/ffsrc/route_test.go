@@ -4,7 +4,9 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -14,11 +16,35 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/srcproxy/proxytest"
 )
 
+// FFmpeg gets its proxy through the environment, and a no_proxy of the agent's
+// does not reach it.
+func TestProxyLoginNotInTheArguments(t *testing.T) {
+	t.Setenv("NO_PROXY", "*")
+	t.Setenv("no_proxy", "*")
+	out := filepath.Join(t.TempDir(), "seen")
+	r := testRunner(t)
+	r.FFmpeg = fakeFFmpeg(t, `echo "args $* proxy $http_proxy none $no_proxy$NO_PROXY." > `+out)
+	r.Proxies = srcproxy.NewPool()
+	r.Proxies.SetTable([]srcproxy.Proxy{{ID: 1, Kind: "http", Addr: proxytest.Start(t, "http").Addr, User: "operator", Pass: "s3cret"}}, nil)
+	for _, spec := range []source.Spec{
+		{URL: "http://a.example/a.mp4", Route: &srcproxy.Route{Proxies: []int64{1}}},
+		{URL: "https://a.example/a.mp4", Proxy: "http://operator:s3cret@p.example:3128"},
+	} {
+		_ = r.Run(context.Background(), spec, func() time.Duration { return time.Second }, func([]byte) {})
+		b, err := os.ReadFile(out)
+		args, env, _ := strings.Cut(string(b), " proxy ")
+		if err != nil || strings.Contains(args, "s3cret") || !strings.HasPrefix(env, "http://operator:s3cret@") || !strings.HasSuffix(env, " none .\n") {
+			t.Fatalf("FFmpeg saw %q, %v", b, err)
+		}
+	}
+}
+
 // A file FFmpeg reads goes through the group's HTTP proxies, with the
 // product's own time limits: the next one at once when one fails, after three
 // seconds when one is silent, and never directly.
 func TestPullThroughAGroup(t *testing.T) {
 	needFFmpeg(t)
+	t.Setenv("no_proxy", "*") // the agent's own must not lead past the proxies
 	dir := t.TempDir()
 	makeFile(t, filepath.Join(dir, "a.mp4"), "testsrc", 440, 8, "")
 	files := http.FileServer(http.Dir(dir))
