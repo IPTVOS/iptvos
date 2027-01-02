@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
+	"github.com/IPTVOS/iptvos/panel/internal/playout"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
@@ -239,6 +240,40 @@ func TestPlayoutGuideFollowsAChange(t *testing.T) {
 	past := ch.Line.Airings(before[0].Add(-40*time.Minute), before[0].Add(time.Minute), 10)
 	if len(past) != 2 || ch.Gone[past[0].Key] == nil || ch.Gone[past[0].Key].Title != "a" {
 		t.Errorf("before: %+v", past)
+	}
+}
+
+// TestPlayoutFileReplacedOnAir: a title whose file is replaced while it is on
+// air plays the old one to its end, and so says the guide, also when the
+// library no longer has it.
+func TestPlayoutFileReplacedOnAir(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.Tick = time.Hour })
+	pc := newPlayoutRig(r, "mr", 1)
+	srv := pc.servers[0]
+	pc.exec(`UPDATE engine_servers SET protocol = $2 WHERE id = $1`, srv, store.PlayoutCopyProtocol)
+	for _, n := range []string{"a", "b"} {
+		pc.file(n, srv, "h264")
+	}
+	pc.save("a", "b")
+	pc.exec(`UPDATE playout_channels SET epoch = now() - interval '20 minutes' WHERE stream_id = $1`, pc.ch)
+	start := pc.list(srv).Epoch
+	old := pc.row("a")
+	pc.exec(`INSERT INTO engine_vod_files (kind, source, source_ref, file_id, state, duration, item_id, ready_at, home_lb, media)
+		SELECT kind, source, source_ref || '-new', file_id || '-new', state, 1800, item_id, now() + interval '1 second', home_lb, media FROM engine_vod_files WHERE id = $1`, old)
+	for _, when := range []string{"a newer file", "the old one is gone"} {
+		pl := pc.list(srv)
+		if got := pc.plays(pl); got != "a-new b" || pl.Lead == nil || pl.Lead.VOD != pc.tag+"a" || !pl.Lead.Start.Equal(start) || !pl.Lead.Until.Equal(start.Add(time.Hour)) {
+			t.Fatalf("%s: %q after %+v", when, got, pl.Lead)
+		}
+		ch, entries, err := pc.play().Load(r.ctx, pc.slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		slots := playout.ScheduleOf(ch, entries, time.Now(), time.Now().Add(4*time.Hour), 2)
+		if len(slots) != 2 || slots[0].Entry.Title != "a" || !slots[0].Stop.Equal(start.Add(time.Hour)) || slots[1].Entry.Title != "b" {
+			t.Fatalf("%s: the guide %+v", when, slots)
+		}
+		pc.exec(`DELETE FROM engine_vod_files WHERE id = $1`, old)
 	}
 }
 
