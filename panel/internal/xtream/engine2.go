@@ -121,7 +121,7 @@ func (h *Handler) engine2Link(r *http.Request, u *store.User, s *store.Stream) s
 	if isSTBApp(r) {
 		return "" // a portal app asks from its vendor's servers: the token would name their address, not the TV's
 	}
-	if u.Kind != "restream" && h.channelOut(s.ID) {
+	if s.StoppedAt != nil || u.Kind != "restream" && h.channelOut(s.ID) {
 		return "" // the panel address shows the clip
 	}
 	maxConn := u.MaxConnections
