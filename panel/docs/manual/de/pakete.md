@@ -323,7 +323,7 @@ den Seiten des Shops und kann nicht zusammen mit einer neuen Line bestellt
 werden: Der Kunde kauft zuerst die Line.
 
 - **Kaufen.** Bei der Line zeigt die Karte **Zusatzpakete**, was die Line hat
-  („Enthalten bis <Datum>“), und unter **Zu dieser Line hinzufügen** die
+  (**Enthalten bis …**), und unter **Zu dieser Line hinzufügen** die
   Zusatzpakete, die zu ihrem Paket passen. Der Preis folgt derselben Regel in
   Geld: Preis pro Monat × Tage bis zum Ende der Line ÷ 30, auf den Cent
   aufgerundet. Bezahlt wird wie bei einer Verlängerung; gebucht wird, sobald
