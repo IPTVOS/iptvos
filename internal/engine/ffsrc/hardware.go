@@ -47,10 +47,16 @@ type card struct {
 	Card
 	device   string    // VA-API: the render node
 	failedAt time.Time // it rests for cardRest from then on
-	// fails: the channels whose encode on it failed, and when. Each of them
-	// leaves it alone for cardRest.
-	fails   map[string]time.Time
+	// fails: the channels whose encode on it failed. Each of them leaves it
+	// alone for cardRest.
+	fails   map[string]cardFail
 	testing bool // the test encode after a failure runs
+}
+
+// cardFail is a channel's failure on a card.
+type cardFail struct {
+	at      time.Time
+	profile Profile // without its logo: two channels of one profile may fail for the profile
 }
 
 // Limits keep conversion from harming the channels that are only passed on.
@@ -70,8 +76,8 @@ const (
 	sessionTries = 10
 	// cardRest: a card that rests is tried again after this.
 	cardRest = 5 * time.Minute
-	// failWindow: two channels that fail on a card within this time show
-	// that it is the card.
+	// failWindow: two channels of different profiles that fail on a card
+	// within this time show that it is the card.
 	failWindow = 2 * time.Minute
 	// measuredAfter: FFmpeg ran so long: what it takes of the processor is
 	// what was measured, not the estimate. learnAfter: and it is what the
@@ -192,14 +198,14 @@ func (r *Runner) Detect() {
 		order := []string{EncNVENC, EncQSV, EncVAAPI}
 		slices.SortStableFunc(cards, func(a, b *card) int { return slices.Index(order, a.Kind) - slices.Index(order, b.Kind) })
 		r.keepCards(key, cards)
+		for _, c := range cards {
+			r.Log.Info("graphics card", "kind", c.Kind, "card", c.Name, "driver", c.Driver, "codecs", strings.Join(c.Codecs, ","), "sessions", c.Max, "unusable", c.Why, "known", slices.Contains(kept, c))
+		}
 		h.mu.Lock()
 		h.cards, h.ffmpeg, h.none = cards, why, none && len(cards) == 0
 		h.mu.Unlock()
 		if len(kept) == 0 {
 			close(done)
-		}
-		for _, c := range cards {
-			r.Log.Info("graphics card", "kind", c.Kind, "card", c.Name, "driver", c.Driver, "codecs", strings.Join(c.Codecs, ","), "sessions", c.Max, "unusable", c.Why, "known", slices.Contains(kept, c))
 		}
 	}()
 }
@@ -684,7 +690,7 @@ func (r *Runner) admit(j *conv, p Profile) {
 				continue
 			}
 			switch {
-			case now.Sub(c.failedAt) < cardRest || now.Sub(c.fails[j.channel]) < cardRest:
+			case now.Sub(c.failedAt) < cardRest || now.Sub(c.fails[j.channel].at) < cardRest:
 				note = NoteCardFailed
 			case c.Max > 0 && h.sessions(c, j.channel) >= c.Max:
 				note = NoteCardFull
@@ -729,23 +735,25 @@ func (r *Runner) failed(j *conv, p Profile, why string, ran time.Duration) {
 		c := j.card
 		c.InUse--
 		r.Log.Warn("the graphics card's encoder failed: the processor converts the channel", "channel", j.channel, "card", c.Kind, "err", why)
-		// One channel's failure may be its source's or its profile's: the card
-		// rests when a second channel fails on it too, or when it cannot make
-		// the test picture any more. This channel leaves it alone meanwhile.
+		// One channel's failure may be its source's, several of one profile the
+		// profile's: the card rests when channels of two profiles fail on it, or
+		// when it cannot make the test picture any more. This channel leaves it
+		// alone meanwhile.
 		if c.fails == nil {
-			c.fails = map[string]time.Time{}
+			c.fails = map[string]cardFail{}
 		}
-		c.fails[j.channel] = now
-		n := 0
-		for ch, at := range c.fails {
-			if now.Sub(at) >= cardRest {
+		p.Logo = nil
+		c.fails[j.channel] = cardFail{now, p}
+		theCard := false
+		for ch, f := range c.fails {
+			if now.Sub(f.at) >= cardRest {
 				delete(c.fails, ch)
-			} else if now.Sub(at) < failWindow {
-				n++
+			} else if ch != j.channel && f.profile != p && now.Sub(f.at) < failWindow {
+				theCard = true
 			}
 		}
-		if n >= 2 {
-			r.rest(c, now, "channels failed on it one after another")
+		if theCard {
+			r.rest(c, now, "channels of different profiles failed on it one after another")
 		} else if !c.testing {
 			c.testing = true
 			go r.retest(c, j.codec)

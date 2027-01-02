@@ -906,8 +906,8 @@ func TestOverTheLimitOneIsPassedOn(t *testing.T) {
 }
 
 // One channel that fails on the card does not take the card from the
-// others: it rests when a second channel fails too, or when the card cannot
-// make the test picture any more.
+// others, nor do several of one profile: it rests when channels of two
+// profiles fail, or when the card cannot make the test picture any more.
 func TestCardRestsOnlyWhenItIsTheCard(t *testing.T) {
 	p := Profile{Height: 480, MaxKbps: 1500}
 	bad := Profile{Height: 480, MaxKbps: 1500, Codec: "hevc"}
@@ -951,11 +951,20 @@ exec cat`)
 			t.Errorf("what was found of the cards is gone: %v", err)
 		}
 	})
-	t.Run("two channels", func(t *testing.T) {
+	t.Run("two channels of one profile", func(t *testing.T) {
+		r := setup(t, "")
+		for _, ch := range []string{"a", "b"} {
+			keepRunning(t, r, ch, bad)
+			jobIs(t, r, ch, 3*time.Second, failed)
+		}
+		keepRunning(t, r, "c", p)
+		jobIs(t, r, "c", 3*time.Second, nvenc)
+	})
+	t.Run("two channels of two profiles", func(t *testing.T) {
 		r := setup(t, "")
 		keepRunning(t, r, "a", bad)
 		jobIs(t, r, "a", 3*time.Second, failed)
-		keepRunning(t, r, "b", bad)
+		keepRunning(t, r, "b", Profile{Height: 720, MaxKbps: 3000, Codec: "hevc"})
 		jobIs(t, r, "b", 3*time.Second, failed)
 		keepRunning(t, r, "c", p)
 		jobIs(t, r, "c", 3*time.Second, failed)
