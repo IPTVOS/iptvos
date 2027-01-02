@@ -587,6 +587,30 @@ limit:
   with their session.
 - The new process's link to Main starts again (the last contact is carried, so the rule for Main being away holds).
 
+**What goes, what stays, and for how long (2.1, design).** An update should cost the provider no second connection
+and a viewer no reconnect, whatever carries them. Three ways, each only when the new program says in its `hello` that
+it knows it (`caps`); without that the old process does what it did before, and an update from an older agent is
+decided by that older agent.
+
+- *Plain HTTP sources: the connection goes.* The session stops between two reads; the socket travels with the bytes
+  that were read and not used (the HTTP buffer, a packet cut in two), where the body's framing stands (a chunk, a
+  length, until the end) and the packet grid. The channel's normalizer travels whole, so the output goes on with the
+  very next packet: no joint, no wait for a keyframe. The held provider slots go too, so nobody asks Main first.
+- *HLS sources read in the agent: the position goes.* The old process plays what it began to download and passes it to
+  the new one over a local socket; the new one reads the playlist from the segment after that, and only once the old
+  one has downloaded everything, so there are never two requests at once and no segment is read twice.
+- *TLS viewers and relay children: they stay, their data comes.* The old process keeps the connections and its
+  channels' buffers; the new one writes each such channel's output into them over one local socket per channel. A
+  second socket carries the accounts: the new process holds every kept viewer's session (limits, kicks, expiry, the
+  bridge, the reports) and tells the old one whom to end; the old one tells who left and what was sent. Catch-up,
+  Minute Delay and films finish from the old process, held in the same way.
+
+The old process leaves when its last viewer has left, after one hour at most (`upgrade_keep_seconds`), and earlier
+when the server runs short of memory; it then ends its viewers spread over some seconds. There are never more than two
+processes that last: the next update ends the viewers of the oldest one, once the newest serves. When either process
+dies the other sees the socket close and ends or forgets those viewers at once. What cannot go reconnects as before
+(sources over TLS after a redirect, radio, converted channels' sources), and never before the old connection is closed.
+
 Measured (chaos test `TestChaosAgentUpgrade`, development Mac, real processes, HTTPS test source through a worker):
 the upgrade call returns after 243 ms; the MPEG-TS viewer's longest wait for data across the upgrade 238 ms, one
 source connection, the same worker process. The evidence run (below) with FFmpeg's H.264/AAC pattern: 0 decode
