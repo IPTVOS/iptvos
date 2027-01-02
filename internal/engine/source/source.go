@@ -1,6 +1,7 @@
 // Package source reads a channel's source natively, without FFmpeg: HTTP(S)
-// MPEG-TS, HLS (hls.go), RTSP(S) (muxed into MPEG-TS, rtsp.go) and UDP
-// (udp.go). HTTPS and RTSP(S) sources (HLS over https too) run in worker
+// MPEG-TS, HLS (hls.go), MPEG-DASH without encryption (dash.go), RTSP(S)
+// (muxed into MPEG-TS, rtsp.go) and UDP (udp.go). HTTPS and RTSP(S) sources
+// (HLS and DASH over https too) run in worker
 // processes (internal/engine/worker). The sources only FFmpeg reads (RTMP,
 // SRT, MP4/FLV over HTTP, playout lists; ViaFFmpeg) are checked here and run
 // by internal/engine/ffsrc.
@@ -43,7 +44,8 @@ type Spec struct {
 	Playout *Playout `json:"playout,omitempty"`
 	// HLSMaxBandwidth picks the variant of an HLS master playlist: the
 	// highest bandwidth at or below it (bits/s; the lowest when every one is
-	// above). 0: the highest.
+	// above). 0: the highest. The video of a DASH manifest is picked by it
+	// the same way.
 	HLSMaxBandwidth int64 `json:"hls_max_bandwidth,omitempty"`
 
 	// The channel's settings for how its sources are read (plan §8, #102);
@@ -361,6 +363,9 @@ func (r *Reader) Run(ctx context.Context, spec Spec, stall func() time.Duration,
 	if IsHLS(spec.URL) {
 		return r.runHLS(ctx, spec, stall, sink, batchN, nil)
 	}
+	if IsDASH(spec.URL) {
+		return r.runDASH(ctx, spec, stall, sink, batchN, nil)
+	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, spec.URL, nil)
@@ -399,6 +404,13 @@ func (r *Reader) Run(ctx context.Context, spec Spec, stall func() time.Duration,
 			return &Error{Kind: KindTransient, Err: errors.New("playlist could not be read")}
 		}
 		return r.runHLS(ctx, spec, stall, sink, batchN, &hlsFetched{url: resp.Request.URL, body: body, jar: session.Jar})
+	}
+	if isManifestType(resp.Header.Get("Content-Type")) { // a DASH manifest behind a URL without .mpd
+		body, err := io.ReadAll(io.LimitReader(resp.Body, mpdMaxBytes+1))
+		if err != nil {
+			return &Error{Kind: KindTransient, Err: errors.New("manifest could not be read")}
+		}
+		return r.runDASH(ctx, spec, stall, sink, batchN, &hlsFetched{url: resp.Request.URL, body: body, jar: session.Jar})
 	}
 
 	began := time.Now() // monotonic: a step of the server's clock is no silence

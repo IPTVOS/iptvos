@@ -51,6 +51,9 @@ type hlsSegment struct {
 	off  int64    // byte range start (EXT-X-BYTERANGE)
 	size int64    // byte range length; -1: the whole resource
 	init *hlsInit // EXT-X-MAP; nil: none
+	// shift is added to the times of the segment's samples (90 kHz): a DASH
+	// representation's own timeline against the presentation's (dash.go).
+	shift int64
 }
 
 // hlsInit is the media initialization section (EXT-X-MAP) of a segment.
@@ -76,6 +79,8 @@ type hlsMedia struct {
 	seq    int64         // EXT-X-MEDIA-SEQUENCE of the first segment
 	segs   []hlsSegment
 	ended  bool   // EXT-X-ENDLIST
+	back   int    // segments before the live edge to start with, when more than hlsLiveSegments (DASH)
+	clock  bool   // DASH: the segments are counted by the clock, so a reload without a new one says nothing
 	refuse string // why the playlist cannot be read (an encryption other than AES-128)
 }
 
