@@ -3,6 +3,7 @@ package adminauth
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -13,6 +14,9 @@ func TestAuditSkipsChecks(t *testing.T) {
 		"POST /api/admin/playout":        false,
 		"POST /api/admin/streams":        false,
 		"POST /api/admin/import/preview": true,
+		// typed text filled in for an invented line, with every key stroke
+		"POST /api/admin/access-text/{lang}/preview": true,
+		"PUT /api/admin/access-text/{lang}":          false,
 	} {
 		var got string
 		mux := http.NewServeMux()
@@ -20,7 +24,8 @@ func TestAuditSkipsChecks(t *testing.T) {
 			resource, verb, _ := actionOf(r)
 			got = resource + "." + verb
 		})
-		mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", pattern[len("POST "):], nil))
+		method, path, _ := strings.Cut(strings.ReplaceAll(pattern, "{lang}", "en"), " ")
+		mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(method, path, nil))
 		if got == "" || auditSkip[got] != skip {
 			t.Errorf("%s: %s, skipped %v, want %v", pattern, got, auditSkip[got], skip)
 		}
