@@ -191,7 +191,7 @@ else changed this in the meantime."; run the mass edit for it again.
 | **Connections** | Sets **Max connections** (0 = unlimited). |
 | **Expiry date** | "Every selected line expires at the end of this day." |
 | **Bouquets** | **Add**, **Remove** or **Replace**. |
-| **Restrict access** | Countries, addresses, apps, ISP lock and VPN of the lines. See below. |
+| **Restrict access** | Countries, addresses, apps, ISP lock and VPN of the lines; for the team also their **Delivery**. See below. |
 | **18+** | **Show**, **Lock with PIN** or **Hide completely**. |
 | **Content language** | For the team: the language the lines get first when a movie or series is there in several; **From the bouquets** takes a line's own away. |
 | **Send message** | A message on the screen of the set-top boxes. Lines without a box are passed over and counted. |

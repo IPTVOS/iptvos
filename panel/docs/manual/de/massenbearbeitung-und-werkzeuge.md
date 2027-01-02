@@ -199,7 +199,7 @@ erneut aus.
 | **Verbindungen** | Setzt **Max. Verbindungen** (0 = unbegrenzt). |
 | **Ablaufdatum** | „Jede ausgewählte Line läuft am Ende dieses Tages ab.“ |
 | **Bouquets** | **Hinzufügen**, **Entfernen** oder **Ersetzen**. |
-| **Zugriff einschränken** | Länder, Adressen, Apps, ISP-Sperre und VPN der Lines. Siehe unten. |
+| **Zugriff einschränken** | Länder, Adressen, Apps, ISP-Sperre und VPN der Lines; für das Team auch ihre **Auslieferung**. Siehe unten. |
 | **18+** | **Anzeigen**, **Mit PIN sperren** oder **Komplett ausblenden**. |
 | **Inhaltssprache** | Für das Team: die Sprache, die die Lines zuerst bekommen, wenn es einen Film oder eine Serie in mehreren gibt; **Aus den Bouquets** nimmt einer Line ihre eigene weg. |
 | **Nachricht senden** | Eine Nachricht auf den Bildschirm der Set-Top-Boxen. Lines ohne Box werden übersprungen und gezählt. |
