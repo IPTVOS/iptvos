@@ -548,8 +548,9 @@ Send only what you have the rights for: platforms block accounts quickly.
 
 Normally your servers pass picture and sound on as they come. With a
 **Transcoding profile** (card **Advanced**, **Output**) the server that
-reads the source converts the channel: the picture to H.264, at most **1080p**,
-**720p** or **480p** high, the sound to AAC stereo. This helps when
+reads the source converts the channel. The three built-in profiles make the
+picture H.264, at most **1080p**, **720p** or **480p** high, and the sound AAC
+stereo; your own profiles (below) make what you set. This helps when
 
 - a source sends HEVC (H.265), 4K, MPEG-2 or a sound format that some of your
   viewers' devices do not play,
@@ -566,7 +567,11 @@ Good to know:
 - The channel starts a little later, because its picture has to be converted
   first. The backup is not opened early at the start (**Open the backup
   early**).
-- **Looping** is not recognised on a converted channel.
+- **Looping** is recognised on a converted channel as on any other.
+- When the conversion itself fails (the server's memory, a missing encoder, a
+  graphics card that went away), that is not a fault of the source: the channel
+  does not change to its backup. It goes on as described under "When it does not
+  run as the profile says" below.
 - A smaller picture is not enlarged. Interlaced pictures become progressive.
   HDR is not converted: its colours look pale.
 - Subtitles and teletext in the stream are not passed on. With **Stream all codecs**
@@ -576,6 +581,61 @@ Good to know:
 - Not with **Direct source** or **Direct stream**.
 - Update your stream servers for this (**Servers → Update agent**); an older
   agent passes the channel on as it is.
+
+**Your own profiles** are under **Settings → Transcoding**. The list shows the
+built-in profiles (**Built-in**) and yours, each with its **Output**, its
+**Encoder** and the number of channels that use it. **New profile** makes one;
+**Copy** in a row's menu starts from an existing one, also from a built-in one,
+which cannot be changed itself. Every value is a number or a choice from a list:
+
+| Field | Meaning |
+|---|---|
+| **Name** | Up to 60 characters; two profiles cannot have the same name. |
+| **Picture codec** | **H.264** plays on every player and box. **H.265** gives the same picture at about half the bit rate, but older boxes and browsers cannot play it, and it takes more processor. |
+| **Picture size** | **As the source** or at most 2160p to 240p. A smaller source is never enlarged. |
+| **Frames per second** | **As the source**, or 24, 25, 30, 50 or 60. |
+| **Highest bit rate** | 200 to 50000 kbit/s. The picture never takes more. |
+| **Quality** | 16 (the best picture, the most data) to 35; 23 is a good start. Quick Sync and VAAPI cards go by the highest bit rate only. |
+| **Keyframe every** | 1 to 10 seconds. A player starts at a keyframe: shorter means a quicker start and a little more data. |
+| **Deinterlace** | Interlaced pictures become progressive; others are left alone. |
+| **Sound codec** | **AAC** plays everywhere, **MP2** is for old boxes (mono or stereo), **AC-3** for receivers and home cinema. |
+| **Sound channels**, **Sound bit rate** | **Mono**, **Stereo** or **5.1**, and a bit rate the codec can make of them. |
+| **Even out the loudness** | Quiet passages get louder and loud ones quieter, so channels sound alike. |
+| **Who converts the picture** | **Automatic**: the server's graphics card if it has one that can make the codec and has a session free, otherwise the processor. **Graphics card**: the same, and the channel says so when it had to take the processor because the server has no card. **Processor**: always the processor. |
+
+**Logo on the picture**: **Upload** takes a PNG (its transparency is kept) or a
+JPEG, 16 to 4000 pixels a side and at most 4 MB; the panel writes it anew and
+makes large pictures smaller. **Corner**, **Size**, **Distance from the edge**
+(both in percent of the picture's width) and **Opacity** place it. The logo is
+drawn on every channel of the profile; a radio channel gets none. Channels that
+need different logos need a profile each: **Copy** makes one quickly.
+
+**What comes out** at the end of the window says in plain sentences what the
+values mean, and how much data a viewer takes an hour at most.
+
+A profile that channels use shows "{n} channels use this profile" with their
+names. Saving it restarts only these channels, one after another: they read
+their sources again, their viewers stay connected and see a short pause.
+**Delete** of a profile in use asks first what its channels get **Instead**:
+**No transcoding**, a built-in profile or another one of yours.
+
+The **Transcoding profile** of a channel and of **Advanced options** for many
+channels (chapter
+[Mass edit & tools](./mass-edit-and-tools.md)) offers your profiles below the
+built-in ones.
+
+**When it does not run as the profile says**, the channel still plays, and its
+**Status** card (row **Transcoding**) and the server's page say who converts it
+and why:
+
+| Shown | Meaning |
+|---|---|
+| **Processor**, **NVIDIA (NVENC)**, **Intel Quick Sync**, **VAAPI** | Who converts the channel now, with its share of the server's processor and the server's name. |
+| "The profile asks for a graphics card, but this server has none that can make the codec. The processor converts." | Choose **Automatic**, or give the channel a source server with a card. |
+| "Every session of the graphics card is taken. The processor converts." | Some cards' drivers allow only a few encodes at once. The channel goes back to the card when it next starts and a session is free. |
+| "The graphics card's encoder failed. The processor converts." | With the last line of the encoder. Look at the card and its driver on the server. |
+| **Not converted**: "The server's transcoding limit is reached. The channel is passed on as its source sends it." | The server converts as many channels as its limits allow (chapter [Servers](./servers.md), section 6.1). Raise the limit, use a graphics card or another source server. |
+| **Not converted**: "The conversion failed. The channel is passed on as its source sends it." | Neither the card nor the processor could convert it, with the last line of the encoder. The server tries again when the channel next starts. |
 
 #### Keep running
 
