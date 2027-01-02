@@ -3,6 +3,7 @@ package xtream
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -52,7 +53,7 @@ func newWorkRig(t *testing.T) *workRig {
 	}
 	r.work = r.id(`SELECT work_id FROM vod_items WHERE id = $1`, r.en)
 	r.all = r.bouquetOf(r.libDE, r.libEN, r.libFR)
-	r.h.vod.Invalidate()
+	r.fresh()
 	return r
 }
 
@@ -153,10 +154,10 @@ func TestListModes(t *testing.T) {
 	// what a line of that kind gets does not depend on the works at all
 	before, _ := json.Marshal(r.h.libraryVODStreams(r.ctx, "http://panel.example", each, "", 0))
 	r.exec(`UPDATE vod_items SET work_id = NULL WHERE id = ANY($1)`, []int64{r.de, r.en, r.fr})
-	r.h.vod.Invalidate()
+	r.fresh()
 	without, _ := json.Marshal(r.h.libraryVODStreams(r.ctx, "http://panel.example", each, "", 0))
 	r.exec(`UPDATE vod_items SET work_id = $2 WHERE id = ANY($1)`, []int64{r.de, r.en, r.fr}, r.work)
-	r.h.vod.Invalidate()
+	r.fresh()
 	if string(before) != string(without) {
 		t.Fatal("the list of a line that lists each language differs with and without works")
 	}
@@ -234,14 +235,14 @@ func TestDefaultVersion(t *testing.T) {
 	if err := r.st.SetWorkPrimary(r.ctx, r.fr); err != nil {
 		t.Fatal(err)
 	}
-	r.h.vod.Invalidate()
+	r.fresh()
 	if got := shown(); got != r.fr {
 		t.Fatalf("primary set by hand: %d, want %d", got, r.fr)
 	}
 	if err := r.st.SetWorkPrimary(r.ctx, r.de); err != nil {
 		t.Fatal(err)
 	}
-	r.h.vod.Invalidate()
+	r.fresh()
 	// the category the title was opened from
 	english, err := r.st.CreateCategory(r.ctx, "English films "+r.tag, "vod", nil, false, "en-US")
 	if err != nil {
@@ -273,17 +274,32 @@ func TestDefaultVersion(t *testing.T) {
 	if got := shown(); got != r.en {
 		t.Errorf("an English line: %d, want %d", got, r.en)
 	}
-	// what the viewer watched last goes before everything
+	// what the viewer watched last decides the default among the versions, and
+	// not the id the lists show: a player's favourites keep their id
 	if err := r.st.SaveProgress(r.ctx, u.ID, "movie:"+strconv.FormatInt(movieOffset+r.de, 10), 300, 6000); err != nil {
 		t.Fatal(err)
 	}
-	if got := shown(); got != r.de {
-		t.Errorf("watched in German: %d, want %d", got, r.de)
+	if got := shown(); got != r.en {
+		t.Errorf("watched in German: the lists show %d, want the line's %d as before", got, r.en)
 	}
 	if a := r.info(u, r.fr, ""); a.def() != r.de || len(a.Versions) != 3 || !a.Versions[0].Default || a.Versions[0].Current ||
 		!reflect.DeepEqual(a.Versions[0].Languages, []string{"de"}) || a.Work != "work:"+strconv.FormatInt(r.work, 10) {
 		t.Errorf("info after watching German: %+v", a)
 	}
+	// nor does the device's language
+	r.exec(`DELETE FROM line_progress WHERE user_id = $1`, u.ID)
+	r.exec(`UPDATE users SET vod_language = '' WHERE id = $1`, u.ID)
+	r.exec(`DELETE FROM user_bouquets WHERE user_id = $1 AND bouquet_id = $2`, u.ID, bqFR)
+	u.VODLanguage = ""
+	views := r.h.libraries(context.WithValue(r.ctx, deviceLangKey{}, "en"), u, "movie")
+	for _, v := range views {
+		for _, it := range v.items() {
+			if it.ID == r.en || it.ID == r.fr {
+				t.Errorf("an English device: the lists show %d, want the main version %d", it.ID, r.de)
+			}
+		}
+	}
+	r.exec(`INSERT INTO user_bouquets (user_id, bouquet_id) VALUES ($1, $2)`, u.ID, bqFR)
 	// a language nobody has: the next rule decides
 	r.exec(`DELETE FROM line_progress WHERE user_id = $1`, u.ID)
 	r.exec(`UPDATE users SET vod_language = 'tr-TR' WHERE id = $1`, u.ID)
@@ -291,18 +307,41 @@ func TestDefaultVersion(t *testing.T) {
 	if got := shown(); got != r.fr {
 		t.Errorf("a Turkish line with a French bouquet: %d, want %d", got, r.fr)
 	}
-	// two versions of one language: the sharper one
+	// two versions of one language: the lists keep the older one, whatever came
+	// later and however sharp it is; among "versions" the sharper is the default
 	r.exec(`UPDATE vod_items SET language = 'fr-FR' WHERE id = $1`, r.en)
-	r.exec(`UPDATE vod_files SET resolution = 2160 WHERE item_id = $1`, r.en)
-	r.exec(`UPDATE vod_files SET resolution = 1080 WHERE item_id = $1`, r.fr)
-	r.h.vod.Invalidate()
+	r.exec(`UPDATE vod_files SET resolution = 1080 WHERE item_id = $1`, r.en)
+	r.exec(`UPDATE vod_files SET resolution = 2160 WHERE item_id = $1`, r.fr)
+	r.fresh()
 	if got := shown(); got != r.en {
-		t.Errorf("two French versions: %d, want the sharper %d", got, r.en)
+		t.Errorf("two French versions: the lists show %d, want the older %d", got, r.en)
+	}
+	a := r.info(u, r.en, "")
+	if a.def() != r.fr || len(a.Versions) != 3 {
+		t.Errorf("two French versions: default %d, want the sharper %d; %+v", a.def(), r.fr, a.Versions)
+	}
+	// both are there to choose from, told apart by their quality
+	var french []int
+	for _, v := range a.Versions {
+		if reflect.DeepEqual(v.Languages, []string{"fr"}) {
+			french = append(french, v.Quality.Resolution)
+		}
+	}
+	if slices.Sort(french); !reflect.DeepEqual(french, []int{1080, 2160}) {
+		t.Errorf("two French versions in the answer: %v", french)
+	}
+	// the main version goes before the older one
+	if err := r.st.SetWorkPrimary(r.ctx, r.fr); err != nil {
+		t.Fatal(err)
+	}
+	r.fresh()
+	if got := shown(); got != r.fr {
+		t.Errorf("two French versions, one the main version: %d, want %d", got, r.fr)
 	}
 	// a file with two audio languages is a version of both
 	r.exec(`UPDATE vod_files SET audio_langs = '{tr,de}' WHERE item_id = $1`, r.de)
 	r.exec(`DELETE FROM user_bouquets WHERE user_id = $1 AND bouquet_id = $2`, u.ID, bqFR)
-	r.h.vod.Invalidate()
+	r.fresh()
 	if got := shown(); got != r.de {
 		t.Errorf("a file with Turkish and German audio for a Turkish line: %d, want %d", got, r.de)
 	}
@@ -345,7 +384,7 @@ func TestVersionRights(t *testing.T) {
 	if _, err := r.st.SetItemsCategory(r.ctx, []int64{r.fr}, adult); err != nil {
 		t.Fatal(err)
 	}
-	r.h.vod.Invalidate()
+	r.fresh()
 	hide := r.perWorkLine("hide", "fr-FR", r.all)
 	r.exec(`UPDATE users SET adult_mode = 'hide' WHERE id = $1`, hide.ID)
 	hide.AdultMode = "hide"
@@ -365,7 +404,7 @@ func TestVersionRights(t *testing.T) {
 	// deleting the primary title leaves the rest as they are
 	full := r.perWorkLine("full", "", r.all)
 	r.exec(`DELETE FROM vod_items WHERE id = $1`, r.de)
-	r.h.vod.Invalidate()
+	r.fresh()
 	if got := r.listed(full); !sameIDs(got, []int64{r.en, r.alone}) {
 		t.Errorf("after the primary was deleted: listed %v, want %v", got, []int64{r.en, r.alone})
 	}
@@ -401,44 +440,53 @@ func TestWorkProgress(t *testing.T) {
 	save(r.de, 100, 30)
 	save(r.en, 900, 10)
 	save(r.alone, 50, 20)
-	got := read(u)
-	work := "work:" + strconv.FormatInt(r.work, 10)
-	// every key stays; both versions offer the newest position and say where it is from
-	for _, id := range []int64{r.de, r.en} {
-		if e := got[key(id)]; e.Pos != 900 || e.WorkKey != work || e.Latest != key(r.en) {
-			t.Fatalf("progress of version %d: %+v", id, e)
+	remove := func(u *store.User, id int64) {
+		t.Helper()
+		form := url.Values{"key": {key(id)}, "pos": {"-1"}}
+		req := httptest.NewRequest("POST", "http://panel.example/api/line/progress", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		_ = req.ParseForm()
+		rec := httptest.NewRecorder()
+		r.h.lineSaveProgress(rec, req, u)
+		if rec.Code != http.StatusNoContent {
+			t.Fatal("remove:", rec.Code, rec.Body.String())
 		}
 	}
-	if len(got) != 3 || got[key(r.alone)].WorkKey != "" || got[key(r.alone)].Latest != "" || got[key(r.alone)].Pos != 50 {
-		t.Fatalf("progress %+v", got)
+	// a line that lists every language: each version has its own position, as before
+	got := read(u)
+	if len(got) != 3 || got[key(r.de)].Pos != 100 || got[key(r.en)].Pos != 900 || got[key(r.alone)].Pos != 50 {
+		t.Fatalf("each language: %+v", got)
+	}
+	for k, e := range got {
+		if e.WorkKey != "" || e.Latest != "" {
+			t.Fatalf("each language: %s has %+v", k, e)
+		}
 	}
 	// a line that lists every film once has one entry for it: the version watched last
+	work := "work:" + strconv.FormatInt(r.work, 10)
 	one := *u
 	one.VODListing = "work"
-	if got := read(&one); len(got) != 2 || got[key(r.en)].Pos != 900 || got[key(r.en)].WorkKey != work {
-		t.Fatalf("progress of a line with one per title: %+v", got)
+	if got := read(&one); len(got) != 2 || got[key(r.en)].Pos != 900 || got[key(r.en)].WorkKey != work || got[key(r.en)].Latest != key(r.en) ||
+		got[key(r.alone)].WorkKey != "" || got[key(r.alone)].Pos != 50 {
+		t.Fatalf("one per title: %+v", got)
 	}
 	// the newest is of a version the line no longer has: the position of the one it has is offered
 	r.exec(`DELETE FROM user_bouquets WHERE user_id = $1`, u.ID)
 	r.exec(`INSERT INTO user_bouquets (user_id, bouquet_id) VALUES ($1, $2)`, u.ID, r.bouquetOf(r.libDE))
-	if got := read(u); len(got) != 3 || got[key(r.de)].Pos != 100 || got[key(r.de)].Latest != key(r.de) {
-		t.Fatalf("progress of a line that lost the English version: %+v", got)
-	}
 	if got := read(&one); len(got) != 2 || got[key(r.de)].Pos != 100 {
-		t.Fatalf("progress of a line with one per title that lost the English version: %+v", got)
+		t.Fatalf("one per title, the English version lost: %+v", got)
 	}
-	// removing the entry removes the film, not one language of it
-	form := url.Values{"key": {key(r.de)}, "pos": {"-1"}}
-	req := httptest.NewRequest("POST", "http://panel.example/api/line/progress", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	_ = req.ParseForm()
-	rec := httptest.NewRecorder()
-	r.h.lineSaveProgress(rec, req, u)
-	if rec.Code != http.StatusNoContent {
-		t.Fatal("remove:", rec.Code, rec.Body.String())
+	r.exec(`INSERT INTO user_bouquets (user_id, bouquet_id) VALUES ($1, $2)`, u.ID, r.all)
+	// each language: removing a key removes that key
+	remove(u, r.de)
+	if got := read(u); len(got) != 2 || got[key(r.en)].Pos != 900 {
+		t.Fatalf("each language, after the German position was removed: %+v", got)
 	}
+	// one per title: removing the entry removes the film, not one language of it
+	save(r.de, 100, 30)
+	remove(&one, r.en)
 	if got := read(u); len(got) != 1 || got[key(r.alone)].Pos != 50 {
-		t.Fatalf("after the film was removed: %+v", got)
+		t.Fatalf("one per title, after the film was removed: %+v", got)
 	}
 }
 
@@ -466,7 +514,7 @@ func TestSeriesVersions(t *testing.T) {
 	if err := r.st.GroupWorks(r.ctx, []int64{de, en}); err != nil {
 		t.Fatal(err)
 	}
-	r.h.vod.Invalidate()
+	r.fresh()
 	all := r.bouquetOf(libDE, libEN)
 	info := func(u *store.User, id int64) versionsAnswer {
 		t.Helper()
@@ -521,4 +569,63 @@ func TestSeriesVersions(t *testing.T) {
 	if a := info(only, de); len(a.Episodes["1"]) != 2 || len(a.Episodes["2"]) != 0 || len(a.Versions) != 1 {
 		t.Errorf("a line with the German library only: %+v", a)
 	}
+	// the portal of a box lists the same: the series once, with the episodes and
+	// the season only the English version has
+	req := httptest.NewRequest("GET", "http://panel.example/portal.php", nil)
+	portal := func(u *store.User) (series []stalkerMovie) {
+		list, _, _ := r.h.stalkerSeries(req, u)
+		for _, m := range list {
+			if m.series.ID == de || m.series.ID == en {
+				series = append(series, m)
+			}
+		}
+		return series
+	}
+	list := portal(one)
+	if len(list) != 1 || list[0].series.ID != de {
+		t.Fatalf("portal, one per title: %+v", list)
+	}
+	german := map[int64]bool{}
+	own, _ := r.st.ItemEpisodes(r.ctx, de)
+	for _, e := range own {
+		german[e.ID] = true
+	}
+	var got []string
+	for _, e := range r.h.stalkerEpisodes(req, list[0]) {
+		from := "en"
+		if german[e.ID] {
+			from = "de"
+		}
+		got = append(got, fmt.Sprintf("%d.%d %s", e.Season, e.Episode, from))
+	}
+	if want := []string{"1.1 de", "1.2 de", "1.3 en", "2.1 en"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("portal, one per title: episodes %v, want %v", got, want)
+	}
+	page := []map[string]any{{"is_series": 1, "id": strconv.FormatInt(stalkerSeriesOffset+de, 10)}}
+	r.h.stalkerSeasonNumbers(r.ctx, page, map[int64][]int64{de: list[0].others})
+	if !reflect.DeepEqual(page[0]["series"], []int{1, 2}) {
+		t.Errorf("portal, one per title: seasons %v", page[0]["series"])
+	}
+	if !list[0].holds(en) || !list[0].holds(de) || list[0].holds(de+en+1) {
+		t.Error("portal: the series does not stand for its other version")
+	}
+	if list := portal(only); len(list) != 1 || len(r.h.stalkerEpisodes(req, list[0])) != 2 {
+		t.Errorf("portal, a line with the German library only: %+v", list)
+	}
+	if list := portal(each); len(list) != 2 || len(list[0].others)+len(list[1].others) != 0 {
+		t.Errorf("portal, each language: %+v", list)
+	} else {
+		for _, m := range list {
+			if want := map[int64]int{de: 2, en: 4}[m.series.ID]; len(r.h.stalkerEpisodes(req, m)) != want {
+				t.Errorf("portal, each language: series %d has %d episodes, want %d", m.series.ID, len(r.h.stalkerEpisodes(req, m)), want)
+			}
+		}
+	}
+}
+
+// fresh: the lists see what the test just changed (the index of the works is
+// otherwise renewed beside the lists).
+func (r *workRig) fresh() {
+	r.h.vod.Invalidate()
+	r.h.vod.ForgetWorks()
 }

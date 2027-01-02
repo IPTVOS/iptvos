@@ -914,6 +914,14 @@ type stalkerMovie struct {
 	catIDs                                           []string // a library title: every category it is listed in
 	ext                                              string
 	series                                           *store.VODItem // a series of the library
+	// others: the other versions of the series the line may see, when its lists
+	// name every work once (versions.go): their episodes stand under this series
+	others []int64
+}
+
+// holds: id is this series or one of the versions listed under it.
+func (m stalkerMovie) holds(id int64) bool {
+	return m.series != nil && (m.series.ID == id || slices.Contains(m.others, id))
 }
 
 // in: the movie is listed in the category.
@@ -1064,7 +1072,8 @@ func (h *Handler) stalkerSeries(r *http.Request, u *store.User) (list []stalkerM
 			it := &items[i]
 			out = append(out, stalkerMovie{id: stalkerSeriesOffset + it.ID, name: displayName(it), oname: it.OriginalTitle, desc: it.Overview, pic: logo(panelBase(r), it.Poster),
 				genres: strings.Join(it.Genres, ", "), director: it.Director, actors: it.Actors, year: yearStr(it), rating: ratingStr(it.Rating), score: it.Rating,
-				runtime: it.Runtime, added: it.ContentAt, adult: v.adult(it), catID: strconv.Itoa(v.itemCat(it)), catIDs: catStrings(v.itemCats(it)), series: it})
+				runtime: it.Runtime, added: it.ContentAt, adult: v.adult(it), catID: strconv.Itoa(v.itemCat(it)), catIDs: catStrings(v.itemCats(it)), series: it,
+				others: v.others[it.ID]})
 		}
 	}
 	cats, _ := h.st.CachedCategories(r.Context())
@@ -1072,14 +1081,22 @@ func (h *Handler) stalkerSeries(r *http.Request, u *store.User) (list []stalkerM
 }
 
 // stalkerSeasonNumbers fills in the seasons ("series") of the series on a page.
-func (h *Handler) stalkerSeasonNumbers(ctx context.Context, page []map[string]any) {
+// others: the versions listed under a series (stalkerMovie.others), whose
+// seasons count as its own.
+func (h *Handler) stalkerSeasonNumbers(ctx context.Context, page []map[string]any, others map[int64][]int64) {
 	at := map[int64]map[string]any{}
+	under := map[int64]int64{} // a version → the series it is listed under
 	var ids []int64
 	for _, e := range page {
 		if e["is_series"] == 1 {
 			id, _ := strconv.ParseInt(fmt.Sprint(e["id"]), 10, 64)
-			at[id-stalkerSeriesOffset] = e
-			ids = append(ids, id-stalkerSeriesOffset)
+			id -= stalkerSeriesOffset
+			at[id] = e
+			ids = append(ids, id)
+			for _, o := range others[id] {
+				under[o] = id
+				ids = append(ids, o)
+			}
 		}
 	}
 	if len(ids) == 0 {
@@ -1090,29 +1107,44 @@ func (h *Handler) stalkerSeasonNumbers(ctx context.Context, page []map[string]an
 		return
 	}
 	for id, list := range seasons {
-		at[id]["series"] = list
+		if _, own := at[id]; own {
+			at[id]["series"] = list
+		}
+	}
+	for o, id := range under {
+		have, _ := at[id]["series"].([]int)
+		for _, n := range seasons[o] {
+			if !slices.Contains(have, n) {
+				have = append(have, n)
+			}
+		}
+		slices.Sort(have)
+		at[id]["series"] = have
 	}
 }
 
 // stalkerEpisodes are the playable episodes of a series in season / episode order.
-func (h *Handler) stalkerEpisodes(r *http.Request, it *store.VODItem) []store.VODEpisode {
-	eps, err := h.st.ItemEpisodes(r.Context(), it.ID)
-	if err != nil {
-		return nil
-	}
-	out := make([]store.VODEpisode, 0, len(eps))
-	for _, e := range eps {
-		if e.Files > 0 && !e.Reused {
-			out = append(out, e)
+func (h *Handler) stalkerEpisodes(r *http.Request, m stalkerMovie) []store.VODEpisode {
+	all := map[int64][]store.VODEpisode{}
+	for _, id := range append([]int64{m.series.ID}, m.others...) {
+		eps, err := h.st.ItemEpisodes(r.Context(), id)
+		if err != nil {
+			continue
+		}
+		for _, e := range eps {
+			if e.Files > 0 && !e.Reused {
+				all[id] = append(all[id], e)
+			}
 		}
 	}
-	return out
+	// an episode only another version has stands at its place in the season
+	return withOtherVersions(all, m.series.ID, m.others)
 }
 
 // stalkerSeasonEntries lists a series' seasons the way Ministra 5 does: each
 // is an item with is_season=1 whose "series" holds the episode numbers.
 func (h *Handler) stalkerSeasonEntries(r *http.Request, s *stalkerSession, m stalkerMovie, adultCat map[string]bool) []map[string]any {
-	eps := h.stalkerEpisodes(r, m.series)
+	eps := h.stalkerEpisodes(r, m)
 	nums := map[int][]any{}
 	var order []int
 	for _, e := range eps {
@@ -1272,12 +1304,12 @@ func (h *Handler) stalkerVOD(w http.ResponseWriter, r *http.Request, s *stalkerS
 				}
 				seasonID, _ := strconv.ParseInt(r.Form.Get("season_id"), 10, 64)
 				itemID, season, ok := h.stalkerSeasonOf(r.Context(), seasonID)
-				if !ok || itemID != m.series.ID {
+				if !ok || !m.holds(itemID) {
 					stalkerJSON(w, stalkerPage(h.stalkerSeasonEntries(r, s, m, adult), page, stalkerPageSize))
 					return
 				}
 				out := []map[string]any{}
-				for _, e := range h.stalkerEpisodes(r, m.series) {
+				for _, e := range h.stalkerEpisodes(r, m) {
 					if e.Season == season {
 						out = append(out, h.stalkerEpisodeEntry(r, s, m, seasonID, e, adult))
 					}
@@ -1336,7 +1368,13 @@ func (h *Handler) stalkerVOD(w http.ResponseWriter, r *http.Request, s *stalkerS
 			e["fav"] = boolInt(fav[strconv.FormatInt(list[i].id, 10)])
 			return e
 		})
-		h.stalkerSeasonNumbers(r.Context(), answer["data"].([]map[string]any))
+		others := map[int64][]int64{}
+		for _, m := range list {
+			if len(m.others) > 0 {
+				others[m.series.ID] = m.others
+			}
+		}
+		h.stalkerSeasonNumbers(r.Context(), answer["data"].([]map[string]any), others)
 		stalkerJSON(w, answer)
 	case "create_link":
 		cmd := r.Form.Get("cmd")
@@ -1351,7 +1389,7 @@ func (h *Handler) stalkerVOD(w http.ResponseWriter, r *http.Request, s *stalkerS
 				if m.id != id || m.series == nil {
 					continue
 				}
-				eps := h.stalkerEpisodes(r, m.series)
+				eps := h.stalkerEpisodes(r, m)
 				for _, e := range eps {
 					if season == 0 || e.Season == season {
 						stalkerJSON(w, h.stalkerEpisodeLinkFor(r, s, episodeOffset+e.ID, stalkerEpisodeExt(e)))
@@ -1367,10 +1405,10 @@ func (h *Handler) stalkerVOD(w http.ResponseWriter, r *http.Request, s *stalkerS
 		if itemID, season, ok := h.stalkerSeasonOf(r.Context(), id); ok { // a season (&series=<episode>): that episode, else its first
 			episode, _ := strconv.Atoi(r.Form.Get("series"))
 			for _, m := range movies {
-				if m.series == nil || m.series.ID != itemID {
+				if !m.holds(itemID) {
 					continue
 				}
-				for _, e := range h.stalkerEpisodes(r, m.series) {
+				for _, e := range h.stalkerEpisodes(r, m) {
 					if e.Season == season && (episode == 0 || e.Episode == episode) {
 						stalkerJSON(w, h.stalkerEpisodeLinkFor(r, s, episodeOffset+e.ID, stalkerEpisodeExt(e)))
 						return

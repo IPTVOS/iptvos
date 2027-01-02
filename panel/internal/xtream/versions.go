@@ -18,11 +18,8 @@ import (
 //
 //   - how its lists look: every version its own entry, as before ("each"), or
 //     every work once under the id of the line's default version ("work");
-//   - which version is the line's default, first hit wins: the version the
-//     viewer watched last (their own choice), the line's content language,
-//     its bouquets' (in the bouquets' order), the player's or device's, the
-//     language of the category the title was opened from, the work's primary
-//     version.
+//   - which version the line gets (versionPref): under which id a work
+//     stands in its lists, and which one is the default among "versions".
 //
 // Only versions the line may see count, by the same rule as the lists
 // (libraryView.visible): a version outside its bouquets, or an adult one for
@@ -59,26 +56,41 @@ func (h *Handler) perWork(u *store.User) bool {
 	return mode == "work"
 }
 
-// versionPref is what decides a line's default version of a work.
+// versionPref is what decides which version of a work a line gets.
+//
+// The id its lists show must not move under a player's favourites, so it
+// follows only what an operator sets: the line's content language, its
+// bouquets', the work's main version, the oldest. A version imported later
+// never takes the place of one that fits as well. (Not the category a list
+// is of: a work would stand in two categories under two ids.)
+//
+// The default among "versions" (what a player that knows them opens first)
+// also follows the viewer: the version watched last comes first, then the
+// languages above, the player's or device's, and that of the category the
+// title was opened from.
 type versionPref struct {
 	chosen map[int64][]int64 // work → the versions the viewer watched, the last one first
-	langs  []string          // two letters, in the order they count
+	langs  []string          // the line's, then its bouquets': two letters, in the order they count
+	device string            // the player's or device's language
+	cat    string            // the language of the category the title was opened from
 	works  *store.WorkIndex  // the works with several versions and their primary ones
 }
 
-// versionPref reads a line's preferences for its lists, with the index of
-// every work that has several versions.
+// versionPref reads what decides a line's lists, with the index of every
+// work that has several versions.
 func (h *Handler) versionPref(ctx context.Context, u *store.User) *versionPref {
 	var works *store.WorkIndex
 	if h.vod != nil {
 		works, _ = h.vod.Works(ctx)
 	}
-	return h.versionPrefOf(ctx, u, "", works)
+	return h.versionPrefOf(ctx, u, "", works, false)
 }
 
 // versionPrefOf reads a line's preferences among the works of an index;
-// catLang is the language of the category a title was opened from ("" = none).
-func (h *Handler) versionPrefOf(ctx context.Context, u *store.User, catLang string, works *store.WorkIndex) *versionPref {
+// catLang is the language of the category a title was opened from ("" =
+// none), watched: also what the viewer watched (for the default among
+// "versions").
+func (h *Handler) versionPrefOf(ctx context.Context, u *store.User, catLang string, works *store.WorkIndex, watched bool) *versionPref {
 	p := &versionPref{chosen: map[int64][]int64{}, works: works}
 	if p.works == nil {
 		p.works = &store.WorkIndex{}
@@ -86,10 +98,12 @@ func (h *Handler) versionPrefOf(ctx context.Context, u *store.User, catLang stri
 	if len(p.works.Primary) == 0 {
 		return p // no work has two versions: nothing to choose
 	}
-	if rows, err := h.st.LineWorkProgress(ctx, u.ID); err == nil {
-		for _, r := range rows { // newest first
-			if r.Work != 0 && !slices.Contains(p.chosen[r.Work], r.Item) {
-				p.chosen[r.Work] = append(p.chosen[r.Work], r.Item)
+	if watched {
+		if rows, err := h.st.LineWorkProgress(ctx, u.ID); err == nil {
+			for _, r := range rows { // newest first
+				if r.Work != 0 && !slices.Contains(p.chosen[r.Work], r.Item) {
+					p.chosen[r.Work] = append(p.chosen[r.Work], r.Item)
+				}
 			}
 		}
 	}
@@ -104,8 +118,7 @@ func (h *Handler) versionPrefOf(ctx context.Context, u *store.User, catLang stri
 			add(l)
 		}
 	}
-	add(deviceLang(ctx))
-	add(catLang)
+	p.device, p.cat = deviceLang(ctx), vodparse.ShortLanguage(catLang)
 	return p
 }
 
@@ -139,10 +152,23 @@ func (v libraryView) versionLangs(id int64, language string, audio []string) []s
 	return nil
 }
 
-// pick is the line's default among the versions of work it may see (at
-// least one). Two versions of one language are copies of another quality:
-// the primary one, else the sharper, else the older.
-func (p *versionPref) pick(work int64, vs []version) *store.VODItem {
+// listed is the version of work a line's lists show, among those it may see
+// (at least one). Of two versions of one language – copies of another
+// quality or cut – the main one, else the older: never one that came later.
+func (p *versionPref) listed(work int64, vs []version) *store.VODItem {
+	primary := p.works.Primary[work]
+	return p.byLanguage(vs, primary, p.langs, func(a, b *store.VODItem) bool {
+		if (a.ID == primary) != (b.ID == primary) {
+			return a.ID == primary
+		}
+		return a.ID < b.ID
+	})
+}
+
+// preferred is the line's default among the versions of work it may see (at
+// least one): what the viewer watched last, else by language, where of two
+// versions of one language the main one wins, else the sharper, else the older.
+func (p *versionPref) preferred(work int64, vs []version) *store.VODItem {
 	for _, id := range p.chosen[work] {
 		for _, v := range vs {
 			if v.it.ID == id {
@@ -151,7 +177,7 @@ func (p *versionPref) pick(work int64, vs []version) *store.VODItem {
 		}
 	}
 	primary := p.works.Primary[work]
-	better := func(a, b *store.VODItem) bool { // a before b
+	return p.byLanguage(vs, primary, append(slices.Clip(p.langs), p.device, p.cat), func(a, b *store.VODItem) bool {
 		if (a.ID == primary) != (b.ID == primary) {
 			return a.ID == primary
 		}
@@ -159,9 +185,17 @@ func (p *versionPref) pick(work int64, vs []version) *store.VODItem {
 			return a.MaxResolution > b.MaxResolution
 		}
 		return a.ID < b.ID
-	}
+	})
+}
+
+// byLanguage: the best version (better(a, b): a before b) of the first
+// language that has one, else the primary one, else the oldest.
+func (p *versionPref) byLanguage(vs []version, primary int64, langs []string, better func(a, b *store.VODItem) bool) *store.VODItem {
 	var best *store.VODItem
-	for _, l := range p.langs {
+	for _, l := range langs {
+		if l == "" {
+			continue
+		}
 		for _, v := range vs {
 			if slices.Contains(v.langs, l) && (best == nil || better(v.it, best)) {
 				best = v.it
@@ -207,7 +241,7 @@ func onePerWork(views []libraryView, p *versionPref) {
 		if len(vs) < 2 {
 			continue
 		}
-		keep := p.pick(work, vs)
+		keep := p.listed(work, vs)
 		for _, v := range vs {
 			if v.it != keep {
 				skip[v.it.ID] = true
@@ -254,7 +288,7 @@ func (h *Handler) lineVersions(ctx context.Context, u *store.User, it *store.VOD
 		out = append(out, x)
 		vs = append(vs, version{x.it, x.langs})
 	}
-	def = h.versionPrefOf(ctx, u, catLang, one).pick(it.WorkID, vs).ID
+	def = h.versionPrefOf(ctx, u, catLang, one, true).preferred(it.WorkID, vs).ID
 	sort.SliceStable(out, func(i, j int) bool { return out[i].it.ID == def && out[j].it.ID != def })
 	return out, def
 }
@@ -296,18 +330,20 @@ func workKey(it *store.VODItem) string {
 // get_series_info. The array is additive: players that do not know it ignore
 // it. It always holds the asked title itself, alone when the film has no
 // other version the line may see; the line's default version comes first.
+// Every version the line may see is there, also two of one language (1080p
+// and 4K, another cut): a line's lists show one of those, "versions" all.
 //
 // A film (get_vod_info):
 //
 //	"work_key": "work:12",                   // "" = the title is alone; the key of the film's watch position, see progress.go
 //	"versions": [{
 //	    "stream_id": 100000123,              // plays as /movie/<user>/<pass>/<stream_id>.<container_extension>, answers get_vod_info
-//	    "name": "Title (2020)",
+//	    "name": "Title (2020)",              // the version's own title: two versions of one language (another cut) differ in it or in "quality"
 //	    "languages": ["de"],                 // audio, two letters; several when one file holds several; [] = not known
 //	    "subtitles": ["de", "en"],           // languages of the subtitles in the file
 //	    "quality": {"resolution": 1080, "hdr": false},   // resolution 0 = not known
 //	    "container_extension": "mkv",
-//	    "default": true,                     // the line's default version (one entry has it)
+//	    "default": true,                     // the line's default version (one entry has it): what the viewer watched last, else by language
 //	    "current": false                     // the title that was asked for (one entry has it)
 //	}]
 //
@@ -323,6 +359,16 @@ func workKey(it *store.VODItem) string {
 // (season → its episodes in order) says what each one has: the same season
 // and episode_num in two versions is the same episode, and its "id" plays it
 // in that version (/series/<user>/<pass>/<id>.<container_extension>).
+// versionSubtitles are the languages a version has subtitles in ("subtitles"
+// of a versions entry): those of the tracks in its file. Subtitles that come
+// from somewhere else belong here as well.
+func versionSubtitles(it *store.VODItem) []string {
+	if it.SubLangs == nil {
+		return []string{}
+	}
+	return it.SubLangs
+}
+
 func versionEntry(x lineVersion, def, current int64) map[string]any {
 	it := x.it
 	langs := x.langs
@@ -330,7 +376,7 @@ func versionEntry(x lineVersion, def, current int64) map[string]any {
 		langs = []string{}
 	}
 	e := map[string]any{
-		"name": displayName(it), "languages": langs, "subtitles": it.SubLangs,
+		"name": displayName(it), "languages": langs, "subtitles": versionSubtitles(it),
 		"quality": map[string]any{"resolution": it.MaxResolution, "hdr": it.HDR},
 		"default": it.ID == def, "current": it.ID == current,
 	}

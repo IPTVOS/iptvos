@@ -16,26 +16,30 @@ import (
 //	GET  /api/line/progress                  {key: {pos, dur, at, work_key?, latest?}}
 //	POST /api/line/progress   key, pos, dur  (pos < 0 removes the entry)
 //
-// Keys are the player ids as before (movie:<stream id>, episode:<episode id>,
-// series:<series id>), and every key that was saved is answered. A title that
-// is a version of a work (store/titleworks.go) also gets
+// Keys are the player ids (movie:<stream id>, episode:<episode id>,
+// series:<series id>).
+//
+// A line that lists every language of a film as its own entry gets exactly
+// what it saved: every version has its own position, and removing a key
+// removes that key.
+//
+// For a line whose lists name every work once (versions.go) a position is
+// the film's: versions of one work (store/titleworks.go) share it. An entry
+// of such a title also has
 //
 //	"work_key": "work:<id>"                      a film, or a series' marker
 //	"work_key": "work:<id>:<season>:<episode>"   an episode
+//	"latest":   "movie:<stream id>"              the key the position was saved under
 //
-// the same for every version. When a line has positions of several versions
-// of one work, each of those entries holds the newest position among the
-// versions the line may see (pos, dur, at), and "latest" names the key that
-// position was saved under: whichever version a player opens, it offers the
-// position the viewer stopped at, and a player that shows each work_key once
-// under "latest" has "continue watching" without doubles.
+// When the line has positions of several versions of one work it gets one
+// entry for the work: the newest among the versions it may see, under the
+// key it was saved with. Removing a key (pos < 0) removes the work's other
+// positions with it.
 //
-// A line whose lists name every work once (versions.go) gets only the
-// "latest" entry of such a work: its lists hold that version, and players
-// that do not know work_key show the film once as well.
-//
-// The work key is worked out when it is read, not stored: it is right after
-// titles were grouped, separated or a run was undone.
+// Switching a line from one way of listing to the other changes no stored
+// position, only how they are read. The work key is worked out when it is
+// read, not stored: it is right after titles were grouped, separated or a
+// run was undone.
 var progressKeyRe = regexp.MustCompile(`^(movie|episode|series):[0-9]{1,15}$`)
 
 type progressEntry struct {
@@ -46,6 +50,15 @@ type progressEntry struct {
 
 func (h *Handler) lineProgress(w http.ResponseWriter, r *http.Request, u *store.User) {
 	ctx := r.Context()
+	if !h.perWork(u) {
+		p, err := h.st.LineProgress(ctx, u.ID)
+		if err != nil {
+			h.authError(w, r, err)
+			return
+		}
+		httpx.JSON(w, http.StatusOK, p)
+		return
+	}
 	rows, err := h.st.LineWorkProgress(ctx, u.ID)
 	if err != nil {
 		h.authError(w, r, err)
@@ -64,7 +77,6 @@ func (h *Handler) lineProgress(w http.ResponseWriter, r *http.Request, u *store.
 		}
 		out[p.Key] = e
 	}
-	once := h.perWork(u)
 	for key, list := range byWork {
 		if len(list) < 2 {
 			continue
@@ -81,12 +93,11 @@ func (h *Handler) lineProgress(w http.ResponseWriter, r *http.Request, u *store.
 			continue
 		}
 		for _, i := range list {
-			if once && i != latest {
+			if i != latest {
 				delete(out, rows[i].Key)
-				continue
 			}
-			out[rows[i].Key] = progressEntry{Progress: rows[latest].Progress, WorkKey: key, Latest: rows[latest].Key}
 		}
+		out[rows[latest].Key] = progressEntry{Progress: rows[latest].Progress, WorkKey: key, Latest: rows[latest].Key}
 	}
 	httpx.JSON(w, http.StatusOK, out)
 }
@@ -109,7 +120,9 @@ func (h *Handler) lineSaveProgress(w http.ResponseWriter, r *http.Request, u *st
 		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.bad_request")
 		return
 	}
-	if pos < 0 {
+	if pos < 0 && !h.perWork(u) {
+		err1 = h.sink.DeleteProgress(r.Context(), u.ID, key)
+	} else if pos < 0 {
 		// the entry of a work stands for all its versions: its other positions go with it
 		for _, k := range h.workProgressKeys(r.Context(), u.ID, key) {
 			if err1 = h.sink.DeleteProgress(r.Context(), u.ID, k); err1 != nil {
