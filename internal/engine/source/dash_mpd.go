@@ -31,10 +31,12 @@ const (
 	// what a manifest may make of its own text, so that none within the
 	// 8 MB costs more than some tens of megabytes in a session
 	mpdMaxPeriods = 1024
-	mpdMaxReps    = 4096    // representations in all
+	mpdMaxReps    = 4096    // representations in all, and AdaptationSets
+	mpdMaxAttrs   = 4096    // "=" between two "<": attributes of one element
 	mpdMaxID      = 256     // bytes of an id
 	mpdMaxAddress = 8 << 10 // bytes of one segment's address
-	mpdMaxText    = 4 << 20 // bytes of the addresses of one list
+	mpdMaxBase    = 2 << 10 // bytes of an address others are resolved against
+	mpdMaxText    = 8 << 20 // bytes of the addresses of one list
 	mpdMaxQuote   = 80      // bytes of the manifest's own words in a reason
 )
 
@@ -191,8 +193,18 @@ func parseMPD(body []byte, base *url.URL) (*dashView, error) {
 	if len(body) > mpdMaxBytes {
 		return nil, errors.New("manifest larger than 8 MB")
 	}
+	attrs := 0
+	for _, c := range body { // (the decoder reads an element's attributes as a whole)
+		if c == '<' {
+			attrs = 0
+		} else if c == '=' {
+			if attrs++; attrs > mpdMaxAttrs {
+				return nil, errors.New("a manifest with too many attributes in one element")
+			}
+		}
+	}
 	dec := xml.NewDecoder(bytes.NewReader(body))
-	depth, elements, periods, reps := 0, 0, 0, 0
+	depth, elements, periods, sets, reps := 0, 0, 0, 0, 0
 	for {
 		tok, err := dec.RawToken()
 		if err == io.EOF {
@@ -213,6 +225,10 @@ func parseMPD(body []byte, base *url.URL) (*dashView, error) {
 			case "Period":
 				if periods++; periods > mpdMaxPeriods {
 					return nil, fmt.Errorf("a manifest with more than %d periods", mpdMaxPeriods)
+				}
+			case "AdaptationSet":
+				if sets++; sets > mpdMaxReps {
+					return nil, fmt.Errorf("a manifest with more than %d adaptation sets", mpdMaxReps)
 				}
 			case "Representation":
 				if reps++; reps > mpdMaxReps {
@@ -240,7 +256,7 @@ func parseMPD(body []byte, base *url.URL) (*dashView, error) {
 	v.depth, _ = xsDuration(doc.Depth)
 	v.delay, _ = xsDuration(doc.Delay)
 	total, hasTotal := xsDuration(doc.Duration)
-	if len(doc.Location) > 0 {
+	if len(doc.Location) > 0 && len(doc.Location[0]) <= mpdMaxAddress {
 		v.location, _ = base.Parse(strings.TrimSpace(doc.Location[0]))
 	}
 	base = baseURL(base, doc.BaseURL)
@@ -269,29 +285,31 @@ func parseMPD(body []byte, base *url.URL) (*dashView, error) {
 		pbase := baseURL(base, dp.BaseURL)
 		for j := range dp.Sets {
 			set := &dp.Sets[j]
-			kind := strings.ToLower(set.ContentType)
+			kind := set.ContentType
 			if kind == "" && len(set.Components) == 1 {
-				kind = strings.ToLower(set.Components[0].ContentType)
+				kind = set.Components[0].ContentType
 			}
+			kind = strings.ToLower(kind[:min(len(kind), mpdMaxID)])
 			sbase := baseURL(pbase, set.BaseURL)
+			role := 1 // none
+			for _, x := range set.Roles {
+				if role = 0; strings.EqualFold(x.Value, "main") {
+					role = 2
+					break
+				}
+			}
+			trick := trickMode(set.Essential)
 			for k := range set.Reps {
 				in := &set.Reps[k]
-				r := &dashRep{p: p, set: j, id: in.ID, bandwidth: in.Bandwidth, lang: set.Lang, role: 1,
+				r := &dashRep{p: p, set: j, id: in.ID, bandwidth: in.Bandwidth, lang: set.Lang, role: role,
 					codecs: first(in.Codecs, set.Codecs), base: baseURL(sbase, in.BaseURL)}
 				r.width, _ = strconv.Atoi(first(in.Width, set.Width))
 				r.height, _ = strconv.Atoi(first(in.Height, set.Height))
-				mime := strings.ToLower(first(in.Mime, set.Mime))
+				mime := first(in.Mime, set.Mime)
+				mime = strings.ToLower(mime[:min(len(mime), mpdMaxID)])
 				r.describe(kind, mime)
-				for _, role := range set.Roles {
-					if r.role = 0; strings.EqualFold(role.Value, "main") {
-						r.role = 2
-						break
-					}
-				}
-				for _, e := range append(set.Essential, in.Essential...) {
-					if strings.Contains(e.URI, "trickmode") {
-						r.video, r.audio = false, false // fast forward pictures, not a quality
-					}
+				if trick || trickMode(in.Essential) {
+					r.video, r.audio = false, false // fast forward pictures, not a quality
 				}
 				if len(set.Protection)+len(in.Protection) > 0 {
 					r.protected, r.refuse = true, "the DASH stream is encrypted (ContentProtection): encrypted sources are not supported"
@@ -312,6 +330,15 @@ func parseMPD(body []byte, base *url.URL) (*dashView, error) {
 	return v, nil
 }
 
+func trickMode(list []mpdScheme) bool {
+	for _, e := range list {
+		if strings.Contains(e.URI, "trickmode") {
+			return true
+		}
+	}
+	return false
+}
+
 func first(a, b string) string {
 	if a != "" {
 		return a
@@ -320,12 +347,12 @@ func first(a, b string) string {
 }
 
 // baseURL resolves the first BaseURL of a level (others name the same
-// content elsewhere).
+// content elsewhere). One that is too long is left out.
 func baseURL(base *url.URL, list []string) *url.URL {
-	if len(list) == 0 {
+	if len(list) == 0 || len(list[0]) > mpdMaxBase {
 		return base
 	}
-	if u, err := base.Parse(strings.TrimSpace(list[0])); err == nil {
+	if u, err := base.Parse(strings.TrimSpace(list[0])); err == nil && len(u.Path)+len(u.RawQuery) <= mpdMaxBase {
 		return u
 	}
 	return base
@@ -340,6 +367,10 @@ func (r *dashRep) describe(kind, mime string) {
 	case kind == "audio" || strings.HasPrefix(mime, "audio/"):
 		r.audio = true
 	default:
+		return
+	}
+	if len(r.codecs) > 4*mpdMaxID {
+		r.refuse = "the DASH stream's codec " + quoted(r.codecs) + " is not supported (H.264, HEVC, AAC, MP3, AC-3, E-AC-3)"
 		return
 	}
 	if mime != "" && !strings.HasSuffix(mime, "/mp4") && !strings.HasSuffix(mime, "/mp2t") {
@@ -588,7 +619,7 @@ func (r *dashRep) listed(v *dashView, now time.Time, limit, most int, anchor tim
 	if anchor < 0 {
 		anchor = p.start
 	}
-	text := 0
+	text, baseText := 0, len(r.base.Path)+len(r.base.RawPath)+len(r.base.Host)
 	// how much of the period there is, on the representation's timeline
 	span, bounded := uint64(0), false
 	if length := p.end - p.start; p.end >= 0 && length >= 0 {
@@ -614,7 +645,7 @@ func (r *dashRep) listed(v *dashView, now time.Time, limit, most int, anchor tim
 		out = append(out, seg)
 	}
 	parse := func(ref string) (*url.URL, error) {
-		if text += len(ref); len(ref) > mpdMaxAddress || text > mpdMaxText {
+		if text += baseText + len(ref); len(ref) > mpdMaxAddress || text > mpdMaxText {
 			return nil, errAddresses
 		}
 		u, err := r.base.Parse(ref)

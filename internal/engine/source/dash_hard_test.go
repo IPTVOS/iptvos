@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -346,7 +347,7 @@ func TestDASHOtherHost(t *testing.T) {
 // session starts with it.
 func TestDASHLateSource(t *testing.T) {
 	t.Parallel()
-	for _, ahead := range []time.Duration{9 * time.Second, 13 * time.Second} {
+	for _, ahead := range []time.Duration{9 * time.Second, 13 * time.Second, 45 * time.Second} {
 		t.Run(ahead.String(), func(t *testing.T) {
 			t.Parallel()
 			d := &tstest.DASH{SegDur: 2 * time.Second, Ahead: ahead}
@@ -503,4 +504,92 @@ func FuzzMPDSession(f *testing.F) {
 			t.Fatalf("a manifest of %d bytes made addresses of %d bytes for %d segments", len(body), total, len(m.segs))
 		}
 	})
+}
+
+// TestDASHMemory: manifests of nearly 8 MB, each made to cost as much as one
+// element or attribute can: what parsing and listing them keeps at its
+// highest, the 8 MB of the manifest itself not counted.
+func TestDASHMemory(t *testing.T) {
+	const size = 8<<20 - 4096
+	fill := func(head, unit, tail string, most int) string {
+		n := min((size-len(head)-len(tail))/len(unit), most)
+		return head + strings.Repeat(unit, n) + tail
+	}
+	live := `<MPD type="dynamic" availabilityStartTime="2026-12-01T00:00:00Z">`
+	rep := `<Representation id="v" bandwidth="1"><SegmentTemplate media="$Number$.m4s" duration="1"/></Representation>`
+	video := `<Period start="PT0S"><AdaptationSet mimeType="video/mp4">`
+	end := `</AdaptationSet></Period></MPD>`
+	long := strings.Repeat("a", 2000)
+	deep := strings.Repeat("$Number$", 900)
+	now := time.Date(2027, 1, 1, 1, 0, 0, 0, time.UTC)
+	base, _ := url.Parse("http://source.example/a/b.mpd")
+	for name, body := range map[string]string{
+		"attributes":          fill(live[:len(live)-1], ` a=""`, `>`+video+rep+end, 1<<30),
+		"attributes, many":    fill(live, `<a`+strings.Repeat(` a=""`, 4000)+`/>`, video+rep+end, 1<<30),
+		"adaptation sets":     fill(live+`<Period start="PT0S">`, `<AdaptationSet/>`, rep+`</Period></MPD>`, 1<<30),
+		"sets at the limit":   fill(live+`<Period start="PT0S">`, `<AdaptationSet>`+strings.Repeat(`<Role value="a"/>`, 40)+`</AdaptationSet>`, `<AdaptationSet mimeType="video/mp4">`+rep+end, 4000),
+		"timeline":            fill(live+video+`<Representation id="v" bandwidth="1"><SegmentTemplate media="$Time$.m4s"><SegmentTimeline>`, `<S t="1" d="1"/>`, `</SegmentTimeline></SegmentTemplate></Representation>`+end, mpdMaxElements-100),
+		"list":                fill(`<MPD type="static">`+video+`<Representation id="v" bandwidth="1"><SegmentList duration="1">`, `<SegmentURL media="`+strings.Repeat("a", 130)+`"/>`, `</SegmentList></Representation>`+end, dashMaxStatic),
+		"representations":     fill(live+`<BaseURL>/`+long+`/</BaseURL>`+video, `<Representation id="v" bandwidth="1"><BaseURL>`+long[:1900]+`</BaseURL><SegmentTemplate media="$Number$.m4s" duration="1"/></Representation>`, end, mpdMaxReps),
+		"relative addresses":  fill(live+`<BaseURL>/`+long[:1900]+`/</BaseURL>`+video, `<Representation id="v" bandwidth="1"><BaseURL>a</BaseURL><SegmentTemplate media="$Number$.m4s" duration="1"/></Representation>`, end, mpdMaxReps),
+		"static, long base":   `<MPD type="static" mediaPresentationDuration="PT49000S"><BaseURL>/` + long[:1900] + `/</BaseURL>` + video + rep + end,
+		"static, two tracks":  `<MPD type="static" mediaPresentationDuration="PT49000S"><BaseURL>/` + long[:120] + `/</BaseURL>` + video + rep + `</AdaptationSet><AdaptationSet mimeType="audio/mp4">` + rep + end,
+		"static, long name":   `<MPD type="static" mediaPresentationDuration="PT49000S">` + video + `<Representation id="v" bandwidth="1"><SegmentTemplate media="` + long[:320] + `$Number$.m4s" duration="1"/></Representation>` + end,
+		"escaped":             `<MPD type="static" mediaPresentationDuration="PT49000S">` + video + `<Representation id="v" bandwidth="1"><SegmentTemplate media="` + strings.Repeat("%41", 100) + `$Number$.m4s" duration="1"/></Representation>` + end,
+		"templates":           fill(live+video, `<Representation id="v" bandwidth="1"><SegmentTemplate media="`+deep[:1900]+`" duration="1"/></Representation>`, end, mpdMaxReps),
+		"names of 4 MB":       live + `<Period start="PT0S"><AdaptationSet mimeType="` + strings.Repeat("V", 4<<20) + `" codecs="` + strings.Repeat("C", 3<<20) + `">` + strings.Repeat(`<Representation id="v" bandwidth="1"/>`, 4000) + end,
+		"properties and reps": live + video + strings.Repeat(`<EssentialProperty schemeIdUri="x"/>`, 100000) + strings.Repeat(rep, 4000) + end,
+		"time servers":        fill(live, `<UTCTiming schemeIdUri="urn:mpeg:dash:utc:direct:2014" value="x"/>`, video+rep+end, 1<<30),
+		"periods":             strings.Repeat(" ", 10) + live + strings.Repeat(`<Period id="`+long[:250]+`" start="PT1S"><AdaptationSet mimeType="video/mp4">`+rep+`</AdaptationSet></Period>`, 1000) + `</MPD>`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer debug.SetGCPercent(debug.SetGCPercent(5))
+			var a runtime.MemStats
+			runtime.GC()
+			runtime.ReadMemStats(&a)
+			var top atomic.Uint64
+			stop, stopped := make(chan struct{}), make(chan struct{})
+			go func() {
+				defer close(stopped)
+				for {
+					var m runtime.MemStats
+					runtime.ReadMemStats(&m)
+					top.Store(max(top.Load(), m.HeapAlloc))
+					select {
+					case <-stop:
+						return
+					case <-time.After(2 * time.Millisecond):
+					}
+				}
+			}()
+			began := time.Now()
+			segs := 0
+			v, err := parseMPD([]byte(body), base)
+			if err == nil {
+				d := &dashState{s: &hlsSession{spec: Spec{}}, view: v, base: base, anchors: map[string]time.Duration{}}
+				if main, audio, _ := d.layout(v.periods[len(v.periods)-1]); main != nil {
+					d.sound, d.split = main.audio, audio != nil
+					var m *hlsMedia
+					if m, err = d.build(0, now); err == nil {
+						segs = len(m.segs)
+					}
+					if d.split && err == nil {
+						var am *hlsMedia
+						am, err = d.build(1, now)
+						runtime.KeepAlive(am)
+					}
+					runtime.KeepAlive(m)
+				}
+				runtime.KeepAlive(d)
+			}
+			took := time.Since(began)
+			close(stop)
+			<-stopped
+			mb := (float64(top.Load()) - float64(a.HeapAlloc)) / (1 << 20)
+			t.Logf("%.1f MB manifest: %.0f MB at the highest, %v, %d segments, %.120v", float64(len(body))/(1<<20), mb, took.Round(time.Millisecond), segs, err)
+			if mb > 72 || took > 10*time.Second {
+				t.Errorf("%.0f MB at the highest in %v, want 64 MB at most", mb, took)
+			}
+		})
+	}
 }
