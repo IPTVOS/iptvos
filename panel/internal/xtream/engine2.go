@@ -62,7 +62,7 @@ func (h *Handler) engine2Live(w http.ResponseWriter, r *http.Request, u *store.U
 		httpx.Text(w, r, h.b, http.StatusServiceUnavailable, "error.stream_server_unavailable")
 	default:
 		h.played(r, u)
-		http.Redirect(w, r, dest, http.StatusFound)
+		http.Redirect(w, r, liveEdge(dest, u, format), http.StatusFound)
 	}
 }
 
@@ -119,7 +119,18 @@ func (h *Handler) engine2Link(r *http.Request, u *store.User, s *store.Stream) s
 		return ""
 	}
 	h.played(r, u)
-	return dest
+	return liveEdge(dest, u, "ts")
+}
+
+// liveEdge marks the MPEG-TS address of a restreamer's line: it passes the
+// channel on, so it begins at the newest keyframe and gets no start buffer
+// (the seconds would come twice at every reconnect). The stream server reads
+// the mark; an older one ignores it.
+func liveEdge(dest string, u *store.User, format string) string {
+	if u.Kind != "restream" || format != "ts" {
+		return dest
+	}
+	return dest + "&edge=1"
 }
 
 // playCtx is the request's context with the line's playback address
