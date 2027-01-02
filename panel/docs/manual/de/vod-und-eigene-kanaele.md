@@ -321,22 +321,30 @@ was Lines als Nächstes im Guide sehen. Zuordnen musst du nichts.
 
 Unter **Streams › Eigene Kanäle** siehst du pro Kanal den **Status**, was
 **Jetzt** läuft, **Als Nächstes** kommt und die
-**Dateien** (**Alle Dateien OK**, Hinweise oder übersprungene Dateien). Die
-Reiter filtern nach Status, die Suche findet Kanäle oder Laufendes.
+**Dateien** (**Alle Dateien OK**, Hinweise oder übersprungene Dateien). Der
+Status ist der Modus des Kanals (Abschnitt 3.7); die Reiter filtern danach, die Suche findet Kanäle oder Laufendes.
 
 Pro Zeile gibt es **Vorschau**, **Fingerprint**, **Kanaleinstellungen** und das
 Programm. **Kanaleinstellungen** öffnet den normalen Kanal-Editor: Dort
-änderst du nach dem Anlegen Name, Logo, Kategorien und Bouquets, schaltest
+änderst du nach dem Anlegen **Modus**, Name, Logo, Kategorien und Bouquets, schaltest
 den Kanal ab oder löschst ihn.
 
 Eigene Kanäle stehen nicht in der Liste **Live-Streams**.
 
 ### 3.7 Wann ein eigener Kanal läuft
 
-Ein eigener Kanal startet, wenn der erste Zuschauer einschaltet, und zwar an
-der Stelle, an der das Programm gerade steht. Wer einschaltet, sieht also
-dasselbe wie im TV-Guide. In der Liste steht ein Kanal ohne Zuschauer grau auf
-**Ruht**; das ist normal.
+Wie jeder Live-Kanal hat ein eigener Kanal einen **Modus**
+(**Kanaleinstellungen**; Kapitel [Live-Streams](./live-streams.md), Abschnitt 2):
+
+- **Auf Abruf**, die Vorgabe: Er startet, wenn der erste Zuschauer einschaltet,
+  und zwar an der Stelle, an der das Programm gerade steht. In der Liste steht er
+  ohne Zuschauer grau auf **Auf Abruf**; das ist normal.
+- **Live**: Er läuft ständig, auch ohne Zuschauer, den ganzen Tag oder zwischen
+  zwei Uhrzeiten. Eine Provider-Verbindung belegt er nicht.
+- **Gestoppt**: Er läuft nicht, auch nicht für einen Zuschauer.
+
+Wer einschaltet, sieht dasselbe wie im TV-Guide. Für viele Kanäle auf einmal gibt
+es **Modus setzen** unter **Massenbearbeitung**.
 
 ### 3.8 Auf den Stream-Servern
 

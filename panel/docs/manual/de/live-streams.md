@@ -52,8 +52,6 @@ ständig laufen.
 
 ---
 
----
-
 ## 3. Die Liste
 
 ### Zählerleiste
@@ -97,16 +95,17 @@ fehlschlug, pro Server.
 Der Status kommt aus den Meldungen der Stream-Server (alle 5 Sekunden). Läuft ein
 Kanal auf irgendeinem Server, gilt er als laufend. Editor, Filter und die Zahlen
 über der Liste nutzen denselben Status. Bei einem ausgefallenen Kanal steht der Grund
-dabei; bei **Kompakte Zeilen** auf einem kleinen Bildschirm siehst du ihn, wenn
-der Mauszeiger darüber fährt:
+unter dem Modus; ist er abgekürzt, fahr mit dem Mauszeiger darüber oder öffne
+den Kanal:
 
 | Grund | Bedeutung |
 |---|---|
 | „Die Quelle funktioniert nicht“ | Die Quelle antwortet nicht oder liefert nichts. |
-| „Alle Quellen sind ausgefallen; der nächste Versuch folgt in Kürze“ | Jede Quelle ist mehrmals gescheitert und wird eine Weile geschont (30 Minuten, danach 60). Schaut jemand, versucht der Server alle 30 Sekunden die Quelle, die am ehesten wieder frei ist; nimmt der Kanal nur auf, alle 2 Minuten. |
+| „Alle Quellen sind ausgefallen; der nächste Versuch folgt in Kürze“ | Jede Quelle ist mehrmals gescheitert und wird eine Weile geschont (30 Minuten, danach 60). Schaut jemand, versucht der Server alle 30 Sekunden die Quelle, die am ehesten wieder frei ist, ebenso bei einem Live-Kanal ohne Zuschauer; bei einer Quelle, die lange ablehnt, wächst die Pause auf höchstens eine Minute. |
 | „Sein Provider ist deaktiviert“ | Jede Quelle des Kanals gehört zu einem Provider, den du deaktiviert hast. |
 | „Er ist Live und läuft nicht“ | Der Kanal sollte ständig laufen, gerade führt ihn aber kein Server aus. |
 | „Kein Server kann ihn abspielen“ | Kein Server des Kanals kann Zuschauer annehmen (nicht verbunden, wird geleert oder Agent zu alt). |
+| „Der Server ist voll“ | Der Server, der diesen Live-Kanal ausführen soll, hat keinen Platz mehr dafür. Gib dem Kanal einen anderen Server, diesem mehr Arbeitsspeicher, oder stelle weniger Kanäle auf **Live**. |
 | „Der Agent seines Servers ist zu alt (Server → Agent aktualisieren)“ | Ein Server des Kanals ist verbunden, aber sein Agent kann diese Art von Quelle noch nicht lesen (zum Beispiel MPEG-DASH) oder keinen Live-Kanal am Laufen halten; der startet dann mit seinem ersten Zuschauer. Aktualisiere ihn unter **Server → Agent aktualisieren**. |
 
 **Zuschauer** zählt dann die Zuschauer aller Stream-Server. Die Spalte
@@ -231,7 +230,8 @@ Schauen gerade Zuschauer, fragt das Panel vor **Stoppen** und **Neu starten**
 nach und nennt die Zahl. Ein gestoppter Kanal bleibt gestoppt: Er steht auf
 **Gestoppt** und startet nicht wieder, weder für einen Zuschauer noch für eine
 Vorschau oder einen automatischen Neustart, bis du **Starten** oder **Neu
-starten** drückst. In den Playlists deiner Lines bleibt er. Seine
+starten** drückst. In den Playlists deiner Lines bleibt er; der
+Web-Player sagt „Dieser Kanal ist gestoppt.“ Seine
 Catch-up-Aufnahme pausiert, solange er gestoppt ist; was vorher aufgenommen
 wurde, läuft weiter, und Catch-up-Zuschauer werden nicht getrennt. **Stoppen** gibt es auch für
 einen Live-Kanal, der ausgefallen ist.
@@ -402,7 +402,7 @@ solchen Änderung nach.
 
 **Deaktivierst du einen Provider**, werden seine Zeilen nicht mehr abgespielt:
 Der Kanal läuft mit den Zeilen anderer Provider weiter. Ein Kanal ohne solche
-Zeile startet nicht; die Liste zeigt ihn als **Ausgefallen** mit dem Grund „Sein
+Zeile startet nicht; die Liste zeigt seinen Modus in Rot mit dem Grund „Sein
 Provider ist deaktiviert“.
 
 Unter der Tabelle:

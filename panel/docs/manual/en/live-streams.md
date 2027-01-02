@@ -50,8 +50,6 @@ always Live, because that needs it all the time.
 
 ---
 
----
-
 ## 3. The list
 
 ### Summary strip
@@ -92,15 +90,16 @@ Hover over the status to see why a start failed, per server.
 The status comes from the stream servers' reports (every 5 seconds). When a
 channel runs on any server, it counts as running. The editor, the filters and the
 numbers above the list use the same status. A channel that is down comes with its
-reason; with **Compact rows** on a small screen, hover over it:
+reason under the mode; where it is cut short, hover over it or open the channel:
 
 | Reason | Meaning |
 |---|---|
 | "The source does not work" | The source does not answer or delivers nothing. |
-| "Every source failed; the next try comes shortly" | Every source failed several times and is rested for a while (30 minutes, then 60). While someone watches, the server tries the source that is free again soonest every 30 seconds; while the channel only records, every 2 minutes. |
+| "Every source failed; the next try comes shortly" | Every source failed several times and is rested for a while (30 minutes, then 60). While someone watches, the server tries the source that is free again soonest every 30 seconds, also while a Live channel runs without one; for a source that refuses for long the pause grows to at most a minute. |
 | "Its provider is disabled" | Every source of the channel belongs to a provider you disabled. |
 | "It is Live and does not run" | The channel should run all the time, but no server runs it right now. |
 | "No server can play it" | None of the channel's servers can take viewers (not connected, draining or agent too old). |
+| "The server is full" | The server that should run this Live channel has no room for it. Give the channel another server, add memory to this one, or set fewer channels to **Live**. |
 | "Its server's agent is too old (Servers → Update agent)" | A server of the channel is connected, but its agent cannot read this kind of source yet (for example MPEG-DASH), or cannot keep a Live channel running; that one then starts with its first viewer. Update it under **Servers → Update agent**. |
 
 **Viewers** then counts the viewers of all stream servers. The column **Source
@@ -218,7 +217,8 @@ The **Actions** menu (three dots) also has:
 When viewers are watching, the panel asks before **Stop** and **Restart** and
 tells you how many. A stopped channel stays stopped: it shows **Stopped** and
 does not start again, not for a viewer, a preview or an automatic restart, until
-you press **Start** or **Restart**. It stays in your lines' playlists. Its
+you press **Start** or **Restart**. It stays in your lines' playlists; the
+web player says "This channel is stopped." Its
 catch-up recording pauses while it is stopped; what was recorded before still
 plays, and catch-up viewers are not disconnected. **Stop** is also offered for a
 Live channel that is down.
@@ -384,7 +384,7 @@ before it saves such a change.
 
 **A provider you disable** takes its rows out of play: the channel goes on with
 the rows of other providers. A channel without one does not start; the list shows
-it as **Down** with the reason "Its provider is disabled".
+its mode in red with the reason "Its provider is disabled".
 
 Below the table:
 
