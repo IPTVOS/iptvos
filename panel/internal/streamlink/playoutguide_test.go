@@ -170,7 +170,9 @@ func TestPlayoutGuideIsTheServersList(t *testing.T) {
 // report, only once, when all its files are known; the check before saving
 // says what is known by then.
 func TestPlayoutCodecsApplyOnce(t *testing.T) {
-	r := newRig(t)
+	// no rounds beside the test: one would write its older copy of a file's row
+	// over what the test reports about it
+	r := newRig(t, func(o *Options) { o.Tick = time.Hour })
 	pc := newPlayoutRig(r, "po", 1)
 	srv := pc.servers[0]
 	for _, n := range []string{"a", "b", "c", "d"} {

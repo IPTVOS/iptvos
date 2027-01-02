@@ -212,7 +212,7 @@ func TestHostIdentityBeforeCredentials(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			f := newFakeSSH(t, pw, func(string, string) (string, string, int) { return "hi", "", 0 })
-			f.kbdOnly = kbdOnly
+			f.askOnly(kbdOnly)
 			otherKey := testHostKey(t).PublicKey()
 			dial := func(want hostIdentity) (*sshClient, string, error) {
 				return sshDial(ctx, "127.0.0.1", f.port(), pw, want, 5*time.Second)
@@ -344,7 +344,7 @@ func TestHostIdentityFirstUse(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			f := newFakeSSH(t, pw, func(string, string) (string, string, int) { return "hi", "", 0 })
-			f.kbdOnly = kbdOnly
+			f.askOnly(kbdOnly)
 			dial := func(want hostIdentity) (*sshClient, string, error) {
 				return sshDial(ctx, "127.0.0.1", f.port(), pw, want, 5*time.Second)
 			}

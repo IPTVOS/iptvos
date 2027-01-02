@@ -199,6 +199,7 @@ erneut aus.
 | **Verbindungen** | Setzt **Max. Verbindungen** (0 = unbegrenzt). |
 | **Ablaufdatum** | „Jede ausgewählte Line läuft am Ende dieses Tages ab.“ |
 | **Bouquets** | **Hinzufügen**, **Entfernen** oder **Ersetzen**. |
+| **Zugriff einschränken** | Länder, Adressen, Apps, ISP-Sperre und VPN der Lines. Siehe unten. |
 | **18+** | **Anzeigen**, **Mit PIN sperren** oder **Komplett ausblenden**. |
 | **Nachricht senden** | Eine Nachricht auf den Bildschirm der Set-Top-Boxen. Lines ohne Box werden übersprungen und gezählt. |
 | **Besitzer** | Verschiebt die Lines zu einem Reseller. |
@@ -207,6 +208,25 @@ erneut aus.
 Die Lines-Aktionen gleichen denen in **Kunden & Verkauf › Lines** (Kapitel
 [Lines](./lines.md)). **Verbindungen**, **Ablaufdatum**, **Bouquets** und
 **Besitzer** gibt es nur für das Team.
+
+### Zugriff einschränken
+
+Jedes Feld des Fensters steht auf **Unverändert lassen**; gesetzt wird nur, was
+du änderst.
+
+| Feld | Auswahl |
+|---|---|
+| **Erlaubte Länder** | **Setzen auf…** mit den Ländern oder **Alle Länder**. |
+| **Erlaubte IPs / Netze** | **Setzen auf…** mit einer Adresse oder einem Netz pro Zeile oder **Jede Adresse**. |
+| **Erlaubte Apps (User-Agent)** | **Setzen auf…** mit einem pro Zeile oder **Jede App**. MAG-Lines in der Auswahl bleiben ohne Apps. |
+| **ISP-Sperre** | **An**, **Aus** oder **Anbieter zurücksetzen**: Gesperrte Lines vergessen ihren Anbieter, die nächste Nutzung sperrt sie neu. |
+| **VPN erlauben** (nur Team) | **An** oder **Aus**. |
+
+Unter den Feldern zählt das Fenster: „{n} von {total} ändern sich.“ und wie
+viele das alles schon haben. Der Knopf **Auf {n} anwenden** trägt dieselbe Zahl.
+Was hier gesetzt wird, gilt als an der Line selbst gesetzt: Eine spätere
+Änderung ihres Pakets lässt es unberührt (Kapitel [Pakete](./pakete.md),
+Abschnitt 5). Reseller ändern so ihre eigenen Lines.
 
 ### Beispiel: Bouquet „Österreich“ für ein Paket
 
