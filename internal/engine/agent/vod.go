@@ -217,7 +217,14 @@ func (a *Agent) serveVODFile(w http.ResponseWriter, r *http.Request) {
 		ctx, end := a.vodHold(r.Context(), w, p.sid, ch, p.ip, false)
 		defer end()
 		r = r.WithContext(ctx)
-		out = a.vodPaced(ctx, a.vodWriter(ctx, w, sid), line, ch, p.ip, pace.Title{Size: f.Size, DurationMS: f.DurationMS})
+		// the variant for older players is another file than the one Main knows the size and length of
+		t, own := pace.Title{}, !variant.UseVariant(a.vod.node.Mode(line), f.NeedsVariant)
+		if own {
+			t = pace.Title{Size: f.Size, DurationMS: f.DurationMS}
+		}
+		paced := a.vodPaced(ctx, a.vodWriter(ctx, w, sid), sid, line, ch, p.ip, t, own)
+		defer paced.End()
+		out = paced
 	} else {
 		out = a.vodWriter(r.Context(), w, sid)
 	}
@@ -263,8 +270,12 @@ func (a *Agent) serveVODPart(w http.ResponseWriter, r *http.Request) {
 		defer end()
 		r = r.WithContext(ctx)
 		out = a.vodWriter(ctx, w, sid)
-		if vod.Segment(name) { // the film itself in pieces; playlists, pictures and subtitles are never held back
-			out = a.vodPaced(ctx, out, line, ch, p.ip, pace.Title{Size: f.Size, DurationMS: f.DurationMS})
+		// the film itself in pieces, when they are the file's own picture and sound; playlists, pictures
+		// and subtitles are never held back
+		if vod.Segment(name) && !f.NeedsVariant {
+			paced := a.vodPaced(ctx, out, sid, line, ch, p.ip, pace.Title{Size: f.Size, DurationMS: f.DurationMS}, false)
+			defer paced.End()
+			out = paced
 		}
 	} else {
 		out = a.vodWriter(r.Context(), w, sid)

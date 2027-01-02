@@ -33,8 +33,8 @@ func TestVODPaceMeasure(t *testing.T) {
 		t.Skip("IPTV_VODPACE_MEASURE is not set")
 	}
 	const mib = 1 << 20
-	thin := make([]byte, 64*mib) // 2 Mbit/s: 256 s
-	wide := make([]byte, 96*mib) // 8 Mbit/s: 96 s
+	thin := make([]byte, 64*mib) // 2 Mbit/s: 256 s, 45 MiB at once
+	wide := make([]byte, 96*mib) // 1 Mbit/s: 768 s, 32 MiB at once
 	home := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		data := thin
 		if strings.HasSuffix(r.URL.Path, "wide") {
@@ -66,7 +66,7 @@ func TestVODPaceMeasure(t *testing.T) {
 	waitUntil(t, "connected", 5*time.Second, connected(r))
 	a.VOD().SetCatalog([]vod.File{
 		{ID: "thin", Num: 5, Size: int64(len(thin)), ETag: `"e"`, DurationMS: 256_000, Origins: []cache.Origin{{Name: "home", URL: home.URL + "/o/"}}},
-		{ID: "wide", Num: 6, Size: int64(len(wide)), ETag: `"e"`, DurationMS: 96_000, Origins: []cache.Origin{{Name: "home", URL: home.URL + "/o/"}}},
+		{ID: "wide", Num: 6, Size: int64(len(wide)), ETag: `"e"`, DurationMS: 768_000, Origins: []cache.Origin{{Name: "home", URL: home.URL + "/o/"}}},
 	}, nil, true)
 	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true, DialContext: (&net.Dialer{}).DialContext},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -178,7 +178,7 @@ func TestVODPaceMeasure(t *testing.T) {
 						for {
 							n, err := resp.Body.Read(buf)
 							total.Add(int64(n))
-							if read += int64(n); !counted && read > 34*mib {
+							if read += int64(n); !counted && read > 47*mib {
 								counted = true
 								past.Add(1)
 							}
@@ -221,7 +221,7 @@ func TestVODPaceMeasure(t *testing.T) {
 		}
 	}
 
-	// ---- one viewer of an 8 Mbit/s film: the start and a seek ----
+	// ---- one viewer of a 1 Mbit/s film: the start and a skip ----
 	// until: the time from the request until n bytes came from offset.
 	until := func(u string, offset int64, n int) (first, all time.Duration) {
 		req, _ := http.NewRequest("GET", u, nil)
@@ -261,7 +261,7 @@ func TestVODPaceMeasure(t *testing.T) {
 		}
 		return v[len(v)/2]
 	}
-	t.Logf("%-46s %-6s %12s %12s", "one viewer, a film of 8 Mbit/s (median of 9)", "pace", "first byte", "done")
+	t.Logf("%-46s %-6s %12s %12s", "one viewer, a film of 1 Mbit/s (median of 9)", "pace", "first byte", "done")
 	for _, paceN := range []int{0, 5} {
 		setPace(paceN)
 		name := "off"
@@ -277,30 +277,30 @@ func TestVODPaceMeasure(t *testing.T) {
 			})
 			t.Logf("%-46s %-6s %12s %12s", what, name, firsts[len(firsts)/2].Round(10*time.Microsecond), all.Round(10*time.Microsecond))
 		}
-		row("start: the first 8 MiB (8 s of film)", func() (time.Duration, time.Duration) {
+		row("start: the first 1 MiB (8 s of film)", func() (time.Duration, time.Duration) {
 			line++
-			return until(open(line, 6), 0, 8*mib)
+			return until(open(line, 6), 0, mib)
 		})
-		row("seek while playing: 4 MiB from the middle", func() (time.Duration, time.Duration) {
+		row("skip while playing: 1 MiB from the middle", func() (time.Duration, time.Duration) {
 			line++
 			u := open(line, 6)
 			until(u, 0, 10*mib) // the player's buffer
-			return until(u, 48*mib, 4*mib)
+			return until(u, 48*mib, mib)
 		})
-		row("seek of a viewer that read all it could", func() (time.Duration, time.Duration) {
+		row("skip of a viewer that read all it could", func() (time.Duration, time.Duration) {
 			line++
 			u := open(line, 6)
-			until(u, 0, 62*mib) // past the fast start
-			return until(u, 80*mib, 4*mib)
+			until(u, 0, 34*mib) // past the fast start
+			return until(u, 80*mib, mib)
 		})
-		row("its fifth seek in a row", func() (time.Duration, time.Duration) {
+		row("its fifth skip in a row", func() (time.Duration, time.Duration) {
 			line++
 			u := open(line, 6)
-			until(u, 0, 62*mib)
+			until(u, 0, 34*mib)
 			for i := int64(0); i < 4; i++ {
-				until(u, (10+i*20)*mib, 15*mib)
+				until(u, (40+i*10)*mib, 2*mib)
 			}
-			return until(u, 90*mib, 4*mib)
+			return until(u, 90*mib, mib)
 		})
 	}
 }

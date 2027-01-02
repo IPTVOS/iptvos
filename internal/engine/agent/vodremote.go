@@ -172,8 +172,10 @@ func (a *Agent) serveVODRemote(w http.ResponseWriter, r *http.Request) {
 	q := vodremote.Request{ID: idStr, Sealed: r.URL.Query().Get("u"), Link: func(sealed, ext string) string {
 		return idStr + ext + "?s=" + p.sid + "&u=" + sealed
 	}}
-	// a file is paced by its own bitrate; the pieces of an HLS title say nothing about the title's
-	out := a.vodPaced(ctx, a.vodWriter(ctx, w, p.sid), p.line, ch, p.ip, pace.Title{})
+	// a file is paced by its own bitrate, when Main knows its length from the file itself; the pieces of
+	// an HLS title say nothing about the title's
+	out := a.vodPaced(ctx, a.vodWriter(ctx, w, p.sid), p.sid, p.line, ch, p.ip, pace.Title{}, q.Sealed == "")
+	defer out.End()
 	if q.Sealed == "" {
 		q.Size = func(n int64) {
 			out.SetSize(n)

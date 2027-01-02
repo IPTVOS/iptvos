@@ -756,6 +756,26 @@ type ReportSession struct {
 	// server knows it (a title of a playlist, from its source's answer).
 	// With Bytes, Main sees how much of a title a line fetched.
 	Size int64 `json:"size,omitempty"`
+	// Parts (protocol 28): which of the 64 equal parts of its title's file
+	// went out to it, one bit each (FileParts). Bytes counts a part read
+	// twice twice; this does not. 0 for HLS and from an older agent.
+	Parts uint64 `json:"parts,omitempty"`
+}
+
+// FileParts is the bits of the 64 equal parts of a file of size bytes that
+// n bytes from offset off lie in (0: the size or the place is not known).
+func FileParts(size, off, n int64) uint64 {
+	if size <= 0 || off < 0 || n <= 0 || off >= size {
+		return 0
+	}
+	if size > 1<<56 { // off*64 would not fit
+		return 0
+	}
+	first, last := off*64/size, min(off+n-1, size-1)*64/size
+	if last-first == 63 {
+		return ^uint64(0)
+	}
+	return (uint64(1)<<(last-first+1) - 1) << first
 }
 
 // Overshare is a viewer admitted over the share while Main was away. Only

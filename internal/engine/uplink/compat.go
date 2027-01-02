@@ -98,8 +98,8 @@ import "time"
 // the playing source (an agent that does not count them sends none).
 // Message.VODPace, VODFile.DurationMS and VODSource.DurationMS: films go out
 // at about watching speed (an older agent sends them as fast as they are
-// read). ReportSession.Size: the size of a playlist's title (an older agent
-// sends none).
+// read). ReportSession.Size and Parts: the size of a playlist's title and the
+// parts of a title's file that went out (an older agent sends none).
 const ProtocolVersion = 28
 
 // SetLastContact carries the last contact with Main over an agent upgrade,
