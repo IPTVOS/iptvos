@@ -1012,6 +1012,9 @@ func (e *Engine) Build(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := e.readIngest(ctx, chans); err != nil {
+		return err
+	}
 	playouts, err := e.d.playoutLists(ctx)
 	if err != nil {
 		return err
@@ -1109,6 +1112,9 @@ func (e *Engine) Build(ctx context.Context) error {
 		ch := uplink.Channel{ID: "c" + strconv.FormatInt(c.ID, 10), Num: uint64(c.ID)}
 		var off bool
 		var place []int
+		if isIngest(c.Source) { // one encoder sends it: no viewer reads the source for itself
+			c.Opts.DirectStream = false
+		}
 		ch.Sources, place, off = channelSources(c, c.Playout.list(0), provs, pooled)
 		applyOptions(&ch, c.Opts)
 		ch.Race = !noRace && mayBeside(ch, provs, 2)

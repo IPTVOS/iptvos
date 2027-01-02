@@ -398,6 +398,7 @@ type liveChannel struct {
 	Provider  int64                // the main source's provider (0: none)
 	BackupPrv []int64              // the backups' providers, in their order (0: none)
 	First     int64                // the provider of the first source the servers get (Build): a Direct Stream reads it
+	Ingest    *uplink.Ingest       // an own encoder: what it must show (ingest.go; nil: none, or not readable)
 }
 
 // provider is the provider of source i (0: the main source; 0: none).

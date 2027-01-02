@@ -101,7 +101,11 @@ func (h *Handler) updateStream(w http.ResponseWriter, r *http.Request) {
 		in.SourceURL = nil // 24/7 channels are edited in their own editor
 	}
 	if in.SourceURL != nil {
-		if err := store.SourceURLError(*in.SourceURL); err != nil {
+		check := store.ChannelSourceError
+		if in.StreamType != nil && *in.StreamType != "live" {
+			check = store.SourceURLError
+		}
+		if err := check(*in.SourceURL); err != nil {
 			h.badRequest(w, r, err.Error())
 			return
 		}

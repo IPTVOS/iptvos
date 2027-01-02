@@ -108,6 +108,9 @@ func ValidSourceURL(raw string) bool { return SourceURLError(raw) == nil }
 // playlists, or MP4, MOV and FLV files), rtsp(s), rtmp(s), srt (host and port), udp and rtp (an IP
 // address and a port; ?iface= for a multicast group).
 func SourceURLError(raw string) error {
+	if source.IsIngest(raw) {
+		return fmt.Errorf("an own encoder (ingest:srt or ingest:rtmp) can only be a live channel's main source")
+	}
 	u, err := url.Parse(raw)
 	if err != nil || !SourceSchemes[strings.ToLower(u.Scheme)] {
 		return fmt.Errorf("source url must be an absolute http(s), rtsp(s), rtmp(s), srt, udp or rtp URL")
@@ -116,6 +119,16 @@ func SourceURLError(raw string) error {
 		return fmt.Errorf("source url: %w", err)
 	}
 	return nil
+}
+
+// ChannelSourceError is SourceURLError for a live channel's main source in
+// the editor, which may also be the operator's own encoder ("ingest:srt",
+// "ingest:rtmp").
+func ChannelSourceError(raw string) error {
+	if raw == source.IngestSRT || raw == source.IngestRTMP {
+		return nil
+	}
+	return SourceURLError(raw)
 }
 
 type ImportOptions struct {
