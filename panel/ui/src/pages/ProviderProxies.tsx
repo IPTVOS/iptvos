@@ -72,7 +72,7 @@ function LastCheck({ p }: { p: SourceProxy }) {
   return (
     <div className="min-w-0">
       <div className={p.check_ok ? 'text-text-2' : 'max-w-64 whitespace-normal text-danger'}>{result}</div>
-      <div className="max-w-56 truncate text-xs text-muted" title={exit || undefined}>{exit}{exit && ' · '}{fmtRelative(p.checked_at, lang)}</div>
+      <div className="max-w-64 text-xs whitespace-normal text-muted">{exit}{exit && ' · '}{fmtRelative(p.checked_at, lang)}</div>
     </div>
   );
 }

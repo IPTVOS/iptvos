@@ -58,6 +58,7 @@ type Proxy struct {
 	ln    net.Listener
 	mu    sync.Mutex
 	conns map[net.Conn]bool
+	from  map[string]bool // the addresses it reached sources from
 }
 
 // Start runs a stand-in of kind until the test ends.
@@ -67,7 +68,7 @@ func Start(t testing.TB, kind string) *Proxy {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &Proxy{Kind: kind, Addr: ln.Addr().String(), ln: ln, conns: map[net.Conn]bool{}}
+	p := &Proxy{Kind: kind, Addr: ln.Addr().String(), ln: ln, conns: map[net.Conn]bool{}, from: map[string]bool{}}
 	if kind == "https" {
 		cert, roots := selfSigned(t)
 		p.Roots, p.Cert = roots, cert.Leaf
@@ -101,6 +102,25 @@ func (p *Proxy) Stop() {
 	for c := range p.conns {
 		c.Close()
 	}
+}
+
+// Carried tells whether a connection a source sees from addr (its
+// RemoteAddr) is one of this proxy's.
+func (p *Proxy) Carried(addr string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.from[addr]
+}
+
+// dial opens the connection to a source.
+func (p *Proxy) dial(addr string) (net.Conn, error) {
+	up, err := net.DialTimeout("tcp", addr, 3*time.Second)
+	if err == nil {
+		p.mu.Lock()
+		p.from[up.LocalAddr().String()] = true
+		p.mu.Unlock()
+	}
+	return up, err
 }
 
 func selfSigned(t testing.TB) (tls.Certificate, *x509.CertPool) {
@@ -206,7 +226,7 @@ func (p *Proxy) http(c net.Conn, mode int) {
 		return
 	}
 	if req.Method == http.MethodConnect {
-		up, err := net.DialTimeout("tcp", req.Host, 3*time.Second)
+		up, err := p.dial(req.Host)
 		if err != nil {
 			answer(http.StatusBadGateway)
 			return
@@ -215,7 +235,7 @@ func (p *Proxy) http(c net.Conn, mode int) {
 		p.pipe(c, up, br)
 		return
 	}
-	up, err := net.DialTimeout("tcp", req.URL.Host, 3*time.Second)
+	up, err := p.dial(req.URL.Host)
 	if err != nil {
 		answer(http.StatusBadGateway)
 		return
@@ -320,7 +340,7 @@ func (p *Proxy) socks(c net.Conn, mode int) {
 		reply(4)
 		return
 	}
-	up, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(port)), 3*time.Second)
+	up, err := p.dial(net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
 		if errors.Is(err, syscall.ECONNREFUSED) {
 			reply(5)

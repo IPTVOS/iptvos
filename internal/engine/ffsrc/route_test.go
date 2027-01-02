@@ -23,8 +23,14 @@ func TestPullThroughAGroup(t *testing.T) {
 	makeFile(t, filepath.Join(dir, "a.mp4"), "testsrc", 440, 8, "")
 	files := http.FileServer(http.Dir(dir))
 	for _, secure := range []bool{false, true} {
-		var at atomic.Int32 // requests at the source
-		h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { at.Add(1); files.ServeHTTP(w, r) })
+		var past func(addr string) bool // the connection did not come through a proxy
+		var direct atomic.Int32
+		h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if past(r.RemoteAddr) {
+				direct.Add(1)
+			}
+			files.ServeHTTP(w, r)
+		})
 		src := httptest.NewServer(h)
 		if secure {
 			src.Close()
@@ -47,6 +53,7 @@ func TestPullThroughAGroup(t *testing.T) {
 		} {
 			t.Run(c.name+" "+src.URL[:5], func(t *testing.T) {
 				socks, one, two := proxytest.Start(t, "socks5"), proxytest.Start(t, "http"), proxytest.Start(t, "http")
+				past = func(addr string) bool { return !one.Carried(addr) && !two.Carried(addr) }
 				one.Set(c.mode)
 				if c.stop {
 					one.Stop()
@@ -87,10 +94,9 @@ func TestPullThroughAGroup(t *testing.T) {
 					t.Fatalf("the second start: %d bytes, %v after %v", n, err, again)
 				}
 				t.Logf("first data after %v, then %v", took.Round(10*time.Millisecond), again.Round(10*time.Millisecond))
-				if through := one.Through.Load() + two.Through.Load(); through == 0 || at.Load() > through || socks.Conns.Load() != 0 {
-					t.Fatalf("%d requests at the source, %d through the HTTP proxies, %d at the SOCKS5 one", at.Load(), through, socks.Conns.Load())
+				if through := one.Through.Load() + two.Through.Load(); through == 0 || direct.Load() != 0 || socks.Conns.Load() != 0 {
+					t.Fatalf("%d requests past the proxies, %d connections through the HTTP ones, %d at the SOCKS5 one", direct.Load(), through, socks.Conns.Load())
 				}
-				at.Store(0)
 			})
 		}
 	}
