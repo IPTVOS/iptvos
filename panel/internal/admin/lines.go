@@ -25,6 +25,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/listformat"
 	"github.com/IPTVOS/iptvos/panel/internal/playscheme"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/vodparse"
 	"github.com/IPTVOS/iptvos/panel/internal/webhooks"
 	"github.com/IPTVOS/iptvos/panel/internal/words"
 	"github.com/IPTVOS/iptvos/panel/internal/xtream"
@@ -128,8 +129,10 @@ type lineView struct {
 	ISPASN            int64      `json:"isp_asn"`
 	ISPName           string     `json:"isp_name"`
 	AllowVPN          bool       `json:"allow_vpn"`
-	PlayScheme        string     `json:"play_scheme"` // #192: auto | https | http
-	ParentPin         *string    `json:"parent_pin"`  // MAG lines: the box's parental PIN ("" = 0000); null for who may not change it (seesPins)
+	PlayScheme        string     `json:"play_scheme"`  // #192: auto | https | http
+	VODLanguage       string     `json:"vod_language"` // content language ("" = its bouquets', then the player's)
+	VODListing        string     `json:"vod_listing"`  // "" (the panel's setting) | each | work
+	ParentPin         *string    `json:"parent_pin"`   // MAG lines: the box's parental PIN ("" = 0000); null for who may not change it (seesPins)
 	ParentPinSet      bool       `json:"parent_pin_set"`
 	ExternalRef       string     `json:"external_ref"` // the billing system's id (WHMCS service id)
 	// Paused: the line does not play because an account above paused its
@@ -157,6 +160,7 @@ func (h *Handler) view(u *store.User, ids []int, active int) lineView {
 		AllowedIPs: nonNil(u.AllowedIPs), AllowedCountries: nonNil(u.AllowedCountries), AllowedUAs: nonNil(u.AllowedUAs),
 		Kind: u.Kind, MACs: []string{}, CustomerID: u.CustomerID,
 		ISPLock: u.ISPLock, ISPASN: u.ISPASN, ISPName: u.ISPName, AllowVPN: u.AllowVPN, PlayScheme: u.PlayScheme, ParentPinSet: u.ParentPin != "",
+		VODLanguage: u.VODLanguage, VODListing: u.VODListing,
 		ExternalRef: u.ExternalRef, StartHours: u.StartHours, PackageRules: nonNil(u.PackageRules),
 		Paused: u.OwnerID != nil && auth.SuspendedOwner != nil && auth.SuspendedOwner(*u.OwnerID),
 	}
@@ -755,8 +759,8 @@ func (h *Handler) createLine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nu.PasswordHash = hash
-	if in.AdultPin != "" || in.ISPLock != nil || in.AllowVPN != nil || in.VODMode != "" || in.PlayScheme != nil || in.ParentPin != "" {
-		also := store.UserPatch{ISPLock: in.ISPLock, AllowVPN: in.AllowVPN, PlayScheme: in.PlayScheme}
+	if in.AdultPin != "" || in.ISPLock != nil || in.AllowVPN != nil || in.VODMode != "" || in.PlayScheme != nil || in.ParentPin != "" || in.VODLanguage != nil || in.VODListing != nil {
+		also := store.UserPatch{ISPLock: in.ISPLock, AllowVPN: in.AllowVPN, PlayScheme: in.PlayScheme, VODLanguage: in.VODLanguage, VODListing: in.VODListing}
 		if in.AdultPin != "" {
 			ph, err := auth.HashPassword(in.AdultPin)
 			if err != nil {
@@ -993,6 +997,7 @@ func (h *Handler) updateLine(w http.ResponseWriter, r *http.Request) {
 	}
 	patch.AllowedIPs, patch.AllowedCountries, patch.AllowedUAs = in.AllowedIPs, in.AllowedCountries, in.AllowedUAs
 	patch.ISPLock, patch.ResetISP, patch.AllowVPN, patch.PlayScheme = in.ISPLock, in.ResetISP, in.AllowVPN, in.PlayScheme
+	patch.VODLanguage, patch.VODListing = in.VODLanguage, in.VODListing
 	patch.IsTrial = in.IsTrial
 	// Owner: a reseller account (owner_id), a customer account (customer_id) or
 	// nobody = the operator. 0 clears; the two are exclusive when one is set.
@@ -1626,6 +1631,11 @@ type Restrictions struct {
 	// PlayScheme (#192): the playback address its players get – auto,
 	// https or http (package playscheme).
 	PlayScheme *string `json:"play_scheme"`
+	// One film in several languages (store/titleworks.go): the line's content
+	// language ("" = its bouquets', then the player's) and how its players
+	// list such films ("" = the panel's setting, each, work).
+	VODLanguage *string `json:"vod_language"`
+	VODListing  *string `json:"vod_listing"`
 }
 
 const maxRules = 50
@@ -1717,6 +1727,12 @@ func (rs *Restrictions) normalize() string {
 	}
 	if rs.PlayScheme != nil && !playscheme.Valid(*rs.PlayScheme) {
 		return "play_scheme must be auto, https or http"
+	}
+	if rs.VODLanguage != nil && !vodparse.ValidLanguage(*rs.VODLanguage) {
+		return "vod_language must be empty or a content language"
+	}
+	if rs.VODListing != nil && !slices.Contains(store.VODListings, *rs.VODListing) {
+		return "vod_listing must be empty, each or work"
 	}
 	return clean(rs.AllowedUAs, func(v string) (string, bool) { return v, len(v) <= 100 }, "user agent")
 }

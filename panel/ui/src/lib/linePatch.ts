@@ -30,7 +30,7 @@ export const ownerInput = (key: string): Pick<UserInput, 'owner_id' | 'customer_
 
 export interface LineFields {
   username: string; notes: string; admin_notes: string; status: string; lang_preference: string;
-  max_connections: number; exp: string; is_trial: boolean; bouquet_ids: number[]; owner: string; vod_mode: string; adult_mode: string;
+  max_connections: number; exp: string; is_trial: boolean; bouquet_ids: number[]; owner: string; vod_mode: string; adult_mode: string; vod_language: string; vod_listing: string;
   allowed_ips: string[]; allowed_countries: string[]; allowed_uas: string[]; isp_lock: boolean; allow_vpn: boolean; play_scheme: string; parent_pin: string;
 }
 
@@ -38,7 +38,7 @@ export interface LineFields {
 export const lineFields = (u: User): LineFields => ({
   username: u.username, notes: u.notes, admin_notes: u.admin_notes ?? '', status: u.status, lang_preference: u.lang_preference,
   max_connections: u.max_connections, exp: dateField(u.exp_date), is_trial: u.is_trial, bouquet_ids: u.bouquet_ids, owner: ownerKeyOf(u),
-  vod_mode: u.vod_mode ?? 'auto', adult_mode: u.adult_mode, allowed_ips: u.allowed_ips ?? [], allowed_countries: u.allowed_countries ?? [],
+  vod_mode: u.vod_mode ?? 'auto', adult_mode: u.adult_mode, vod_language: u.vod_language ?? '', vod_listing: u.vod_listing ?? '', allowed_ips: u.allowed_ips ?? [], allowed_countries: u.allowed_countries ?? [],
   allowed_uas: u.allowed_uas ?? [], isp_lock: u.isp_lock, allow_vpn: u.allow_vpn, play_scheme: u.play_scheme ?? 'auto', parent_pin: u.parent_pin ?? '',
 });
 

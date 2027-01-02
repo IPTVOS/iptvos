@@ -151,6 +151,7 @@ Reseller-Gruppe (**Einstellungen › Reseller-Gruppen**) oder ein einzelnes Kont
 |---|---|---|
 | **Neue Kanäle automatisch mit dem Guide verknüpfen** | an | Nach jedem EPG- und Kanal-Import bekommen Kanäle ohne Guide einen. Kapitel [EPG & Logos](./epg-und-logos.md). |
 | **Standard-Inhaltssprache** | **Sprache der Bibliothek** | Die TMDB-Sprache einer neuen Film- oder Serienkategorie ohne Sprachkürzel im Namen (`DE …`). Jede Kategorie kann ihre eigene haben (**Streams › Kategorien**). |
+| **Titel in mehreren Sprachen** | **Jede Sprache** | **Jede Sprache**: „Player listen jede Sprache eines Films oder einer Serie als eigenen Eintrag, wie bisher.“ **Einmal pro Titel**: „Player listen einen Film oder eine Serie einmal, in der Sprache der Line. Die anderen Sprachen bleiben abspielbar und werden von Playern, die sie anzeigen, als Versionen angeboten.“ Eine Line kann ihre eigene Einstellung haben. Kapitel [Bibliothek](./bibliothek.md), Abschnitt 5.5. |
 
 ---
 
@@ -327,7 +328,7 @@ solange die Stream-Engine 2.0 auf deinem Panel läuft (Kapitel
 | **Zuschauerverteilung** | **Nach freier Kapazität** oder **Der Reihe nach** (Kapitel [Server](./server.md), Abschnitt 7). Gilt für jeden Kanal, der keine eigene hat. |
 | **Zuschauer ohne das Panel** | **Sofort beenden (0)** oder 1 bis 10 Minuten, Vorgabe **5 Min.** „Ein Load Balancer, der das Panel verliert, lässt niemanden Neuen herein. Wer gerade schaut, sieht so lange weiter, damit ein Neustart oder Update des Panels niemanden trennt; danach endet die Wiedergabe. 0 beendet sie sofort.“ |
 | **Backup früh öffnen** | Schalter, an. „Startet ein Kanal und seine Hauptquelle sendet 1,2 Sekunden lang nichts, wird das erste Backup daneben geöffnet; wer zuerst ein Bild hat, läuft. Nur wenn beim Anbieter dafür eine Verbindung frei ist.“ |
-| **Quelle wechseln, wenn das Bild steht** | Schalter, an. „Steht bei einem laufenden Kanal etwa eine halbe Minute lang das Bild oder fehlt der Ton, wird die nächste Quelle daneben geöffnet. Sie übernimmt nur, wenn sich ihr Bild bewegt und sie Ton hat. Nur wenn beim Anbieter dafür eine Verbindung frei ist.“ |
+| **Quelle wechseln, wenn das Bild steht** | Schalter, an. „Steht bei einem laufenden Kanal etwa eine halbe Minute lang das Bild oder fehlt der Ton, wird die nächste Quelle daneben geöffnet. Sie übernimmt nur, wenn sich ihr Bild bewegt und sie Ton hat. Nur wenn beim Anbieter dafür eine Verbindung frei ist. Dasselbe gilt für eine Quelle, die dauernd beschädigte Daten liefert (in 10 von 60 Sekunden): Die nächste übernimmt nur, wenn ihre Daten deutlich sauberer sind.“ |
 | **Live-Bilder** | Schalter, an. „Zeigt in der Liste der Live-Streams und im Kanal-Editor ein kleines Standbild jedes laufenden Kanals, etwa alle 45 Sekunden neu, auf einem Server mit vielen Kanälen seltener. Es entsteht aus dem, was der Server ohnehin gerade abspielt: Dafür wird keine Provider-Verbindung geöffnet und kein Kanal gestartet. Erwachsenenkanäle und Kanäle mit der Auslieferung ‚Direkter Stream‘ haben keins.“ Mehr dazu in Kapitel [Live-Streams](./live-streams.md), Abschnitt 3. |
 
 **Speichern** fragt „Zuschauerverteilung ändern?“: „Neue Zuschauer

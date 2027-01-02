@@ -534,6 +534,13 @@ texts of one language: the title that keeps its language keeps yours, the new
 one gets its own from TMDB in its language and shows yours only until then. The
 same goes for an episode's title and plot.
 
+**Versions.** The **Versions** card lists the other titles that are the same
+movie or series, each with its library, language and quality (section 5.5).
+**Same title as…** makes this title a version of another one you search for,
+**Separate** takes it out again, **Group automatically** takes back what you
+decided by hand, and **Make main version** in a version's menu names the one a
+line gets when nothing says which language it wants.
+
 **Details by hand.** For your own recordings, sport, or titles TMDB does not
 know, **Edit details…** opens every field: **Title**, **Year**, **Release
 date**, **Plot**, **Genres**, **Cast**, **Director**, **Country**, **Runtime**,
@@ -611,6 +618,114 @@ with it:
   themselves.
 
 A series with a new episode moves up under "Recently added" in the apps.
+
+### 5.5 One movie, several languages
+
+The same movie from a German and an English group stays two titles, each with
+its own links, category, bouquets and id. The panel only notes that they are
+the same movie: they are **versions** of it. Nothing is merged, moved or
+deleted, and every link and favourite that worked before still works.
+
+**How titles become versions**
+
+- **By themselves**: titles of the same kind with the same TMDB number are
+  versions of each other, across libraries, as soon as their metadata is
+  fetched. **Fix match…** moves a title to the versions of the movie you pick.
+  Titles without a TMDB number stay alone, and so do titles of adult libraries.
+- **For the titles you already have**: **Maintenance › Tools › One title per
+  film** (chapter [Mass edit & tools](./mass-edit-and-tools.md), section 9).
+- **By hand** on the **Versions** card of a title: **Same title as…** and
+  **Separate**. What you decide by hand stays: no later fetch, no **Fix
+  match…** and no run of the tool changes it. Only **Group automatically** on
+  the same card takes it back: "What was decided by hand for this title is
+  taken back. It goes with the other titles that have its TMDB id; without a
+  TMDB id it stands alone."
+
+Becoming versions changes nothing a viewer sees. As long as the setting below
+is **Each language**, lists, ids, watch positions and connections are what they
+were; only the details of a title also name its versions, which apps that do
+not know them ignore.
+
+**Split by language…** keeps the new titles as versions of the same movie. When
+the panel folds a second copy of a title into the first one, the title that
+stays keeps the copy's place among the versions.
+
+**What the players list**
+
+**Settings › General › A title in several languages** decides it for all lines;
+a line can have its own setting (chapter [Lines](./lines.md)).
+
+| Option | Effect |
+|---|---|
+| **Each language** | "Players list every language of a film or series as an entry of its own, as before." This is the default, and the lists are the same as without versions. |
+| **One per title** | "Players list a film or series once, in the language of the line. The other languages stay playable and are offered as versions by players that show them." |
+
+With **One per title** the apps, the playlist and the portal of a box list each
+movie and series once, under the id of one version. The other versions are not
+listed but still play and still answer with their details. A series shows the
+episodes of the listed version; an episode or season only another version has
+appears in its place and plays in that version's language.
+
+**Under which id a movie is listed**, first match wins:
+
+1. the **Content language** of the line,
+2. the **Content language** of its bouquets, in the order of the bouquets,
+3. the **Main version**, and if the line may not see it, the oldest version it
+   may see.
+
+What a viewer watches and the language of a device do not change this id, and a
+version imported later never takes the place of one that fits as well. The id
+stays until you change one of the three for the line, or the line loses the
+version.
+
+**Favourites and the setting.** Every id keeps playing and keeps answering, in
+both settings. What can change is the list: when you switch a line to **One
+per title**, or change its content language, that of its bouquets or the main
+version, a movie can be listed under another id than before. A favourite an app
+stored under the old id still plays. An app that shows only favourites it
+finds in its list can drop it from the favourites until the viewer adds the
+movie again. Back on **Each language** every id is listed again.
+
+**Versions to choose from.** Apps that know versions show every version a line
+may see, with language, quality and subtitles, and open one of them first,
+first match wins: the version the viewer watched last, the content language of
+the line, that of its bouquets, the language of the player or device if it
+tells, the language of the category the title was opened from, the main
+version.
+
+**The same language twice.** Two versions in one language are usually the same
+movie in another quality (1080p and 4K) or another cut. Apps that know versions
+offer both, told apart by their quality and their name. All other apps show one
+of them with **One per title**: the main version, else the older one. To have
+every app list both, use **Separate** on one of them: it is a movie of its own
+again. **Edit details…** gives it a name that tells it apart.
+
+A file with several audio tracks counts for each of its languages. The panel
+reads the languages of the audio and subtitle tracks from the files it has
+probed; for the files you already have this runs in the background after the
+update.
+
+**Rights.** A line sees, is offered and gets by default only the versions its
+bouquets contain; the rules for adult content apply to each version. A line
+with only the English library never sees the German version, also not as a
+choice.
+
+**Watching.** With **Each language** every version has its own watch position,
+as before, and removing one from **Continue watching** removes that one. With
+**One per title** a position is kept for the movie, not for one language:
+whoever continues in another version is offered the newest position,
+**Continue watching** shows the movie once, and removing it removes the movie.
+Switching the setting deletes no position; both read what is stored.
+
+**Connections.** Another language is another title, so a viewer who changes the
+language is treated like one who starts the next movie. On a line whose
+connections are all in use, the new version takes the place of what the same
+address played before. On a line with room, the version that was left can count
+as a connection for a short while longer, until the panel sees that nobody
+reads it; with **One per title** it ends that version a few seconds after the
+change where it passes the movie on itself. Nothing that somebody is watching
+is ended for it: two viewers of one line who watch the same movie at the same
+time count as two, in the same language or not.
 
 ---
 

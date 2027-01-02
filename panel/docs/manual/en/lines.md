@@ -20,7 +20,7 @@ In the menu you find everything under **Customers & sales › Lines**.
 | **Line** | A customer account with username and password. Works in every app that supports M3U or Xtream Codes. |
 | **Test line** | A line from a trial package, with a short runtime. Player apps show it as a trial account. |
 | **MAG line** | A line for exactly one MAG box (or a Smart STB device). Instead of username and password, the MAC address counts. Emulators and apps: [Settings › Emulators and older boxes](./settings.md). |
-| **Connection** | One stream playing at the same time. **Max connections** limits how many streams a line plays at once. Changing channels is not a second stream: with 1 connection the new channel ends the last one at once, also when a second device in the same home opens it. |
+| **Connection** | One stream playing at the same time. **Max connections** limits how many streams a line plays at once. Changing channels is not a second stream: with 1 connection the new channel ends the last one at once, also when a second device in the same home opens it. Another language of a movie counts like the next movie (chapter [Library](./library.md), section 5.5). |
 | **Package** | The template for new lines: duration, connections, bouquets, price (see the chapter [Packages](./packages.md)). |
 
 ---
@@ -117,6 +117,13 @@ In the **Subscription** card:
 - **Movies and series on the stream servers**: leave it on **Automatic**. For
   older set-top boxes there is **A copy for older devices** (chapter
   [Library](./library.md), section 4.6).
+- **Content language**: "The language this line gets first when a film or series
+  is there in several. Without one, the languages of its bouquets count, then
+  the player's." **From the bouquets** is the default.
+- **A title in several languages**: **Panel default**, **Each language** or
+  **One per title**: whether the line's players list every language of a movie
+  as its own entry or the movie once (chapter [Library](./library.md),
+  section 5.5).
 
 ### Step 4 – Bouquets and adult content
 
@@ -508,7 +515,7 @@ message to many lines counts as one. Entries disappear after 30 days.
 
 Select lines in the list. The bar shows **Activate**, **Deactivate**, **Extend**,
 **Restrict access**, **18+**, **Send message** and **Delete**; for the team also **Connections**, **Expiry date**,
-**Bouquets** and **Owner** (move lines to a reseller). Each action asks first and
+**Bouquets**, **Content language** and **Owner** (move lines to a reseller). Each action asks first and
 ends with **Apply to {n}**. With **Delete**, credits go back within the refund
 window, as with a single delete. **Extend** starts with **Each line's own
 package**: every line is renewed with the package it has now. You can also choose
@@ -544,7 +551,8 @@ depth. Also:
   line besides stay when a reseller changes its choice. A package without
   bouquets gives no choice.
 - Resellers can change: username, password, notes, language, status
-  (**Active** / **Disabled**), adult content with PIN, the parental PIN of a box, the limits under
+  (**Active** / **Disabled**), adult content with PIN, the parental PIN of a box, **Content
+  language**, **A title in several languages**, the limits under
   **Restrict access** and the **ISP lock**. The last two only with the
   permission **Change line restrictions**, and a reseller without **See line
   passwords** reads a password only once, when it sets it (chapter
