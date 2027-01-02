@@ -1880,6 +1880,9 @@ func (h *Handler) setLineWhitelist(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, h.b, http.StatusBadRequest, key, "ip", bad, "n", strconv.Itoa(max))
 		return
 	}
+	if !h.mayRestrict(w, r, &Restrictions{AllowedIPs: &out}, u) { // the addresses are a restriction of the line
+		return
+	}
 	nu, err := h.st.UpdateUser(r.Context(), u.ID, store.UserPatch{AllowedIPs: &out})
 	if err != nil {
 		h.fail(w, r, err)
