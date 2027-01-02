@@ -91,6 +91,8 @@ func (s *Service) Fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.Error(w, r, s.b, http.StatusConflict, "error.trials_full")
 	case errors.Is(err, ErrTrialEmail):
 		httpx.Error(w, r, s.b, http.StatusConflict, "error.trial_email")
+	case errors.Is(err, ErrLineKind):
+		httpx.Error(w, r, s.b, http.StatusConflict, "error.package_line_kind")
 	case errors.Is(err, ErrFirstOnly):
 		httpx.Error(w, r, s.b, http.StatusConflict, "error.first_order_only")
 	case errors.Is(err, ErrCoupon):

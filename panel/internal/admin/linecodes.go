@@ -100,6 +100,10 @@ func (h *Handler) createLineCodes(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, h.b, http.StatusConflict, "error.codes_no_trial")
 		return
 	}
+	if !pkg.AllowsKind("line") { // codes are lines with a user name and a password
+		httpx.Error(w, r, h.b, http.StatusConflict, "error.package_line_kind")
+		return
+	}
 	owner := in.OwnerID
 	if owner != nil && *owner == 0 {
 		owner = nil

@@ -34,10 +34,12 @@ import (
 //	PUT    /api/admin/engine/servers/{id}/drain  {drain}: it takes no new viewers (its viewers stay)
 //	PUT    /api/admin/engine/servers/{id}/prefer {mode, countries, asns}: the viewers it prefers (prefer.go)
 //	GET    /api/admin/engine/servers/{id}/load   its load per minute over the last 24 h (serverload.go)
+//	GET    /api/admin/engine/servers/{id}/move-channels?to=  what moving its channels to another server would do (servermove.go)
+//	POST   /api/admin/engine/servers/{id}/move-channels {to}: moves them
 //	GET    /api/admin/engine/load?minutes=60     every server's load per minute (the list's sparklines, #156)
 //	PUT    /api/admin/engine/servers/order       {ids}: the Servers list's order, first to last (#156)
 //	DELETE /api/admin/engine/servers/{id}
-//	GET    /api/admin/engine/channels            the plans in force: per channel its source node
+//	GET    /api/admin/engine/channels            the plans in force: per channel its source node; lists: every channel's server list
 //	GET    /api/admin/engine/channels/{id}       a channel's servers and its plan
 //	PUT    /api/admin/engine/channels/{id}       {servers: [{id, is_source, parent}], source_mode, distribution,
 //	                                              timeshift_server, thumbnail_server}; no servers: every server
@@ -62,6 +64,8 @@ func (e *Engine) Register(mux *http.ServeMux, protect, view func(http.HandlerFun
 	mux.HandleFunc("PUT /api/admin/engine/servers/{id}/drain", protect(a.drain))
 	mux.HandleFunc("PUT /api/admin/engine/servers/{id}/prefer", protect(a.prefer))
 	mux.HandleFunc("GET /api/admin/engine/servers/{id}/load", protect(a.load))
+	mux.HandleFunc("GET /api/admin/engine/servers/{id}/move-channels", protect(a.moveChannels))
+	mux.HandleFunc("POST /api/admin/engine/servers/{id}/move-channels", protect(a.moveChannels))
 	mux.HandleFunc("GET /api/admin/engine/load", view(a.loadAll))
 	mux.HandleFunc("PUT /api/admin/engine/servers/order", protect(a.order))
 	mux.HandleFunc("DELETE /api/admin/engine/servers/{id}", protect(a.unlessMoving(a.remove)))
@@ -480,7 +484,16 @@ func streamID(r *http.Request) (int64, error) {
 }
 
 func (a api) plans(w http.ResponseWriter, r *http.Request) {
-	httpx.JSON(w, http.StatusOK, map[string]any{"plans": a.e.Plans()})
+	// lists: the servers each channel names, in its order (Mass edit's Server filter)
+	lists := map[int64][]uint32{}
+	if confs, err := a.e.d.channelConfs(r.Context()); err == nil {
+		for id, c := range confs {
+			for _, s := range c.Servers {
+				lists[id] = append(lists[id], s.ID)
+			}
+		}
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"plans": a.e.Plans(), "lists": lists})
 }
 
 // channelOut is a channel's servers: its settings (no servers: every

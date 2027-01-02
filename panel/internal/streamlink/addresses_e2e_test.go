@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,7 +20,18 @@ import (
 // testDNS answers the play addresses' checks: names → addresses.
 type testDNS map[string][]string
 
+// testDNSMu: the address round looks names up while a test adds some.
+var testDNSMu sync.Mutex
+
+func (d testDNS) set(host string, addrs ...string) {
+	testDNSMu.Lock()
+	defer testDNSMu.Unlock()
+	d[host] = addrs
+}
+
 func (d testDNS) lookup(_ context.Context, host string) ([]string, error) {
+	testDNSMu.Lock()
+	defer testDNSMu.Unlock()
 	if a, ok := d[host]; ok {
 		return a, nil
 	}
@@ -115,9 +127,9 @@ func TestPlayAddresses(t *testing.T) {
 	v, _ := r.e.Addresses(lb.id)
 	firstID := v.Addresses[0].ID
 
-	dns["de.example.test"] = []string{"127.0.0.1"}
-	dns["res.example.test"] = []string{"127.0.0.1"}
-	dns["bad.example.test"] = []string{"203.0.113.7"} // not this server
+	dns.set("de.example.test", "127.0.0.1")
+	dns.set("res.example.test", "127.0.0.1")
+	dns.set("bad.example.test", "203.0.113.7") // not this server
 	list := []map[string]any{
 		{"id": firstID, "url": first, "enabled": true},
 		{"url": "http://LOCALHOST:" + port + "/", "enabled": true},

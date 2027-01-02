@@ -38,6 +38,7 @@ func (a *Agent) Control(id, action string) {
 			a.log.Info("channel stopped for Main", "channel", id)
 		}
 	case uplink.ControlYield:
+		a.yieldKept(id) // one that is only kept running is nobody's
 		a.mu.Lock()
 		c := a.running[id]
 		if c == nil || !c.Unwatched() || a.ho.frozen() {

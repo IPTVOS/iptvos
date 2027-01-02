@@ -93,9 +93,8 @@ func TestEnrollConnectReportAndCancel(t *testing.T) {
 	defer cancel()
 	go c.Run(ctx)
 	waitFor(t, "connected", func() bool { return len(r.hub.Connected()) == 1 })
-	if c.LastContact().IsZero() {
-		t.Fatal("no contact recorded")
-	}
+	// Main counts it as connected before the answer is back at the server
+	waitFor(t, "a contact", func() bool { return !c.LastContact().IsZero() })
 	rep := <-reports
 	if rep.LB != 7 || rep.Viewers != 3 {
 		t.Fatalf("report %+v: the certificate must decide the LB id", rep)

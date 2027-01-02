@@ -205,6 +205,8 @@ func (h *Handler) authenticateFor(r *http.Request, username, password string, ch
 		if use {
 			h.auth.Observe(r.Context(), u, httpx.ClientIP(r), r.UserAgent())
 		}
+	} else if err == nil && use {
+		h.auth.Used(r.Context(), u.ID) // no address of its own to record: that the line is in use is noted all the same
 	}
 	return u, r, err
 }

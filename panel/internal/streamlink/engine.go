@@ -92,6 +92,9 @@ type Options struct {
 	// (30 s; it must match the lease's own).
 	Lease    seed.Lease
 	LeaseTTL time.Duration
+	// Location is the panel's time zone: the times of day a channel is kept
+	// running between (keeprun.go). Nil: UTC.
+	Location func() *time.Location
 	// ListlessEverywhere (tests only): a channel without a server list runs
 	// on every server as before the owner's correction of #188. In the
 	// panel a channel without a server is "No server" and does not run.
@@ -259,6 +262,7 @@ type Engine struct {
 	orders        map[string][]uint32 // per channel: its servers in priority order
 	dists         map[string]seed.Distribution
 	sources       map[string]uint32     // per channel: its source node
+	kept          map[string]bool       // the channels to keep running now (keeprun.go)
 	planView      map[string]*seed.Plan // the plans in force
 	fellBack      map[string][]uint32   // per channel: servers cut off from the tree that read the provider (#188)
 	vod           vodMain               // VOD on the stream servers (vod.go); its own lock
