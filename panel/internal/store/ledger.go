@@ -327,7 +327,7 @@ func refundLineTx(ctx context.Context, tx pgx.Tx, lineID int64, minutes int, act
 	}
 	rows, err := tx.Query(ctx, `
 		SELECT l.id, l.account_id, -l.delta FROM credit_log l
-		 WHERE l.line_id = $1 AND l.account_id IS NOT NULL AND l.delta < 0 AND l.reason IN ('line_create', 'line_extend', 'line_package')
+		 WHERE l.line_id = $1 AND l.account_id IS NOT NULL AND l.delta < 0 AND l.reason IN ('line_create', 'line_extend', 'line_package', 'line_addon')
 		   AND l.created_at > now() - make_interval(mins => $2)
 		   AND NOT EXISTS (SELECT 1 FROM credit_log r WHERE r.refund_of = l.id)
 		 ORDER BY l.id`, lineID, minutes)
@@ -375,7 +375,7 @@ func (s *Store) RefundableCredits(ctx context.Context, lineID int64, minutes int
 	var n credit.Amount
 	err := s.pool.QueryRow(ctx, `
 		SELECT COALESCE(-sum(l.delta), 0) FROM credit_log l
-		 WHERE l.line_id = $1 AND l.account_id IS NOT NULL AND l.delta < 0 AND l.reason IN ('line_create', 'line_extend', 'line_package')
+		 WHERE l.line_id = $1 AND l.account_id IS NOT NULL AND l.delta < 0 AND l.reason IN ('line_create', 'line_extend', 'line_package', 'line_addon')
 		   AND l.created_at > now() - make_interval(mins => $2)
 		   AND NOT EXISTS (SELECT 1 FROM credit_log r WHERE r.refund_of = l.id)`, lineID, minutes).Scan(&n)
 	return n, err

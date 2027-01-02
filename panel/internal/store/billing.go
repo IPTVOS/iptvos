@@ -791,7 +791,7 @@ func (s *Store) fulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCent
 				}
 			}
 		}
-		if u, err = extendUserTx(ctx, tx, *o.UserID, days, pkg, charge); err != nil {
+		if u, err = extendUserTx(ctx, tx, *o.UserID, days, pkg, charge, nil); err != nil {
 			return nil, nil, err
 		}
 		// A restream line takes the (perhaps other) restream package it was renewed with.

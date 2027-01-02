@@ -46,7 +46,7 @@ func (s *Store) ContentOf(ctx context.Context, packages []Package, accounts []in
 	if c.All {
 		return ContentScope{All: true}, nil
 	}
-	rows, err := s.pool.Query(ctx, `SELECT DISTINCT ub.bouquet_id FROM user_bouquets ub JOIN users u ON u.id = ub.user_id WHERE u.owner_id = ANY($1)`, accounts)
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT ub.bouquet_id FROM line_bouquets ub JOIN users u ON u.id = ub.user_id WHERE u.owner_id = ANY($1)`, accounts)
 	if err != nil {
 		return ContentScope{}, err
 	}

@@ -1361,7 +1361,7 @@ func (s *Store) LineTitle(ctx context.Context, userID, itemID, episodeID int64) 
 // wholeLibrary: line $1 sees all of library l – through a bouquet, or as a
 // line without bouquets (Adult Content only through a bouquet).
 const wholeLibrary = `((NOT l.adult AND NOT EXISTS (SELECT 1 FROM user_bouquets ub WHERE ub.user_id = $1))
-		OR EXISTS (SELECT 1 FROM user_bouquets ub JOIN bouquet_libraries bl ON bl.bouquet_id = ub.bouquet_id
+		OR EXISTS (SELECT 1 FROM line_bouquets ub JOIN bouquet_libraries bl ON bl.bouquet_id = ub.bouquet_id
 		           WHERE ub.user_id = $1 AND bl.library_id = l.id))`
 
 // LibrariesForUser: enabled libraries a line may see (bouquet rules as for

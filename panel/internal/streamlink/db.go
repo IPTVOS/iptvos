@@ -352,7 +352,7 @@ func (d db) lines(ctx context.Context) ([]line, map[int64]*int64, error) {
 	rows, err := d.pool.Query(ctx, `SELECT u.id, u.username, u.password,
 		CASE WHEN u.kind = 'restream' THEN 0 ELSE u.max_connections END, u.kind, u.exp_date,
 		u.adult_mode = 'hide', u.owner_id,
-		COALESCE((SELECT array_agg(ub.bouquet_id ORDER BY ub.bouquet_id) FROM user_bouquets ub WHERE ub.user_id = u.id), '{}'),
+		COALESCE((SELECT array_agg(ub.bouquet_id ORDER BY ub.bouquet_id) FROM line_bouquets ub WHERE ub.user_id = u.id), '{}'),
 		u.vod_mode
 		FROM users u WHERE u.status NOT IN ('disabled', 'banned') AND (u.exp_date IS NULL OR u.exp_date > now())
 		ORDER BY u.id`)

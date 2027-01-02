@@ -59,22 +59,28 @@ type Package struct {
 	// LineKinds: the kinds of line the package is for: all, line (app lines
 	// only) or mag (MAG lines only).
 	LineKinds string `json:"line_kinds"`
+	// IsAddon: an add-on (addons.go), not a package a line is made with:
+	// Credits and PriceCents are its prices for a month, DurationDays is not
+	// used, LineCount is the lines that have it. FitsPackageIDs: the packages
+	// it can be added to (empty = every package).
+	IsAddon        bool  `json:"is_addon"`
+	FitsPackageIDs []int `json:"fits_package_ids"`
 }
 
 const packageSelect = `SELECT p.id, p.name, p.duration_days, p.max_connections, p.credits, p.is_trial, p.enabled,
 	p.sort_order, p.created_at,
 	COALESCE((SELECT array_agg(bouquet_id ORDER BY bouquet_id) FROM package_bouquets pb WHERE pb.package_id = p.id), '{}'),
-	(SELECT count(*) FROM users u WHERE u.package_id = p.id), p.price_cents, p.in_shop, p.shop_category_id, p.featured, p.features,
+	(SELECT count(*) FROM users u WHERE u.package_id = p.id) + (SELECT count(*) FROM line_addons la WHERE la.addon_id = p.id), p.price_cents, p.in_shop, p.shop_category_id, p.featured, p.features,
 	p.extra_conn_cents, p.extra_conn_max, p.translations, p.trial_hours, p.badge, p.tagline, p.compare_cents, p.first_only, p.renew_only, p.prices, p.min_prices,
-	p.allowed_countries, p.allowed_uas, p.isp_lock, p.allow_vpn, p.line_kinds
+	p.allowed_countries, p.allowed_uas, p.isp_lock, p.allow_vpn, p.line_kinds, p.is_addon, p.fits_package_ids
 	FROM packages p`
 
 func scanPackage(row interface{ Scan(...any) error }) (*Package, error) {
 	var p Package
-	var b []int32
+	var b, fits []int32
 	if err := row.Scan(&p.ID, &p.Name, &p.DurationDays, &p.MaxConnections, &p.Credits, &p.IsTrial, &p.Enabled,
 		&p.SortOrder, &p.CreatedAt, &b, &p.LineCount, &p.PriceCents, &p.InShop, &p.ShopCategoryID, &p.Featured, &p.Features, &p.ExtraConnCents, &p.ExtraConnMax, &p.Translations, &p.TrialHours, &p.Badge, &p.Tagline, &p.CompareCents, &p.FirstOnly, &p.RenewOnly, &p.Prices, &p.MinPrices,
-		&p.Rules.AllowedCountries, &p.Rules.AllowedUAs, &p.Rules.ISPLock, &p.Rules.AllowVPN, &p.LineKinds); err != nil {
+		&p.Rules.AllowedCountries, &p.Rules.AllowedUAs, &p.Rules.ISPLock, &p.Rules.AllowVPN, &p.LineKinds, &p.IsAddon, &fits); err != nil {
 		return nil, mapErr(err)
 	}
 	if p.Prices == nil {
@@ -87,11 +93,21 @@ func scanPackage(row interface{ Scan(...any) error }) (*Package, error) {
 	for i, v := range b {
 		p.BouquetIDs[i] = int(v)
 	}
+	p.FitsPackageIDs = make([]int, len(fits))
+	for i, v := range fits {
+		p.FitsPackageIDs[i] = int(v)
+	}
 	return &p, nil
 }
 
+// ListPackages lists the packages lines are made with; the add-ons are not
+// among them (ListAddons).
 func (s *Store) ListPackages(ctx context.Context, onlyEnabled bool) ([]Package, error) {
-	rows, err := s.pool.Query(ctx, packageSelect+` WHERE NOT $1 OR p.enabled ORDER BY p.is_trial DESC, p.sort_order, p.duration_days, p.id`, onlyEnabled)
+	return s.listPackages(ctx, onlyEnabled, false)
+}
+
+func (s *Store) listPackages(ctx context.Context, onlyEnabled, addons bool) ([]Package, error) {
+	rows, err := s.pool.Query(ctx, packageSelect+` WHERE (NOT $1 OR p.enabled) AND p.is_addon = $2 ORDER BY p.is_trial DESC, p.sort_order, p.duration_days, p.id`, onlyEnabled, addons)
 	if err != nil {
 		return nil, err
 	}
@@ -107,8 +123,10 @@ func (s *Store) ListPackages(ctx context.Context, onlyEnabled bool) ([]Package, 
 	return out, rows.Err()
 }
 
+// PackageByID: a package a line can have; an add-on's id is not one
+// (ErrNotFound; AddonByID).
 func (s *Store) PackageByID(ctx context.Context, id int) (*Package, error) {
-	return scanPackage(s.pool.QueryRow(ctx, packageSelect+` WHERE p.id = $1`, id))
+	return scanPackage(s.pool.QueryRow(ctx, packageSelect+` WHERE p.id = $1 AND NOT p.is_addon`, id))
 }
 
 type PackageInput struct {
@@ -142,9 +160,13 @@ type PackageInput struct {
 	ISPLock          *bool
 	AllowVPN         *bool
 	LineKinds        *string
+	// Addon: the row is an add-on (set when it is made; a package never
+	// becomes one, nor the other way round). FitsPackageIDs: nil = unchanged.
+	Addon          bool
+	FitsPackageIDs *[]int
 }
 
-// SavePackage creates (id == 0) or updates a package.
+// SavePackage creates (id == 0) or updates a package, or an add-on (in.Addon).
 func (s *Store) SavePackage(ctx context.Context, id int, in PackageInput) (*Package, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -153,10 +175,10 @@ func (s *Store) SavePackage(ctx context.Context, id int, in PackageInput) (*Pack
 	defer tx.Rollback(ctx)
 	if id == 0 {
 		err = tx.QueryRow(ctx, `
-			INSERT INTO packages (name, duration_days, max_connections, credits, is_trial, enabled, sort_order, price_cents, in_shop)
+			INSERT INTO packages (name, duration_days, max_connections, credits, is_trial, enabled, sort_order, price_cents, in_shop, is_addon)
 			VALUES ($1, $2, COALESCE($3, 1), COALESCE($4, 0), COALESCE($5, false), COALESCE($6, true),
-			        (SELECT COALESCE(max(sort_order), 0) + 1 FROM packages), COALESCE($7, 0), COALESCE($8, false))
-			RETURNING id`, in.Name, in.DurationDays, in.MaxConnections, in.Credits, in.IsTrial, in.Enabled, in.PriceCents, in.InShop).Scan(&id)
+			        (SELECT COALESCE(max(sort_order), 0) + 1 FROM packages), COALESCE($7, 0), COALESCE($8, false), $9)
+			RETURNING id`, in.Name, in.DurationDays, in.MaxConnections, in.Credits, in.IsTrial, in.Enabled, in.PriceCents, in.InShop, in.Addon).Scan(&id)
 		if err == nil {
 			err = setPackageShop(ctx, tx, id, in)
 		}
@@ -167,7 +189,7 @@ func (s *Store) SavePackage(ctx context.Context, id int, in PackageInput) (*Pack
 				max_connections = COALESCE($4, max_connections), credits = COALESCE($5, credits),
 				is_trial = COALESCE($6, is_trial), enabled = COALESCE($7, enabled),
 				price_cents = COALESCE($8, price_cents), in_shop = COALESCE($9, in_shop)
-			WHERE id = $1`, id, in.Name, in.DurationDays, in.MaxConnections, in.Credits, in.IsTrial, in.Enabled, in.PriceCents, in.InShop)
+			WHERE id = $1 AND is_addon = $10`, id, in.Name, in.DurationDays, in.MaxConnections, in.Credits, in.IsTrial, in.Enabled, in.PriceCents, in.InShop, in.Addon)
 		if err == nil {
 			err = setPackageShop(ctx, tx, id, in)
 		}
@@ -196,6 +218,11 @@ func (s *Store) SavePackage(ctx context.Context, id int, in PackageInput) (*Pack
 			return nil, mapErr(err)
 		}
 	}
+	if in.FitsPackageIDs != nil {
+		if _, err := tx.Exec(ctx, `UPDATE packages SET fits_package_ids = COALESCE($2::int[], '{}') WHERE id = $1`, id, *in.FitsPackageIDs); err != nil {
+			return nil, mapErr(err)
+		}
+	}
 	if in.BouquetIDs != nil {
 		ids := make([]int32, len(*in.BouquetIDs))
 		for i, v := range *in.BouquetIDs {
@@ -218,7 +245,7 @@ func (s *Store) SavePackage(ctx context.Context, id int, in PackageInput) (*Pack
 	if in.BouquetIDs != nil {
 		s.lists.invalidate() // the lines' bouquets may have followed
 	}
-	return s.PackageByID(ctx, id)
+	return scanPackage(s.pool.QueryRow(ctx, packageSelect+` WHERE p.id = $1`, id))
 }
 
 // ShopPackages are the packages customers can buy or renew with (enabled,
@@ -238,7 +265,7 @@ func (s *Store) ShopPackages(ctx context.Context) ([]Package, error) {
 }
 
 func (s *Store) DeletePackage(ctx context.Context, id int) error {
-	return s.exec1(ctx, `DELETE FROM packages WHERE id = $1`, id)
+	return s.exec1(ctx, `DELETE FROM packages WHERE id = $1 AND NOT is_addon`, id)
 }
 
 // setPackageShop stores the shop presentation of a package (nil = unchanged;

@@ -164,7 +164,7 @@ func TestUnlimitedWithExtraConnections(t *testing.T) {
 	if now, err := st.ExtendUser(ctx, u.ID, 30, small, nil); err != nil || now.MaxConnections != 3 {
 		t.Errorf("back to one plus two extra: %d connections, %v", now.MaxConnections, err)
 	}
-	if now, err := st.ChangeUserPackage(ctx, u.ID, unlimited, nil); err != nil || now.MaxConnections != 0 {
+	if now, _, err := st.ChangeUserPackage(ctx, u.ID, unlimited, nil, 0, nil); err != nil || now.MaxConnections != 0 {
 		t.Errorf("changed to an unlimited package: %d connections, %v", now.MaxConnections, err)
 	}
 }

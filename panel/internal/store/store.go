@@ -466,6 +466,13 @@ func createUserTx(ctx context.Context, tx pgx.Tx, in NewUser, charge *LineCharge
 // still has (Renewal.Upgrade) is added to it here, in the same transaction.
 // A line that never expires is refused (ErrNeverExpires).
 func (s *Store) ExtendUser(ctx context.Context, id int64, days int, pkg *Package, charge *LineCharge) (*User, error) {
+	return s.ExtendUserWith(ctx, id, days, pkg, charge, nil)
+}
+
+// ExtendUserWith is ExtendUser with the line's add-ons: those addons names
+// are renewed for the same time and charged in the same transaction, the
+// others run to the line's old end (nil: none is renewed; addons.go).
+func (s *Store) ExtendUserWith(ctx context.Context, id int64, days int, pkg *Package, charge *LineCharge, addons *AddonRenewal) (*User, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -479,7 +486,7 @@ func (s *Store) ExtendUser(ctx context.Context, id int64, days int, pkg *Package
 		charge.Upgrade = t.renewUpgrade(pkg, charge.Credits)
 		charge.Credits += charge.Upgrade
 	}
-	u, err := extendUserTx(ctx, tx, id, days, pkg, charge)
+	u, err := extendUserTx(ctx, tx, id, days, pkg, charge, addons)
 	if err != nil {
 		return nil, err
 	}
@@ -490,9 +497,10 @@ func (s *Store) ExtendUser(ctx context.Context, id int64, days int, pkg *Package
 	return u, nil
 }
 
-func extendUserTx(ctx context.Context, tx pgx.Tx, id int64, days int, pkg *Package, charge *LineCharge) (*User, error) {
-	if err := lockLine(ctx, tx, id); err != nil {
-		return nil, err
+func extendUserTx(ctx context.Context, tx pgx.Tx, id int64, days int, pkg *Package, charge *LineCharge, addons *AddonRenewal) (*User, error) {
+	var oldExp *time.Time // locks the line
+	if err := tx.QueryRow(ctx, `SELECT exp_date FROM users WHERE id = $1 FOR UPDATE`, id).Scan(&oldExp); err != nil {
+		return nil, mapErr(err)
 	}
 	var pkgID *int
 	var maxConn *int
@@ -548,6 +556,9 @@ func extendUserTx(ctx context.Context, tx pgx.Tx, id int64, days int, pkg *Packa
 	if err := charge.book(ctx, tx, u.ID); err != nil {
 		return nil, err
 	}
+	if err := renewAddons(ctx, tx, u, oldExp, days, addons); err != nil {
+		return nil, err
+	}
 	return u, nil
 }
 
@@ -576,10 +587,14 @@ func (c *LineCharge) book(ctx context.Context, tx pgx.Tx, lineID int64) error {
 // account (reseller_prices, else the packages' credits), in the same transaction;
 // bill.Credits is set to the credits charged. Too few credits: nothing changes
 // (ErrInsufficientCredits). A line that never expires counts as having one
-// full period of pkg left.
-func (s *Store) ChangeUserPackage(ctx context.Context, id int64, pkg *Package, bill *LineCharge) (*User, error) {
+// full period of pkg left. Add-ons of the line that do not fit pkg end at
+// once (refundMinutes: the refund window for their charges, booked by
+// actorID) and are returned.
+func (s *Store) ChangeUserPackage(ctx context.Context, id int64, pkg *Package, bill *LineCharge, refundMinutes int, actorID *int64) (*User, []EndedAddon, error) {
 	var u *User
+	var ended []EndedAddon
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		ended = nil
 		if bill != nil {
 			t, err := oneTerm(ctx, tx, id, pkg, bill.AccountID)
 			if err != nil {
@@ -604,13 +619,17 @@ func (s *Store) ChangeUserPackage(ctx context.Context, id int64, pkg *Package, b
 		if err := setUserBouquets(ctx, tx, id, pkg.BouquetIDs); err != nil {
 			return err
 		}
-		return bill.book(ctx, tx, id)
+		if err := bill.book(ctx, tx, id); err != nil {
+			return err
+		}
+		ended, err = dropUnfitAddons(ctx, tx, id, pkg.ID, refundMinutes, actorID)
+		return err
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	s.lists.invalidate()
-	return u, nil
+	return u, ended, nil
 }
 
 func (s *Store) DeleteUser(ctx context.Context, id int64) (*User, error) {
@@ -659,10 +678,10 @@ const streamSelect = `SELECT s.id, s.name, s.stream_slug, s.source_url, s.stream
 // adult channels are dropped for lines in adult_mode 'hide').
 const visibleTo = ` s.enabled AND (
 	NOT EXISTS (SELECT 1 FROM user_bouquets ub WHERE ub.user_id = $1)
-	OR EXISTS (SELECT 1 FROM user_bouquets ub
+	OR EXISTS (SELECT 1 FROM line_bouquets ub
 	           JOIN bouquet_streams bs ON bs.bouquet_id = ub.bouquet_id
 	           WHERE ub.user_id = $1 AND bs.stream_id = s.id)
-	OR EXISTS (SELECT 1 FROM user_bouquets ub
+	OR EXISTS (SELECT 1 FROM line_bouquets ub
 	           JOIN bouquet_categories bc ON bc.bouquet_id = ub.bouquet_id
 	           JOIN stream_categories sc ON sc.category_id = bc.category_id
 	           WHERE ub.user_id = $1 AND sc.stream_id = s.id))
@@ -1280,7 +1299,7 @@ func (s *Store) LinkUsage(ctx context.Context) (lines, active, resellers, server
 
 func (s *Store) SetupCounts(ctx context.Context) (SetupCounts, error) {
 	var c SetupCounts
-	err := s.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM streams), (SELECT count(*) FROM packages),
+	err := s.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM streams), (SELECT count(*) FROM packages WHERE NOT is_addon),
 		(SELECT count(*) FROM users), (SELECT count(*) FROM nodes), (SELECT count(*) FROM vod_items),
 		(SELECT count(*) FROM categories), (SELECT count(*) FROM bouquets), (SELECT count(*) FROM providers),
 		EXISTS (SELECT 1 FROM stat_samples WHERE viewers > 0 OR lines > 0 OR vod > 0) OR EXISTS (SELECT 1 FROM stat_channels WHERE viewer_minutes > 0 OR peak > 0)`).
