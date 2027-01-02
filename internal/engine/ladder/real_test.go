@@ -93,7 +93,11 @@ func TestRealAlignment(t *testing.T) {
 			t.Cleanup(run.StopAll)
 			r := newRig(t, hls.Options{Window: 100})
 			played := make(chan struct{})
-			go func() { r.play(one, 14, 4); close(played) }()
+			speed := 4.0
+			if c.pause > 0 {
+				speed = 1 // what came ahead of time would play on, without a slate
+			}
+			go func() { r.play(one, 14, speed); close(played) }()
 			r.ready()
 			began := time.Now()
 			l := Start(Options{Out: r.out, Runner: run, Channel: "test"}, []Quality{q480(), {Key: "p7", Profile: ffsrc.Profile{Height: 240, MaxKbps: 600}}})
@@ -109,7 +113,7 @@ func TestRealAlignment(t *testing.T) {
 			if len(c.then) == len(one) {
 				secs = 14
 			}
-			r.play(c.then, secs, 3)
+			r.play(c.then, secs, min(speed, 3))
 			time.Sleep(6 * time.Second)
 			newest, _, _ := r.out.Newest()
 			discs := 0
