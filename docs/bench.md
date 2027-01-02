@@ -6,10 +6,11 @@ test lines only: no real channel, provider, customer or IP address appears in a 
 | Part | What it does |
 |---|---|
 | `tools/bench` (`bench smoke\|ramp\|soak\|chaos\|upgrade`) | The load generator: N fake viewers, MPEG-TS and HLS. Through a panel it opens the Xtream URL `/live/<user>/<pass>/<id>.ts` (or `.m3u8`) and follows the redirects as a player does (the token to a server, then the LB session); every line stays within its connection limit (a slot stays taken 65 s after a play, as the server keeps the session 60 s). Engine only (`-agent`), it plays `/live/<id>.ts` on a random agent. Channels by Zipf popularity; viewers zap after an exponential watch time, a share stays on one channel. Writes one JSON line per play and a tick every 5 s |
+| `bench zap` | Channel changes against one agent, with a player model: a player that shows nothing until it holds `-need` of media (2.5 s) and then plays at real time. Per row: time to the first byte, to the first keyframe and until it plays, stops in the first `-watch` (30 s) and how far the picture is behind a reader at the live edge. `-warm` (the channels run before the viewers come; 0: cold), `-hls`, `-viewers`, `-channels`, `-spread`, `-user-agent`. Numbers: "Channel changes" below |
 | `bench collect` | On every stream server: the agent's `status.json`, and from `/proc` the RSS (anonymous, file, shared), CPU time, descriptors, sockets and threads of every `iptv-agent` and `iptv-worker` process and the interface counters, every 5 s, into a gzip JSON lines file. With `-events` it also records an `iptv-testsrc` event log |
 | `bench report` | Reads every generator's and collector's file (from any number of machines) and writes `report.md`, `summary.json` and PNG charts, with pass/fail per §12 row. Exit status 3 when a row fails |
 | `bench event` | Notes a scripted action (`upgrade_start`, `upgrade_done`, a kill) with the wall clock, for the report |
-| `cmd/iptv-testsrc` | The source farm: `/ch/<n>.ts` steady; chaos routes `/silent/` (the connection goes quiet: a stall), `/restart/` (the connection ends, the clock starts over), `/jump/` (the clock jumps an hour inside the connection), each about every `-chaos-every`; `-tls-listen` serves the same over HTTPS with a throwaway certificate (read by worker processes); `GET /events` lists connects, closes and faults. Damaged and protected sources (no events, no bench row yet): `/torn/` (a packet cut short inside a write), `/flip/` (a packet without its sync byte), `/lose/` (a packet missing whole), `/wide192/`, `/wide204/` (192- and 204-byte packets), `/cookie/` (a cookie set on a redirect, 403 without it), `/empty/` (200 and no data), `/token/<n>/master.m3u8` and `/token/<n>/index.m3u8` (HLS whose addresses run out after `-token-ttl`) |
+| `cmd/iptv-testsrc` | The source farm: `/ch/<n>.ts` steady; chaos routes `/silent/` (the connection goes quiet: a stall), `/restart/` (the connection ends, the clock starts over), `/jump/` (the clock jumps an hour inside the connection), each about every `-chaos-every`; `-gop` (frames between keyframes) and `-pieces` (a frame is sent in that many pieces over its 40 ms, as a source over a long line arrives); `-tls-listen` serves the same over HTTPS with a throwaway certificate (read by worker processes); `GET /events` lists connects, closes and faults. Damaged and protected sources (no events, no bench row yet): `/torn/` (a packet cut short inside a write), `/flip/` (a packet without its sync byte), `/lose/` (a packet missing whole), `/wide192/`, `/wide204/` (192- and 204-byte packets), `/cookie/` (a cookie set on a redirect, 403 without it), `/empty/` (200 and no data), `/token/<n>/master.m3u8` and `/token/<n>/index.m3u8` (HLS whose addresses run out after `-token-ttl`) |
 | `scripts/bench/netem.sh` | Network chaos with `tc netem`: `wan`, `lossy`, `far`, `cap100`, `custom`, `clear` |
 | `scripts/bench/local.sh` | The whole thing scaled down on one machine in Docker (below) |
 
@@ -96,6 +97,69 @@ Every run writes a new file (`-out`; an existing one is refused). Source faults,
 matched by channel number: the agents' `c<id>` becomes the stream id, and when the panel's stream ids are not
 the test sources' numbers, `-chmap map.txt` (`<stream id> <testsrc number>` per line) maps them. `-exec` is run
 with `sh -c`; neither the command nor its output goes into the result file (only whether it worked).
+
+## Channel changes (`bench zap`)
+
+What the start buffer ([stream-engine.md](stream-engine.md), "Zapping") and the viewer loop were measured with. One
+Mac (12 cores, shared with other work), source farm, agent and generator on loopback, 2 Mbit/s channels, a keyframe
+every 2 s, a player that needs 2.5 s before it plays. Base and branch were run in turns, two rounds each; a row
+during which a source connection ended was run again. p50 / p95 in ms; "behind" is the picture against a reader at
+the live edge and includes the player's own 2.5 s. No player stopped in its first 30 s in any of these rows.
+
+| Row | Before: first byte | plays | behind | Start buffer Automatic: first byte | plays | behind |
+|---|---|---|---|---|---|---|
+| MPEG-TS, running channel, 20 channels with one viewer each | 0 / 1 | 270 / 1,270 | 2,510 / 2,960 | 0 / 1 | 1 / 2 | 4,240 / 4,960 |
+| MPEG-TS, running channel, 200 viewers | 0 / 1 | 370 / 1,420 | 2,510 / 2,880 | 0 / 1 | 1 / 2 | 4,130 / 4,880 |
+| MPEG-TS, running channel, 1,000 viewers | 1 / 6 | 530 / 1,430 | 2,510 / 2,880 | 0 / 4 | 1 / 5 | 3,970 / 4,880 |
+| MPEG-TS, cold channel, 20 channels | 2 / 3 | 2,520 / 2,520 | 2,480 | 3 / 4 | 2,520 / 2,520 | 2,480 |
+| MPEG-TS, cold channel, 200 and 1,000 viewers at once | 2–15 / 5–44 | 2,510 / 2,530 | 2,480 / 2,520 | 4–33 / 7–52 | 2,520 / 2,530 | 2,480 / 2,520 |
+| HLS, running channel, its first HLS viewer (20 channels) | 3 / 750–1,000 | 2,010 / 2,760–4,010 | 4,240–4,480 / 4,990 | 2 / 5 | 3 / 1,000–2,000 | 4,480–4,720 / 4,960 |
+| HLS, running channel, 200 viewers over 5 s | 0 / 2 | 2 / 2,000 | 4,800 / 6,720 | 0 / 2 | 1 / 2–11 | 6,240 / 7,760 |
+| HLS, running channel, 1,000 viewers over 10 s | 0 / 1 | 1 / 2,000 | 6,320 / 7,800 | 0 / 1 | 1 / 1 | 6,720 / 7,840 |
+| HLS, cold channel (20 channels; 200; 1,000 viewers) | 2,010–2,090 / 2,010–2,170 | 4,010–4,160 / 4,020–4,400 | 3,980–4,150 | 2,010–2,080 / 2,010–2,280 | 4,010–4,170 / 4,010–4,800 | 3,970–4,160 |
+
+How to read it:
+
+- **Running channel, MPEG-TS:** the wait for the player's own buffer (0.3 to 1.4 s, by where in the GOP the viewer
+  came) is gone; the viewer is 1.5 to 2 s further behind live for it.
+- **Cold channel:** unchanged, as meant. The source delivers at real time, so a player that wants 2.5 s has them
+  2.5 s after the first keyframe, and HLS after its second segment. A start buffer cannot give what the source has
+  not sent yet.
+- **HLS:** a running output already answers at once and a player begins three segments from the end, 6 to 8 s
+  behind. The gain is for the viewers that come while the output is young: the first playlist lists the start
+  buffer's segments. With 3 s and 2 s segments that is one segment for about half of the starts, so a player that
+  wants 2.5 s waits for its next playlist there. Those viewers then are as far behind as the viewers of an output
+  that has run for a while, not nearer to live as before.
+- **Which value** (running channel, first viewer per channel, "plays" p50 / p95):
+
+| Keyframe every | Off | 2 s | 3 s | 5 s | 8 s |
+|---|---|---|---|---|---|
+| 1 s, MPEG-TS | 1,020 / 1,270 | 20 / 520 | 1 / 32 | 1 / 1 | 1 / 1 |
+| 2 s, MPEG-TS | 270 / 1,270 | 1 / 275 | 1 / 17 | 1 / 4 | 1 / 3 |
+| 4 s, MPEG-TS | 1 / 1,520 | 1 / 1,270 | 1 / 280 | 1 / 28 | 1 / 1 |
+| 2 s, HLS (first HLS viewer) | 2,010 / 2,760 | 2,000 / 2,010 | 3 / 1,000 | 3 / 5 | 3 / 3 |
+| behind live, 2 s, MPEG-TS | 2,510 / 2,960 | 2,960 / 3,960 | 4,240 / 4,960 | 6,240 / 6,960 | 8,960 / 9,960 |
+
+  3 s is the smallest value with which the 2.5 s player plays at once at 1 and 2 s GOPs; it is what Automatic uses.
+  A channel with a keyframe every 4 s needs 5 s for the same (with 3 s a viewer is not put back more than 6 s, so
+  some starts get 2 to 3 s).
+
+**Processor time per viewer** (the agent's CPU seconds over a row: one running channel, every viewer watches 30 s;
+three rounds in turns). The test source sent each frame in 8 pieces, 5 ms apart, as a source over a real line
+arrives; before, every piece woke every viewer.
+
+| Viewers | Before | With the start buffer only | With readers woken for 64 KB or 20 ms |
+|---|---|---|---|
+| 200 | 13.6, 12.8, 14.1 s | 10.7, 11.2, 10.4 s | 4.3, 6.1, 4.1 s |
+| 1,000 | 71.3, 72.2, 59.9 s | 60.8, 63.1, 54.8 s | 19.8, 29.4, 23.1 s |
+
+That is about 2.3 ms of processor time per viewer and second before and about 0.8 ms after. With a source that
+delivers whole frames every 40 ms (`-pieces 1`) there is nothing to save and nothing is lost: 15.1 and 17.4 s
+before, 15.3 and 17.1 s after, at 1,000 viewers. The times to the first byte and to "plays" are the same in all
+three columns.
+
+Not measured: real players and devices (the model is one player with one rule), a network between agent and viewer,
+and the list of players that get no start buffer on Automatic, which follows their documented defaults.
 
 ## Where the reports go
 
