@@ -68,6 +68,10 @@ type Msg struct {
 	Worker    string        `json:"worker,omitempty"`    // worker id
 	Dedicated string        `json:"dedicated,omitempty"` // channel id of a quarantine worker
 	Sessions  []SessionInfo `json:"sessions,omitempty"`
+	// Counts: the agent that says hello reads the counts packets on the
+	// data sockets (source.InputMark). To an agent that does not say so (an
+	// older one, after a rollback) none is sent: it would pass them on.
+	Counts bool `json:"counts,omitempty"`
 }
 
 // SessionInfo describes a running session in a hello answer.

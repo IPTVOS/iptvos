@@ -4,7 +4,7 @@ import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-route
 import { rememberList } from '../lib/backToList';
 import {
   Antenna, Check, CirclePlay, Copy, Download, Eye, Film, Gauge, Images, Link2, Pencil, Plus, Radar, RefreshCcw, Repeat, Rows3, Rows4,
-  Snowflake, Trash2, Tv, Fingerprint, RotateCw, Square, VolumeX, Cpu,
+  Snowflake, Trash2, Tv, Fingerprint, RotateCw, Square, VolumeX, Cpu, PackageX,
 } from 'lucide-react';
 import { readPref, writePref } from '../lib/browserPref';
 import { useI18n } from '../lib/i18n';
@@ -407,7 +407,7 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
       },
       !vod && {
         key: 'quality', header: t('admin.col_quality'), title: t('admin.col_quality'), hideBelow: 'sm', width: 'w-14',
-        sortValue: (s) => { const f = qualityOf(live[s.id], health.data, s.id); return (f.frozen ? 8 : 0) + (f.noAudio ? 4 : 0) + (f.loops > 0 ? 2 : 0) + (f.lowBitrate ? 1 : 0); },
+        sortValue: (s) => { const f = qualityOf(live[s.id], health.data, s.id); return (f.frozen ? 16 : 0) + (f.noAudio ? 8 : 0) + (f.loops > 0 ? 4 : 0) + (f.input ? 2 : 0) + (f.lowBitrate ? 1 : 0); },
         cell: (s) => <QualityIcons f={qualityOf(live[s.id], health.data, s.id)} />,
       },
       !vod && {
@@ -563,6 +563,7 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
               <option value="frozen">{t('admin.st_frozen')}</option>
               <option value="no_audio">{t('admin.st_no_audio')}</option>
               <option value="looping">{t('admin.issue_looping')}</option>
+              <option value="damaged_input">{t('admin.st_input_damaged')}</option>
               <option value="low_bitrate">{t('admin.st_low_bitrate')}</option>
               <option value="failing">{t('admin.issue_failing')}</option>
               <option value="no_epg">{t('admin.issue_no_epg')}</option>
@@ -639,13 +640,14 @@ function Chip({ label, value, sub, tone, active, title, onClick }: {
 /** Quality problems as icons (nothing when the picture is fine); the tooltip explains. */
 function QualityIcons({ f }: { f: QualityFlags }) {
   const { t } = useI18n();
-  if (!f.frozen && !f.noAudio && !f.loops && !f.lowBitrate && !f.slow) return null;
+  if (!f.frozen && !f.noAudio && !f.loops && !f.lowBitrate && !f.slow && !f.input) return null;
   return (
     <span className="inline-flex items-center gap-1">
       {f.frozen && <span className="text-danger" title={`${t('admin.st_frozen')} – ${t('admin.st_frozen_hint')}`}><Snowflake className="size-4" /></span>}
       {f.noAudio && <span className="text-warning" title={`${t('admin.st_no_audio')} – ${t('admin.st_no_audio_hint')}`}><VolumeX className="size-4" /></span>}
       {f.loops > 0 && <span className="text-warning" title={`${t('admin.st_looping', { n: f.loops })} – ${t('admin.st_looping_hint')}`}><Repeat className="size-4" /></span>}
       {f.slow && <span className="text-danger" title={`${t('admin.st_transcode_slow')} – ${t('admin.st_transcode_slow_hint')}`}><Cpu className="size-4" /></span>}
+      {f.input && <span className="text-warning" title={`${t('admin.st_input_damaged')} – ${t('admin.st_input_damaged_hint', { s: f.input.seconds })} ${t('admin.ed_input_counts', { ...f.input })}`}><PackageX className="size-4" /></span>}
       {f.lowBitrate && <span className="text-muted" title={`${t('admin.st_low_bitrate')} – ${t('admin.st_low_bitrate_hint')}`}><Gauge className="size-4" /></span>}
     </span>
   );

@@ -241,6 +241,7 @@ func (r *Reader) runUDP(ctx context.Context, spec Spec, stall func() time.Durati
 	buf := make([]byte, 0, 64*1024)
 	var out []byte // whole packets not handed over yet: datagrams carry 7, a batch more
 	last, flushed := time.Now(), time.Now()
+	al := newCounting(ctx)
 	flush := func() {
 		if len(out) > 0 {
 			sink(out)
@@ -276,15 +277,10 @@ func (r *Reader) runUDP(ctx context.Context, spec Spec, stall func() time.Durati
 			return &Error{Kind: KindTransient, Err: rerr}
 		}
 		buf = append(buf, rtpPayload(dgram[:n])...)
-		// align as the HTTP reader does: a sync byte with another one a packet later
-		start := 0
-		for start < len(buf) && !(buf[start] == ts.SyncByte && (start+ts.PacketSize >= len(buf) || buf[start+ts.PacketSize] == ts.SyncByte)) {
-			start++
-		}
-		whole := (len(buf) - start) / ts.PacketSize
-		if whole > 0 {
+		data, used := al.Align(buf)
+		al.tell()
+		if len(data) > 0 {
 			last = time.Now()
-			data := buf[start : start+whole*ts.PacketSize]
 			for len(data) > 0 {
 				if out == nil {
 					out = GetBatch(batchN)
@@ -299,7 +295,7 @@ func (r *Reader) runUDP(ctx context.Context, spec Spec, stall func() time.Durati
 		} else if time.Since(last) > stall() {
 			return &Error{Kind: KindStall} // datagrams, but no MPEG-TS in them
 		}
-		rest := copy(buf, buf[start+whole*ts.PacketSize:])
+		rest := copy(buf, buf[used:])
 		buf = buf[:rest]
 		if len(buf) > 32*1024 { // never grows without packets
 			buf = buf[:0]
