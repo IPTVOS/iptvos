@@ -285,7 +285,8 @@ func (r *Runner) knownCards(key string) ([]*card, bool) {
 	return cards, true
 }
 
-// keepCards writes the answer down when every card it found can be used.
+// keepCards writes the answer down when it found cards and every one of
+// them can be used.
 func (r *Runner) keepCards(key string, cards []*card, why string) {
 	f := r.cardsFile()
 	if f == "" {
@@ -298,7 +299,7 @@ func (r *Runner) keepCards(key string, cards []*card, why string) {
 		}
 		k.Cards = append(k.Cards, keptCard{Kind: c.Kind, Name: c.Name, Driver: c.Driver, Codecs: c.Codecs, Max: c.Max, Device: c.device})
 	}
-	if why != "" {
+	if why != "" || len(cards) == 0 { // no card: the look cost nothing
 		_ = os.Remove(f)
 		return
 	}
