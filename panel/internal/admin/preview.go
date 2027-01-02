@@ -75,6 +75,10 @@ func (h *Handler) previewStream(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, h.b, http.StatusServiceUnavailable, "error.stream_server_unavailable")
 		return
 	}
+	if s.StoppedAt != nil {
+		httpx.Error(w, r, h.b, http.StatusConflict, "error.channel_stopped")
+		return
+	}
 	u, err := h.engine2.PreviewURL(r.Context(), httpx.ClientIP(r), s.ID)
 	if err != nil {
 		w.Header().Set("Retry-After", "10")

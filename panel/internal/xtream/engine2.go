@@ -54,6 +54,12 @@ func (h *Handler) engine2Live(w http.ResponseWriter, r *http.Request, u *store.U
 	if h.channelOut(s.ID) && h.outClip(w, r, u, func() bool { return h.channelOut(s.ID) }) {
 		return
 	}
+	if s.StoppedAt != nil { // no server has it; the web player says so, a box shows the picture of a channel that is off
+		if end := time.Now().Add(time.Minute); webPlayer(r) || !h.outClip(w, r, u, func() bool { return time.Now().Before(end) }) {
+			httpx.Text(w, r, h.b, http.StatusForbidden, "error.channel_stopped")
+		}
+		return
+	}
 	dest, limited, err := h.engine2.PlayURL(playCtx(r, u), u.ID, maxConn, httpx.ClientIP(r), s.ID, format != "ts")
 	switch {
 	case limited:
@@ -115,7 +121,7 @@ func (h *Handler) engine2Link(r *http.Request, u *store.User, s *store.Stream) s
 	if isSTBApp(r) {
 		return "" // a portal app asks from its vendor's servers: the token would name their address, not the TV's
 	}
-	if u.Kind != "restream" && h.channelOut(s.ID) {
+	if s.StoppedAt != nil || u.Kind != "restream" && h.channelOut(s.ID) {
 		return "" // the panel address shows the clip
 	}
 	maxConn := u.MaxConnections

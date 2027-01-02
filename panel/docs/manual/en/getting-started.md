@@ -255,7 +255,7 @@ The order matters, because each step uses the one before it:
 | 1 | **Categories** | **Streams › Categories** | Where a channel appears in the player. Every stream goes into one. |
 | 2 | **Bouquets** | **Streams › Bouquets** | What a line may watch. Packages are made of bouquets. |
 | 3 | **Provider** | **Streams › Providers** | The source with its connection limit: the panel never opens more streams than the provider allows. |
-| 4 | **Streams** | **Streams › Live Streams › Import M3U** | Every channel starts with its first viewer; only channels with catch-up run all the time. |
+| 4 | **Streams** | **Streams › Live Streams › Import M3U** | A new channel starts with its first viewer (**On demand**); in the mode **Live** it runs all the time. |
 | 5 | **Package** | **Customers & sales › Packages** | What a line gets: bouquets, duration, connections. |
 | 6 | **First line** | **Customers & sales › Lines** | A test line is enough to start. |
 | 7 | **Test play** | Any player | Open the line and play a channel. The step ticks itself a few minutes after the first play. |

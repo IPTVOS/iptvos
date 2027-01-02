@@ -119,17 +119,6 @@ export function ChannelAdvanced({ value, onChange, engine, disabled, nameSync, o
         </Group>
 
         {engine && (
-          <Group title={t('admin.adv_group_keep')}>
-            <Switch checked={value.keep_running && !value.direct_stream} disabled={disabled || value.direct_stream}
-              onChange={(v) => onChange({ ...value, keep_running: v, keep_from: '', keep_to: '' })}
-              label={t('admin.adv_keep_running')} description={t(value.direct_stream ? 'admin.adv_keep_running_direct' : 'admin.adv_keep_running_hint')} />
-            {value.keep_running && !value.direct_stream && (
-              <KeepTimes from={value.keep_from} to={value.keep_to} disabled={disabled} onChange={(from, to) => onChange({ ...value, keep_from: from, keep_to: to })} />
-            )}
-          </Group>
-        )}
-
-        {engine && (
           <Group title={t('admin.adv_group_restarts')}>
             <div className="space-y-2">
               <Switch checked={value.auto_restart} onChange={(v) => set('auto_restart', v)} disabled={disabled}
@@ -161,7 +150,7 @@ export function ChannelAdvanced({ value, onChange, engine, disabled, nameSync, o
   );
 }
 
-/** The hours of the day a channel keeps running: all day, or between two times (the panel's time zone; may cross midnight). */
+/** The hours of the day a channel is Live: all day, or between two times (the panel's time zone; may cross midnight). */
 const KEEP_FROM = '06:00';
 const KEEP_TO = '23:00';
 export function KeepTimes({ from, to, disabled, onChange }: { from: string; to: string; disabled?: boolean; onChange: (from: string, to: string) => void }) {

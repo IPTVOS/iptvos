@@ -92,9 +92,11 @@ Die Karte **Katalog importieren** enthält die Auswahl.
   der Stream-Server, in der Reihenfolge von XUI. Die Auswahl erscheint, sobald
   dieses Panel Stream-Server hat (**Server**).
 - **Kanäle**: alle, nur die in XUI dauerhaft laufenden oder nur die auf Abruf.
-  Das wählt nur aus, was importiert wird: Hier startet jeder Kanal mit seinem
-  ersten Zuschauer, ein Kanal mit Catch-up läuft ständig (Kapitel
-  [Live-Streams](./live-streams.md), Abschnitt 2).
+  Das wählt nur aus, was importiert wird.
+- **Dauerhaft laufende Kanäle aus XUI werden**: **Live**, wie sie es waren, oder
+  **Auf Abruf**, wenn deine Verbindungen hier dafür nicht reichen. In XUI
+  bedarfsgesteuerte Kanäle sind hier auf Abruf; einer mit Catch-up ist immer Live
+  (Kapitel [Live-Streams](./live-streams.md), Abschnitt 2).
 - **Kanal-IDs**: Geräte und Apps speichern Kanäle unter ihrer ID. **XUI-ID
   behalten, wo sie frei ist** behält sie, außer ein Kanal hier hat sie schon;
   **Jede XUI-ID behalten** importiert nichts, wenn auch nur ein Kanal seine ID

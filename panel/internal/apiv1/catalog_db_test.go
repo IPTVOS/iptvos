@@ -15,8 +15,12 @@ import (
 )
 
 // fakeEngine answers the states of the channels it knows.
-type fakeEngine struct{ ch []streamlink.ChannelView }
+type fakeEngine struct {
+	ch  []streamlink.ChannelView
+	run map[int64]streamlink.RunState
+}
 
+func (f *fakeEngine) RunStates() map[int64]streamlink.RunState { return f.run }
 func (f *fakeEngine) ChannelViews(context.Context) ([]streamlink.ChannelView, error) {
 	return f.ch, nil
 }

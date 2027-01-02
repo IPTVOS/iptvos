@@ -24,12 +24,12 @@ import (
 // Automatic additions: once a day the new entries of a provider's playlist
 // are added beside what was imported from the same group before. A new entry
 // takes over what most of its group has now – category, servers, catch-up,
-// title sync, series library – so what the operator changed since the import
+// title sync, series library; the mode is a setting of the provider – so what the operator changed since the import
 // counts, not the import. Only additions: an entry that is gone is flagged
 // (provider.afterFetch) and a person removes the channel. More new entries
 // than the provider's limit wait for a person too.
 //
-//	PATCH /api/admin/providers/{id}               {auto_add, auto_add_limit}
+//	PATCH /api/admin/providers/{id}               {auto_add, auto_add_limit, auto_add_mode}
 //	POST /api/admin/providers/{id}/auto-add/run   {approve} as an import job → store.ProviderAutoResult
 //	POST /api/admin/providers/{id}/auto-add/skip  the waiting entries stay out for good
 
@@ -310,6 +310,10 @@ func (h *Handler) autoAddRun(ctx context.Context, p *store.Provider, approved bo
 	}
 	matches := matchExisting(entries, existing, p.ID)
 	targets := learnTargets(entries, matches, placed, cats)
+	for k, t := range targets { // the mode is the provider's setting, not its neighbours': Live takes a connection each
+		t.delivery.RunMode = p.AutoAddMode
+		targets[k] = t
+	}
 	have := make(map[string]bool, len(placed))
 	for i := range placed {
 		have[placed[i].URL] = true

@@ -492,6 +492,15 @@ func (d db) channels(ctx context.Context) (list, stopped []liveChannel, err erro
 	return list, stopped, rows.Err()
 }
 
+// stoppedChannels is the channels stopped from the panel.
+func (d db) stoppedChannels(ctx context.Context) ([]int64, error) {
+	rows, err := d.pool.Query(ctx, `SELECT id FROM streams WHERE stopped_at IS NOT NULL AND enabled AND stream_type = 'live'`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int64])
+}
+
 // sourceProvider is what a provider says about its sources.
 type sourceProvider struct {
 	UA      string // the user agent they are read with ("": the servers' own)

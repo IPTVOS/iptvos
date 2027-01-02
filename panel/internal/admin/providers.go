@@ -214,11 +214,15 @@ type providerInput struct {
 	Notes          *string `json:"notes"`
 	AutoAdd        *bool   `json:"auto_add"`       // changing a provider only (providerauto.go)
 	AutoAddLimit   *int    `json:"auto_add_limit"` // 1-10000
+	AutoAddMode    *string `json:"auto_add_mode"`  // the new live channels' mode (store/runmode.go)
 }
 
 // toStore validates the input and seals URL / proxy.
 func (h *Handler) providerToStore(in providerInput, create bool) (store.ProviderInput, string) {
-	out := store.ProviderInput{MaxConnections: in.MaxConnections, EnforceLimit: in.EnforceLimit, Enabled: in.Enabled, AutoAdd: in.AutoAdd, AutoAddLimit: in.AutoAddLimit}
+	out := store.ProviderInput{MaxConnections: in.MaxConnections, EnforceLimit: in.EnforceLimit, Enabled: in.Enabled, AutoAdd: in.AutoAdd, AutoAddLimit: in.AutoAddLimit, AutoAddMode: in.AutoAddMode}
+	if in.AutoAddMode != nil && !store.ValidRunMode(*in.AutoAddMode) {
+		return out, "auto_add_mode must be live, on_demand or stopped"
+	}
 	if in.AutoAddLimit != nil && (*in.AutoAddLimit < 1 || *in.AutoAddLimit > 10000) {
 		return out, "auto_add_limit must be between 1 and 10000"
 	}
@@ -886,6 +890,7 @@ func (h *Handler) applyProviderEntry(w http.ResponseWriter, r *http.Request) {
 			Name        string `json:"name"`
 			CategoryIDs []int  `json:"category_ids"`
 			NameSync    bool   `json:"name_sync"`  // keep the name in sync with the provider
+			RunMode     string `json:"run_mode"`   // a live channel's mode ("" = on_demand)
 			ServerIDs   []int  `json:"server_ids"` // a live channel's stream servers, or those a film plays from (enrolled ones; others are dropped)
 		} `json:"create"` // or add a new channel
 		TakeLogo bool `json:"take_logo"`
@@ -908,6 +913,10 @@ func (h *Handler) applyProviderEntry(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
 	if in.Create != nil {
+		if in.Create.RunMode != "" && !store.ValidRunMode(in.Create.RunMode) {
+			h.badRequest(w, r, badRunMode)
+			return
+		}
 		if e.Type == "live" {
 			if ok, err := h.liveServersOK(ctx, in.Create.ServerIDs); err != nil {
 				h.fail(w, r, err)
@@ -941,6 +950,13 @@ func (h *Handler) applyProviderEntry(w http.ResponseWriter, r *http.Request) {
 				h.fail(w, r, err)
 				return
 			}
+		}
+		if e.Type == "live" && in.Create.RunMode != "" && in.Create.RunMode != store.RunOnDemand {
+			if s, err = h.st.UpdateStream(ctx, s.ID, store.StreamPatch{RunMode: &in.Create.RunMode, RunModeBy: adminID(r)}); err != nil {
+				h.fail(w, r, err)
+				return
+			}
+			h.runModeSet(ctx, s.RunMode, []int64{s.ID})
 		}
 		if e.Type == "vod" && len(in.Create.ServerIDs) > 0 { // its title in the library keeps them
 			known, err := h.st.EnrolledStreamServers(ctx)

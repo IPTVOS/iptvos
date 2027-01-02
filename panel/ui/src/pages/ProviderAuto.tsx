@@ -4,7 +4,9 @@ import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { fmtRelative } from '../lib/format';
 import { useProviderAutoAdd, useSaveProvider, useSkipAutoAdd } from '../lib/queries';
+import type { RunMode } from '../lib/runMode';
 import type { Provider } from '../lib/types';
+import { ModeSelect } from './ChannelMode';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Field, NumberInput, Switch, useConfirm, useToast } from '../components/ui';
 
 /** New entries of the imported groups, added once a day; more than the limit wait here for an answer. */
@@ -22,7 +24,7 @@ export function AutoAddCard({ provider: p }: { provider: Provider }) {
   const added = r ? r.channels + r.movies + r.episodes : 0;
   const busy = save.isPending || run.isPending || skip.isPending;
 
-  const change = async (body: { auto_add?: boolean; auto_add_limit?: number }) => {
+  const change = async (body: { auto_add?: boolean; auto_add_limit?: number; auto_add_mode?: RunMode }) => {
     try { await save.mutateAsync({ id: p.id, body }); setLimit(null); toast(t('admin.saved'), 'success'); } catch (e) { toast((e as Error).message, 'error'); }
   };
   const check = async (approve: boolean) => {
@@ -59,6 +61,7 @@ export function AutoAddCard({ provider: p }: { provider: Provider }) {
               )}
             </Field>
           )}
+          {p.auto_add && <ModeSelect value={p.auto_add_mode ?? 'on_demand'} disabled={!canWrite || busy} onChange={(v) => change({ auto_add_mode: v })} />}
         </div>
         {p.auto_add && r && r.waiting > 0 && (
           <Alert tone="warning" title={t('admin.pauto_waiting', { n: n(r.waiting) })}>

@@ -1887,7 +1887,7 @@
       "get": {
         "operationId": "listChannels",
         "summary": "List and find live channels",
-        "description": "The live channels by id, a page at a time: `limit` channels (default 100, at most 500) after the channel id `after`; the next page starts after `next_after`. A reseller gets what its lines may contain: the bouquets of the packages it may sell and of its lines (its own and those of the accounts below it); the team gets everything. `state`, `viewers` and the filter `status` are for the team only. Source addresses, providers and servers are never part of an answer.",
+        "description": "The live channels by id, a page at a time: `limit` channels (default 100, at most 500) after the channel id `after`; the next page starts after `next_after`. A reseller gets what its lines may contain: the bouquets of the packages it may sell and of its lines (its own and those of the accounts below it); the team gets everything. `state`, `viewers`, `run_mode`, `run_state`, `run_reason` and the filter `status` are for the team only. Source addresses, providers and servers are never part of an answer.",
         "x-scope": "account:read",
         "parameters": [
           {
@@ -3858,7 +3858,10 @@
           "catchup_days",
           "is_adult",
           "state",
-          "viewers"
+          "viewers",
+          "run_mode",
+          "run_state",
+          "run_reason"
         ],
         "properties": {
           "id": {
@@ -3925,6 +3928,42 @@
               "null"
             ],
             "description": "The team only (null for resellers)."
+          },
+          "run_mode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "live",
+              "on_demand",
+              "stopped",
+              null
+            ],
+            "description": "The team only (null for resellers). `live`: runs all the time, also without viewers; `on_demand`: starts with its first viewer; `stopped`: does not run, not even for a viewer. A channel with catch-up, or one sent to other platforms, is `live`."
+          },
+          "run_state": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "running",
+              "starting",
+              "down",
+              "idle",
+              "stopped",
+              "",
+              null
+            ],
+            "description": "The team only (null for resellers). What the channel does now. `idle`: waits for its first viewer. Empty: disabled, or no stream server has told yet."
+          },
+          "run_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The team only (null for resellers). Why a channel that is `down` does not run, as a code (`source_failed`, `no_server`, `update_agent`: the agent of its server is too old, …); else empty."
           }
         }
       },

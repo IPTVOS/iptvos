@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState, type ChangeEvent, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { Activity, Cable, Cpu, Download, FileVideo, Globe, HardDrive, KeyRound, Network, Save, ServerCog, Settings2, Tv, Users } from 'lucide-react';
@@ -7,6 +7,9 @@ import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
 import { dateTime, fixed, fmtBytes, fmtRelative, fmtUptime } from '../lib/format';
 import { linkSpeed } from '../lib/viz';
+import { useStreams } from '../lib/queries';
+import type { Stream } from '../lib/types';
+import { ChannelStatusBadge } from './ChannelStatusBadge';
 import { useListParams } from '../lib/listState';
 import {
   PROC_FILTERS, countProcStates, filterProcChannels, fmtBps, medianFirstPicture, reasonKey, sourceText,
@@ -47,10 +50,12 @@ const KEEP_TAB = ['tab'] as const;
 
 const chTone: Record<ProcChannel['state'], Tone> = { running: 'success', starting: 'neutral', down: 'danger' };
 
-export function ChannelStateBadge({ state, reason }: { state: ProcChannel['state']; reason?: string }) {
+/** A channel's state on the server, in the words of the channel list (s: the channel, which names the mode). */
+function ChannelStateBadge({ state, reason, s }: { state: ProcChannel['state']; reason?: string; s?: Stream }) {
   const { t } = useI18n();
   const why = reason ? t(reasonKey(reason as ProcChannel['reason'])) : undefined;
-  return <span title={why}><Badge tone={chTone[state]} dot={state === 'running'}>{t(`admin.ch2_${state}`)}</Badge></span>;
+  return <span title={why}>{s ? <ChannelStatusBadge s={s} status={state === 'running' ? 'online' : state} />
+    : <Badge tone={chTone[state]} dot={state === 'running'}>{t(`admin.ch2_${state}`)}</Badge>}</span>;
 }
 
 /** The Processes tab: what runs on the server now (#73), from its latest report. */
@@ -61,6 +66,8 @@ function ServerProcesses({ id }: { id: string }) {
   const q = useQuery({ queryKey: ['engine-processes', id], queryFn: () => api<ProcessView>('GET', `/api/admin/engine/servers/${id}/processes`),
     refetchInterval: 5_000, retry: false });
   const v = q.data;
+  const streams = useStreams().data;
+  const byId = useMemo(() => new Map((streams ?? []).map((x) => [x.id, x])), [streams]);
   const s = v?.server;
   const counts = countProcStates(v?.channels ?? []);
   const rows = filterProcChannels(v?.channels ?? [], l.f as ProcFilter, l.q);
@@ -73,7 +80,7 @@ function ServerProcesses({ id }: { id: string }) {
       cell: (c) => <div className="min-w-0"><p className="truncate font-medium text-text">{c.name}</p>
         {c.state === 'down' && c.reason && <p className="truncate text-xs text-danger">{t(reasonKey(c.reason))}</p>}</div> },
     { key: 'state', header: t('admin.col_status'), sortValue: (c) => ['down', 'starting', 'running'].indexOf(c.state),
-      cell: (c) => <ChannelStateBadge state={c.state} reason={c.reason} /> },
+      cell: (c) => <ChannelStateBadge state={c.state} reason={c.reason} s={byId.get(c.stream_id)} /> },
     { key: 'source', header: t('admin.proc_col_source'), hideBelow: 'sm', sortValue: (c) => c.source,
       cell: (c) => { const [k, a] = sourceText(c.source, c.sources); return c.source > 0 ? <Badge tone="warning">{t(k, a)}</Badge> : <span className="text-text-2">{t(k, a)}</span>; } },
     { key: 'uptime', header: t('admin.proc_col_uptime'), align: 'right', hideBelow: 'md', sortValue: (c) => c.uptime_s,

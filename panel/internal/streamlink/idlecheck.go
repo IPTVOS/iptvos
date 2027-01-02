@@ -129,7 +129,7 @@ func (e *Engine) idleTarget(key string, now time.Time) uint32 {
 		return 0
 	}
 	running, target := e.carriers(key, now)
-	if len(running) > 0 {
+	if len(running) > 0 || e.kept[key] { // its server starts it by itself
 		return 0
 	}
 	return target

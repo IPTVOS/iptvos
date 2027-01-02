@@ -101,6 +101,8 @@ export interface Stream {
   restart_schedule: RestartSchedule; // automatic restarts ({mode: 'off'} = none)
   restart_last_at: string | null; // the last automatic restart
   stopped_at: string | null; // stopped from the panel: does not start until Start / Restart
+  run_mode?: import('./runMode').RunMode; // a live channel's mode
+  run_held?: 'catchup' | 'push'; // why it is Live whatever its options say
   source_user_agent: string; // request headers of the main source ("" = the provider's / none)
   source_referer: string;
   source_headers?: Record<string, string>; // more request headers for every source (Cookie, X-…), sent by the 2.0 stream servers
@@ -707,6 +709,7 @@ export interface Provider {
   new_unimported: number; // entries new at the last reload, not imported yet
   auto_add: boolean; // new entries of the imported groups are added once a day
   auto_add_limit: number; // more than this at once wait for an answer
+  auto_add_mode: import('./runMode').RunMode; // the mode of the channels it adds
   auto_add_result: ProviderAutoResult | null; // the last run
 }
 /** One of the operator's source proxies (Streams › Providers › Proxies); its password is never sent. */
@@ -1318,6 +1321,9 @@ export interface PlayoutChannel {
   audio_lang: string;
   audio_lang2: string;
   shuffle: boolean;
+  run_mode: 'live' | 'on_demand' | 'stopped';
+  run_held?: 'catchup' | 'push';
+  engine_options?: ChannelOptions;
   edits: number; // counts the saves: sent back, so that nobody saves over somebody else
   mix?: PlayoutMix; // with one channel, not in the list
 }

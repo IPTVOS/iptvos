@@ -327,7 +327,7 @@ func TestViewersRetryWhenEveryBreakerIsOpen(t *testing.T) {
 }
 
 // One 404 closes the only source for half an hour. A recorder without a
-// viewer gets it back too, but asks less often than a viewer does.
+// viewer gets it back too: it asks every RecorderRetry.
 func TestRecorderRetriesWhenEveryBreakerIsOpen(t *testing.T) {
 	var hits atomic.Int32
 	var up atomic.Bool
@@ -352,6 +352,46 @@ func TestRecorderRetriesWhenEveryBreakerIsOpen(t *testing.T) {
 	}
 	up.Store(true)
 	waitFor(t, "a retry for the recorder", func() bool { return c.Status().ActiveSource == 0 })
+}
+
+// A held channel whose sources rest gets back whichever works again first,
+// within one RecorderRetry: not one source per round, and not only when the
+// last of them has opened its breaker too.
+func TestHeldChannelTriesEverySource(t *testing.T) {
+	for _, second := range []int{404, 500} { // dead as well, or failing for less than BreakerAfter
+		var up [3]atomic.Bool
+		var specs []source.Spec
+		for i := range up {
+			src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if !up[i].Load() {
+					w.WriteHeader(map[bool]int{true: second, false: 404}[i == 1])
+					return
+				}
+				tstest.Serve(&tstest.Gen{}, -1, 4*time.Millisecond)(w, r)
+			}))
+			defer src.Close()
+			specs = append(specs, source.Spec{URL: src.URL})
+		}
+		for works := range up {
+			if works == 1 {
+				continue
+			}
+			tm := fast()
+			tm.RecorderRetry, tm.ViewerRetry, tm.BreakerAfter = 600*time.Millisecond, 600*time.Millisecond, time.Hour
+			c := Start(context.Background(), cfgOf(specs...), tm, source.NewReader(), nil)
+			release := c.Hold()
+			waitFor(t, "the breakers", func() bool { s := c.Status(); return s.BreakerOpen[0] && s.BreakerOpen[2] })
+			up[works].Store(true)
+			at := time.Now()
+			waitFor(t, "the source that works again", func() bool { return c.Status().ActiveSource == works })
+			if d := time.Since(at); d > 3*time.Second {
+				t.Errorf("source %d came back after %v, RecorderRetry is %v", works, d, tm.RecorderRetry)
+			}
+			up[works].Store(false)
+			release()
+			c.Stop()
+		}
+	}
 }
 
 // A source counts as playing (ActiveSource) from its first data, not from

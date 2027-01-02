@@ -2,7 +2,8 @@
 // The one status rule of the channel list and the editor (src/lib/channelStatus.ts).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ISSUES, canRestartDown, channelStatus, hasQualityProblem, matchesIssue, qualityOf, viewersOf } from '../src/lib/channelStatus.ts';
+import { modeOf, withMode } from '../src/lib/runMode.ts';
+import { ISSUES, canRestartDown, channelStatus, downReason, hasQualityProblem, matchesIssue, qualityOf, viewersOf } from '../src/lib/channelStatus.ts';
 
 const ch = (x = {}) => ({ id: 7, enabled: true, stopped_at: null, stream_type: 'live', archive_days: 0, ...x });
 const on = (state, x = {}) => ({ known: true, engine: { id: 7, name: 'x', state, viewers: 0, ...x } });
@@ -34,6 +35,43 @@ test('an idle channel: waiting, or a source that failed', () => {
   assert.equal(channelStatus(ch(), { known: false, live: { online: true } }), 'online');
 });
 
+test('a Live channel runs, or the state says why not', () => {
+  const live = ch({ run_mode: 'live', engine_options: { keep_from: '', keep_to: '' } });
+  const run = (state) => ({ known: true, run: { state } });
+  assert.equal(channelStatus(live, on('running')), 'online');
+  assert.equal(channelStatus(live, run('down')), 'down');
+  assert.equal(channelStatus(live, { ...run('down'), engine: { state: 'running' } }), 'online');
+  // what the panel makes of it says more than "does not run"
+  assert.equal(downReason({ run: { state: 'down', reason: 'update_agent' }, engine: { state: 'down', reason: 'not_running' } }), 'update_agent');
+  assert.equal(downReason(on('down', { reason: 'source_failed' })), 'source_failed');
+  assert.equal(downReason({}), '');
+  // no server runs it and nobody says why: not "waiting"
+  assert.equal(channelStatus(live, { known: true }), 'down');
+  assert.equal(channelStatus(live, { known: true, starting: true }), 'starting');
+  assert.equal(channelStatus(live, { known: false }), 'ready');
+  // outside its times it is on demand; what records ignores them
+  const timed = { ...live, engine_options: { keep_from: '18:00', keep_to: '01:00' } };
+  assert.equal(channelStatus(timed, { known: true }), 'ready');
+  assert.equal(channelStatus({ ...timed, run_held: 'catchup' }, { known: true }), 'down');
+  assert.equal(channelStatus(ch({ run_mode: 'on_demand' }), { known: true }), 'ready');
+});
+
+test('the mode in the editor', () => {
+  const f = (x = {}, o = {}) => ({ stopped: false, held: false, opts: { keep_running: false, keep_from: '', keep_to: '', direct_stream: false, ...o }, ...x });
+  assert.equal(modeOf(f()), 'on_demand');
+  assert.equal(modeOf(f({}, { keep_running: true })), 'live');
+  assert.equal(modeOf(f({}, { keep_running: true, direct_stream: true })), 'on_demand');
+  assert.equal(modeOf(f({ held: true })), 'live');
+  assert.equal(modeOf(f({ held: true, stopped: true })), 'stopped');
+  // a stop keeps the mode before, and its times
+  const timed = f({}, { keep_running: true, keep_from: '18:00', keep_to: '01:00' });
+  const stopped = { ...timed, ...withMode(timed, 'stopped') };
+  assert.equal(modeOf(stopped), 'stopped');
+  assert.deepEqual(withMode(stopped, 'live'), { stopped: false, opts: timed.opts });
+  assert.equal(withMode(timed, 'on_demand').opts.keep_from, '');
+  assert.equal(withMode(f({ held: true }), 'live').opts.keep_running, false);
+});
+
 test('a VOD stream plays or is ready', () => {
   assert.equal(channelStatus(ch({ stream_type: 'vod' }), { known: true, health: health('dead') }), 'ready');
   assert.equal(channelStatus(ch({ stream_type: 'vod' }), { known: true, live: { online: true } }), 'online');
@@ -43,10 +81,11 @@ test('viewers and restart', () => {
   assert.equal(viewersOf({ engine: { viewers: 3 }, live: { viewers: 5 } }), 3);
   assert.equal(viewersOf({ live: { viewers: 5 } }), 5);
   assert.equal(viewersOf({}), 0);
-  assert.equal(canRestartDown({ reason: 'source_failed' }), true);
-  assert.equal(canRestartDown(undefined), true);
-  assert.equal(canRestartDown({ reason: 'no_server' }), false);
-  assert.equal(canRestartDown({ reason: 'provider_disabled' }), false);
+  assert.equal(canRestartDown('source_failed'), true);
+  assert.equal(canRestartDown(''), true);
+  assert.equal(canRestartDown('no_server'), false);
+  assert.equal(canRestartDown('server_full'), false);
+  assert.equal(canRestartDown('provider_disabled'), false);
 });
 
 test('the issue filters', () => {

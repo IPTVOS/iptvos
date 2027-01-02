@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ImportDelivery, ImportEntryEdit, ImportMapping } from '../../lib/queries';
 import type { Bouquet, Category, ImportAction, ImportEntry, ImportGroup } from '../../lib/types';
+import type { RunMode } from '../../lib/runMode';
 import type { CategoryOption } from './EntryModal';
 
 // Group prefixes that are not ISO country codes in typical XC playlists.
@@ -46,12 +47,12 @@ export interface Plan {
   edits: Record<number, Edit>; // by entry index
 }
 
-/** Catch-up and VOD playback of imported channels; archiveDays ARCHIVE_FROM_PLAYLIST: each channel's catch-up days from the playlist. */
-export interface Delivery { archiveDays: number }
+/** Mode and catch-up of imported live channels (the mode counts for new ones only); archiveDays ARCHIVE_FROM_PLAYLIST: each channel's catch-up days from the playlist. */
+export interface Delivery { archiveDays: number; runMode: RunMode }
 
 export const ARCHIVE_FROM_PLAYLIST = -1;
 
-export const DEFAULT_DELIVERY: Delivery = { archiveDays: 0 };
+export const DEFAULT_DELIVERY: Delivery = { archiveDays: 0, runMode: 'on_demand' };
 
 export const keyOf = (g: { type: string; name: string }) => `${g.type}|${g.name}`;
 
@@ -143,7 +144,7 @@ export function totals(groups: Group[], plans: Record<string, Plan>, cats: Categ
   return out;
 }
 
-const delivery = (d: Delivery): ImportDelivery => ({ archive_days: d.archiveDays });
+const delivery = (d: Delivery): ImportDelivery => ({ archive_days: d.archiveDays, run_mode: d.runMode });
 
 /** Request body: defaults plus one mapping per included group with its own changes only. */
 export function buildRequest(groups: Group[], plans: Record<string, Plan>, defaults: Delivery, cats: Category[] | undefined,
