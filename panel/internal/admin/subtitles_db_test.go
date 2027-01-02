@@ -59,7 +59,7 @@ func TestTitleSubtitles(t *testing.T) {
 	for _, k := range []string{"opensubtitles", "opensubtitles_state", "opensubtitles_seen", "last_use_opensubtitles"} {
 		_ = h.st.SetSetting(ctx, k, "")
 	}
-	for _, tbl := range []string{"subtitle_wants", "subtitle_downloads"} {
+	for _, tbl := range []string{"subtitle_wants", "subtitle_downloads", "subtitle_links"} {
 		if _, err := pool.Exec(ctx, `DELETE FROM `+tbl); err != nil {
 			t.Fatal(err)
 		}
@@ -228,7 +228,7 @@ func TestTitleSubtitles(t *testing.T) {
 	if downloads() != 1 || changes != 3 { // the two uploads of the rights above, and this one
 		t.Fatalf("%d downloads, %d changes", downloads(), changes)
 	}
-	_, _, lang, vtt, err := svc.VTT(ctx, mustSub(t, svc, filmID, "en").ID)
+	_, _, lang, _, vtt, err := svc.VTT(ctx, mustSub(t, svc, filmID, "en").ID)
 	if err != nil || lang != "en" || string(vtt) != "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<i>Hello</i> &lt;script&gt;x&lt;/script&gt;\n" {
 		t.Fatalf("%q %v", vtt, err)
 	}
@@ -264,7 +264,7 @@ func TestTitleSubtitles(t *testing.T) {
 			t.Errorf("%q: %d %s", body, w.Code, w.Body)
 		}
 	}
-	if w = call("vod", "POST", base+"/upload?language=en", strings.Repeat("a", 2<<20+1)); w.Code != http.StatusRequestEntityTooLarge {
+	if w = call("vod", "POST", base+"/upload?language=en", strings.Repeat("a", 1<<20+1)); w.Code != http.StatusRequestEntityTooLarge || !strings.Contains(w.Body.String(), "1 MB") {
 		t.Fatalf("%d", w.Code)
 	}
 	if w = call("vod", "POST", base+"/upload?language=zz", srt); w.Code != http.StatusBadRequest {
@@ -276,9 +276,24 @@ func TestTitleSubtitles(t *testing.T) {
 	if w = call("vod", "POST", base+"/upload?language=en&forced=1&name=Mine.en.srt", "WEBVTT\n\n00:01.000 --> 00:02.000\nMine\n"); w.Code != http.StatusCreated {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
-	mine := mustSub(t, svc, filmID, "en")
-	if mine.Source != "upload" || !mine.Forced || mine.Name != "Mine.en.srt" {
+	// a forced one (only what is foreign in the film) stands beside the language's whole text
+	list, _ := svc.List(ctx, filmID)
+	if len(list) != 2 || list[0].Forced || list[0].Source != "opensubtitles" || !list[1].Forced {
+		t.Fatalf("%+v", list)
+	}
+	mine := list[1]
+	if mine.Source != "upload" || mine.Name != "Mine.en.srt" {
 		t.Fatalf("%+v", mine)
+	}
+	// a whole one replaces the whole one
+	if w = call("vod", "POST", base+"/upload?language=en&name=Whole.srt", srt); w.Code != http.StatusCreated {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if list, _ = svc.List(ctx, filmID); len(list) != 2 || list[0].Source != "upload" || list[0].Name != "Whole.srt" || list[0].Size == 0 {
+		t.Fatalf("%+v", list)
+	}
+	if w = call("vod", "DELETE", base+"/"+strconv.FormatInt(list[0].ID, 10), ``); w.Code != http.StatusNoContent {
+		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	if w = call("vod", "DELETE", "/api/admin/titles/"+strconv.FormatInt(plainID, 10)+"/subtitles/"+strconv.FormatInt(mine.ID, 10), ``); w.Code != http.StatusNotFound { // another title's
 		t.Fatalf("%d", w.Code)

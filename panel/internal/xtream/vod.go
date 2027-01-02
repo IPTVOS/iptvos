@@ -12,6 +12,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/mediainfo"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/subtitles"
 	"github.com/IPTVOS/iptvos/panel/internal/vod/catalog"
 )
 
@@ -685,7 +686,7 @@ type ExtSub struct {
 func (h *Handler) addedSubs(ctx context.Context, itemID, episodeID int64) []ExtSub {
 	out := []ExtSub{}
 	rows, err := h.st.Pool().Query(ctx, `SELECT id, lang, forced FROM title_subtitles
-		WHERE ($2 > 0 AND episode_id = $2) OR ($2 = 0 AND item_id = $1 AND episode_id IS NULL) ORDER BY lang`, itemID, episodeID)
+		WHERE ($2 > 0 AND episode_id = $2) OR ($2 = 0 AND item_id = $1 AND episode_id IS NULL) ORDER BY lang, forced`, itemID, episodeID)
 	if err != nil {
 		return out
 	}
@@ -710,17 +711,31 @@ func (h *Handler) subtitle(w http.ResponseWriter, r *http.Request, u *store.User
 	case id > movieOffset:
 		itemID = h.mergedFilm(ctx, u, id-movieOffset)
 	}
-	var vtt []byte
+	var gz []byte
+	var key string
 	if (itemID > 0 || episodeID > 0) && h.libraryAccess(ctx, u, itemID, episodeID) {
-		_ = h.st.Pool().QueryRow(ctx, `SELECT vtt FROM title_subtitles WHERE id = $3
-			AND (($2 > 0 AND episode_id = $2) OR ($2 = 0 AND item_id = $1 AND episode_id IS NULL))`, itemID, episodeID, sub).Scan(&vtt)
+		_ = h.st.Pool().QueryRow(ctx, `SELECT key, vtt_gz FROM title_subtitles WHERE id = $3
+			AND (($2 > 0 AND episode_id = $2) OR ($2 = 0 AND item_id = $1 AND episode_id IS NULL))`, itemID, episodeID, sub).Scan(&key, &gz)
 	}
-	if len(vtt) == 0 {
+	if len(gz) == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	// a subtitle that is replaced keeps its address: a player asks each time
+	// whether its copy is still the one (the ETag names the text)
+	etag := `"` + key + `"`
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", "private, no-cache")
+	if m := r.Header.Get("If-None-Match"); m == etag || m == "W/"+etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	vtt, err := subtitles.Unpack(gz)
+	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
 	w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Cache-Control", "private, max-age=3600")
 	_, _ = w.Write(vtt)
 }

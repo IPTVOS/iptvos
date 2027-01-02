@@ -15,10 +15,13 @@ import (
 )
 
 // Subtitles added to a title after its import (package subtitles) reach its
-// files on the stream servers: the list of files names each file's set
-// (uplink.VODFile.SubsRev), and the file's home server reads a set it does
-// not have from the link port (SubsURL). They belong to the title, so a file
-// that replaces another gets them too. Needs an agent of subsProtocol.
+// files on the stream servers: the list of files names each file's set to
+// its home server (uplink.VODFile.SubsRev), which reads a set it does not
+// have from the link port (SubsURL) and reports the set it has taken
+// (Report.VODSubs). The other servers are named the set the home has: a
+// mirror keeps the master playlist of that one, never of one the home cannot
+// give yet. They belong to the title, so a file that replaces another gets
+// them too. Needs an agent of subsProtocol.
 
 const (
 	subsProtocol = 28 // uplink.VODFile.SubsRev
@@ -53,12 +56,12 @@ func subsRev(subs []uplink.VODSub) string {
 // vodSubs loads the added subtitles of one title (with their text), or of
 // all of them (without).
 func (d db) vodSubs(ctx context.Context, only *titleKey) (map[titleKey][]uplink.VODSub, error) {
-	text, where := "''::bytea", ""
+	text, where := "NULL::bytea", ""
 	args := []any{}
 	if only != nil {
-		text, where, args = "vtt", " WHERE item_id = $1 AND COALESCE(episode_id, 0) = $2", []any{only.item, only.episode}
+		text, where, args = "vtt_gz", " WHERE item_id = $1 AND COALESCE(episode_id, 0) = $2", []any{only.item, only.episode}
 	}
-	rows, err := d.pool.Query(ctx, `SELECT item_id, COALESCE(episode_id, 0), key, lang, forced, `+text+` FROM title_subtitles`+where+` ORDER BY lang, id`, args...)
+	rows, err := d.pool.Query(ctx, `SELECT item_id, COALESCE(episode_id, 0), key, lang, forced, `+text+` FROM title_subtitles`+where+` ORDER BY lang, forced, id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -68,12 +71,20 @@ func (d db) vodSubs(ctx context.Context, only *titleKey) (map[titleKey][]uplink.
 		var k titleKey
 		var s uplink.VODSub
 		var lang string
-		var vtt []byte
-		if err := rows.Scan(&k.item, &k.episode, &s.Key, &lang, &s.Forced, &vtt); err != nil {
+		var gz []byte
+		if err := rows.Scan(&k.item, &k.episode, &s.Key, &lang, &s.Forced, &gz); err != nil {
 			return nil, err
 		}
-		s.Language, s.VTT = subtitles.Track(lang), string(vtt)
-		out[k] = append(out[k], s)
+		if s.Language = subtitles.Track(lang); gz != nil {
+			vtt, err := subtitles.Unpack(gz)
+			if err != nil {
+				return nil, err
+			}
+			s.VTT = string(vtt)
+		}
+		if len(out[k]) < subtitles.MaxPerTitle { // as many as a server takes for a file
+			out[k] = append(out[k], s)
+		}
 	}
 	return out, rows.Err()
 }
@@ -112,6 +123,30 @@ func (e *Engine) vodSubRevs(ctx context.Context, now time.Time) map[titleKey]str
 	v.subRevs = revs
 	v.mu.Unlock()
 	return revs
+}
+
+// vodSubsFor is what server id is told about file f's added subtitles: its
+// home the set the title has, where to read it, and to report what it has
+// taken while Main does not know that it has this one; every other server the
+// set the home has taken, and none while the home's agent is too old to take
+// any.
+func (e *Engine) vodSubsFor(f VODFile, id uint32, revs map[titleKey]string, srv map[uint32]vodSrv) (rev, url string, ask bool) {
+	if f.Home == nil {
+		return "", "", false
+	}
+	if *f.Home != id {
+		if h := srv[*f.Home]; h.protocol < subsProtocol {
+			return "", "", false
+		}
+		return f.SubsHave, "", false
+	}
+	if k, ok := keyOf(f); ok {
+		rev = revs[k]
+	}
+	if rev != "" {
+		url = e.vodSubsURL(f.ID)
+	}
+	return rev, url, rev != f.SubsHave
 }
 
 func (e *Engine) vodSubsURL(id int64) string {
@@ -153,7 +188,9 @@ func (e *Engine) serveVODSubs(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(set)
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false) // <i> stays three bytes: the answer stays within what the server reads (vod.MaxSubsBody)
+	_ = enc.Encode(set)
 }
 
 // SubtitlesNeedUpdate names the home server of the title's file when its

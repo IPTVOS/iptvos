@@ -12,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/internal/engine/vod"
+	"github.com/IPTVOS/iptvos/panel/internal/subtitles"
 )
 
 // TestVODAddedSubtitles: a subtitle added to a title after its import
@@ -61,8 +63,8 @@ func TestVODAddedSubtitles(t *testing.T) {
 	}
 	add := func(lang, key, text string) {
 		t.Helper()
-		if _, err := pool.Exec(r.ctx, `INSERT INTO title_subtitles (item_id, lang, source, key, vtt) VALUES ($1, $2, 'upload', $3, $4)`,
-			*ready.ItemID, lang, key, []byte(text)); err != nil {
+		if _, err := pool.Exec(r.ctx, `INSERT INTO title_subtitles (item_id, lang, source, key, vtt_gz, size) VALUES ($1, $2, 'upload', $3, $4, $5)`,
+			*ready.ItemID, lang, key, subtitles.Pack([]byte(text)), len(text)); err != nil {
 			t.Fatal(err)
 		}
 		r.e.SubsChanged()
@@ -79,6 +81,16 @@ func TestVODAddedSubtitles(t *testing.T) {
 	if f := r.vodFile(made.ID); f.State != vodReady || *f.FileID != *ready.FileID {
 		t.Fatalf("the file was imported again: %+v", f)
 	}
+	// the home server says which set it has taken: that one is what the other servers are named
+	have := func() string {
+		var rev string
+		if err := pool.QueryRow(r.ctx, `SELECT subs_rev FROM engine_vod_files WHERE id = $1`, made.ID).Scan(&rev); err != nil {
+			t.Fatal(err)
+		}
+		return rev
+	}
+	both := subsRev([]uplink.VODSub{{Key: "00000000000000b2", Language: "ger"}, {Key: "00000000000000a1", Language: "eng"}})
+	waitUntil(t, "Main knows the set the home has", 15*time.Second, func() bool { return have() == both })
 
 	// the link port: no certificate, no subtitles
 	w := httptest.NewRecorder()
@@ -102,4 +114,47 @@ func TestVODAddedSubtitles(t *testing.T) {
 	}
 	r.e.SubsChanged()
 	waitUntil(t, "none left", 15*time.Second, func() bool { c, _ := at("00000000000000b2", "ger"); return c == http.StatusNotFound })
+	waitUntil(t, "Main knows the home has none", 15*time.Second, func() bool { return have() == "" })
+}
+
+// TestVODSubsFor: the home server is named the set its title has and is
+// asked what it has taken while Main does not know; a mirror is named only
+// the set the home has, and none while the home's agent cannot take any.
+func TestVODSubsFor(t *testing.T) {
+	e := &Engine{mainURL: "https://main.test:8443"}
+	item, home := int64(7), uint32(1)
+	revs := map[titleKey]string{{item: 7}: "aaaaaaaaaaaaaaaa"}
+	srv := map[uint32]vodSrv{1: {id: 1, protocol: subsProtocol}, 2: {id: 2, protocol: subsProtocol}}
+	f := VODFile{ID: 40, Kind: "movie", ItemID: &item, Home: &home}
+	type told struct {
+		rev, url string
+		ask      bool
+	}
+	for _, tc := range []struct {
+		name     string
+		have     string
+		protocol int
+		revs     map[titleKey]string
+		home     told
+		mirror   string
+	}{
+		{"added, not taken yet", "", subsProtocol, revs, told{"aaaaaaaaaaaaaaaa", "https://main.test:8443/lb/v1/vod-subs/40", true}, ""},
+		{"taken", "aaaaaaaaaaaaaaaa", subsProtocol, revs, told{"aaaaaaaaaaaaaaaa", "https://main.test:8443/lb/v1/vod-subs/40", false}, "aaaaaaaaaaaaaaaa"},
+		{"another set added, the home still has the one before", "bbbbbbbbbbbbbbbb", subsProtocol, revs, told{"aaaaaaaaaaaaaaaa", "https://main.test:8443/lb/v1/vod-subs/40", true}, "bbbbbbbbbbbbbbbb"},
+		{"all deleted, the home still has them", "aaaaaaaaaaaaaaaa", subsProtocol, nil, told{"", "", true}, "aaaaaaaaaaaaaaaa"},
+		{"none", "", subsProtocol, nil, told{}, ""},
+		{"an older agent at home", "", subsProtocol - 1, revs, told{"aaaaaaaaaaaaaaaa", "https://main.test:8443/lb/v1/vod-subs/40", true}, ""},
+		{"an older agent at home that had a set", "aaaaaaaaaaaaaaaa", subsProtocol - 1, revs, told{"aaaaaaaaaaaaaaaa", "https://main.test:8443/lb/v1/vod-subs/40", false}, ""},
+	} {
+		f.SubsHave = tc.have
+		srv[1] = vodSrv{id: 1, protocol: tc.protocol}
+		var got told
+		got.rev, got.url, got.ask = e.vodSubsFor(f, 1, tc.revs, srv)
+		if got != tc.home {
+			t.Errorf("%s: the home is told %+v, want %+v", tc.name, got, tc.home)
+		}
+		if rev, url, ask := e.vodSubsFor(f, 2, tc.revs, srv); rev != tc.mirror || url != "" || ask {
+			t.Errorf("%s: a mirror is told %q %q %v, want %q", tc.name, rev, url, ask, tc.mirror)
+		}
+	}
 }

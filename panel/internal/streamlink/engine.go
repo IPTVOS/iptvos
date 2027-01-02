@@ -882,6 +882,14 @@ func (e *Engine) onReport(rep uplink.Report) {
 			return
 		}
 	}
+	if len(rep.VODSubs) > 32768 {
+		return
+	}
+	for _, r := range rep.VODSubs {
+		if len(r.ID) > 128 || len(r.Rev) > 64 {
+			return
+		}
+	}
 	for _, r := range rep.VODReady {
 		if len(r.ID) > 128 || len(r.Name) > 1024 || len(r.ETag) > 256 || len(r.Kind) > 16 {
 			return

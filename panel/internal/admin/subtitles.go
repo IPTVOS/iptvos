@@ -54,7 +54,15 @@ func (h *Handler) subsFail(w http.ResponseWriter, r *http.Request, err error) {
 	var quota *opensubtitles.QuotaError
 	var rate *opensubtitles.RateError
 	var bad *subtitles.BadFileError
+	var token *subtitles.TokenError
+	var link *subtitles.LinkError
 	switch {
+	case errors.Is(err, subtitles.ErrTooMany):
+		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.subtitles_too_many", "n", strconv.Itoa(subtitles.MaxPerTitle))
+	case errors.As(err, &token):
+		httpx.Error(w, r, h.b, http.StatusBadGateway, "error.subtitles_token", "when", token.Until.In(h.loc()).Format("2006-01-02 15:04"))
+	case errors.As(err, &link):
+		httpx.Error(w, r, h.b, http.StatusBadGateway, "error.subtitles_link")
 	case errors.Is(err, subtitles.ErrNotSetUp):
 		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.subtitles_not_set_up")
 	case errors.Is(err, opensubtitles.ErrLogin):

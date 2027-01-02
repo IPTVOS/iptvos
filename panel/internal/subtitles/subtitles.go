@@ -7,12 +7,15 @@
 package subtitles
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"sync"
@@ -52,7 +55,31 @@ var (
 	// ErrAdult: titles of adult libraries get no subtitles here, and are
 	// never named to the service.
 	ErrAdult = errors.New("subtitles: not for titles of adult libraries")
+	// ErrTooMany: the title has as many subtitles as one can be given.
+	ErrTooMany = errors.New("subtitles: the title has as many as it can be given")
 )
+
+// MaxPerTitle is how many subtitles a movie or an episode can be given (as
+// many as the stream servers take for a file).
+const MaxPerTitle = ingest.MaxAdded
+
+// LinkError: the service gave a link for a file (and counted the download),
+// but the file did not come from it. The link is kept and read again; Gone:
+// it is too old for that.
+type LinkError struct {
+	FileID int64
+	Age    time.Duration // since the link was asked for
+	Gone   bool
+	Err    error
+}
+
+func (e *LinkError) Error() string {
+	if e.Gone {
+		return "opensubtitles: the file did not come while its link was good"
+	}
+	return "opensubtitles: the file did not come: " + e.Err.Error()
+}
+func (e *LinkError) Unwrap() error { return e.Err }
 
 // BadFileError: a file that is not a usable subtitle. Reason is "large",
 // "archive", "kind" (another kind of file) or "broken" (no subtitles can be
@@ -100,7 +127,31 @@ type state struct {
 	Level     string     `json:"level,omitempty"`
 	VIP       bool       `json:"vip,omitempty"`
 	Refused   bool       `json:"refused,omitempty"` // the sign-in was refused: not tried again until the account is saved anew
+	// Logins are the sign-ins of the last hour: never more than maxLogins.
+	Logins []time.Time `json:"logins,omitempty"`
+	// PausedUntil: no request before (PauseWhy "rate": the service asked for
+	// it; "token": it refused a fresh sign-in's token).
+	PausedUntil *time.Time `json:"paused_until,omitempty"`
+	PauseWhy    string     `json:"pause_why,omitempty"`
+	// Fails are what went wrong in a row when the panel took subtitles by
+	// itself; from maxFails on it stops until AutoPausedUntil (AutoPauseWhy:
+	// the last of them).
+	Fails           int        `json:"fails,omitempty"`
+	AutoPausedUntil *time.Time `json:"auto_paused_until,omitempty"`
+	AutoPauseWhy    string     `json:"auto_pause_why,omitempty"`
 }
+
+const (
+	// maxLogins is how often the panel signs in within an hour, by hand and
+	// by itself together (the service allows 30).
+	maxLogins = 10
+	// tokenPause: after a fresh sign-in's token was refused.
+	tokenPause = time.Hour
+	// maxFails failures in a row stop what the panel does by itself for
+	// autoPause.
+	maxFails  = 3
+	autoPause = 6 * time.Hour
+)
 
 // Service does the work.
 type Service struct {
@@ -114,13 +165,17 @@ type Service struct {
 	client  func(key string) *opensubtitles.Client
 	changed func() // the subtitles of a title changed (the stream servers follow)
 
-	mu     sync.Mutex
-	c      *opensubtitles.Client
-	cKey   string
-	found  map[string]foundSet // the last searches, by title
-	paused time.Time           // no request before (the service asked for a pause)
-	wake   chan struct{}
-	gaps   []time.Duration
+	mu    sync.Mutex
+	c     *opensubtitles.Client
+	cKey  string
+	found map[string]foundSet // the last searches, by title
+	wake  chan struct{}
+	gaps  []time.Duration
+	stMu  sync.Mutex // one change of the state at a time
+	// one round and one take at a time in this process; the database's locks
+	// (locked) are for another panel process. So a process never opens more
+	// than two connections for them, however many ask at once.
+	roundMu, takeMu sync.Mutex
 }
 
 type foundSet struct {
@@ -184,25 +239,33 @@ func (s *Service) Configured(ctx context.Context) bool {
 
 // View is the connection as the panel shows it; no secret is in it.
 type View struct {
-	Configured bool        `json:"configured"`
-	Username   string      `json:"username"`
-	Languages  []string    `json:"languages"`
-	Auto       bool        `json:"auto"`
-	Libraries  []int       `json:"libraries"`
-	Budget     int         `json:"budget"`  // as set (0: the default)
-	Reserve    int         `json:"reserve"` // as set (0: the default)
-	Machine    bool        `json:"machine"`
-	Limit      int         `json:"limit"`     // the account's downloads in 24 hours (0: not known yet)
-	Remaining  int         `json:"remaining"` // -1: not known
-	ResetAt    *time.Time  `json:"reset_at"`
-	VIP        bool        `json:"vip"`
-	Level      string      `json:"level"`
-	Refused    bool        `json:"refused"`
-	AutoBudget int         `json:"auto_budget"`  // in effect
-	AutoUsed   int         `json:"auto_used"`    // taken by the panel itself in the last 24 hours
-	KeptByHand int         `json:"kept_by_hand"` // in effect
-	Waiting    int         `json:"waiting"`      // titles and languages still looked for
-	All        [][2]string `json:"all"`          // the languages to choose from
+	Configured bool       `json:"configured"`
+	Username   string     `json:"username"`
+	Languages  []string   `json:"languages"`
+	Auto       bool       `json:"auto"`
+	Libraries  []int      `json:"libraries"`
+	Budget     int        `json:"budget"`  // as set (0: the default)
+	Reserve    int        `json:"reserve"` // as set (0: the default)
+	Machine    bool       `json:"machine"`
+	Limit      int        `json:"limit"`     // the account's downloads in 24 hours (0: not known yet)
+	Remaining  int        `json:"remaining"` // -1: not known
+	ResetAt    *time.Time `json:"reset_at"`
+	VIP        bool       `json:"vip"`
+	Level      string     `json:"level"`
+	Refused    bool       `json:"refused"`
+	// PausedUntil: no request to the service before (PauseWhy: rate | token).
+	PausedUntil *time.Time `json:"paused_until"`
+	PauseWhy    string     `json:"pause_why"`
+	// AutoPausedUntil: the panel takes nothing by itself before, after
+	// several failures in a row (AutoPauseWhy: the last one).
+	AutoPausedUntil *time.Time  `json:"auto_paused_until"`
+	AutoPauseWhy    string      `json:"auto_pause_why"`
+	Failed          int         `json:"failed"`       // download requests of the last 24 hours the service did not count
+	AutoBudget      int         `json:"auto_budget"`  // in effect
+	AutoUsed        int         `json:"auto_used"`    // taken by the panel itself in the last 24 hours
+	KeptByHand      int         `json:"kept_by_hand"` // in effect
+	Waiting         int         `json:"waiting"`      // titles and languages still looked for
+	All             [][2]string `json:"all"`          // the languages to choose from
 }
 
 // budget is what the panel may take by itself in 24 hours and what it leaves.
@@ -242,8 +305,15 @@ func (s *Service) View(ctx context.Context) (View, error) {
 			v.Remaining = st.Limit
 		}
 	}
+	if st.PausedUntil != nil && time.Now().Before(*st.PausedUntil) {
+		v.PausedUntil, v.PauseWhy = st.PausedUntil, st.PauseWhy
+	}
+	if st.AutoPausedUntil != nil && time.Now().Before(*st.AutoPausedUntil) {
+		v.AutoPausedUntil, v.AutoPauseWhy = st.AutoPausedUntil, st.AutoPauseWhy
+	}
 	v.AutoBudget, v.KeptByHand = budget(c, st.Limit)
-	_ = s.pool.QueryRow(ctx, `SELECT count(*) FROM subtitle_downloads WHERE auto AND at > now() - interval '24 hours'`).Scan(&v.AutoUsed)
+	_ = s.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE auto AND counted), count(*) FILTER (WHERE NOT counted) FROM subtitle_downloads
+		WHERE at > now() - interval '24 hours'`).Scan(&v.AutoUsed, &v.Failed)
 	_ = s.pool.QueryRow(ctx, `SELECT count(*) FROM subtitle_wants`).Scan(&v.Waiting)
 	return v, nil
 }
@@ -266,7 +336,7 @@ type Settings struct {
 // Save stores the settings. New sign-in data is tried at the service first
 // (opensubtitles.ErrLogin, ErrKey).
 func (s *Service) Save(ctx context.Context, in Settings) error {
-	c, st, err := s.config(ctx)
+	c, _, err := s.config(ctx)
 	if err != nil {
 		return err
 	}
@@ -292,10 +362,11 @@ func (s *Service) Save(ctx context.Context, in Settings) error {
 	}
 	c.Languages, c.Auto, c.Libraries, c.Budget, c.Reserve, c.Machine = langs, in.Auto, in.Libraries, in.Budget, in.Reserve, in.Machine
 	in.Username = strings.TrimSpace(in.Username)
+	var change func(st *state) // the sign-ins of the last hour stay counted whatever changes
 	switch {
 	case in.Remove:
 		c.APIKeyEnc, c.Username, c.PasswordEnc, c.Auto = "", "", "", false
-		st = state{Remaining: -1}
+		change = func(st *state) { *st = state{Remaining: -1, Logins: st.Logins} }
 		s.uses.Forget(ctx, Use)
 	case in.APIKey != "" || in.Password != "" || in.Username != c.Username:
 		key, pass := strings.TrimSpace(in.APIKey), in.Password
@@ -308,23 +379,26 @@ func (s *Service) Save(ctx context.Context, in Settings) error {
 		if key == "" || in.Username == "" || pass == "" {
 			return ErrNotSetUp
 		}
-		sess, err := s.apiFor(key).Login(ctx, in.Username, pass)
+		sess, err := s.signIn(ctx, s.apiFor(key), in.Username, pass)
 		if err != nil {
 			return err
 		}
 		c.APIKeyEnc, c.Username, c.PasswordEnc = s.box.Seal(key), in.Username, s.box.Seal(pass)
-		st = s.signedIn(sess)
+		fresh := s.signedIn(sess)
 		if a, err := s.apiFor(key).User(ctx, sess); err == nil { // what is left today (the sign-in does not say)
-			st.Remaining = a.Remaining
+			fresh.Remaining = a.Remaining
 		}
+		change = func(st *state) { fresh.Logins = st.Logins; *st = fresh }
 		s.uses.Forget(ctx, Use)
 		s.uses.Note(Use, nil, "")
 	}
 	if err := s.save(ctx, configKey, c); err != nil {
 		return err
 	}
-	if err := s.save(ctx, stateKey, st); err != nil {
-		return err
+	if change != nil {
+		if _, err := s.update(ctx, change); err != nil {
+			return err
+		}
 	}
 	s.Wake()
 	return nil
@@ -335,6 +409,45 @@ func (s *Service) signedIn(sess opensubtitles.Session) state {
 		Level: sess.Account.Level, VIP: sess.Account.VIP}
 	return st
 }
+
+// update changes what is stored of the service's answers.
+func (s *Service) update(ctx context.Context, f func(st *state)) (state, error) {
+	s.stMu.Lock()
+	defer s.stMu.Unlock()
+	_, st, err := s.config(ctx)
+	if err != nil {
+		return st, err
+	}
+	f(&st)
+	return st, s.save(ctx, stateKey, st)
+}
+
+// signIn signs in, by hand or by the panel itself at most maxLogins times an
+// hour: a third of what the service allows.
+func (s *Service) signIn(ctx context.Context, c *opensubtitles.Client, user, pass string) (opensubtitles.Session, error) {
+	var wait time.Duration
+	now := time.Now()
+	if _, err := s.update(ctx, func(st *state) {
+		st.Logins = slices.DeleteFunc(st.Logins, func(t time.Time) bool { return now.Sub(t) > time.Hour })
+		if len(st.Logins) >= maxLogins {
+			wait = time.Hour - now.Sub(st.Logins[0])
+			return
+		}
+		st.Logins = append(st.Logins, now)
+	}); err != nil {
+		return opensubtitles.Session{}, err
+	}
+	if wait > 0 {
+		return opensubtitles.Session{}, &opensubtitles.RateError{Wait: wait}
+	}
+	return c.Login(ctx, user, pass)
+}
+
+// TokenError: the service took the sign-in and refused its token. Nothing is
+// asked of it until Until.
+type TokenError struct{ Until time.Time }
+
+func (e *TokenError) Error() string { return "opensubtitles: the sign-in's token is refused" }
 
 // apiFor is the API client for key (kept while the key stays).
 func (s *Service) apiFor(key string) *opensubtitles.Client {
@@ -350,34 +463,41 @@ func (s *Service) apiFor(key string) *opensubtitles.Client {
 func (s *Service) note(ctx context.Context, err error) {
 	var re *opensubtitles.RateError
 	var qe *opensubtitles.QuotaError
+	var te *TokenError
 	problem := ""
 	switch {
 	case errors.As(err, &re):
-		s.mu.Lock()
-		s.paused = time.Now().Add(re.Wait)
-		s.mu.Unlock()
+		until := time.Now().Add(re.Wait)
+		_, _ = s.update(ctx, func(st *state) {
+			if st.PausedUntil == nil || st.PausedUntil.Before(until) {
+				st.PausedUntil, st.PauseWhy = &until, "rate"
+			}
+		})
 		return // slower, not broken
 	case errors.As(err, &qe):
-		if _, st, cerr := s.config(ctx); cerr == nil {
+		_, _ = s.update(ctx, func(st *state) {
 			st.Remaining = 0
 			at := qe.ResetAt
-			if at.IsZero() { // not told when: asked again in an hour
+			if !at.After(time.Now().Add(time.Minute)) { // not told when, or a time that is over here: asked again in an hour
 				at = time.Now().Add(time.Hour)
 			}
 			st.ResetAt = &at
-			_ = s.save(ctx, stateKey, st)
-		}
+		})
 		return // used up, not broken
 	case errors.Is(err, opensubtitles.ErrLogin):
 		problem = "login"
 	case errors.Is(err, opensubtitles.ErrKey):
 		problem = "key"
+	case errors.As(err, &te):
+		problem = "token"
 	}
 	s.uses.Note(Use, err, problem)
 }
 
 // call runs f with a sign-in: the stored one, or a new one when there is none
-// or the service no longer takes it. A refused sign-in is not repeated.
+// or the service no longer takes it. A refused sign-in is not repeated, and
+// when the service refuses the token of a sign-in it has just taken, nothing
+// is asked of it for tokenPause: the panel never signs in again and again.
 func (s *Service) call(ctx context.Context, f func(c *opensubtitles.Client, sess opensubtitles.Session) error) error {
 	cfg, st, err := s.config(ctx)
 	if err != nil {
@@ -389,11 +509,12 @@ func (s *Service) call(ctx context.Context, f func(c *opensubtitles.Client, sess
 	if st.Refused {
 		return opensubtitles.ErrLogin
 	}
-	s.mu.Lock()
-	paused := s.paused
-	s.mu.Unlock()
-	if d := time.Until(paused); d > 0 {
-		return &opensubtitles.RateError{Wait: d}
+	if st.PausedUntil != nil {
+		if d := time.Until(*st.PausedUntil); d > 0 && st.PauseWhy == "token" {
+			return &TokenError{Until: *st.PausedUntil}
+		} else if d > 0 {
+			return &opensubtitles.RateError{Wait: d}
+		}
 	}
 	key, err := s.box.Open(cfg.APIKeyEnc)
 	if err != nil {
@@ -405,36 +526,45 @@ func (s *Service) call(ctx context.Context, f func(c *opensubtitles.Client, sess
 		if err != nil {
 			return opensubtitles.Session{}, err
 		}
-		sess, err := c.Login(ctx, cfg.Username, pass)
+		sess, err := s.signIn(ctx, c, cfg.Username, pass)
 		if errors.Is(err, opensubtitles.ErrLogin) {
-			st.Refused, st.TokenEnc = true, ""
-			_ = s.save(ctx, stateKey, st)
+			_, _ = s.update(ctx, func(st *state) { st.Refused, st.TokenEnc = true, "" })
 		}
 		if err != nil {
 			return sess, err
 		}
-		keep := st
-		st = s.signedIn(sess)
-		if st.Remaining < 0 { // the sign-in does not say what is left
-			st.Remaining, st.ResetAt = keep.Remaining, keep.ResetAt
-		}
-		return sess, s.save(ctx, stateKey, st)
+		_, err = s.update(ctx, func(st *state) {
+			n := s.signedIn(sess)
+			st.TokenEnc, st.Base, st.Level, st.VIP = n.TokenEnc, n.Base, n.Level, n.VIP
+			if n.Limit > 0 {
+				st.Limit = n.Limit
+			}
+		})
+		return sess, err
 	}
 	sess := opensubtitles.Session{Base: st.Base}
 	if st.TokenEnc != "" {
 		sess.Token, _ = s.box.Open(st.TokenEnc)
 	}
+	fresh := false
 	if sess.Token == "" {
 		if sess, err = login(); err != nil {
 			s.note(ctx, err)
 			return err
 		}
+		fresh = true
 	}
 	err = f(c, sess)
-	if errors.Is(err, opensubtitles.ErrExpired) {
+	if errors.Is(err, opensubtitles.ErrExpired) && !fresh {
 		if sess, err = login(); err == nil {
+			fresh = true
 			err = f(c, sess)
 		}
+	}
+	if errors.Is(err, opensubtitles.ErrExpired) && fresh {
+		until := time.Now().Add(tokenPause)
+		_, _ = s.update(ctx, func(st *state) { st.TokenEnc, st.PausedUntil, st.PauseWhy = "", &until, "token" })
+		err = &TokenError{Until: until}
 	}
 	if ctx.Err() == nil {
 		s.note(ctx, err)
@@ -442,17 +572,19 @@ func (s *Service) call(ctx context.Context, f func(c *opensubtitles.Client, sess
 	return err
 }
 
-// Test signs in anew and asks what the account may download.
+// Test asks what the account may download, with the sign-in the panel has
+// (a new one only when the service no longer takes it). Asked by hand, it
+// ends a stop after failures: the panel tries again.
 func (s *Service) Test(ctx context.Context) (View, error) {
-	_, st, err := s.config(ctx)
-	if err != nil {
+	if _, err := s.update(ctx, func(st *state) {
+		st.Refused = false
+		if st.PauseWhy == "token" {
+			st.PausedUntil, st.PauseWhy = nil, ""
+		}
+	}); err != nil {
 		return View{}, err
 	}
-	st.TokenEnc, st.Refused = "", false
-	if err := s.save(ctx, stateKey, st); err != nil {
-		return View{}, err
-	}
-	err = s.call(ctx, func(c *opensubtitles.Client, sess opensubtitles.Session) error {
+	err := s.call(ctx, func(c *opensubtitles.Client, sess opensubtitles.Session) error {
 		a, err := c.User(ctx, sess)
 		if err != nil {
 			return err
@@ -462,30 +594,38 @@ func (s *Service) Test(ctx context.Context) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
+	if _, err := s.update(ctx, func(st *state) { st.Fails, st.AutoPausedUntil, st.AutoPauseWhy = 0, nil, "" }); err != nil {
+		return View{}, err
+	}
+	s.Wake()
 	return s.View(ctx)
 }
 
-// left stores what the service said is left.
+// left stores what the service said is left: its own count and its own time
+// (reset, on this machine's clock) are what the panel goes by. remaining -1:
+// it did not say.
 func (s *Service) left(ctx context.Context, limit, remaining int, reset time.Time, a opensubtitles.Account) error {
-	_, st, err := s.config(ctx)
-	if err != nil {
-		return err
-	}
-	if limit > 0 {
-		st.Limit = limit
-	}
-	st.Remaining = remaining
-	switch {
-	case !reset.IsZero():
-		st.ResetAt = &reset
-	case remaining == 0 && st.ResetAt == nil: // not told when it is full again: asked again in an hour
-		at := time.Now().Add(time.Hour)
-		st.ResetAt = &at
-	}
-	if a.Level != "" {
-		st.Level, st.VIP = a.Level, a.VIP
-	}
-	return s.save(ctx, stateKey, st)
+	_, err := s.update(ctx, func(st *state) {
+		if limit > 0 {
+			st.Limit = limit
+		}
+		if remaining >= 0 {
+			st.Remaining = remaining
+		}
+		switch {
+		case !reset.IsZero():
+			st.ResetAt = &reset
+		case st.Remaining == 0 && (st.ResetAt == nil || !st.ResetAt.After(time.Now())): // not told when it is full again: asked again in an hour
+			at := time.Now().Add(time.Hour)
+			st.ResetAt = &at
+		case st.Remaining > 0 && st.ResetAt != nil && time.Now().After(*st.ResetAt):
+			st.ResetAt = nil
+		}
+		if a.Level != "" {
+			st.Level, st.VIP = a.Level, a.VIP
+		}
+	})
+	return err
 }
 
 // Subtitle is a subtitle added to a title.
@@ -506,7 +646,7 @@ type Subtitle struct {
 	Size      int       `json:"size"`
 }
 
-const subCols = `id, item_id, COALESCE(episode_id, 0), lang, source, forced, hearing, machine, name, release, auto, created_by, created_at, octet_length(vtt)`
+const subCols = `id, item_id, COALESCE(episode_id, 0), lang, source, forced, hearing, machine, name, release, auto, created_by, created_at, size`
 
 func scanSub(row pgx.Row) (Subtitle, error) {
 	var x Subtitle
@@ -516,7 +656,7 @@ func scanSub(row pgx.Row) (Subtitle, error) {
 
 // List returns a title's added subtitles (a series: of all its episodes).
 func (s *Service) List(ctx context.Context, itemID int64) ([]Subtitle, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+subCols+` FROM title_subtitles WHERE item_id = $1 ORDER BY episode_id NULLS FIRST, lang`, itemID)
+	rows, err := s.pool.Query(ctx, `SELECT `+subCols+` FROM title_subtitles WHERE item_id = $1 ORDER BY episode_id NULLS FIRST, lang, forced`, itemID)
 	if err != nil {
 		return nil, err
 	}
@@ -532,11 +672,38 @@ func (s *Service) List(ctx context.Context, itemID int64) ([]Subtitle, error) {
 	return out, rows.Err()
 }
 
-// VTT returns an added subtitle's text with its title.
-func (s *Service) VTT(ctx context.Context, id int64) (itemID, episodeID int64, lang string, vtt []byte, err error) {
-	err = s.pool.QueryRow(ctx, `SELECT item_id, COALESCE(episode_id, 0), lang, vtt FROM title_subtitles WHERE id = $1`, id).Scan(&itemID, &episodeID, &lang, &vtt)
+// Pack compresses a subtitle's WebVTT as it is stored (title_subtitles.vtt_gz).
+func Pack(vtt []byte) []byte {
+	var b bytes.Buffer
+	w, _ := gzip.NewWriterLevel(&b, gzip.BestCompression)
+	_, _ = w.Write(vtt)
+	_ = w.Close()
+	return b.Bytes()
+}
+
+// Unpack is a stored subtitle's WebVTT.
+func Unpack(gz []byte) ([]byte, error) {
+	r, err := gzip.NewReader(bytes.NewReader(gz))
+	if err != nil {
+		return nil, err
+	}
+	vtt, err := io.ReadAll(io.LimitReader(r, ingest.MaxSubtitleBytes+1))
+	if err == nil && len(vtt) > ingest.MaxSubtitleBytes {
+		err = errors.New("subtitles: a stored subtitle is larger than one can be")
+	}
+	return vtt, err
+}
+
+// VTT returns an added subtitle's text with its title and the name of its
+// content (key).
+func (s *Service) VTT(ctx context.Context, id int64) (itemID, episodeID int64, lang, key string, vtt []byte, err error) {
+	var gz []byte
+	err = s.pool.QueryRow(ctx, `SELECT item_id, COALESCE(episode_id, 0), lang, key, vtt_gz FROM title_subtitles WHERE id = $1`, id).Scan(&itemID, &episodeID, &lang, &key, &gz)
 	if errors.Is(err, pgx.ErrNoRows) {
-		err = ErrNotFound
+		return 0, 0, "", "", nil, ErrNotFound
+	}
+	if err == nil {
+		vtt, err = Unpack(gz)
 	}
 	return
 }
@@ -550,7 +717,7 @@ type title struct {
 	Library         int
 	Name            string
 	Own, Files      int      // files on the stream servers; links and files
-	Has             []string // languages of the subtitles in its files (ISO 639-2)
+	Has             []string // languages its files have whole subtitles in (ISO 639-2): a forced track is not the language being there
 	Tracks          []mediainfo.Sub
 }
 
@@ -600,7 +767,7 @@ func (s *Service) title(ctx context.Context, itemID, episodeID int64) (title, er
 			if !slices.Contains(t.Tracks, x) && len(t.Tracks) < 64 {
 				t.Tracks = append(t.Tracks, x)
 			}
-			if l := trackOf(x.Lang); x.Lang != "" && !slices.Contains(t.Has, l) {
+			if l := trackOf(x.Lang); x.Lang != "" && !x.Forced && !slices.Contains(t.Has, l) {
 				t.Has = append(t.Has, l)
 			}
 		}
@@ -608,8 +775,8 @@ func (s *Service) title(ctx context.Context, itemID, episodeID int64) (title, er
 	return t, rows.Err()
 }
 
-func (t title) query(langs []string, machine bool) (opensubtitles.Query, error) {
-	q := opensubtitles.Query{Languages: langs, Machine: machine}
+func (t title) query(langs []string, machine, whole bool) (opensubtitles.Query, error) {
+	q := opensubtitles.Query{Languages: langs, Machine: machine, NoForced: whole}
 	switch {
 	case t.Kind == "series" && t.TMDB > 0:
 		q.ParentTMDB, q.Season, q.Episode = t.TMDB, t.Season, t.Episode
@@ -628,8 +795,15 @@ func (t title) query(langs []string, machine bool) (opensubtitles.Query, error) 
 func foundKey(itemID, episodeID int64) string { return fmt.Sprintf("%d/%d", itemID, episodeID) }
 
 // Search asks the service for subtitles of a movie (episodeID 0) or an
-// episode in one language ("": the wanted ones). It costs no download.
+// episode in one language ("": the wanted ones). It costs no download. Those
+// with only what is foreign in the film are among them, marked (Hit.Forced).
 func (s *Service) Search(ctx context.Context, itemID, episodeID int64, lang string, machine bool) ([]opensubtitles.Hit, error) {
+	return s.search(ctx, itemID, episodeID, lang, machine, false)
+}
+
+// search: whole leaves out the subtitles with only what is foreign in the
+// film (what the panel takes by itself is a language's whole text).
+func (s *Service) search(ctx context.Context, itemID, episodeID int64, lang string, machine, whole bool) ([]opensubtitles.Hit, error) {
 	t, err := s.title(ctx, itemID, episodeID)
 	if err != nil {
 		return nil, err
@@ -648,7 +822,7 @@ func (s *Service) Search(ctx context.Context, itemID, episodeID int64, lang stri
 		}
 		langs = []string{lang}
 	}
-	q, err := t.query(langs, machine)
+	q, err := t.query(langs, machine, whole)
 	if err != nil {
 		return nil, err
 	}
@@ -691,34 +865,148 @@ func (s *Service) Take(ctx context.Context, itemID, episodeID, fileID int64, by 
 	if !ok {
 		return Subtitle{}, ErrStale
 	}
-	return s.take(ctx, itemID, episodeID, h, by, false)
+	x, _, err := s.take(ctx, itemID, episodeID, h, by, false, true)
+	if err == nil { // it works: what the panel does by itself may go on
+		_, _ = s.update(ctx, func(st *state) { st.Fails = 0 })
+	}
+	return x, err
 }
 
-func (s *Service) take(ctx context.Context, itemID, episodeID int64, h opensubtitles.Hit, by string, auto bool) (Subtitle, error) {
-	// the same file is never asked for twice: every request counts
-	var have Subtitle
-	row := s.pool.QueryRow(ctx, `SELECT `+subCols+` FROM title_subtitles WHERE item_id = $1 AND COALESCE(episode_id, 0) = $2 AND provider_id = $3 AND source = 'opensubtitles'`, itemID, episodeID, h.FileID)
-	if have, err := scanSub(row); err == nil {
-		return have, nil
+// locked runs f while this process holds the database's lock name: two panel
+// processes on one database do not do the same work twice. wait false: when
+// another holds it, f is not run (held false). The lock lives on a connection
+// of its own, not one of the pool's: a small pool is never used up by those
+// that wait, and the lock goes when this process does.
+func (s *Service) locked(ctx context.Context, name string, wait bool, f func() error) (held bool, err error) {
+	conn, err := pgx.ConnectConfig(ctx, s.pool.Config().ConnConfig)
+	if err != nil {
+		return false, err
 	}
-	var body []byte
-	err := s.call(ctx, func(c *opensubtitles.Client, sess opensubtitles.Session) error {
-		l, err := c.Download(ctx, sess, h.FileID)
-		if !errors.Is(err, opensubtitles.ErrExpired) { // asked of the service: it counts
-			_, _ = s.pool.Exec(ctx, `INSERT INTO subtitle_downloads (auto) VALUES ($1)`, auto)
+	defer conn.Close(context.Background())
+	if wait {
+		if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock(hashtext($1))`, name); err != nil {
+			return false, err
 		}
-		if err != nil {
-			return err
-		}
-		_ = s.left(ctx, 0, l.Remaining, l.ResetAt, opensubtitles.Account{})
-		body, err = c.Fetch(ctx, l.URL)
+	} else if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtext($1))`, name).Scan(&held); err != nil || !held {
+		return false, err
+	}
+	return true, f()
+}
+
+const (
+	lockRound = "iptvos.subtitles.round"
+	lockTake  = "iptvos.subtitles.take"
+	// linkGood is how long a link is read again (the service: three hours).
+	linkGood = opensubtitles.LinkLife - 10*time.Minute
+)
+
+// take makes file h of the service the title's subtitle. A download request
+// counts against the account whatever comes of it, so each file is asked for
+// once: the link is kept and read again while it is good, and only byHand is
+// a file whose link was asked before asked for anew. auto: within the
+// panel's own budget. asked: a download request went to the service.
+func (s *Service) take(ctx context.Context, itemID, episodeID int64, h opensubtitles.Hit, by string, auto, byHand bool) (out Subtitle, asked bool, err error) {
+	s.takeMu.Lock()
+	defer s.takeMu.Unlock()
+	_, err = s.locked(ctx, lockTake, true, func() error {
+		var err error
+		out, err = s.takeOne(ctx, itemID, episodeID, h, by, auto, byHand, &asked)
 		return err
 	})
-	if err != nil {
-		return have, err
+	return out, asked, err
+}
+
+func (s *Service) takeOne(ctx context.Context, itemID, episodeID int64, h opensubtitles.Hit, by string, auto, byHand bool, asked *bool) (Subtitle, error) {
+	row := s.pool.QueryRow(ctx, `SELECT `+subCols+` FROM title_subtitles WHERE item_id = $1 AND COALESCE(episode_id, 0) = $2 AND provider_id = $3 AND source = 'opensubtitles'`, itemID, episodeID, h.FileID)
+	if have, err := scanSub(row); err == nil {
+		return have, nil // the title has this file
 	}
-	return s.store(ctx, Subtitle{ItemID: itemID, EpisodeID: episodeID, Lang: h.Language, Source: "opensubtitles", Forced: h.Forced, Hearing: h.Hearing,
+	forget := func() { _, _ = s.pool.Exec(ctx, `DELETE FROM subtitle_links WHERE file_id = $1`, h.FileID) }
+	var enc string
+	var since time.Time
+	err := s.pool.QueryRow(ctx, `SELECT link_enc, asked_at FROM subtitle_links WHERE file_id = $1`, h.FileID).Scan(&enc, &since)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return Subtitle{}, err
+	}
+	var body []byte
+	got := false
+	if err == nil {
+		age := time.Since(since)
+		link, _ := s.box.Open(enc)
+		if link != "" && age < linkGood {
+			if body, err = s.fetch(ctx, link); err == nil || errors.Is(err, opensubtitles.ErrLarge) {
+				got = true
+			}
+		} else {
+			err = nil
+		}
+		if !got && !byHand {
+			return Subtitle{}, &LinkError{FileID: h.FileID, Age: age, Gone: err == nil, Err: err}
+		}
+	}
+	if !got {
+		var l opensubtitles.Link
+		err = s.call(ctx, func(c *opensubtitles.Client, sess opensubtitles.Session) error {
+			var err error
+			l, err = c.Download(ctx, sess, h.FileID)
+			if errors.Is(err, opensubtitles.ErrExpired) {
+				return err // asked again with a new sign-in
+			}
+			*asked = true
+			// only what the service counted counts; what failed is kept apart
+			// (a link that is not the service's: it answered, so it counted)
+			_, _ = s.pool.Exec(ctx, `INSERT INTO subtitle_downloads (auto, counted) VALUES ($1, $2)`, auto, err == nil || errors.Is(err, opensubtitles.ErrHost))
+			if err != nil {
+				return err
+			}
+			hit, _ := json.Marshal(h)
+			if _, err := s.pool.Exec(ctx, `INSERT INTO subtitle_links (file_id, link_enc, hit) VALUES ($1, $2, $3)
+				ON CONFLICT (file_id) DO UPDATE SET link_enc = EXCLUDED.link_enc, hit = EXCLUDED.hit, asked_at = now()`, h.FileID, s.box.Seal(l.URL), hit); err != nil {
+				s.log.Warn("log.subtitles_link_not_kept", "error", err.Error())
+			}
+			_, _ = s.update(ctx, func(st *state) {
+				if l.Remaining < 0 && st.Remaining > 0 {
+					st.Remaining-- // it did not say what is left: one less
+				}
+			})
+			return s.left(ctx, 0, l.Remaining, l.ResetAt, opensubtitles.Account{})
+		})
+		if err != nil {
+			return Subtitle{}, err
+		}
+		if body, err = s.fetch(ctx, l.URL); err != nil && !errors.Is(err, opensubtitles.ErrLarge) {
+			return Subtitle{}, &LinkError{FileID: h.FileID, Err: err}
+		}
+	}
+	if errors.Is(err, opensubtitles.ErrLarge) {
+		forget()
+		return Subtitle{}, badFile(ingest.ErrSubtitleLarge)
+	}
+	x, err := s.store(ctx, Subtitle{ItemID: itemID, EpisodeID: episodeID, Lang: h.Language, Source: "opensubtitles", Forced: h.Forced, Hearing: h.Hearing,
 		Machine: h.Machine, Name: h.Name, Release: h.Release, Auto: auto, By: by}, h.FileID, body)
+	var bad *BadFileError
+	if err == nil || errors.As(err, &bad) {
+		forget() // it is here, or it is no subtitle: the link is of no use any more
+	}
+	return x, err
+}
+
+// fetch reads the file of a link the service gave; it costs nothing.
+func (s *Service) fetch(ctx context.Context, link string) ([]byte, error) {
+	cfg, st, err := s.config(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if st.PausedUntil != nil && st.PauseWhy == "rate" {
+		if d := time.Until(*st.PausedUntil); d > 0 {
+			return nil, &opensubtitles.RateError{Wait: d}
+		}
+	}
+	key, err := s.box.Open(cfg.APIKeyEnc)
+	if err != nil || key == "" {
+		return nil, ErrNotSetUp
+	}
+	return s.apiFor(key).Fetch(ctx, link, ingest.MaxSubtitleBytes)
 }
 
 // Upload makes a subtitle file (.srt or .vtt) the title's subtitle in lang.
@@ -739,29 +1027,65 @@ func (s *Service) Upload(ctx context.Context, itemID, episodeID int64, lang stri
 	return s.store(ctx, Subtitle{ItemID: itemID, EpisodeID: episodeID, Lang: lang, Source: "upload", Forced: forced, Hearing: hearing, Name: name, By: by}, 0, body)
 }
 
-// store cleans a file and makes it the title's subtitle in its language.
+// contentKey names a subtitle's files on the stream servers by what is in
+// them; a forced one with the same text is another.
+func contentKey(vtt []byte, forced bool) string {
+	h := sha256.New()
+	h.Write(vtt)
+	if forced {
+		h.Write([]byte{0, 'f'})
+	}
+	return hex.EncodeToString(h.Sum(nil)[:8])
+}
+
+// store cleans a file and makes it the title's subtitle in its language: the
+// whole text, or (forced) only what is foreign in the film. One of the same
+// kind that is there is replaced; a title takes MaxPerTitle (ErrTooMany).
 func (s *Service) store(ctx context.Context, x Subtitle, providerID int64, body []byte) (Subtitle, error) {
 	vtt, err := ingest.SubtitleVTT(body, Track(x.Lang))
 	if err != nil {
 		return x, badFile(err)
 	}
-	sum := sha256.Sum256(vtt)
 	var episode *int64
 	if x.EpisodeID > 0 {
 		episode = &x.EpisodeID
 	}
-	row := s.pool.QueryRow(ctx, `INSERT INTO title_subtitles (item_id, episode_id, lang, source, forced, hearing, machine, name, release, provider_id, key, vtt, auto, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-		ON CONFLICT (item_id, COALESCE(episode_id, 0), lang) DO UPDATE SET source = EXCLUDED.source, forced = EXCLUDED.forced, hearing = EXCLUDED.hearing,
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return x, err
+	}
+	defer tx.Rollback(context.Background())
+	// one at a time per title, so that the count holds
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('iptvos.subtitles.title'), hashtext($1))`, foundKey(x.ItemID, x.EpisodeID)); err != nil {
+		return x, err
+	}
+	var others int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM title_subtitles WHERE item_id = $1 AND COALESCE(episode_id, 0) = $2 AND NOT (lang = $3 AND forced = $4)`,
+		x.ItemID, x.EpisodeID, x.Lang, x.Forced).Scan(&others); err != nil {
+		return x, err
+	}
+	if others >= MaxPerTitle {
+		return x, ErrTooMany
+	}
+	row := tx.QueryRow(ctx, `INSERT INTO title_subtitles (item_id, episode_id, lang, source, forced, hearing, machine, name, release, provider_id, key, vtt_gz, size, auto, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+		ON CONFLICT (item_id, COALESCE(episode_id, 0), lang, forced) DO UPDATE SET source = EXCLUDED.source, hearing = EXCLUDED.hearing,
 			machine = EXCLUDED.machine, name = EXCLUDED.name, release = EXCLUDED.release, provider_id = EXCLUDED.provider_id, key = EXCLUDED.key,
-			vtt = EXCLUDED.vtt, auto = EXCLUDED.auto, created_by = EXCLUDED.created_by, created_at = now()
+			vtt_gz = EXCLUDED.vtt_gz, size = EXCLUDED.size, auto = EXCLUDED.auto, created_by = EXCLUDED.created_by, created_at = now()
 		RETURNING `+subCols, x.ItemID, episode, x.Lang, x.Source, x.Forced, x.Hearing, x.Machine, x.Name, x.Release, providerID,
-		hex.EncodeToString(sum[:8]), vtt, x.Auto, x.By)
+		contentKey(vtt, x.Forced), Pack(vtt), len(vtt), x.Auto, x.By)
 	out, err := scanSub(row)
 	if err != nil {
 		return x, err
 	}
-	_, _ = s.pool.Exec(ctx, `DELETE FROM subtitle_wants WHERE item_id = $1 AND episode_id = $2 AND lang = $3`, x.ItemID, x.EpisodeID, x.Lang)
+	if !x.Forced { // the language is there now; a forced one is not the language being there
+		if _, err := tx.Exec(ctx, `DELETE FROM subtitle_wants WHERE item_id = $1 AND episode_id = $2 AND lang = $3`, x.ItemID, x.EpisodeID, x.Lang); err != nil {
+			return x, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return x, err
+	}
 	s.tell()
 	return out, nil
 }
@@ -787,10 +1111,11 @@ func (s *Service) Delete(ctx context.Context, itemID, id int64) (Subtitle, error
 	return x, err
 }
 
-// Missing are the wanted languages a movie or an episode has no subtitle in:
-// neither in its own files nor added.
+// Missing are the wanted languages a movie or an episode has no whole
+// subtitle in: neither in its own files nor added. A forced one (only what is
+// foreign in the film) is not the language being there.
 func (s *Service) missing(ctx context.Context, itemID, episodeID int64, t title, langs []string) ([]string, error) {
-	rows, err := s.pool.Query(ctx, `SELECT lang FROM title_subtitles WHERE item_id = $1 AND COALESCE(episode_id, 0) = $2`, itemID, episodeID)
+	rows, err := s.pool.Query(ctx, `SELECT lang FROM title_subtitles WHERE item_id = $1 AND COALESCE(episode_id, 0) = $2 AND NOT forced`, itemID, episodeID)
 	if err != nil {
 		return nil, err
 	}

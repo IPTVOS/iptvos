@@ -122,8 +122,10 @@ type vodSrv struct {
 	st        *uplink.VODStatus
 	ready     []uplink.VODReady
 	media     []uplink.VODMedia // what is in the files the catalog asked about (vodmedia.go)
-	repAt     time.Time         // when the panel got the report
-	addr      string            // relay listener (origin requests)
+	subs      []uplink.VODSubsState
+	protocol  int
+	repAt     time.Time // when the panel got the report
+	addr      string    // relay listener (origin requests)
 }
 
 // vodServers snapshots the servers.
@@ -141,6 +143,7 @@ func (e *Engine) vodServers(now time.Time) map[uint32]vodSrv {
 			fresh := !l.repAt.IsZero() && now.Sub(l.repAt) <= reportFresh
 			if fresh {
 				vs.st, vs.ready, vs.media, vs.repAt = l.rep.VOD, l.rep.VODReady, l.rep.VODMedia, l.repAt
+				vs.subs, vs.protocol = l.rep.VODSubs, l.rep.Protocol
 			}
 			vs.usable = e.usable(id, now) && s.PlayURL != "" && l.rep.VOD != nil // as the planner
 		}
@@ -308,6 +311,15 @@ func (e *Engine) vodTick(ctx context.Context, now time.Time) {
 			}
 		}
 	}
+	subsHave := map[int64]string{} // by the file's row, as its home server says
+	subsFrom := map[int64]uint32{}
+	for id, s := range srv {
+		for _, x := range s.subs {
+			if row, ok := known[id][x.ID]; ok {
+				subsHave[row], subsFrom[row] = x.Rev, id
+			}
+		}
+	}
 	faults := vodFaults(srv)
 	mirrored := map[uint32]int{}
 	for _, f := range files {
@@ -335,6 +347,9 @@ func (e *Engine) vodTick(ctx context.Context, now time.Time) {
 			}
 			if p := media[f.ID]; p != nil && f.Media == nil {
 				f.Media = mediaOf(p)
+			}
+			if rev, ok := subsHave[f.ID]; ok && f.Home != nil && *f.Home == subsFrom[f.ID] {
+				f.SubsHave = rev
 			}
 		}
 		if f.State != vodQueued && f.State != vodImporting {
@@ -860,11 +875,7 @@ func (e *Engine) vodPublish(ctx context.Context, files []VODFile, srv map[uint32
 			if current[f.ID] {
 				vf.Num = f.Num()
 			}
-			if k, ok := keyOf(f); ok && subRevs[k] != "" {
-				if vf.SubsRev = subRevs[k]; f.Home != nil && *f.Home == id {
-					vf.SubsURL = e.vodSubsURL(f.ID)
-				}
-			}
+			vf.SubsRev, vf.SubsURL, vf.SubsAsk = e.vodSubsFor(f, id, subRevs, srv)
 			for _, o := range append(homeOf(f), f.Mirrors...) {
 				if origin, ok := srv[o]; ok && origin.addr != "" {
 					vf.Origins = append(vf.Origins, uplink.VODOrigin{LB: o, Addr: origin.addr})

@@ -8,6 +8,7 @@ import { trackBitrate } from '../lib/hlsRate';
 import { cn } from '../components/ui';
 import type { PlayTracks } from './api';
 import { Retries } from './retries';
+import { useExtTracks } from './extSubs';
 import { SPEEDS, stepSpeed } from './titles';
 
 /** hls: the film's HLS address, when url is a plain file (used when tracks.hls says there is one). */
@@ -34,7 +35,6 @@ const savePrefs = (p: Prefs) => { try { localStorage.setItem(PREFS, JSON.stringi
 /** An audio or subtitle track the film's HLS offers (index: hls.js's). */
 interface Track { index: number; name: string; lang: string }
 const isHLS = (u: string) => /\.m3u8($|\?)/i.test(u);
-const sameOrigin = (u: string) => { try { return new URL(u, location.href).origin === location.origin; } catch { return false; } };
 
 /**
  * Plays live channels (HLS via hls.js, reconnecting on network errors) and
@@ -143,6 +143,8 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
       return () => document.removeEventListener('fullscreenchange', on);
     }, []);
 
+    // subtitles added to the title, for a film that plays without HLS of ours (also when the panel's API is at another origin)
+    const ext = useExtTracks(tracks?.ext, !!src && !src.live && !isHLS(src.url) && !tracks?.hls);
     const tracksReady = !src || src.live || tracks !== undefined;
     useEffect(() => {
       const v = video.current;
@@ -350,8 +352,8 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
           }}
           onDoubleClick={() => toggleFullscreen(box.current, video.current)}>
           {/* subtitles added to the title: a film without HLS of ours gets them beside the file (the browser's own menu) */}
-          {src && !src.live && !isHLS(src.url) && !tracks?.hls && (tracks?.ext ?? []).filter((x) => x.url && sameOrigin(x.url)).map((x) => (
-            <track key={x.id} kind="subtitles" src={x.url} srcLang={x.lang} label={languageName(x.lang) + (x.forced ? ` (${t('ui.sub_forced')})` : '')} />
+          {ext.map((x) => (
+            <track key={x.id} kind="subtitles" src={x.src} srcLang={x.lang} label={languageName(x.lang) + (x.forced ? ` (${t('ui.sub_forced')})` : '')} />
           ))}
         </video>
 

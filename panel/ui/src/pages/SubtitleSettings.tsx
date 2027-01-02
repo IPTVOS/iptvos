@@ -14,6 +14,10 @@ export interface SubtitleService {
   configured: boolean; username: string; languages: string[]; auto: boolean; libraries: number[]; budget: number; reserve: number; machine: boolean;
   limit: number; /** -1: not known */ remaining: number; reset_at: string | null; vip: boolean; level: string; refused: boolean;
   auto_budget: number; auto_used: number; kept_by_hand: number; waiting: number; /** [code, ISO 639-2] */ all: [string, string][];
+  /** nothing is asked of the service before (pause_why: rate | token) */
+  paused_until: string | null; pause_why: string;
+  /** the panel fetches nothing by itself before, after failures in a row (auto_pause_why: link | file | service) */
+  auto_paused_until: string | null; auto_pause_why: string;
 }
 
 export const useSubtitleService = (enabled = true) =>
@@ -67,6 +71,10 @@ export function OpenSubtitlesCard({ badge, lastUse }: { /** the card's state, as
           </dl>
         )}
         {s?.refused && <p className="text-xs text-danger">{t('error.subtitles_login')}</p>}
+        {s?.paused_until && s.pause_why === 'token' && <p className="text-xs text-danger">{t('admin.os_paused_token', { when: dateTime(s.paused_until) })}</p>}
+        {s?.auto_paused_until && (
+          <Alert tone="warning">{t('admin.os_auto_paused', { when: dateTime(s.auto_paused_until), why: t(`admin.os_pause_why_${['link', 'file'].includes(s.auto_pause_why) ? s.auto_pause_why : 'service'}`) })}</Alert>
+        )}
         {s?.configured && lastUse}
         {canWrite && (
           <div className="flex justify-end gap-2">

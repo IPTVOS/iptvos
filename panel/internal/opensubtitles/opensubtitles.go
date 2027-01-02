@@ -2,13 +2,18 @@
 // OpenSubtitles.com: sign-in, search and download of subtitles, with the
 // operator's own API key and account.
 //
-// What the service asks of a client (its API documentation): an Api-Key and a
-// User-Agent naming the program and its version with every request; at most
-// 5 requests a second from one address, sign-in at most once a second; after
-// a 401 at sign-in the same user name and password are not sent again;
-// searching is free, each download request counts against the account's
-// allowance of 24 hours (406 once it is used up, with the time it is back);
-// 429 means slower.
+// What the service asks of a client (its OpenAPI description): an Api-Key
+// and a User-Agent naming the program and its version with every request;
+// sign-in at most once a second, 10 times a minute and 30 times an hour, and
+// after a 401 there the same user name and password are not sent again;
+// search parameters sorted, in lower case, without those that have their
+// default value and ids without leading zeros (anything else is redirected);
+// searching is free; each download request counts against the account's
+// allowance of 24 hours when it is answered with a link, which is good for
+// three hours and can be read more than once. The description names only the
+// answers 200; that 406 means the allowance is used up (with the time it is
+// back) and 429 slower is what the service's other pages and its answers
+// say.
 package opensubtitles
 
 import (
@@ -31,8 +36,8 @@ import (
 // account (Session.Base).
 const DefaultBase = "https://api.opensubtitles.com/api/v1"
 
-// MaxFile is the largest subtitle file Fetch reads.
-const MaxFile = 2 << 20
+// LinkLife is how long a download link can be read.
+const LinkLife = 3 * time.Hour
 
 var (
 	// ErrLogin: the service refused the user name and password.
@@ -41,6 +46,8 @@ var (
 	ErrKey = errors.New("opensubtitles: API key refused")
 	// ErrHost: an address that is not the service's, or not HTTPS.
 	ErrHost = errors.New("opensubtitles: not an HTTPS address of the service")
+	// ErrLarge: the file of a link is larger than asked for.
+	ErrLarge = errors.New("opensubtitles: the file is too large")
 )
 
 // QuotaError: the account's downloads of 24 hours are used up.
@@ -66,6 +73,31 @@ type Client struct {
 
 	mu   sync.Mutex
 	last time.Time
+	skew time.Duration // the service's clock minus ours (its answers' Date)
+}
+
+// num is a number of the service's JSON: whole, with a fraction, or written
+// as text; anything else is 0.
+type num float64
+
+func (n *num) UnmarshalJSON(b []byte) error {
+	f, err := strconv.ParseFloat(strings.Trim(string(b), `"`), 64)
+	if err != nil {
+		f = 0
+	}
+	*n = num(f)
+	return nil
+}
+
+// ours is a time of the service on this machine's clock: what it calls 13:00
+// is, when its clock is two minutes ahead, 12:58 here.
+func (c *Client) ours(t time.Time) time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if t.IsZero() {
+		return t
+	}
+	return t.Add(-c.skew)
 }
 
 // ServiceHost reports whether host is one of the service's.
@@ -146,7 +178,10 @@ func (c *Client) do(ctx context.Context, method, base, path string, q url.Values
 	if err != nil || !c.allowed(u) {
 		return ErrHost
 	}
-	u.RawQuery = q.Encode() // sorted by name, as the service wants them
+	// sorted by name and all in lower case, as the service wants them (the
+	// values are; this is for the hex digits of an escaped letter), a list's
+	// commas as they are
+	u.RawQuery = strings.ReplaceAll(strings.ToLower(q.Encode()), "%2c", ",")
 	var body io.Reader
 	if in != nil {
 		b, err := json.Marshal(in)
@@ -180,6 +215,13 @@ func (c *Client) do(ctx context.Context, method, base, path string, q url.Values
 		return c.clean(err)
 	}
 	defer resp.Body.Close()
+	if at, err := http.ParseTime(resp.Header.Get("Date")); err == nil {
+		c.mu.Lock()
+		if c.skew = at.Sub(time.Now()); c.skew > -5*time.Second && c.skew < 5*time.Second {
+			c.skew = 0 // the header has whole seconds, and the answer was on its way
+		}
+		c.mu.Unlock()
+	}
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	switch resp.StatusCode {
 	case http.StatusOK:
@@ -200,7 +242,7 @@ func (c *Client) do(ctx context.Context, method, base, path string, q url.Values
 	case http.StatusNotAcceptable:
 		var q quota
 		_ = json.Unmarshal(b, &q)
-		return &QuotaError{ResetAt: q.reset()}
+		return &QuotaError{ResetAt: c.ours(q.reset())}
 	case http.StatusTooManyRequests:
 		wait := time.Minute
 		if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s > 0 {
@@ -253,27 +295,41 @@ type Session struct {
 
 // Account is what the service says about the account.
 type Account struct {
-	Allowed   int    `json:"allowed_downloads"`   // downloads in 24 hours
-	Remaining int    `json:"remaining_downloads"` // -1: not told (the sign-in's answer)
+	Allowed   int // downloads in 24 hours
+	Remaining int // -1: not told (the sign-in's answer)
+	Level     string
+	VIP       bool
+}
+
+type account struct {
+	Allowed   num    `json:"allowed_downloads"`
+	Remaining *num   `json:"remaining_downloads"`
 	Level     string `json:"level"`
 	VIP       bool   `json:"vip"`
+}
+
+func (a account) out() Account {
+	o := Account{Allowed: int(a.Allowed), Remaining: -1, Level: clip(a.Level), VIP: a.VIP}
+	if a.Remaining != nil {
+		o.Remaining = max(int(*a.Remaining), 0)
+	}
+	return o
 }
 
 // Login signs in. ErrLogin: do not send these again.
 func (c *Client) Login(ctx context.Context, user, pass string) (Session, error) {
 	var out struct {
-		User    Account `json:"user"`
+		User    account `json:"user"`
 		BaseURL string  `json:"base_url"`
 		Token   string  `json:"token"`
 	}
-	out.User.Remaining = -1
 	if err := c.do(ctx, http.MethodPost, "", "/login", nil, "", map[string]string{"username": user, "password": pass}, &out); err != nil {
 		return Session{}, err
 	}
 	if out.Token == "" {
 		return Session{}, errors.New("opensubtitles: the sign-in gave no token")
 	}
-	s := Session{Token: out.Token, Base: c.base, Account: out.User}
+	s := Session{Token: out.Token, Base: c.base, Account: out.User.out()}
 	if out.BaseURL != "" {
 		if b, err := c.Base(out.BaseURL); err == nil {
 			s.Base = b
@@ -285,11 +341,10 @@ func (c *Client) Login(ctx context.Context, user, pass string) (Session, error) 
 // User asks what the account may still download.
 func (c *Client) User(ctx context.Context, s Session) (Account, error) {
 	var out struct {
-		Data Account `json:"data"`
+		Data account `json:"data"`
 	}
-	out.Data.Remaining = -1
 	err := c.do(ctx, http.MethodGet, s.Base, "/infos/user", nil, s.Token, nil, &out)
-	return out.Data, err
+	return out.Data.out(), err
 }
 
 // Query is a search. Give ids where known; Text only without them.
@@ -300,7 +355,8 @@ type Query struct {
 	Text             string
 	Languages        []string // the service's codes (en, de, pt-br)
 	Hash             string   // the file's hash, 16 hex digits
-	Machine          bool     // also subtitles translated by a machine
+	Machine          bool     // also subtitles translated by a machine or an AI
+	NoForced         bool     // none that hold only what is foreign in the film
 }
 
 // Hit is one subtitle file of a search.
@@ -320,16 +376,24 @@ type Hit struct {
 }
 
 func imdbNumber(id string) string {
-	return strings.TrimLeft(strings.TrimPrefix(strings.ToLower(strings.TrimSpace(id)), "tt"), "0")
+	id = strings.TrimLeft(strings.TrimPrefix(strings.ToLower(strings.TrimSpace(id)), "tt"), "0")
+	if _, err := strconv.ParseUint(id, 10, 64); err != nil {
+		return ""
+	}
+	return id
 }
 
 // Search finds subtitles, best first: a match of the file's hash, then
-// trusted uploaders, then the most downloaded. Searching costs nothing.
+// trusted uploaders, then the most downloaded. Searching costs nothing. The
+// parameters go out as the service wants them: sorted by name, lower case,
+// none with its default value (hearing_impaired, trusted_sources and
+// moviehash_match: include; machine_translated: exclude; ai_translated and
+// foreign_parts_only: include; type: all), no order_by.
 func (c *Client) Search(ctx context.Context, s Session, q Query) ([]Hit, error) {
 	v := url.Values{}
 	set := func(k, val string) {
 		if val != "" && val != "0" {
-			v.Set(k, strings.ToLower(val))
+			v.Set(k, strings.ToLower(strings.TrimSpace(val)))
 		}
 	}
 	set("tmdb_id", strconv.Itoa(q.TMDB))
@@ -346,36 +410,40 @@ func (c *Client) Search(ctx context.Context, s Session, q Query) ([]Hit, error) 
 	if len(v) == 0 {
 		return nil, errors.New("opensubtitles: nothing to search for")
 	}
-	langs := append([]string(nil), q.Languages...)
+	langs := make([]string, 0, len(q.Languages))
+	for _, l := range q.Languages {
+		langs = append(langs, strings.ToLower(l))
+	}
 	sort.Strings(langs)
 	set("languages", strings.Join(langs, ","))
 	set("moviehash", q.Hash)
-	if !q.Machine {
-		v.Set("ai_translated", "exclude")
-		v.Set("machine_translated", "exclude")
-	} else {
-		v.Set("ai_translated", "include")
+	if q.Machine {
 		v.Set("machine_translated", "include")
+	} else {
+		v.Set("ai_translated", "exclude")
+	}
+	if q.NoForced {
+		v.Set("foreign_parts_only", "exclude")
 	}
 	var out struct {
 		Data []struct {
 			Attributes struct {
-				Language          string    `json:"language"`
-				DownloadCount     int       `json:"download_count"`
-				HearingImpaired   bool      `json:"hearing_impaired"`
-				AITranslated      bool      `json:"ai_translated"`
-				MachineTranslated bool      `json:"machine_translated"`
-				ForeignPartsOnly  bool      `json:"foreign_parts_only"`
-				FromTrusted       bool      `json:"from_trusted"`
-				MoviehashMatch    bool      `json:"moviehash_match"`
-				Release           string    `json:"release"`
-				UploadDate        time.Time `json:"upload_date"`
+				Language          string `json:"language"`
+				DownloadCount     num    `json:"download_count"`
+				HearingImpaired   bool   `json:"hearing_impaired"`
+				AITranslated      bool   `json:"ai_translated"`
+				MachineTranslated bool   `json:"machine_translated"`
+				ForeignPartsOnly  bool   `json:"foreign_parts_only"`
+				FromTrusted       bool   `json:"from_trusted"`
+				MoviehashMatch    bool   `json:"moviehash_match"`
+				Release           string `json:"release"`
+				UploadDate        string `json:"upload_date"` // a time as text: one that cannot be read is left out
 				FeatureDetails    struct {
 					MovieName string `json:"movie_name"`
 					Title     string `json:"title"`
 				} `json:"feature_details"`
 				Files []struct {
-					FileID   int64  `json:"file_id"`
+					FileID   num    `json:"file_id"`
 					FileName string `json:"file_name"`
 				} `json:"files"`
 			} `json:"attributes"`
@@ -390,13 +458,14 @@ func (c *Client) Search(ctx context.Context, s Session, q Query) ([]Hit, error) 
 		if len(a.Files) != 1 || a.Files[0].FileID <= 0 { // several files: a film in parts, which ours is not
 			continue
 		}
-		h := Hit{FileID: a.Files[0].FileID, Language: strings.ToLower(a.Language), Name: clip(a.Files[0].FileName), Release: clip(a.Release),
-			Downloads: a.DownloadCount, Hearing: a.HearingImpaired, Machine: a.AITranslated || a.MachineTranslated, Forced: a.ForeignPartsOnly,
-			Trusted: a.FromTrusted, HashMatch: a.MoviehashMatch, Uploaded: a.UploadDate, Title: clip(a.FeatureDetails.MovieName)}
+		h := Hit{FileID: int64(a.Files[0].FileID), Language: strings.ToLower(a.Language), Name: clip(a.Files[0].FileName), Release: clip(a.Release),
+			Downloads: int(a.DownloadCount), Hearing: a.HearingImpaired, Machine: a.AITranslated || a.MachineTranslated, Forced: a.ForeignPartsOnly,
+			Trusted: a.FromTrusted, HashMatch: a.MoviehashMatch, Title: clip(a.FeatureDetails.MovieName)}
+		h.Uploaded, _ = time.Parse(time.RFC3339, a.UploadDate)
 		if h.Title == "" {
 			h.Title = clip(a.FeatureDetails.Title)
 		}
-		if h.Machine && !q.Machine {
+		if (h.Machine && !q.Machine) || (h.Forced && q.NoForced) {
 			continue
 		}
 		hits = append(hits, h)
@@ -430,9 +499,17 @@ func clip(s string) string {
 }
 
 type quota struct {
-	Requests     int    `json:"requests"`
-	Remaining    int    `json:"remaining"`
+	Requests     num    `json:"requests"`
+	Remaining    *num   `json:"remaining"`
 	ResetTimeUTC string `json:"reset_time_utc"`
+}
+
+// left is what the service says is left (-1: it did not say).
+func (q quota) left() int {
+	if q.Remaining == nil {
+		return -1
+	}
+	return max(int(*q.Remaining), 0)
 }
 
 func (q quota) reset() time.Time {
@@ -443,17 +520,18 @@ func (q quota) reset() time.Time {
 	return t
 }
 
-// Link is the answer to a download request: where the file is for a short
-// while, and what is left of the allowance.
+// Link is the answer to a download request: where the file is for LinkLife,
+// and what is left of the allowance.
 type Link struct {
 	URL       string
 	FileName  string
-	Remaining int
-	ResetAt   time.Time
+	Remaining int       // -1: the service did not say
+	ResetAt   time.Time // on this machine's clock; zero: the service did not say
 }
 
-// Download asks for file id as SubRip. Every call counts against the
-// account's allowance, also one for a file asked before.
+// Download asks for file id as SubRip. Every call that is answered with a
+// link counts against the account's allowance, also one for a file asked
+// before: keep the link and read it again (Fetch) instead.
 func (c *Client) Download(ctx context.Context, s Session, id int64) (Link, error) {
 	var out struct {
 		Link     string `json:"link"`
@@ -466,11 +544,12 @@ func (c *Client) Download(ctx context.Context, s Session, id int64) (Link, error
 	if u, err := url.Parse(out.Link); err != nil || !c.allowed(u) {
 		return Link{}, ErrHost
 	}
-	return Link{URL: out.Link, FileName: clip(out.FileName), Remaining: out.Remaining, ResetAt: out.reset()}, nil
+	return Link{URL: out.Link, FileName: clip(out.FileName), Remaining: out.left(), ResetAt: c.ours(out.reset())}, nil
 }
 
-// Fetch reads the file of a download link (at most MaxFile bytes).
-func (c *Client) Fetch(ctx context.Context, link string) ([]byte, error) {
+// Fetch reads the file of a download link; it costs nothing. ErrLarge: the
+// file has more than limit bytes.
+func (c *Client) Fetch(ctx context.Context, link string, limit int) ([]byte, error) {
 	u, err := url.Parse(link)
 	if err != nil || !c.allowed(u) {
 		return nil, ErrHost
@@ -491,12 +570,12 @@ func (c *Client) Fetch(ctx context.Context, link string) ([]byte, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("opensubtitles: the file did not come (HTTP %d)", resp.StatusCode)
 	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, MaxFile+1))
+	b, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(b) > MaxFile {
-		return nil, fmt.Errorf("opensubtitles: the file is larger than %d MB", MaxFile>>20)
+	if len(b) > limit {
+		return nil, ErrLarge
 	}
 	return b, nil
 }

@@ -72,6 +72,7 @@ function SubtitleList({ itemId, episodeId }: { itemId: number; episodeId: number
   const name = useSubtitleLanguage();
   const [search, setSearch] = useState<string | null>(null); // the language to start with ('': the first wanted)
   const [upload, setUpload] = useState<string | null>(null);
+  const [uploadForced, setUploadForced] = useState(false); // replacing a forced one
   const d = q.data;
   if (q.isLoadingError) return <Alert tone="danger">{(q.error as Error).message}</Alert>;
   if (!d) return <Skeleton className="h-16" />;
@@ -113,7 +114,7 @@ function SubtitleList({ itemId, episodeId }: { itemId: number; episodeId: number
             </p>
           </div>
           {canWrite && <Menu label={t('admin.actions')} items={[
-            { label: t('admin.subs_replace_file'), icon: <Replace />, onSelect: () => setUpload(x.lang) },
+            { label: t('admin.subs_replace_file'), icon: <Replace />, onSelect: () => { setUploadForced(x.forced); setUpload(x.lang); } },
             ...(d.configured ? [{ label: t('admin.subs_replace_search'), icon: <Search />, onSelect: () => setSearch(x.lang) }] : []),
             'separator',
             { label: t('admin.delete'), icon: <Trash2 />, danger: true, onSelect: () => void confirm({ title: t('admin.subs_delete_title', { language: name(x.lang) }), description: t('admin.subs_delete_desc'),
@@ -121,20 +122,23 @@ function SubtitleList({ itemId, episodeId }: { itemId: number; episodeId: number
           ]} />}
         </div>
       ))}
-      {delivery === 'server' && !d.update_server && added.length > 0 && <p className="text-xs text-muted">{t('admin.subs_server_hint')}</p>}
+      {delivery === 'server' && !d.update_server && <p className="text-xs text-muted">{t('admin.subs_server_hint')}</p>}
       {wants.length > 0 && <p className="text-xs text-muted">{t('admin.subs_looking', { languages: wants.map((w) => name(w.lang)).join(', '), when: dateTime(wants[0].next_at) })}</p>}
       {canWrite && delivery !== 'none' && (
         <div className="flex flex-wrap items-center justify-end gap-2">
           {!d.configured && <div className="min-w-0 flex-1"><NotSetUp /></div>}
-          <Button size="sm" icon={<Upload />} onClick={() => setUpload('')}>{t('admin.subs_upload')}</Button>
+          <Button size="sm" icon={<Upload />} onClick={() => { setUploadForced(false); setUpload(''); }}>{t('admin.subs_upload')}</Button>
           <Button size="sm" icon={<Search />} disabled={!d.configured} onClick={() => setSearch('')}>{t('admin.subs_search')}</Button>
         </div>
       )}
-      {search !== null && <SearchModal itemId={itemId} episodeId={episodeId} d={d} start={search} has={added.map((x) => x.lang)} external={delivery === 'external'} onDone={changed} onClose={() => setSearch(null)} />}
-      {upload !== null && <UploadModal itemId={itemId} episodeId={episodeId} d={d} start={upload} has={added.map((x) => x.lang)} onDone={changed} onClose={() => setUpload(null)} />}
+      {search !== null && <SearchModal itemId={itemId} episodeId={episodeId} d={d} start={search} has={added.map(kindOf)} external={delivery === 'external'} onDone={changed} onClose={() => setSearch(null)} />}
+      {upload !== null && <UploadModal itemId={itemId} episodeId={episodeId} d={d} start={upload} startForced={uploadForced} has={added.map(kindOf)} onDone={changed} onClose={() => setUpload(null)} />}
     </>
   );
 }
+
+/** A title has one subtitle per language with the whole text, and one with only the foreign-language parts (forced). */
+const kindOf = (x: { lang: string; forced?: boolean }) => `${x.lang}${x.forced ? ' forced' : ''}`;
 
 /** The languages to choose from: the wanted ones first, then the others by name. */
 function useLanguageOptions(d: TitleSubtitles) {
@@ -177,7 +181,7 @@ function SearchModal({ itemId, episodeId, d, start, has, external, onDone, onClo
         </div>
         <p className="text-xs text-muted">{downloadsLeft(d, t)}</p>
         {external && <Alert tone="info">{t('admin.subs_external')}</Alert>}
-        {has.includes(lang) && <Alert tone="info">{t('admin.subs_replaces')}</Alert>}
+        {has.includes(kindOf({ lang })) && <Alert tone="info">{t('admin.subs_replaces')}</Alert>}
         {hits.isLoading && <Skeleton className="h-24" />}
         {hits.isError && <Alert tone="danger">{(hits.error as Error).message}</Alert>}
         {hits.data && hits.data.items.length === 0 && <p className="text-[13px] text-muted">{t('admin.subs_no_hits')}</p>}
@@ -205,12 +209,12 @@ function SearchModal({ itemId, episodeId, d, start, has, external, onDone, onClo
 }
 
 /** Upload a subtitle file (.srt or .vtt) in a language. */
-function UploadModal({ itemId, episodeId, d, start, has, onDone, onClose }: { itemId: number; episodeId: number; d: TitleSubtitles; start: string; has: string[]; onDone: () => void; onClose: () => void }) {
+function UploadModal({ itemId, episodeId, d, start, startForced, has, onDone, onClose }: { itemId: number; episodeId: number; d: TitleSubtitles; start: string; startForced: boolean; has: string[]; onDone: () => void; onClose: () => void }) {
   const { t } = useI18n();
   const options = useLanguageOptions(d);
   const [lang, setLang] = useState(start || options[0]?.code || 'en');
   const [file, setFile] = useState<File | null>(null);
-  const [forced, setForced] = useState(false);
+  const [forced, setForced] = useState(startForced);
   const [hearing, setHearing] = useState(false);
   return (
     <FormModal title={t('admin.subs_upload')} description={t('admin.subs_upload_sub')} onClose={onClose} submitLabel={t('admin.subs_upload')} submitIcon={<Upload />} submitDisabled={!file}
@@ -236,7 +240,7 @@ function UploadModal({ itemId, episodeId, d, start, has, onDone, onClose }: { it
         </Field>
         <Checkbox checked={forced} onChange={setForced} label={t('admin.subs_forced_label')} />
         <Checkbox checked={hearing} onChange={setHearing} label={t('admin.subs_hearing_label')} />
-        {has.includes(lang) && <Alert tone="info">{t('admin.subs_replaces')}</Alert>}
+        {has.includes(kindOf({ lang, forced })) && <Alert tone="info">{t('admin.subs_replaces')}</Alert>}
       </div>
     </FormModal>
   );
