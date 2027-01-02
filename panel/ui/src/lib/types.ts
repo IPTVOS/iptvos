@@ -233,7 +233,14 @@ export interface ResellerGroup {
   color: string;
   permissions?: Record<string, unknown>;
   accounts?: number;
+  /** The notice its accounts read in their panel ('' = none), until a time (null: until it is taken away). */
+  notice?: string;
+  notice_until?: string | null;
+  notice_dismissable?: boolean;
 }
+
+/** The notice of the signed-in reseller's group (GET /api/auth/notice). */
+export interface GroupNotice { text: string; until: string | null; dismissable: boolean }
 
 /** What a reseller account may do: its override, else its group, never more than the account above. */
 export interface ResellerPermissions {
@@ -246,6 +253,14 @@ export interface ResellerPermissions {
   brand: boolean;
   api: boolean;
   delete_lines: boolean;
+  /** A second factor is required (it or an account above). */
+  require_2fa: boolean;
+  see_passwords: boolean;
+  edit_restrictions: boolean;
+  /** The balance a test line needs (0 = none). */
+  trial_min_credits: number;
+  /** What creating a sub-reseller costs the account (0 = nothing). */
+  sub_fee: number;
 }
 
 export interface Admin {
@@ -286,6 +301,10 @@ export interface Admin {
   group_name?: string;
   /** The signed-in reseller's own permissions (me). */
   reseller_permissions?: ResellerPermissions;
+  /** Its group requires a second factor it has not set up yet (me): the panel shows only the setup. */
+  two_factor_setup?: boolean;
+  /** The session was opened by a billing system's sign-in link: it cannot change the account's own sign-in. */
+  sso_session?: boolean;
 }
 
 export interface AuthStatus {
@@ -551,7 +570,7 @@ export interface Order {
 }
 
 export type CreditReason = 'topup' | 'adjust' | 'transfer_in' | 'transfer_out' | 'line_create' | 'line_extend' | 'line_package' | 'line_refund'
-  | 'purchase' | 'sale' | 'plan_fee' | 'account_closed' | 'opening';
+  | 'purchase' | 'sale' | 'plan_fee' | 'sub_fee' | 'account_closed' | 'opening';
 
 export interface CreditEntry {
   id: number;
@@ -605,6 +624,8 @@ export interface LineAccess {
   portal_shared?: string; // MAG line: the shared /c/ portal while it still signs boxes in
   username?: string;
   password?: string | null;
+  /** The reseller's permissions hide line passwords and the links that carry them. */
+  password_hidden?: boolean;
   m3u_plus?: string;
   m3u?: string;
   player_api?: string;

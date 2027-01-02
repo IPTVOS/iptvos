@@ -200,12 +200,12 @@ func TestServersAndLBUpdate(t *testing.T) {
 func TestMaintenance(t *testing.T) {
 	c, f, out := rig(t)
 	if err := run(t, c, "maintenance", "announce", "--title", "Update", "--start", "2026-12-24 01:00", "--minutes", "120",
-		"--announce", "3d", "--components", "panel, server:4", "--broadcast"); err != nil {
+		"--announce", "3d", "--components", "panel, server:4", "--broadcast", "--reseller-read-only"); err != nil {
 		t.Fatal(err)
 	}
 	b := f.body["maintenance"]
 	if b["title"] != "Update" || b["starts_at"] != "2026-12-24T01:00:00Z" || b["ends_at"] != "2026-12-24T03:00:00Z" ||
-		b["announce_from"] != "2026-12-21T01:00:00Z" || b["broadcast"] != true || len(b["components"].([]any)) != 2 {
+		b["announce_from"] != "2026-12-21T01:00:00Z" || b["broadcast"] != true || b["reseller_read_only"] != true || len(b["components"].([]any)) != 2 {
 		t.Fatalf("announce body %v", b)
 	}
 	if !strings.Contains(out.String(), "Maintenance #3") {

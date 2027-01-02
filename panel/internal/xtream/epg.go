@@ -180,14 +180,23 @@ func (h *Handler) xmltvFor(w http.ResponseWriter, r *http.Request, u *store.User
 			return h.renderGuide(playout.Viewer(ctx, lang), out, name, want, chans)
 		}
 	}
+	// Behind Cloudflare an answer has to begin within its time limit (error
+	// 524 after it): a guide that takes longer goes on being made for the
+	// next request, and this player is asked to come back.
+	ctx := r.Context()
+	if httpx.ViaEdge(r) {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeoutCause(ctx, edgeWait, errEdgeWait)
+		defer cancel()
+	}
 	var d *guideDoc
 	if key != common {
-		if d, err = h.guides.open(r.Context(), key, common, render(lang)); errors.Is(err, errGuideVariant) {
+		if d, err = h.guides.open(ctx, key, common, render(lang)); errors.Is(err, errGuideVariant) {
 			key = common
 		}
 	}
 	if key == common {
-		d, err = h.guides.open(r.Context(), key, "", render(""))
+		d, err = h.guides.open(ctx, key, "", render(""))
 	}
 	if err == nil {
 		defer d.Close()
@@ -197,7 +206,10 @@ func (h *Handler) xmltvFor(w http.ResponseWriter, r *http.Request, u *store.User
 	if r.Context().Err() != nil {
 		return
 	}
-	if !errors.Is(err, errGuideBusy) {
+	// the wait behind Cloudflare running out is no failure; a guide that
+	// hits its own limit (guideRenderTime) is, and is logged like any other
+	waited := errors.Is(err, context.DeadlineExceeded) && ctx.Err() != nil && context.Cause(ctx) == errEdgeWait
+	if !errors.Is(err, errGuideBusy) && !waited {
 		h.log.Warn("log.guide_failed", "error", err.Error())
 	}
 	if limit > 0 { // it got none, and is asked to come back

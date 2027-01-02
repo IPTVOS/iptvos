@@ -69,6 +69,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/storefront/site"
 	"github.com/IPTVOS/iptvos/panel/internal/streamhealth"
 	"github.com/IPTVOS/iptvos/panel/internal/streamlink"
+	"github.com/IPTVOS/iptvos/panel/internal/subtitles"
 	"github.com/IPTVOS/iptvos/panel/internal/sysmon"
 	"github.com/IPTVOS/iptvos/panel/internal/tickets"
 	"github.com/IPTVOS/iptvos/panel/internal/titlesync"
@@ -417,6 +418,10 @@ func run() error {
 	// Restream suspects: lines that look re-sold or re-streamed (hourly, no connections).
 	restreams := restream.New(st, nets, c, log, tz)
 	restreams.SetNotifier(alerts)
+	fetches := restream.NewFetches(c) // what the lines fetch of the library: a line that copies it is a suspect
+	restreams.SetFetches(fetches)
+	xc.SetFetches(fetches)
+	workers.Go("library fetches", fetches.Run)
 	workers.Go("restreams", restreams.Run)
 	adm.SetRestream(restreams)
 	// Unlimited plans: monthly fee from the balance; unpaid trees stop playing.
@@ -490,7 +495,18 @@ func run() error {
 	records := dns.New(st, doms, box, cfg.CloudflareAPI, cfg.PublicURL) // Cloudflare
 	records.SetUses(uses)
 	adm.SetDNS(records)
+	orig.SetToken(records.DNSConnected)
 	adm.SetUses(uses)
+	// Subtitles added to movies and episodes later: uploaded, or from OpenSubtitles with the operator's own account.
+	subs := subtitles.New(st, box, log, uses, version)
+	var subsOld func(itemID, episodeID int64) string // set with the stream engine
+	adm.SetSubtitles(subs, func(itemID, episodeID int64) string {
+		if subsOld == nil {
+			return ""
+		}
+		return subsOld(itemID, episodeID)
+	})
+	workers.Go("subtitles", subs.Run)
 	workers.Go("domains", doms.Run)
 	brands.SetExtraDomains(doms.Known)
 	brands.SetOperator(func() (string, string) { v := set.Get(); return v.ServerName, v.ServerLogo })
@@ -582,9 +598,13 @@ func run() error {
 		// tracks, start / stop / restart, start history, stream health,
 		// statistics and the lines' connection counts from the servers' reports
 		adm.SetStreamEngine(engine2)
+		subs.OnChange(engine2.SubsChanged) // the stream servers take a title's added subtitles
+		subsOld = engine2.SubtitlesNeedUpdate
 		health.SetEngine(engine2)
 		engine2.SetHealth(health)
 		usage.SetEngine(engine2)
+		// what the lines fetch of the titles the stream servers send
+		engine2.SetVODFetch(fetches.Observe)
 		engine2.SetPanelConnections(func(ctx context.Context, line int64, ip string) int { // titles the panel passes on
 			n, _ := c.ConnectionsElsewhere(ctx, line, ip)
 			return n
@@ -597,12 +617,19 @@ func run() error {
 			if err != nil {
 				return streamlink.RemoteTitle{}, err
 			}
-			return streamlink.RemoteTitle{ItemID: f.ItemID, Servers: f.ServerIDs, Provider: f.ProviderID, Container: f.Container,
+			return streamlink.RemoteTitle{ItemID: f.ItemID, Servers: f.ServerIDs, Provider: f.ProviderID, Container: f.Container, MeasuredMS: f.MeasuredMS(),
 				Source: func(ctx context.Context) (vodremote.Source, error) {
 					return providers.TitleSource(ctx, f.SourceURL, f.SourceRequest, f.ProviderID)
 				}}, nil
 		})
-		orig.SetMainStreams(engine2.MainStreams)             // the leak check
+		orig.SetMainStreams(engine2.MainStreams)     // the leak check
+		orig.SetPlayHosts(func() []origin.PlayHost { // the Cloudflare check: the stream servers' names
+			var out []origin.PlayHost
+			for _, p := range engine2.PlayHosts() {
+				out = append(out, origin.PlayHost(p))
+			}
+			return out
+		})
 		authSvc.SetExtraConnections(engine2.LineConnections) // the lines' connections on the stream servers
 		providers.SetTitles(engine2.ProviderTitles)
 		providers.SetRunning(engine2.RunningChannels) // the provider connections the channels hold (a backup: its provider)

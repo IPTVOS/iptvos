@@ -137,6 +137,14 @@ func TestStaffPagesReachTheirRoutes(t *testing.T) {
 		{"vod", "/api/admin/engine/vod/12/retry", false, false},
 		{"vod", "/api/admin/engine/vod/12/check/x", false, false},
 		{"vod", "/api/admin/engine/servers/12", false, false},
+		// the Watch Folders of the stream servers: by the library's right only
+		{"vod", "/api/admin/vod/watch-folders", true, true},
+		{"vod", "/api/admin/vod/watch-folders/3", true, true},
+		{"vod", "/api/admin/vod/watch-folders/scan", true, true},
+		{"vod", "/api/admin/vod/watch-folders/dirs", true, true},
+		{"servers", "/api/admin/vod/watch-folders", false, false},
+		{"servers", "/api/admin/vod/watch-folders/dirs", false, false},
+		{"channels", "/api/admin/vod/watch-folders", false, false},
 		{"lines", "/api/admin/plans", false, false},
 	}
 	for _, c := range cases {

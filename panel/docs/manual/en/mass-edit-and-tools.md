@@ -194,7 +194,7 @@ else changed this in the meantime."; run the mass edit for it again.
 | **Restrict access** | Countries, addresses, apps, ISP lock and VPN of the lines. See below. |
 | **18+** | **Show**, **Lock with PIN** or **Hide completely**. |
 | **Content language** | For the team: the language the lines get first when a movie or series is there in several; **From the bouquets** takes a line's own away. |
-| **Send message** | A message on the screen of the set-top boxes. Lines without a box are passed over and counted. |
+| **Set-top box** | A message on the screen of the set-top boxes, or a command: reload the portal, restart, open a channel. Lines without a box are passed over and counted; the boxes take a command in turns, ten a second. |
 | **Owner** | Moves the lines to a reseller. |
 | **Delete** | Removes lines and connections for good. Credits charged within the refund window go back to the account. |
 

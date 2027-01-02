@@ -131,6 +131,7 @@ past ones, with a countdown.
 | **Announce** | **At once**, **1 / 3 / 7 day(s) before** or **At a time of my choice**: from then on customers see it |
 | **Affected** | **Everything** or the components you tick (**All stream servers** for every server) |
 | **Tell the apps** | while it is announced, the **Message to all lines** (Settings › Playlist & API) names it with its times; your old message comes back afterwards, unless someone changed it meanwhile |
+| **Reseller panel read only** | "While the maintenance runs, resellers can look at everything but change nothing, in the panel and with API keys." Off: the reseller panel works as always |
 
 Once announced, the window appears
 
@@ -150,6 +151,20 @@ still edit everything but its start and the announcement.
 
 **Start maintenance now…** is for urgent work: title, text, length in minutes,
 components; it starts at once without an announcement ahead.
+
+With **Reseller panel read only** a running window refuses every change of a
+reseller account on the server: in the panel, with API keys and for accounts at
+every level ("Maintenance is in progress: nothing can be changed right now.
+Please try again later."; the API answers 503 `maintenance_read_only`). Reading,
+signing in and out and hiding a notice go on working, and so does a reseller's
+own sign-in: setting up two-factor sign-in, its passkeys and **Sign out
+other sessions**. The strip tells resellers "During this maintenance you can
+look at everything, but changes are not possible." A mass edit a reseller
+started before the window stops changing lines when the window begins: its
+result lists the lines it no longer changed, each with that message. What
+customers do is not held up: their orders and renewals are delivered and
+booked as always. Your team is not affected. It ends with the window, at the
+latest half a minute after its end.
 
 On the panel's server the same works with `sudo iptvos maintenance` (chapter
 [The iptvos command](./server-commands.md)).

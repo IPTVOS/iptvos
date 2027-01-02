@@ -588,7 +588,10 @@ and the actions **Reset password** and **Resend welcome e-mail**.
 **Open in panel** signs you in to the panel "with a one-time link that is
 valid for 60 seconds", if the key has the scope `panel:login` and your admin
 role may run fixes. Without the scope the button stays a plain link, and only
-if the server's **Username** holds the panel's access code (section 5).
+if the server's **Username** holds the panel's access code (section 5). If the
+account's reseller group requires two-factor sign-in, the link opens the panel
+only once the account has set it up in its own sign-in; before that the panel
+shows how to.
 
 ---
 
@@ -795,7 +798,10 @@ The essentials:
 - "v1 does not change: unknown fields in a request are ignored, errors carry a
   stable code, and anything incompatible comes as a new version."
 - Send an `Idempotency-Key` header with every write (section 8). The same key
-  with a different body is refused (`idempotency_key_reused`).
+  with a different body is refused (`idempotency_key_reused`). The panel keeps
+  the first answer encrypted and repeats it only for the API key that made the
+  call; another key of the account gets 200 with `"idempotent_replay": "other_key"`:
+  the call is done and is not run again.
 - `GET /api/v1/ping` tells you the account, role, credits, the key's scopes,
   the panel version and `api_version`, the key's allow-list and the address
   the panel saw you call from, and the WHMCS module this panel ships
@@ -853,14 +859,17 @@ Error codes:
 |---|---|
 | Key and access | `unauthorized`, `key_expired`, `forbidden`, `scope_missing`, `ip_not_allowed`, `api_disabled`, `rate_limited` |
 | Request | `bad_request`, `not_found`, `conflict`, `idempotency_key_invalid`, `idempotency_key_reused`, `idempotency_in_progress` |
-| Lines and credits | `insufficient_credits`, `package_disabled`, `package_not_allowed`, `delete_lines_off`, `line_banned`, `line_never_expires`, `username_taken`, `mac_taken`, `external_ref_taken`, `trials_off`, `trial_limit`, `plan_overdue`, `plan_line_limit` |
+| Lines and credits | `insufficient_credits`, `package_disabled`, `package_not_allowed`, `delete_lines_off`, `line_banned`, `line_never_expires`, `username_taken`, `mac_taken`, `external_ref_taken`, `trials_off`, `trial_limit`, `trial_min_credits`, `restrictions_off`, `plan_overdue`, `plan_line_limit`, `maintenance_read_only` |
 | Resellers | `account_exists`, `create_resellers_off`, `group_not_allowed`, `group_not_found`, `email_disabled` (no password and the panel sends no e-mail), `invalid_amount`, `price_too_low`, `lines_paused_by_team` |
 | Panel | `internal_error`, `public_url_missing` (no PUBLIC_URL for the sign-in link of `sso`), `stream_server_unavailable` |
 
 **Webhooks** for billing systems: besides `line.updated`, the panel sends
 `line.suspended` and `line.unsuspended`, and `credits.low` when the balance
 falls below the alert threshold after a line charge (section 7). Line events
-carry the `external_ref`. For a helpdesk or a monitoring system there are
+carry the `external_ref`. In `order.*` events and in the `order` of a line
+event, an account without the permission **See line passwords** gets the
+order number (the first eight characters) instead of the reference of an
+order of a new line. For a helpdesk or a monitoring system there are
 `ticket.created` and `ticket.answered`, and for the team `channel.down`,
 `channel.up`, `server.down` and `server.up`. Setting up webhooks:
 [Team & account](./team-and-account.md#_6-7-webhooks).

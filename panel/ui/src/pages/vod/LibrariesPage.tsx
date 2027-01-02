@@ -14,6 +14,7 @@ import {
 
 import { LANGUAGES } from '../../lib/languages';
 import { EngineVODCard } from '../EngineVODCard';
+import { WatchFoldersCard } from './WatchFoldersCard';
 import { useEngineOverview } from '../EngineSettings';
 
 /** TMDB status; the key is entered in Settings › Integrations. */
@@ -256,7 +257,7 @@ function LibraryDrawer({ library, onClose }: { library?: VODLibrary; onClose: ()
 
 export function LibrariesPage() {
   const { t } = useI18n();
-  const { canWrite } = useAuth();
+  const { canWrite, admin } = useAuth();
   const libs = useLibraries();
   const [drawer, setDrawer] = useState<VODLibrary | 'new' | null>(null);
   // the files on the stream servers (#143: from the Servers page), while the 2.0 engine runs
@@ -275,6 +276,7 @@ export function LibrariesPage() {
       </div>
       <p className="mt-4 flex items-center gap-1.5 text-xs text-muted"><MonitorPlay className="size-3.5" />{t('admin.libraries_footer')}</p>
       {engine.data && <section id="server-files" className="mt-5 scroll-mt-20"><EngineVODCard /></section>}
+      {engine.data && admin?.role !== 'viewer' && <section id="watch-folders" className="mt-5 scroll-mt-20"><WatchFoldersCard /></section>}
       {drawer && <LibraryDrawer library={drawer === 'new' ? undefined : drawer} onClose={() => setDrawer(null)} />}
     </>
   );

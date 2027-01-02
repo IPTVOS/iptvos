@@ -3,10 +3,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FlaskConical, RefreshCw } from 'lucide-react';
 import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
+import { useAuth } from '../lib/auth';
 import type { Package } from '../lib/types';
 import { Alert, Button, Modal, Field, Input, Meter, Select, useToast } from '../components/ui';
 
-interface Quota { enabled: boolean; per_day: number; used_today: number; max_active: number; active: number }
+/** min_credits: the balance the account needs for test lines (0 = none); short: it has fewer. */
+interface Quota { enabled: boolean; per_day: number; used_today: number; max_active: number; active: number; min_credits?: number; short?: boolean }
 interface TrialsInfo { packages: Package[]; staff: boolean; quota?: Quota; stats: { created: number; converted: number } }
 
 export const useTrials = () => useQuery({ queryKey: ['trials'], queryFn: () => api<TrialsInfo>('GET', '/api/admin/trials') });
@@ -23,6 +25,7 @@ export function trialRuntime(p: Package, t: (k: string, v?: Record<string, strin
 export function TrialQuota({ q }: { q: Quota }) {
   const { t } = useI18n();
   if (!q.enabled || q.per_day === 0) return <Alert tone="warning">{t('admin.trial_off')}</Alert>;
+  if (q.short) return <Alert tone="warning">{t('admin.trial_min_credits', { n: q.min_credits ?? 0 })}</Alert>;
   return (
     <div className="grid gap-3 rounded-lg border border-border bg-surface-2 p-3 sm:grid-cols-2">
       <div>
@@ -49,7 +52,9 @@ export function TrialDrawer({ onClose, onCreated }: { onClose: () => void; onCre
   const [notes, setNotes] = useState('');
   const choice = pkg ?? info?.packages[0]?.id ?? null;
   const q = info?.quota;
-  const blocked = !!q && (!q.enabled || q.per_day === 0 || q.used_today >= q.per_day || (q.max_active > 0 && q.active >= q.max_active));
+  const { admin, isStaff } = useAuth();
+  const hidden = !isStaff && admin?.reseller_permissions?.see_passwords === false;
+  const blocked = !!q && (!q.enabled || q.per_day === 0 || !!q.short || q.used_today >= q.per_day || (q.max_active > 0 && q.active >= q.max_active));
   const create = useMutation({
     mutationFn: () => api<{ id: number }>('POST', '/api/admin/lines', { username, password, package_id: choice, notes }),
     onSuccess: (r) => {
@@ -77,7 +82,7 @@ export function TrialDrawer({ onClose, onCreated }: { onClose: () => void; onCre
       )}
       <div className="grid grid-cols-2 gap-4">
         <Field label={t('admin.f_username')}>{(id) => <Input id={id} value={username} onChange={(e) => setUsername(e.target.value)} className="font-mono" />}</Field>
-        <Field label={t('admin.f_password')}>
+        <Field label={t('admin.f_password')} hint={hidden ? t('admin.password_once_hint') : undefined}>
           {(id) => (
             <div className="flex gap-1.5">
               <div className="flex-1"><Input id={id} value={password} onChange={(e) => setPassword(e.target.value)} className="font-mono" /></div>

@@ -16,13 +16,21 @@ export interface PermissionValues {
   brand: boolean;
   api: boolean;
   delete_lines: boolean;
+  require_2fa: boolean;
+  see_passwords: boolean;
+  edit_restrictions: boolean;
+  /** credits, 0 = none */
+  trial_min_credits: number;
+  sub_fee: number;
 }
 export type PermissionKey = keyof PermissionValues;
-export const PERMISSION_KEYS: PermissionKey[] = ['create_subs', 'sub_groups', 'packages', 'trials_per_day', 'trials_max_active', 'brand', 'api', 'delete_lines'];
+export const PERMISSION_KEYS: PermissionKey[] = ['create_subs', 'sub_groups', 'packages', 'trials_per_day', 'trials_max_active', 'trial_min_credits', 'sub_fee', 'brand', 'api', 'delete_lines',
+  'see_passwords', 'edit_restrictions', 'require_2fa'];
 
 /** A new group's permissions (as the preset Reseller, without sub-groups). */
 export const EMPTY_PERMISSIONS: PermissionValues = {
   create_subs: false, sub_groups: [], packages: [], trials_per_day: null, trials_max_active: null, brand: false, api: false, delete_lines: true,
+  require_2fa: false, see_passwords: true, edit_restrictions: true, trial_min_credits: 0, sub_fee: 0,
 };
 
 /** A group's stored permissions, every key filled in. */
@@ -34,6 +42,9 @@ export function groupPermissions(raw: Record<string, unknown> | undefined): Perm
     create_subs: r.create_subs === true, sub_groups: ids(r.sub_groups), packages: ids(r.packages),
     trials_per_day: num(r.trials_per_day), trials_max_active: num(r.trials_max_active),
     brand: r.brand === true, api: r.api === true, delete_lines: r.delete_lines === true,
+    // a group saved before these existed: passwords and restrictions as they were, nothing required
+    require_2fa: r.require_2fa === true, see_passwords: r.see_passwords !== false, edit_restrictions: r.edit_restrictions !== false,
+    trial_min_credits: num(r.trial_min_credits) ?? 0, sub_fee: num(r.sub_fee) ?? 0,
   };
 }
 
@@ -73,7 +84,11 @@ export interface AccountPrices { prices: Record<string, number>; packages: Price
 export const useResellerGroups = (enabled = true) =>
   useQuery({ queryKey: ['reseller-groups'], queryFn: () => api<ResellerGroup[]>('GET', '/api/admin/reseller-groups'), enabled });
 
-export interface GroupInput { name: string; sort: number; color: string; permissions: PermissionValues }
+/** notice: left out, the group keeps the one it has. */
+export interface GroupInput {
+  name: string; sort: number; color: string; permissions: PermissionValues;
+  notice?: string; notice_until?: string | null; notice_dismissable?: boolean;
+}
 
 export function useSaveGroup() {
   const qc = useQueryClient();

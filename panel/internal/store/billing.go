@@ -527,6 +527,23 @@ func (s *Store) SetOrderStatus(ctx context.Context, id int64, status, errText st
 	return err
 }
 
+// OrderRefShown is how much of an order's reference is its number for
+// people (payment references, notifications).
+const OrderRefShown = 8
+
+// WithoutAccess is the order for somebody who may not read line passwords:
+// the order page of a new line shows the line's login to whoever has the
+// whole reference, so such an order keeps only its number, and nothing that
+// leads to that page. Other orders are as they are.
+func (o Order) WithoutAccess() Order {
+	if o.Kind != "line" {
+		return o
+	}
+	o.Ref = o.Ref[:min(OrderRefShown, len(o.Ref))]
+	o.CheckoutURL, o.InvoiceID = "", ""
+	return o
+}
+
 // OrderFilter selects orders for lists (zero values = no filter).
 type OrderFilter struct {
 	// Seller: whose sales (nil = the operator's own orders, including the

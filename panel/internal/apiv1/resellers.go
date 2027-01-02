@@ -243,13 +243,14 @@ func (a *API) createReseller(w http.ResponseWriter, r *http.Request) {
 		Admin struct {
 			ID int64 `json:"id"`
 		} `json:"admin"`
-		Invited bool `json:"invited"`
+		Invited bool          `json:"invited"`
+		Charged credit.Amount `json:"charged"`
 	}
 	if err := json.Unmarshal(answer, &made); err != nil || made.Admin.ID == 0 {
 		a.internal(w, r, errors.New("the panel's account handler gave no account id"))
 		return
 	}
-	a.replyReseller(w, r, http.StatusCreated, made.Admin.ID, map[string]any{"invited": made.Invited})
+	a.replyReseller(w, r, http.StatusCreated, made.Admin.ID, map[string]any{"invited": made.Invited, "charged": made.Charged})
 }
 
 // updateReseller changes the fields sent. The group first (it is checked

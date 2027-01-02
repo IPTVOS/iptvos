@@ -184,6 +184,7 @@ type Agent struct {
 	vod          *vodState                 // nil: no VOD (vod.go)
 	vodConns     vodConns                  // the open VOD responses
 	remote       remoteTitles              // titles of playlists passed on (vodremote.go)
+	vodPace      vodPace                   // films at about watching speed (vodpace.go)
 	vodErr       string                    // why the configured VOD did not start (reported, #71)
 	ho           handover                  // agent upgrade: viewers and state handed to the new process (handover.go)
 	drain        drainState                // no new viewers before a restart (drain.go)
