@@ -75,6 +75,16 @@ func (c *Controller) Admit(u Usage) error {
 	return nil
 }
 
+// MemoryShort reports that less of the machine's memory is available than the
+// reserve: a new channel would be refused.
+func (c *Controller) MemoryShort() bool {
+	if c.memInfo == nil {
+		return false
+	}
+	avail, total, ok := c.memInfo()
+	return ok && total > 0 && float64(avail)/float64(total) < c.b.Reserve
+}
+
 // procMemInfo reads MemAvailable and MemTotal (Linux).
 func procMemInfo() (avail, total int64, ok bool) {
 	f, err := os.Open("/proc/meminfo")

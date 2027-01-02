@@ -222,7 +222,7 @@ func (h *Handler) toolTargets(ctx context.Context, key string, days int, at time
 		for _, c := range channels {
 			running := live[c.ID].Online
 			switch {
-			case key == "restart_down" && (c.ArchiveDays > 0 || kept[c.ID]) && !running: // catch-up and "Keep running" run all the time
+			case key == "restart_down" && (c.ArchiveDays > 0 || kept[c.ID]) && !running: // Live channels, by their mode or their catch-up
 				ids = append(ids, c.ID)
 			case key == "restart_no_av" && running && noSoundOrPicture(live[c.ID]):
 				ids = append(ids, c.ID)

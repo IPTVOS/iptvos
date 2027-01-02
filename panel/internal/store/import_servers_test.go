@@ -79,11 +79,11 @@ func TestImportStreamServers(t *testing.T) {
 		{Name: "Lists A", Group: "Lists " + tag, Type: "live", URL: src("a"),
 			Delivery: &ImportDelivery{ServerIDs: []int{a2, pending, 999999, a1, a2}, ArchiveDays: 3, ArchiveServerID: a1}},
 		// none enrolled: no list (every server carries it)
-		{Name: "Lists B", Group: "Lists " + tag, Type: "live", URL: src("b"), Delivery: &ImportDelivery{ServerIDs: []int{pending, cancelled}}},
+		{Name: "Lists B", Group: "Lists " + tag, Type: "live", URL: src("b"), Delivery: &ImportDelivery{ServerIDs: []int{pending, cancelled}, RunMode: RunLive}},
 		// the options' servers; a catch-up server that is not in the list is dropped
-		{Name: "Lists C", Group: "Lists " + tag, Type: "live", URL: src("c"), Delivery: &ImportDelivery{ServerIDs: []int{a1}, ArchiveDays: 1, ArchiveServerID: a2}},
+		{Name: "Lists C", Group: "Lists " + tag, Type: "live", URL: src("c"), Delivery: &ImportDelivery{ServerIDs: []int{a1}, ArchiveDays: 1, ArchiveServerID: a2, RunMode: RunStopped}},
 		// a VOD stream plays from its source: no servers
-		{Name: "Lists Film", Group: "Lists " + tag, Type: "vod", URL: "http://lists-" + tag + ".example/film.mp4", Delivery: &ImportDelivery{Direct: true, ServerIDs: []int{a1}}},
+		{Name: "Lists Film", Group: "Lists " + tag, Type: "vod", URL: "http://lists-" + tag + ".example/film.mp4", Delivery: &ImportDelivery{Direct: true, ServerIDs: []int{a1}, RunMode: RunLive}},
 	}, ImportOptions{})
 	if err != nil || res.Created != 4 {
 		t.Fatalf("import: %+v %v", res, err)
@@ -91,6 +91,12 @@ func TestImportStreamServers(t *testing.T) {
 	a, b, c, film := res.CreatedIDs[0], res.CreatedIDs[1], res.CreatedIDs[2], res.CreatedIDs[3]
 	if l, ts := list(a); !slices.Equal(l, []int{a2, a1}) || ts != a1 || days(a) != 3 {
 		t.Fatalf("A: servers %v timeshift %d days %d", l, ts, days(a))
+	}
+	// their modes: what records is Live anyway, a film has none
+	for id, want := range map[int64]string{a: RunLive, b: RunLive, c: RunStopped, film: ""} {
+		if x, err := s.StreamByID(ctx, id); err != nil || x.RunMode != want || x.EngineOptions.KeepRunning != (id == b) {
+			t.Fatalf("%s: mode %q keep %v %v, want %q", x.Name, x.RunMode, x.EngineOptions.KeepRunning, err, want)
+		}
 	}
 	var n int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM engine_channels WHERE stream_id = $1`, b).Scan(&n); err != nil || n != 0 {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/channel"
 	"github.com/IPTVOS/iptvos/internal/engine/norm"
 	"github.com/IPTVOS/iptvos/internal/engine/ts"
+	"github.com/IPTVOS/iptvos/internal/engine/tstest"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/internal/engine/vod/ffx/ffxtest"
 )
@@ -417,7 +419,7 @@ func TestCardAndUpgrade(t *testing.T) {
 	insideCard(t, r)
 	time.Sleep(2500 * time.Millisecond)
 	f0 := time.Now()
-	res, err := r.a.Freeze(false)
+	res, err := r.a.Freeze(Freezing{})
 	took := time.Since(f0)
 	if err != nil || len(res.Conns) != 2 {
 		t.Fatalf("%d connections handed over, %v", len(res.Conns), err)
@@ -441,4 +443,70 @@ func TestCardAndUpgrade(t *testing.T) {
 		t.Errorf("with the card the last picture has PTS %d, without %d", a, b)
 	}
 	waitUntil(t, "FFmpeg ends", 5*time.Second, func() bool { return len(variantPids()) == 0 })
+}
+
+// TestCardAndUpdateOverTLS: viewers over TLS stay with the process of before
+// an update. One of them sees a card then: both go on with every picture of
+// the channel, and the card ends.
+func TestCardAndUpdateOverTLS(t *testing.T) {
+	s := &switchSource{}
+	s.set(cardSource(t, "h264 720p"))
+	r := cardRigOf(t, ffxtest.Runner(t), s, channel.Config{}, 16, 1)
+	srv := httptest.NewTLSServer(r.a.Handler())
+	t.Cleanup(srv.Close)
+	watch := func(line uint64) *tsViewer {
+		return watchWith(t, srv.Client(), fmt.Sprintf("%s/live/%d.ts?t=%s", srv.URL, testNum, r.m.token(r.id, line, testNum, "127.0.0.1")))
+	}
+	carded, plain := watch(1001), watch(1002)
+	time.Sleep(3 * time.Second)
+	showCard(t, r, 8, 1001)
+	insideCard(t, r)
+	time.Sleep(1500 * time.Millisecond)
+	res, err := r.a.Freeze(everything)
+	if err != nil || res.Kept != 2 {
+		t.Fatalf("%d viewers kept, %v", res.Kept, err)
+	}
+	n := newLBRig(t, r.m, 77, uplink.Policy{})
+	waitUntil(t, "the next one connected", 5*time.Second, connected(n))
+	if err := n.a.ResumeFrom(res.State, res.Conns); err != nil {
+		t.Fatal(err)
+	}
+	r.a.HandedOver()
+	stayed := make(chan bool, 1)
+	go func() { stayed <- r.a.Stay(nil) }()
+	waitUntil(t, "FFmpeg ends with the card", 10*time.Second, func() bool { return len(variantPids()) == 0 })
+	time.Sleep(5 * time.Second)
+	// the next process reads a source of its own here (newLBRig), so the
+	// stream has a joint; it is the same one for both
+	look := func(name string, v *tsViewer) (rep tstest.Report, longest int64) {
+		if e := v.ended(); e != nil {
+			t.Errorf("%s: the connection ended: %v", name, e)
+		}
+		rep, err := tstest.Check(v.bytes(), norm.OutFirstPID, 0x1B)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for i := 1; i < len(rep.DTS); i++ {
+			longest = max(longest, rep.DTS[i]-rep.DTS[i-1])
+		}
+		t.Logf("%s: %d pictures over %d ms, longest step %d ms", name, len(rep.DTS), (rep.LastDTS-rep.FirstDTS)/90, longest/90)
+		return rep, longest
+	}
+	a, stepA := look("with the card", carded)
+	b, stepB := look("without", plain)
+	if stepA != stepB {
+		t.Errorf("with the card pictures are missing: a step of %d ms, %d ms without", stepA/90, stepB/90)
+	}
+	if d := a.LastDTS - b.LastDTS; d > 90*1000 || d < -90*1000 {
+		t.Errorf("the viewers are %d ms apart", d/90)
+	}
+	if most := 8 * int64(90_000); b.LastDTS-b.FirstDTS < most {
+		t.Errorf("only %d ms of the channel", (b.LastDTS-b.FirstDTS)/90)
+	}
+	srv.CloseClientConnections()
+	select {
+	case <-stayed:
+	case <-time.After(10 * time.Second):
+		t.Error("the old process does not end")
+	}
 }

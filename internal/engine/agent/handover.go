@@ -5,21 +5,18 @@ package agent
 // connections out of its HTTP server (they are plain TCP: their descriptors
 // go to the new process), keeps its HLS segment files, lets go of the
 // worker processes without closing their sessions and stops its channels,
-// keeping each channel's output timeline. The new process (ResumeFrom)
-// re-attaches the workers (so no source connection drops), starts the
-// channels on the old timelines (continuity counters and timestamps go on),
-// adopts the HLS windows and sessions, and writes on to the handed
-// connections from the channel's next start point: a TS viewer sees one
-// joint and no reconnect. The transport and the process handshake are in
+// keeping each channel's output timeline and the connection of a source read
+// in the agent (handover_state.go). The new process (ResumeFrom) re-attaches
+// the workers and reads the handed sources on (so no source connection
+// drops), starts the channels on the old timelines (continuity counters and
+// timestamps go on), adopts the HLS windows and sessions, and writes on to
+// the handed connections from the channel's first packet. The transport and the process handshake are in
 // internal/engine/upgrade; cmd/iptv-agent wires the listeners.
 //
-// Not handed over: connections over TLS (the play domain in LB mode, relay
-// pulls: the TLS state cannot leave the process; they reconnect with their
-// session, which is handed over), delayed and catch-up viewers and VOD
-// responses (they finish from the old process while it lingers, else the
-// player reconnects or resumes with a Range request), sources read in the
-// agent itself (plain HTTP: they reconnect once), soft closes Main had
-// scheduled.
+// What cannot move stays in the old process, which goes on serving it for a
+// while: connections over TLS (the play domain in LB mode, relay pulls),
+// delayed and catch-up viewers and films (kept.go). The limits are in
+// docs/stream-engine.md, Phase 4.
 
 import (
 	"context"
@@ -42,6 +39,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/channel"
 	"github.com/IPTVOS/iptvos/internal/engine/hls"
 	"github.com/IPTVOS/iptvos/internal/engine/norm"
+	"github.com/IPTVOS/iptvos/internal/engine/source"
 	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
 	"github.com/IPTVOS/iptvos/internal/engine/ts"
 	"github.com/IPTVOS/iptvos/internal/engine/upgrade"
@@ -63,36 +61,58 @@ var errUpgrading = errors.New("agent upgrade in progress")
 type handover struct {
 	mu       sync.Mutex
 	isFrozen bool
-	taken    bool            // the handed connections went into the handoff: later ones are not handed
-	ctx      context.Context // cancelled at the freeze: viewers hand off
-	cancel   context.CancelFunc
-	active   int // TS viewers that may hand off
+	taken    bool    // the handed connections went into the handoff: later ones are not handed
+	moving   leavers // TS viewers that may hand off
+	staying  leavers // the ones that stay when they can
 	handed   []upgrade.HandedConn
 	tls      int // TS viewers over TLS that could not be handed
 	tl       map[string]norm.Timeline
+	carried  map[string]*channel.Carried // what the old process left of the channels' sources
 	tlUntil  time.Time
-	keptDirs []string // HLS directories kept by the last freeze
+	out      []*source.Handed         // the sources that went to the next process
+	stopped  map[string]norm.Timeline // the timelines of the channels the freeze stopped
+	keptDirs []string                 // HLS directories kept by the last freeze
 }
 
-// enter registers a TS viewer; its context ends at a freeze. ok is false
-// while frozen.
-func (h *handover) enter(parent context.Context) (context.Context, func(), bool) {
+// leavers are the viewers that end at a freeze: their contexts do.
+type leavers struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+	all    map[*leaver]struct{}
+}
+
+type leaver struct {
+	expire func() // ends a write that is blocked
+}
+
+// enter registers a TS viewer; its context ends at a freeze, unless it stays
+// (kept.go) and the next process can stand in for it. deadline sets its
+// connection's write deadline. ok is false while frozen.
+func (h *handover) enter(parent context.Context, stays bool, deadline func(time.Time) error) (context.Context, func(), bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.isFrozen {
 		return nil, nil, false
 	}
-	if h.ctx == nil {
-		h.ctx, h.cancel = context.WithCancel(context.Background())
+	l := &h.moving
+	if stays {
+		l = &h.staying
 	}
-	h.active++
+	if l.ctx == nil {
+		l.ctx, l.cancel = context.WithCancel(context.Background())
+	}
+	if l.all == nil {
+		l.all = map[*leaver]struct{}{}
+	}
+	v := &leaver{expire: func() { _ = deadline(time.Now()) }}
+	l.all[v] = struct{}{}
 	ctx, cancel := context.WithCancel(parent)
-	stop := context.AfterFunc(h.ctx, cancel)
+	stop := context.AfterFunc(l.ctx, cancel)
 	return ctx, sync.OnceFunc(func() {
 		stop()
 		cancel()
 		h.mu.Lock()
-		h.active--
+		delete(l.all, v)
 		h.mu.Unlock()
 	}), true
 }
@@ -111,17 +131,33 @@ func (h *handover) block() {
 }
 
 // wake ends the TS viewers' loops (they read their channel's halted buffer
-// to its end and hand off) and waits up to d for them.
-func (h *handover) wake(d time.Duration) (conns []upgrade.HandedConn, tlsLeft int) {
+// to its end and hand off) and waits up to d for them. Nobody waits for a
+// viewer whose player does not read, a paused one: its connection ends after
+// stalledWait. keep: not those of the viewers that stay.
+func (h *handover) wake(d time.Duration, keep bool) (conns []upgrade.HandedConn, tlsLeft int) {
 	h.mu.Lock()
-	if h.cancel != nil {
-		h.cancel()
+	groups := []*leavers{&h.moving}
+	if !keep {
+		groups = append(groups, &h.staying)
+	}
+	for _, l := range groups {
+		if l.cancel != nil {
+			l.cancel()
+		}
 	}
 	h.mu.Unlock()
-	deadline := time.Now().Add(d)
+	stalled, deadline := time.Now().Add(stalledWait), time.Now().Add(d)
 	for {
 		h.mu.Lock()
-		n := h.active
+		n, expire := 0, time.Now().After(stalled)
+		for _, l := range groups {
+			n += len(l.all)
+			for v := range l.all {
+				if expire {
+					v.expire()
+				}
+			}
+		}
 		h.mu.Unlock()
 		if n == 0 || time.Now().After(deadline) {
 			break
@@ -138,7 +174,11 @@ func (h *handover) wake(d time.Duration) (conns []upgrade.HandedConn, tlsLeft in
 
 // drainWait bounds how long a TS viewer reads its halted channel's buffer
 // to the end before it is handed over (a slow viewer then skips the rest).
-const drainWait = 2 * time.Second
+const drainWait = 300 * time.Millisecond
+
+// stalledWait is how long a write to a viewer may block at a handover: every
+// other viewer waits for it. More than drainWait.
+const stalledWait = 500 * time.Millisecond
 
 // drainOut sends a TS viewer what its halted channel still holds for it, so
 // the new process continues right after the channel's last packet. false:
@@ -157,14 +197,22 @@ func drainOut(ctx context.Context, read func(context.Context, []byte, time.Durat
 	return true
 }
 
-func (h *handover) thaw() {
+func (h *handover) thaw(pasts map[string]func(<-chan struct{}) *buffer.Past) {
 	h.mu.Lock()
 	h.isFrozen, h.taken = false, false
-	h.ctx, h.cancel = nil, nil
+	for _, l := range []*leavers{&h.moving, &h.staying} {
+		if l.ctx != nil && l.ctx.Err() != nil {
+			l.ctx, l.cancel = nil, nil
+		}
+	}
 	for _, c := range h.handed { // handed after the freeze gave up waiting
 		c.File.Close()
 	}
 	h.handed = nil
+	h.tl, h.carried, h.tlUntil, h.stopped = h.stopped, map[string]*channel.Carried{}, time.Now().Add(timelineTTL), nil
+	for id := range h.tl { // no source left, but the output goes on from its first packet
+		h.carried[id] = &channel.Carried{Past: pasts[id]}
+	}
 	dirs := h.keptDirs
 	h.keptDirs = nil
 	h.mu.Unlock()
@@ -191,16 +239,20 @@ func (h *handover) add(c upgrade.HandedConn) bool {
 	return true
 }
 
-// timeline takes the handed timeline of a channel that starts now.
-func (h *handover) timeline(id string) (norm.Timeline, bool) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	tl, ok := h.tl[id]
-	if !ok {
-		return norm.Timeline{}, false
-	}
-	delete(h.tl, id)
-	return tl, time.Now().Before(h.tlUntil)
+// connMeta tells what a handed connection is when it is no viewer's. A
+// process that knows only viewers gets none of them (Freezing).
+type connMeta struct {
+	Source string `json:"source,omitempty"` // the channel whose source it is
+	Feed   string `json:"feed,omitempty"`   // the channel whose output the old process wants on it
+	Link   bool   `json:"link,omitempty"`   // the old process's link (keptLink)
+	Past   bool   `json:"past,omitempty"`   // what its channels' buffers held (past.go)
+	Ingest string `json:"ingest,omitempty"` // the protocol whose port for own encoders it is
+	Addr   string `json:"addr,omitempty"`   // … and its address in the settings
+}
+
+func (m connMeta) json() json.RawMessage {
+	b, _ := json.Marshal(m)
+	return b
 }
 
 // viewerMeta travels with a handed TS connection.
@@ -298,12 +350,12 @@ func (a *Agent) serveHanded(conn net.Conn, m viewerMeta) {
 		return
 	}
 	line := a.sessionLine(m.SID)
-	rd, release, err := a.attachViewer(ctx, ch, m.Channel, line, 0) // it goes on: no start buffer again
+	rd, release, _, err := a.attachViewer(ctx, ch, m.Channel, line, ch.AttachFirst) // it goes on with the next packet
 	if err != nil {
 		return
 	}
 	defer release()
-	vctx, leave, ok := a.ho.enter(ctx)
+	vctx, leave, ok := a.ho.enter(ctx, false, conn.SetWriteDeadline)
 	if !ok {
 		return
 	}
@@ -345,7 +397,9 @@ func (a *Agent) serveHanded(conn net.Conn, m viewerMeta) {
 	bp := readBufs.Get().(*[]byte)
 	defer readBufs.Put(bp)
 	defer a.lb.noteReader(m.SID, rd)()
-	skips := -1
+	// what it lost before counts on; what it did not get of the handover is not
+	// its connection's fault
+	before, skips := rd.Skips-a.lb.skipsOf(m.SID), -1
 	for {
 		n, err := rd.Read(vctx, *bp, a.GapClose)
 		if err != nil {
@@ -355,8 +409,8 @@ func (a *Agent) serveHanded(conn net.Conn, m viewerMeta) {
 			}
 			return
 		}
-		if rd.Skips != skips {
-			skips = rd.Skips
+		if n := rd.Skips - before; n != skips {
+			skips = n
 			a.lb.noteSkips(m.SID, skips)
 		}
 		if write((*bp)[:n]) != nil {
@@ -376,6 +430,12 @@ type handoverState struct {
 	Channels []channel.Config `json:"channels"` // null: none; [] (Main sent an empty list) differs from none
 	// Providers is Main's provider shares (#114; null: none received)
 	Providers []uplink.ProviderShare `json:"providers,omitempty"`
+	// Sources is where each channel's source stands (handover_state.go)
+	Sources map[string]carriedSource `json:"sources,omitempty"`
+	Slots   map[string]slotHandover  `json:"slots,omitempty"`
+	Routes  map[string]routeHandover `json:"routes,omitempty"`
+	// Kept are the answers that stay in the old process (kept.go)
+	Kept *keptStay `json:"kept,omitempty"`
 	// SourceProxies is Main's table of the sources' proxies (null: none
 	// received). It holds their logins, like the channels' addresses do.
 	SourceProxies []uplink.SourceProxy `json:"source_proxies,omitempty"`
@@ -405,23 +465,59 @@ type lbHandover struct {
 	// Bridge is Main's bridge in force (K-251), so the new process ends the
 	// viewers at the same moment; nil (an older process): the default.
 	Bridge *time.Duration `json:"bridge,omitempty"`
+	// what the reports say of the sessions
+	Agents map[string]string `json:"agents,omitempty"`
+	Sent   map[string]int64  `json:"sent,omitempty"`
+	Skips  map[string]int    `json:"skips,omitempty"`
+	Size   map[string]int64  `json:"size,omitempty"`
+	Parts  map[string]uint64 `json:"parts,omitempty"`
 }
 
 // FreezeResult is what Freeze hands over.
 type FreezeResult struct {
 	Conns    []upgrade.HandedConn
 	State    json.RawMessage
+	Viewers  int // how many of Conns are viewers
 	TLSLeft  int // TS viewers over TLS that will reconnect
+	Kept     int // answers that stay with this process
 	Channels int // channels stopped
 }
 
+// Freezing says what the next process can take over (upgrade.Hello.Caps).
+type Freezing struct {
+	// StopWorkers ends the worker processes (a worker update)
+	StopWorkers bool
+	// Sources: it goes on with the sources read in the agent (CapSources)
+	Sources bool
+	// Keep: it stands in for the viewers this process keeps, at most so long
+	// (CapViewers); 0: they have to reconnect
+	Keep time.Duration
+	// Past: it fetches what the channels' buffers held (CapPast)
+	Past bool
+	// Ingest: it goes on with the ports of the own encoders (CapIngest)
+	Ingest bool
+	// Workers: it goes on with the sessions the workers read (CapWorkers)
+	Workers bool
+}
+
+// CapWorkers is the capability to go on with a worker's session where the
+// process before was.
+const CapWorkers = "workers"
+
+// CapSources is the capability to go on with a source another process read.
+const CapSources = "sources"
+
 // Freeze stops this agent's serving for an upgrade: TS viewers' connections
-// are taken out (plain TCP), HLS files kept, workers detached (stopWorkers:
-// stopped, for a worker update), recording, VOD and channels stopped. The
+// are taken out (plain TCP), HLS files kept, workers detached (StopWorkers:
+// stopped), recording, VOD and channels stopped. The
 // caller has stopped accepting connections. Thaw undoes it when the new
 // process fails.
-func (a *Agent) Freeze(stopWorkers bool) (FreezeResult, error) {
+func (a *Agent) Freeze(f Freezing) (FreezeResult, error) {
 	a.ho.block()
+	var stay *keptStay
+	if f.Keep > 0 {
+		stay = a.leave(f.Keep)
+	}
 	a.hls.mu.Lock()
 	outs := make(map[string]*hlsOutput, len(a.hls.outs))
 	for id, o := range a.hls.outs {
@@ -433,26 +529,40 @@ func (a *Agent) Freeze(stopWorkers bool) (FreezeResult, error) {
 	a.hls.mu.Unlock()
 	st := handoverState{Proto: HandoverProto, Timelines: map[string]norm.Timeline{},
 		HLS:      hlsHandover{Windows: map[string]hls.Window{}, Resume: map[string][2]uint64{}},
-		Draining: a.drain.on.Load() && !stopWorkers, // a drain before a restart ends with it
+		Draining: a.drain.on.Load() && !f.StopWorkers, // a drain before a restart ends with it
 		Channels: a.mainChannels(), Providers: a.providerLimits(), Transcoding: a.transcoding.Load(),
-		SourceProxies: a.sourceProxyTable(), ProxiesAside: a.proxies.Keep()}
+		SourceProxies: a.sourceProxyTable(), ProxiesAside: a.proxies.Keep(), Kept: stay}
 	if a.lb != nil {
 		st.LB = a.lb.export()
 	}
+	if f.Sources {
+		st.Slots, st.Routes = a.slots.export(), a.relay.export()
+	}
 	a.pushP.Load().close()
-	a.recr().close()
+	a.recr().end(f.Past)
 	a.closeVOD()
 	chs := a.runningChannels()
 	for _, c := range chs { // a channel whose worker is let go ends by itself: its viewers still read to its end
 		c.KeepBuffer()
 	}
-	if stopWorkers {
+	switch {
+	case f.StopWorkers:
 		a.pool.Shutdown()
-	} else {
+	case f.Workers: // their sessions are handed over first
+		a.pool.LetGo()
+	default:
 		a.pool.Detach()
 	}
-	for _, c := range chs {
-		c.Halt() // the source stops; the buffer stays for the viewers to finish
+	// the sources stop; the buffers stay for the viewers to finish
+	var srcs []upgrade.HandedConn
+	st.Sources, srcs = a.halt(chs, f.Sources)
+	if !f.StopWorkers {
+		a.pool.Detach()
+	}
+	srcs = append(srcs, a.past.hold(chs, f.Past)...)
+	srcs = append(srcs, a.pauseIngest(f.Ingest)...) // an encoder connects again at once
+	for _, o := range outs {
+		o.out.End()
 	}
 	a.mu.Lock()
 	for id, c := range a.running {
@@ -461,10 +571,6 @@ func (a *Agent) Freeze(stopWorkers bool) (FreezeResult, error) {
 		}
 	}
 	a.mu.Unlock()
-	conns, tlsLeft := a.ho.wake(3 * time.Second)
-	for _, c := range chs {
-		c.CloseBuffer()
-	}
 	var kept []string
 	for id, o := range outs {
 		select {
@@ -476,6 +582,16 @@ func (a *Agent) Freeze(stopWorkers bool) (FreezeResult, error) {
 		if w, ok := o.out.Kept(); ok {
 			st.HLS.Windows[id] = w
 			kept = append(kept, w.Dir)
+		}
+	}
+	conns, tlsLeft := a.ho.wake(3*time.Second, f.Keep > 0)
+	nviewers := len(conns)
+	conns = append(conns, srcs...)
+	if f.Keep > 0 {
+		conns = append(conns, a.stayConns(stay, chs)...)
+	} else {
+		for _, c := range chs {
+			c.CloseBuffer()
 		}
 	}
 	now := time.Now()
@@ -495,6 +611,7 @@ func (a *Agent) Freeze(stopWorkers bool) (FreezeResult, error) {
 	a.hls.mu.Unlock()
 	a.ho.mu.Lock()
 	a.ho.keptDirs = kept
+	a.ho.stopped = st.Timelines
 	a.ho.mu.Unlock()
 	b, err := json.Marshal(st)
 	if err != nil {
@@ -503,27 +620,32 @@ func (a *Agent) Freeze(stopWorkers bool) (FreezeResult, error) {
 		}
 		return FreezeResult{}, err
 	}
-	return FreezeResult{Conns: conns, State: b, TLSLeft: tlsLeft, Channels: len(chs)}, nil
+	return FreezeResult{Conns: conns, State: b, Viewers: nviewers, TLSLeft: tlsLeft, Kept: stay.count(), Channels: len(chs)}, nil
 }
 
 // Thaw makes a frozen agent serve again (the new process failed): workers
-// are re-attached by a new pool, channels start on demand. The caller
+// are re-attached by a new pool, channels start on demand and go on with
+// their timelines; those somebody still reads start at once. The caller
 // starts recording and VOD again and listens again. Viewer connections
 // handed in the meantime are lost.
 func (a *Agent) Thaw() {
+	a.ho.takeBack()
 	if a.pool != nil {
 		p := worker.NewPool(a.pool.Config(), a.log)
 		a.mu.Lock()
 		a.pool = p
 		a.mu.Unlock()
 	}
-	a.ho.thaw()
+	a.ingest.Resume()
+	a.ho.thaw(a.past.back())
 	a.Resume()
+	a.goBack()
 }
 
 // ResumeFrom starts this agent from an old process's handoff: timelines and
 // LB state first, then the workers (Resume), the HLS windows and sessions,
-// and the handed viewer connections. Call it instead of Resume.
+// and the handed viewer connections. Call it instead of Resume. conns are
+// the agent's from then on: it closes what it does not use.
 func (a *Agent) ResumeFrom(state json.RawMessage, conns []upgrade.HandedConn) error {
 	var st handoverState
 	if err := json.Unmarshal(state, &st); err != nil || st.Proto < 1 {
@@ -536,9 +658,36 @@ func (a *Agent) ResumeFrom(state json.RawMessage, conns []upgrade.HandedConn) er
 		}
 		return err
 	}
+	viewers, files := conns[:0:0], map[string]*os.File{}
+	var link, past *os.File
+	var feeds []upgrade.HandedConn
+	for _, c := range conns {
+		var m connMeta
+		switch _ = json.Unmarshal(c.Meta, &m); {
+		case m.Source != "" && files[m.Source] == nil:
+			files[m.Source] = c.File
+		case m.Feed != "":
+			feeds = append(feeds, c)
+		case m.Link && link == nil:
+			link = c.File
+		case m.Past && past == nil:
+			past = c.File
+		case m.Ingest != "":
+			a.ingest.Adopt(m.Ingest, m.Addr, c.File) // before the channels: they open the ports
+		default:
+			viewers = append(viewers, c)
+		}
+	}
+	conns = viewers
+	defer a.ingest.Settle()
 	a.ho.mu.Lock()
 	a.ho.tl, a.ho.tlUntil = st.Timelines, time.Now().Add(timelineTTL)
 	a.ho.mu.Unlock()
+	var pasts *pastLoader
+	if past != nil {
+		pasts = loadPasts(a.ctx, past, len(st.Sources))
+	}
+	soon := a.ho.carryOn(st.Sources, files, pasts)
 	if st.Draining {
 		a.SetDraining(true)
 	}
@@ -558,17 +707,26 @@ func (a *Agent) ResumeFrom(state json.RawMessage, conns []upgrade.HandedConn) er
 	if a.lb != nil && st.Providers != nil {
 		a.ApplyProviders(st.Providers)
 	}
+	a.importSlots(st.Slots)
+	a.relay.restore(st.Routes)
 	a.hls.mu.Lock()
 	for id, r := range st.HLS.Resume {
 		a.hls.resume[id] = r
 	}
 	a.hls.mu.Unlock()
 	a.Resume()
+	for _, id := range soon { // a provider sends already, and a viewer may change to it now
+		if _, err := a.channel(id); err != nil {
+			a.log.Warn("channel not resumed with its source", "channel", id, "err", err)
+			a.ho.dropCarried(id)
+		}
+	}
 	for id, w := range st.HLS.Windows {
 		if _, known := a.tab().configs[id]; !known || !a.hls.adopt(id, w) {
 			_ = os.RemoveAll(w.Dir)
 		}
 	}
+	a.takeKept(st.Kept, link, feeds)
 	now := time.Now()
 	for _, s := range st.HLS.Sessions {
 		id, _, ok := strings.Cut(s.Key, "/")
@@ -618,7 +776,7 @@ func (h *hlsServer) adopt(id string, w hls.Window) bool {
 	opt.FirstSeq = w.NextSeq
 	opt.Carry = &w
 	h.outs[id] = &hlsOutput{ch: ch, out: hls.Start(h.a.ctx, opt, func(ctx context.Context) (*buffer.Reader, error) {
-		return ch.Tap(ctx, h.a.StartWait)
+		return ch.TapFirst(ctx, h.a.StartWait)
 	})}
 	return true
 }
@@ -647,11 +805,43 @@ func (l *LB) export() *lbHandover {
 		st.Kinds[k] = v
 	}
 	l.mu.Unlock()
+	st.Agents = taken(&l.ua, func(s string) string { return s })
+	st.Sent = taken(&l.sent, (*atomic.Int64).Load)
+	st.Skips = taken(&l.skips, func(n int) int { return n })
+	st.Size = taken(&l.size, func(n int64) int64 { return n })
+	st.Parts = taken(&l.parts, (*atomic.Uint64).Load)
 	return st
+}
+
+// taken is m (session → V) as values.
+func taken[V, T any](m *sync.Map, value func(V) T) map[string]T {
+	out := map[string]T{}
+	m.Range(func(k, v any) bool {
+		out[k.(string)] = value(v.(V))
+		return true
+	})
+	return out
 }
 
 // importState takes the old process's LB state; call it before serving.
 func (l *LB) importState(st lbHandover) {
+	for sid, ua := range st.Agents {
+		l.ua.Store(sid, ua)
+	}
+	for sid, n := range st.Sent {
+		l.addSent(sid, n)
+	}
+	for sid, n := range st.Skips {
+		l.skips.Store(sid, n)
+	}
+	for sid, n := range st.Size {
+		l.size.Store(sid, n)
+	}
+	for sid, bits := range st.Parts {
+		p := new(atomic.Uint64)
+		p.Store(bits)
+		l.parts.Store(sid, p)
+	}
 	l.verify.Import(st.Verifier)
 	l.sess.Restore(st.Sessions)
 	l.client.SetLastContact(st.LastContact)

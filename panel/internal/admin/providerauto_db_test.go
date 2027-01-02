@@ -66,7 +66,7 @@ func TestProviderAutoAdd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if rr := r.post(t, r.updateProvider, `{"auto_add": true, "auto_add_limit": 3}`); rr.Code != http.StatusOK {
+	if rr := r.post(t, r.updateProvider, `{"auto_add": true, "auto_add_limit": 3, "auto_add_mode": "live"}`); rr.Code != http.StatusOK {
 		t.Fatalf("turning it on: %d %s", rr.Code, rr.Body)
 	}
 	channels := `SELECT s.name || ' | ' || c.name || ' ' || s.archive_days || ' ' || s.name_sync FROM streams s JOIN categories c ON c.id = s.category_id
@@ -92,6 +92,8 @@ func TestProviderAutoAdd(t *testing.T) {
 	}
 	after := before + "\nDemo News 4 | My news $T 3 true"
 	r.want("the new channel", r.q(channels), after)
+	r.want("its mode", r.q(`SELECT name || ' ' || COALESCE(engine_options->>'keep_running', 'false') FROM streams WHERE source_url LIKE '%' || $1 || '%' ORDER BY name`),
+		"Demo News 1 false\nDemo News 2 false\nDemo News 4 true")
 	r.want("the library", r.q(rigFiles), `Harbour Lights http://one.example/movie/u/p/$T12.mkv
 		North Pier 1x1 http://one.example/series/u/p/$T21.mkv
 		North Pier 1x2 http://one.example/series/u/p/$T22.mkv

@@ -20,6 +20,7 @@ import (
 // Engine is what v1 asks the stream engine (*streamlink.Engine).
 type Engine interface {
 	ChannelViews(ctx context.Context) ([]streamlink.ChannelView, error)
+	RunStates() map[int64]streamlink.RunState
 	ServerStatuses(ctx context.Context) ([]streamlink.ServerStatus, error)
 }
 

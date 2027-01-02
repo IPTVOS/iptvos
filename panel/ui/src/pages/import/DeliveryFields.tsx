@@ -1,17 +1,20 @@
 import { History } from 'lucide-react';
 import { useI18n } from '../../lib/i18n';
 import { Select } from '../../components/ui';
+import { ModeSelect } from '../ChannelMode';
 import { ARCHIVE_FROM_PLAYLIST, type Delivery } from './plan';
 
-/** Catch-up of imported channels (live only). catchup: the playlist gives
- * catch-up days, so "as in the playlist" is offered. */
-export function DeliveryFields({ value, onChange, live, catchup = false }: { value: Delivery; onChange: (d: Delivery) => void; live: boolean; catchup?: boolean }) {
+/** Mode and catch-up of imported channels (live only). adds: new channels come in
+ * (existing ones keep their mode). catchup: the playlist gives catch-up days, so
+ * "as in the playlist" is offered. */
+export function DeliveryFields({ value, onChange, live, adds, catchup = false }: { value: Delivery; onChange: (d: Delivery) => void; live: boolean; adds: boolean; catchup?: boolean }) {
   const { t } = useI18n();
   const set = (patch: Partial<Delivery>) => onChange({ ...value, ...patch });
   return (
     <div className="space-y-4">
       {live && (
         <>
+          {adds && <ModeSelect value={value.runMode} onChange={(runMode) => set({ runMode })} />}
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="flex items-center gap-2 text-[13px] font-medium text-text"><History className="size-4 text-muted" />{t('admin.archive_title')}</span>

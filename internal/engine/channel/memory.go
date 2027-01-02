@@ -37,12 +37,15 @@ type failedSource struct {
 
 // Start begins a channel like the package's Start, with what f knows.
 func (f *Failures) Start(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logger) *Channel {
-	return start(ctx, cfg, t, rd, log, nil, f)
+	return start(ctx, cfg, t, rd, log, nil, nil, f)
 }
 
-// StartAt is the package's StartAt with what f knows.
-func (f *Failures) StartAt(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logger, tl norm.Timeline) *Channel {
-	return start(ctx, cfg, t, rd, log, &tl, f)
+// StartAt begins a channel that goes on after an update of the agent: tl is
+// its output's timeline in the process before (timestamps, continuity
+// counters and the PMT version go on), from what it left of its source
+// (HandOver); nil: nothing.
+func (f *Failures) StartAt(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logger, tl *norm.Timeline, from *Carried) *Channel {
+	return start(ctx, cfg, t, rd, log, tl, from, f)
 }
 
 func (f *Failures) failed(id string, spec source.Spec, why string, at time.Time) {

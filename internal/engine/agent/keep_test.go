@@ -256,3 +256,42 @@ func TestLBKeepRunningTakesTurns(t *testing.T) {
 		}
 	}
 }
+
+// TestLiveChannelAcrossUpdate: a Live channel nobody watches goes on in the
+// next process with the same connection to its provider, and stays there.
+func TestLiveChannelAcrossUpdate(t *testing.T) {
+	src, hits := countedEvery(t, 12*time.Millisecond)
+	m := newTestMain(t)
+	short := func(a *Agent) { a.timing = channel.Timing{IdleStop: 500 * time.Millisecond} }
+	r := newLBRig(t, m, 31, uplink.Policy{}, short)
+	waitUntil(t, "connected", 5*time.Second, connected(r))
+	list := uplink.Message{Type: uplink.MsgChannels, Channels: []uplink.Channel{{ID: "c202", Num: 202, KeepRunning: true, Sources: []uplink.Source{{URL: src.URL}}}}}
+	m.hub.Send(31, list)
+	plays := func(a *Agent) func() bool {
+		return func() bool {
+			c := a.runningChannel("c202")
+			return c != nil && !c.Unwatched() && c.Status().ActiveSource == 0 && c.Status().FirstPicture > 0
+		}
+	}
+	waitUntil(t, "Live without a viewer", 5*time.Second, plays(r.a))
+	res, err := r.a.Freeze(everything)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := newLBRig(t, m, 32, uplink.Policy{}, short)
+	waitUntil(t, "the next one connected", 5*time.Second, connected(n))
+	if err := n.a.ResumeFrom(res.State, res.Conns); err != nil {
+		t.Fatal(err)
+	}
+	r.a.HandedOver()
+	waitUntil(t, "Live in the next process", 5*time.Second, plays(n.a))
+	c := n.a.runningChannel("c202")
+	m.hub.Send(32, list) // Main sends its list again
+	time.Sleep(2 * time.Second)
+	if n.a.runningChannel("c202") != c || !plays(n.a)() {
+		t.Error("the Live channel ended after the update")
+	}
+	if h := hits.Load(); h != 1 {
+		t.Errorf("%d connections to the provider, want 1", h)
+	}
+}

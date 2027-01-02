@@ -331,8 +331,12 @@ func (h *Handler) previewBulkStreams(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, err.Error())
 		return
 	}
-	if in.Action != "advanced" || len(in.IDs) == 0 || len(in.IDs) > maxBulkJob {
-		h.badRequest(w, r, "action advanced and 1–200000 ids are required")
+	if in.Action != "advanced" && in.Action != "run_mode" || len(in.IDs) == 0 || len(in.IDs) > maxBulkJob {
+		h.badRequest(w, r, "action advanced or run_mode and 1–200000 ids are required")
+		return
+	}
+	if in.Action == "run_mode" {
+		h.previewRunMode(w, r, &in)
 		return
 	}
 	c, err := advancedOf(&in)

@@ -264,7 +264,9 @@ type xuiImportRequest struct {
 	// EngineServers: XUI server id → 2.0 stream server (engine_servers.id; 0 or missing: none).
 	EngineServers map[string]int `json:"engine_servers"`
 	Only          string         `json:"only"` // "" all channels, always_on / on_demand: only those started so in XUI
-	IDs           string         `json:"ids"`  // keep_free (""), keep_all, new
+	// AlwaysOn: the mode of the channels always on in XUI, live (also "") or on_demand.
+	AlwaysOn string `json:"always_on"`
+	IDs      string `json:"ids"` // keep_free (""), keep_all, new
 	// Parts: live, movies, series, packages, resellers, lines (empty: all).
 	Parts   []string `json:"parts"`
 	VODMode string   `json:"vod_mode"` // new movie and series libraries: direct (""), relay
@@ -313,6 +315,10 @@ func (h *Handler) xuiImport(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, "only: on_demand, always_on or empty")
 		return
 	}
+	if in.AlwaysOn != "" && in.AlwaysOn != store.RunLive && in.AlwaysOn != store.RunOnDemand {
+		h.badRequest(w, r, "always_on: live or on_demand")
+		return
+	}
 	if in.IDs == "" {
 		in.IDs = store.XUIIDsKeepFree
 	}
@@ -353,7 +359,7 @@ func (h *Handler) xuiImport(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	importPhase(r.Context(), phaseStore)
-	c := xuiimport.Catalog(p, xuiimport.Options{EngineServers: engine, Only: in.Only, IDs: in.IDs, Parts: in.Parts, VODMode: in.VODMode, Seal: h.prov.Seal, SealPassword: h.guard.SealPassword})
+	c := xuiimport.Catalog(p, xuiimport.Options{EngineServers: engine, Only: in.Only, AlwaysOnDemand: in.AlwaysOn == store.RunOnDemand, IDs: in.IDs, Parts: in.Parts, VODMode: in.VODMode, Seal: h.prov.Seal, SealPassword: h.guard.SealPassword})
 	c.DryRun, c.AdminID, c.FileName = in.DryRun, adminID(r), xuiFileName(in.Name)
 	// lines: created as the Lines form creates them; passwords hashed in the store, for the lines created only
 	c.LineAdultMode, c.LineLang, c.HashPassword = h.set.Get().DefaultAdultMode, h.b.Default(), auth.HashPassword

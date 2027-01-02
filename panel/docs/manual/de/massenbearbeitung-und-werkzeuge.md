@@ -98,6 +98,7 @@ sich **Keine Antwort vom Panel**: Die ganze Auswahl ist unklar und wird aufgehob
 |---|---|
 | **Starten** | Startet gestoppte Kanäle, höchstens 50 auf einmal. |
 | **Stoppen** / **Neu starten** | Mit Rückfrage. |
+| **Modus setzen** | **Live**, **Auf Abruf** oder **Gestoppt** für Live-Kanäle. Siehe unten. |
 | **Aktivieren** / **Deaktivieren** | Deaktivierte Kanäle sehen die Lines nicht mehr. |
 | **Kategorien** | **Hinzufügen**, **Entfernen** oder **Ersetzen**. Die erste Kategorie ist die Hauptkategorie. |
 | **Bouquets** | **Hinzufügen** oder **Entfernen**. Das betrifft nur Bouquets, in denen der Kanal einzeln steht, nicht die Bouquets seiner Kategorie. |
@@ -130,12 +131,23 @@ Das Ergebnis: „Server bei {changed} Kanälen geändert; {unchanged} waren scho
 so.“ Wurden manche übersprungen, kommt „{n} unverändert: keine Live-Kanäle, oder
 es bliebe kein Server.“ dazu.
 
+### Modus setzen
+
+**Modus setzen** gibt allen ausgewählten Live-Kanälen einen **Modus** (Kapitel
+[Live-Streams](./live-streams.md), Abschnitt 2), bei **Live** für den ganzen Tag
+oder zwischen zwei Uhrzeiten. Derselbe Knopf steht in der Aktionsleiste von
+**Live-Streams**.
+
+Vor dem Anwenden zählt das Panel die Kanäle, die sich ändern. Kanäle, die den
+Modus nicht haben können, werden mit dem Grund genannt: **Auf Abruf** bei einem Kanal mit Catch-up oder einem, der an
+andere Plattformen gesendet wird, **Live** bei einem **Direkten Stream**.
+
 ### Erweiterte Optionen
 
 **Mehr › Erweiterte Optionen** setzt die Optionen der Karte **Erweitert** des
 Kanal-Editors für die ganze Auswahl: **Auslieferung**, **Transcoding-Profil**,
 **Niedrigere Qualitäten** mit **Niedrigere Qualitäten immer bereit**, **Startpuffer**, **Alle Codecs streamen**, **Aufnahme erlauben**, **Minute Delay** mit **Wenn die
-Aufnahme nicht verfügbar ist**, **Dauerhaft laufen lassen**, **Neustart bei
+Aufnahme nicht verfügbar ist**, **Neustart bei
 FPS-Abfall**, **FPS-Schwellwert**, **Low Latency On-Demand**, **Probe-Größe**,
 **PTS erzeugen**, **Native Frames**, **Automatischer Neustart** und **Neustart beim
 Bearbeiten** (Kapitel [Live-Streams](./live-streams.md), Abschnitt 5.6). Die
@@ -156,14 +168,13 @@ der Schaltfläche steht **Auf {n} anwenden** mit der Zahl der Kanäle, die sich
 
 Es gelten dieselben Regeln wie im Kanal-Editor, für jeden Kanal einzeln:
 **Direkte Quelle** und **Direkter Stream** schalten Transcoding, Aufnahme und
-Catch-up aus, **Direkter Stream** auch **Dauerhaft laufen lassen**. Ein Kanal,
+Catch-up aus, **Direkter Stream** auch den Modus **Live**. Ein Kanal,
 der schon alles so hat, bleibt unberührt und wird gezählt („{n} waren schon
 so.“).
 
 Ein Kanal, der eine gewünschte Option nicht haben kann, wird gar nicht geändert
 und mit dem Grund genannt: ein Transcoding-Profil oder niedrigere Qualitäten für einen Kanal mit **Direkte
-Quelle** oder **Direkter Stream**, **Dauerhaft laufen lassen** für einen
-**Direkten Stream**, Uhrzeiten für einen Kanal, der nicht dauerhaft läuft. Ein
+Quelle** oder **Direkter Stream**. Ein
 Kanal, den jemand anderes ändert, während die Massenbearbeitung läuft, wird
 nicht überschrieben; er steht als fehlgeschlagen in der Liste mit „Das wurde
 inzwischen von jemand anderem geändert.“; führe die Massenbearbeitung für ihn
@@ -394,7 +405,7 @@ Eine Line, die inzwischen verlängert wurde, wird nicht gelöscht.
 
 | Werkzeug | Was es tut |
 |---|---|
-| **Ausgefallene Kanäle neu starten** | Startet aktive Live-Kanäle mit Catch-up oder **Dauerhaft laufen lassen**, die nicht laufen. Höchstens 50 pro Lauf; sind es mehr, führst du es erneut aus. |
+| **Ausgefallene Kanäle neu starten** | Startet aktive Kanäle im Modus **Live**, die nicht laufen. Höchstens 50 pro Lauf; sind es mehr, führst du es erneut aus. |
 | **Kanäle ohne Ton oder Bild neu starten** | Startet laufende Kanäle neu, deren Bild steht oder deren Ton fehlt oder stumm ist (die Zustände **Standbild** und **Kein Ton** der Kanalliste). Höchstens 50 pro Lauf. |
 | **Problem-Quellen prüfen** | Prüft die Quelle von Kanälen, die als nicht funktionierend markiert sind, höchstens 30 pro Lauf. Jede Prüfung belegt kurz eine Provider-Verbindung. |
 | **Doppelte Kanäle deaktivieren** | Streams mit derselben Quelle wie ein älterer Stream werden deaktiviert, der älteste bleibt. Das gilt auch für VOD-Streams. |

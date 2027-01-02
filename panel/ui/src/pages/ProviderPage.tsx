@@ -3,6 +3,8 @@ import { Link, useParams } from 'react-router';
 import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, GitCompareArrows, Link2, ListPlus, Radar, RefreshCw, Replace, Server, Trash2, Unlink } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '../lib/i18n';
+import { ModeCards } from './ChannelMode';
+import type { RunMode } from '../lib/runMode';
 import { ServerPicker } from './ServerPicker';
 import { AccountCard, Expiry, storedAccount } from './ProviderAccount';
 import { ProviderLoginsCard, useProviderLogins, type PoolUse } from './ProviderLogins';
@@ -316,6 +318,7 @@ function ApplyDrawer({ providerId, entry, mode: initialMode, onClose }: { provid
   const [name, setName] = useState(entry.name);
   const [nameSync, setNameSync] = useState(false);
   const [serverIds, setServerIds] = useState<number[]>([]);
+  const [runMode, setRunMode] = useState<RunMode>('on_demand');
   const sameGroup = (cats.data ?? []).find((c) => c.name === entry.group && c.category_type === entry.type);
   const [catIds, setCatIds] = useState<number[]>(sameGroup ? [sameGroup.id] : []);
   const [error, setError] = useState<string | null>(null);
@@ -342,7 +345,7 @@ function ApplyDrawer({ providerId, entry, mode: initialMode, onClose }: { provid
         const r = await apply.mutateAsync({ id: providerId, body: { url: entry.url, stream_id: target, take_logo: takeLogo, restart } });
         toast(r.restarted ? t('admin.source_replaced_restarted', { name: r.stream.name }) : t('admin.source_replaced', { name: r.stream.name }));
       } else {
-        const r = await apply.mutateAsync({ id: providerId, body: { url: entry.url, create: { name: name.trim(), category_ids: catIds, name_sync: nameSync, server_ids: serverIds } } });
+        const r = await apply.mutateAsync({ id: providerId, body: { url: entry.url, create: { name: name.trim(), category_ids: catIds, name_sync: nameSync, server_ids: serverIds, ...(entry.type === 'live' && { run_mode: runMode }) } } });
         toast(t('admin.channel_added', { name: r.stream.name }));
       }
       onClose();
@@ -414,6 +417,7 @@ function ApplyDrawer({ providerId, entry, mode: initialMode, onClose }: { provid
                 options={(cats.data ?? []).filter((c) => c.category_type === entry.type).map((c) => ({ id: c.id, label: c.name }))} />
             )}
           </Field>
+          {entry.type === 'live' && <Field label={t('admin.rm_title')}>{() => <ModeCards value={runMode} onChange={setRunMode} />}</Field>}
           <Switch checked={nameSync} onChange={setNameSync} label={t('admin.title_sync_switch')} description={t('admin.title_sync_switch_desc')} />
           <Field label={t('admin.sp_label')}>{() => <ServerPicker value={serverIds} onChange={setServerIds} titles={entry.type === 'live' ? undefined : 'only'} />}</Field>
         </>

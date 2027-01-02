@@ -123,6 +123,7 @@ export type StreamInput = Partial<{
   source_headers: Record<string, string>;
   source_hls_max_bandwidth: number; // bits/s, 0 = the highest variant
   engine_options: import('./types').ChannelOptions;
+  run_mode: import('./runMode').RunMode;
   backup_sources: Omit<StreamSource, 'id' | 'check'>[]; // replaces the backups, in one step with the main source
 }>;
 
@@ -599,6 +600,7 @@ export type XuiPart = 'live' | 'movies' | 'series' | 'packages' | 'resellers' | 
 export type XuiImportInput = {
   id: string; name: string; dry_run: boolean; engine_servers: Record<string, number>; only: XuiStartMode;
   ids: 'keep_free' | 'keep_all' | 'new'; parts: XuiPart[];
+  always_on: 'live' | 'on_demand'; // the mode of the channels always on in XUI
 };
 
 export const useXuiAnalyze = (onPhase?: (p: ImportPhase) => void) =>
@@ -626,6 +628,7 @@ export const useImportPreview = (onPhase?: (p: ImportPhase) => void) =>
 export interface ImportDelivery {
   direct?: boolean; // VOD streams: the player goes to the source itself
   archive_days?: number; // catch-up, 0-30
+  run_mode?: import('./runMode').RunMode; // the new live channels' mode
 }
 
 /** Change of one channel in the review (identified by i + url); unset fields keep the playlist's. */
@@ -683,6 +686,7 @@ export type ProviderInput = Partial<{
   notes: string;
   auto_add: boolean;
   auto_add_limit: number;
+  auto_add_mode: import('./runMode').RunMode;
 }>;
 
 export function useSaveProvider() {
@@ -759,7 +763,7 @@ export function useCheckStream() {
 export interface ApplyInput {
   url: string;
   stream_id?: number;
-  create?: { name: string; category_ids: number[]; name_sync?: boolean; server_ids?: number[] };
+  create?: { name: string; category_ids: number[]; name_sync?: boolean; server_ids?: number[]; run_mode?: import('./runMode').RunMode };
   take_logo?: boolean;
   restart?: boolean;
 }

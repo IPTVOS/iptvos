@@ -324,7 +324,8 @@ Then you set the delivery of the new channels:
 | Field | Effect |
 |---|---|
 | **Stream servers** | The servers the new channels run on, at least one when the import creates live channels. Appears once there is more than one server to choose from. Movies and episodes play from the servers you tick, too; if the playlist has only those, you may tick none: they then play from Main. If none of the ticked servers can take a viewer, Main passes the title on. The chosen server opens the connection to the provider: if the provider allows only certain IP addresses, that server's address must be one of them. Titles that already exist keep their servers when you tick none. |
-| **Catch-up (TV archive)** | **Off**, 1–30 days or **As in the playlist** (when the playlist gives catch-up). Every recording keeps a provider connection busy. Every channel starts with its first viewer, a channel with catch-up runs all the time (chapter [Live Streams](./live-streams.md), section 2). |
+| **Mode of new channels** | **Live**, **On demand** (the default) or **Stopped** (chapter [Live Streams](./live-streams.md), section 2). Channels that exist already keep theirs. Every Live channel uses a connection of the provider all the time. |
+| **Catch-up (TV archive)** | **Off**, 1–30 days or **As in the playlist** (when the playlist gives catch-up). Every recording keeps a provider connection busy. A channel with catch-up is always Live. |
 | **Series library** | When groups are imported as series. If there is none yet, the import creates one. |
 | **Content language of new movie and series categories** | Only when movies or series are imported. The language in which posters and descriptions come from TMDB. **Automatic (from the name)**: each group's language tag (`DE Movies` → Deutsch, `TR Filmler` → Türkçe), else **Settings › Default content language**. Existing categories keep theirs. |
 
@@ -379,6 +380,8 @@ and episodes that are new in the playlist and adds them.
   added. The card shows how many are waiting: **Add all …** adds them, **Leave
   them out** drops them for good. Entries that came after the question are looked at
   in the next check. You also get a notification.
+- **Mode of new channels**: **On demand** unless you choose **Live** or **Stopped**
+  (chapter [Live Streams](./live-streams.md), section 2).
 - **New groups in the playlist** lists groups you have not imported yet. Import
   a group once and its new entries are added from then on.
 - Nothing is ever removed automatically. Channels whose entry is gone are listed
@@ -397,7 +400,7 @@ For each entry:
 - **Check**: opens the stream briefly and shows video, audio and bitrate. Checks
   run one at a time with a short pause, and only while the provider has a free
   connection, so your line is not banned for too many connections.
-- **Add as new channel**: choose name and categories, then
+- **Add as new channel**: choose name, categories and **Mode**, then
   **Add channel**.
 - **Replace a channel's source**: see the next section.
 

@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useHealth, useStats } from '../lib/queries';
 import { currentProblems, dashTableServers, fmtBps, serversTile, type DashServer, type EngineDashboard, type EngineProblem, type EngineStates } from '../lib/engineStatus';
+import { useRunStates } from './ChannelMode';
 import { Badge, Card, CardHeader, DataTable, StatCard, cn, type Column, type Tone } from '../components/ui';
 
 // The stream servers' dashboard (#73, K-223): a few numbers from the servers'
@@ -45,7 +46,12 @@ export function useProblems(enabled = true): { problems: EngineProblem[]; known:
   const dash = useEngineDashboard(enabled);
   const health = useHealth(enabled).data;
   const stats = useStats(enabled).data;
-  return { problems: currentProblems(dash.data, health, stats?.channels), known: !!health && !!stats && !dash.isLoading };
+  const runs = Object.values(useRunStates(enabled).data?.states ?? {});
+  const problems = currentProblems(dash.data, health, stats?.channels);
+  // the servers' dashboard does not know the Live channels an older agent cannot keep running
+  const old = runs.filter((r) => r.state === 'down' && r.reason === 'update_agent').length;
+  if (old > 0 && !problems.some((p) => p.key === 'admin.dash_p_down_update_agent')) problems.push({ level: 'warning', key: 'admin.rm_dash_agent_old', args: { n: String(old) }, link: '/channels?state=down' });
+  return { problems, known: !!health && !!stats && !dash.isLoading };
 }
 
 export function ProblemList({ problems }: { problems: EngineProblem[] }) {
@@ -100,7 +106,7 @@ export function EngineHealth({ d }: { d: EngineDashboard }) {
       <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-5">
         <StatCard label={t('admin.nav_servers')} icon={<HardDrive />} accent={tile.away > 0 ? 'red' : 'blue'} to="/servers"
           value={tile.value} sub={tile.sub.map(([k, a]) => t(k, a)).join(' · ')} />
-        <StatCard label={t('admin.dash_channels')} icon={<Tv />} accent={c.down > 0 ? 'red' : 'teal'} to="/channels?state=online"
+        <StatCard label={t('admin.dash_channels')} icon={<Tv />} accent={c.down > 0 ? 'red' : 'teal'} to="/channels"
           value={c.running} sub={t('admin.dash_channels_sub', { starting: c.starting, down: c.down })} />
         <StatCard label={t('admin.dash_viewers')} icon={<Activity />} accent="blue" value={d.viewers} sub={t('admin.dash_viewers_sub')} />
         <StatCard label={t('admin.dash_traffic')} icon={<ArrowDownUp />} accent="violet"

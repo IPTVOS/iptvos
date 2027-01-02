@@ -242,6 +242,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/streams/bulk/jobs", h.protect(h.bulkJobsOf("streams")))
 	mux.HandleFunc("GET /api/admin/streams/bulk/jobs/{id}", h.protect(h.bulkJobStatus("streams")))
 	mux.HandleFunc("POST /api/admin/streams/replace-url", h.protect(h.replaceSourceURLs))
+	mux.HandleFunc("GET /api/admin/streams/run-states", h.protect(h.runStates))
 	mux.HandleFunc("GET /api/admin/streams/{id}/bouquets", h.protect(h.streamBouquets))
 	mux.HandleFunc("PUT /api/admin/streams/{id}/bouquets", h.protect(h.setStreamBouquets))
 	mux.HandleFunc("GET /api/admin/streams/{id}/sources", h.protect(h.streamSources))
@@ -295,6 +296,8 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.Error(w, r, h.b, http.StatusConflict, "error.conflict")
 	case errors.Is(err, store.ErrInvalidRef):
 		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.invalid_reference")
+	case runModeCode(err) != "":
+		httpx.Error(w, r, h.b, http.StatusConflict, runModeCode(err))
 	case errors.Is(err, store.ErrInvalid):
 		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.bad_request", "detail", "invalid value")
 	default:
@@ -331,10 +334,13 @@ func (h *Handler) listStreams(w http.ResponseWriter, r *http.Request) {
 	if streams == nil {
 		streams = []store.Stream{}
 	}
+	all := make([]*store.Stream, len(streams))
 	for i := range streams {
 		s := &streams[i]
+		all[i] = s
 		_, s.Episode, _ = streamEpisode(s) // the VOD list's Movies / Series filter
 	}
+	h.withRunState(all...)
 	if !canSeeSources(r) { // provider logins live in the URLs
 		for i := range streams {
 			streams[i].SourceURL, streams[i].SourceReferer, streams[i].SourceHeaders = "", "", nil
@@ -365,6 +371,7 @@ func (h *Handler) createStream(w http.ResponseWriter, r *http.Request) {
 		ArchiveDays *int                  `json:"archive_days"`
 		Delivery    *store.StreamDelivery `json:"delivery"`
 		NameSync    *bool                 `json:"name_sync"`
+		RunMode     *string               `json:"run_mode"` // a live channel's mode ("on_demand" when missing; runmode.go)
 		// ServerIDs: a live channel's stream servers, in order (#188: at
 		// least one while the panel has any)
 		ServerIDs []int `json:"server_ids"`
@@ -421,6 +428,10 @@ func (h *Handler) createStream(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, "archive_days must be 0-30")
 		return
 	}
+	if in.RunMode != nil && !store.ValidRunMode(*in.RunMode) {
+		h.badRequest(w, r, badRunMode)
+		return
+	}
 	var categoryID *int
 	switch {
 	case len(in.CategoryIDs) > 0:
@@ -448,7 +459,7 @@ func (h *Handler) createStream(w http.ResponseWriter, r *http.Request) {
 	// catch-up, delivery: the same rules as an edit; a refusal removes the new channel again
 	newID := s.ID
 	if s, err = h.st.UpdateStream(r.Context(), newID, store.StreamPatch{ArchiveDays: in.ArchiveDays,
-		Delivery: in.Delivery, NameSync: in.NameSync}); err != nil {
+		Delivery: in.Delivery, NameSync: in.NameSync, RunMode: in.RunMode, RunModeBy: adminID(r)}); err != nil {
 		_ = h.st.DeleteStream(context.WithoutCancel(r.Context()), newID)
 		h.fail(w, r, err)
 		return
@@ -460,6 +471,10 @@ func (h *Handler) createStream(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if s.RunMode == store.RunLive { // on its servers now, not on their next tick
+		h.runModeSet(r.Context(), s.RunMode, []int64{s.ID})
+	}
+	h.withRunState(s)
 	httpx.JSON(w, http.StatusCreated, s)
 }
 

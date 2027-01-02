@@ -1,6 +1,7 @@
 package hls
 
 import (
+	"bufio"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -20,6 +21,20 @@ type Window struct {
 	Discs    uint64          `json:"discs"`
 	Slates   uint64          `json:"slates"`
 	Shift    int64           `json:"shift,omitempty"` // 90 kHz: the timestamp shift after slates (segmenter.shift)
+	Open     *OpenSegment    `json:"open,omitempty"`  // the segment that was being written
+}
+
+// OpenSegment is a segment that is not complete: the next output goes on
+// writing it, when the channel's output goes on with the next packet.
+type OpenSegment struct {
+	File     string `json:"file"`
+	Size     int64  `json:"size"`
+	Disc     bool   `json:"disc,omitempty"`
+	First    int64  `json:"first"` // 90 kHz: the key stream's first and last DTS
+	Last     int64  `json:"last"`
+	FrameDur int64  `json:"frame_dur"`
+	PAT      []byte `json:"pat"` // the packets of the tables in force
+	PMT      []byte `json:"pmt"`
 }
 
 // WindowSegment is one segment of a Window.
@@ -41,6 +56,9 @@ func (o *Output) KeepFiles() {
 	o.mu.Unlock()
 }
 
+// End ends the output as soon as it has written what the channel has sent.
+func (o *Output) End() { o.end() }
+
 // Kept returns the window of an output that ended after KeepFiles.
 func (o *Output) Kept() (Window, bool) {
 	select {
@@ -58,7 +76,7 @@ func (o *Output) Kept() (Window, bool) {
 
 // windowLocked; o.mu is held.
 func (o *Output) windowLocked() *Window {
-	w := &Window{Dir: o.opt.Dir, NextSeq: o.nextSeq, DiscSeq: o.discSeq, MaxDur: o.maxDur, Discs: o.discs, Slates: o.slateSegs, Shift: o.shift}
+	w := &Window{Open: o.open, Dir: o.opt.Dir, NextSeq: o.nextSeq, DiscSeq: o.discSeq, MaxDur: o.maxDur, Discs: o.discs, Slates: o.slateSegs, Shift: o.shift}
 	for _, s := range o.segs {
 		w.Segments = append(w.Segments, WindowSegment{Seq: s.Seq, Duration: s.Duration, Disc: s.Disc, Slate: s.Slate, Full: o.full[s.Seq], Size: s.Size, Picture: s.Picture})
 	}
@@ -77,6 +95,7 @@ func (o *Output) adopt(w Window) {
 		return
 	}
 	defer os.RemoveAll(w.Dir) // what is left of the old output
+	o.adoptOpen(w)
 	var segs []Segment
 	full := map[uint64]bool{}
 	for i, s := range w.Segments {
@@ -120,4 +139,47 @@ func (o *Output) adopt(w Window) {
 	}
 	o.slate = segs[len(segs)-1].Slate
 	close(o.ready)
+}
+
+// leave ends the segment that is being written: its file stays for the next
+// output when the output's files do and the segment can be gone on with.
+func (s *segmenter) leave() {
+	f := s.cur
+	if f == nil {
+		return
+	}
+	s.o.mu.Lock()
+	keep := s.o.keep
+	s.o.mu.Unlock()
+	if !keep || s.slating || s.discNext || !f.haveFirst || s.pat == nil || s.pmt == nil || f.close() != nil {
+		f.discard()
+		return
+	}
+	s.o.mu.Lock()
+	s.o.open = &OpenSegment{File: filepath.Base(f.tmp), Size: f.size, Disc: f.disc, First: f.first, Last: f.last, FrameDur: s.frameDur,
+		PAT: s.pat, PMT: s.pmt}
+	s.o.mu.Unlock()
+}
+
+// adoptOpen takes the file of the segment the old output was writing.
+func (o *Output) adoptOpen(w Window) {
+	p := w.Open
+	if p == nil || p.File != filepath.Base(p.File) || len(p.PAT) != ts.PacketSize || len(p.PMT) != ts.PacketSize || p.FrameDur <= 0 {
+		return
+	}
+	tmp := filepath.Join(o.opt.Dir, "open.tmp")
+	if os.Rename(filepath.Join(w.Dir, p.File), tmp) != nil {
+		return
+	}
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		_ = os.Remove(tmp)
+		return
+	}
+	o.goOn = func(s *segmenter) {
+		s.cur = &openFile{f: f, w: bufio.NewWriterSize(f, 64<<10), tmp: tmp, size: p.Size, disc: p.Disc, first: p.First, haveFirst: true, last: p.Last}
+		s.discNext, s.frameDur, s.lastDTS, s.haveDTS = false, p.FrameDur, p.Last, true
+		s.scan(p.PAT)
+		s.scan(p.PMT)
+	}
 }
