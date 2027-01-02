@@ -201,6 +201,42 @@ func TestSaveSourcesAtOnce(t *testing.T) {
 	}
 }
 
+// TestOwnEncoderIsLiveOnly: "ingest:" is a live channel's main source. A
+// movie does not take it, whether the change names the type or not, and a
+// channel that has it does not become a movie.
+func TestOwnEncoderIsLiveOnly(t *testing.T) {
+	r := newSourceRig(t, applyPlaylist)
+	film := r.channel("film", "http://a.example/film.mp4")
+	if _, err := r.st.Pool().Exec(r.ctx, `UPDATE streams SET stream_type = 'vod' WHERE id = $1`, film); err != nil {
+		t.Fatal(err)
+	}
+	live := r.channel("live", "http://a.example/1.ts")
+	src := func(id int64) string {
+		s, err := r.st.StreamByID(r.ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.StreamType + " " + s.SourceURL
+	}
+	for _, body := range []map[string]any{
+		{"source_url": "ingest:srt"},
+		{"source_url": "ingest:rtmp", "stream_type": "vod"},
+	} {
+		if code, out := r.call("PATCH", film, body, r.h.updateStream); code != 400 || src(film) != "vod http://a.example/film.mp4" {
+			t.Fatalf("a movie with %v: %d %s, stored %s", body, code, out, src(film))
+		}
+	}
+	if code, out := r.call("PATCH", live, map[string]any{"source_url": "ingest:srt"}, r.h.updateStream); code != 200 || src(live) != "live ingest:srt" {
+		t.Fatalf("a live channel: %d %s, stored %s", code, out, src(live))
+	}
+	if code, out := r.call("PATCH", live, map[string]any{"stream_type": "vod"}, r.h.updateStream); code != 400 || src(live) != "live ingest:srt" {
+		t.Fatalf("an own encoder's channel as a movie: %d %s, stored %s", code, out, src(live))
+	}
+	if code, out := r.call("PATCH", live, map[string]any{"backup_sources": []map[string]any{{"source_url": "ingest:rtmp"}}}, r.h.updateStream); code != 400 {
+		t.Fatalf("an own encoder as a backup: %d %s", code, out)
+	}
+}
+
 // TestCheckSource: a disabled provider's source is not checked, and a
 // source counts as working without a check only while the channel plays
 // that one, not another.

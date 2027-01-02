@@ -85,6 +85,7 @@ export default defineConfig({
             text: 'Streams',
             items: [
               { text: 'Live Streams', link: '/live-streams' },
+              { text: 'Own encoder', link: '/own-encoder' },
               { text: 'M3U import & providers', link: '/import-and-providers' },
               { text: 'Moving from XUI.one (BETA)', link: '/xui-migration' },
               { text: 'EPG & logos', link: '/epg-and-logos' },
@@ -171,6 +172,7 @@ export default defineConfig({
             text: 'Streams',
             items: [
               { text: 'Live-Streams', link: '/de/live-streams' },
+              { text: 'Eigener Encoder', link: '/de/eigener-encoder' },
               { text: 'M3U-Import & Provider', link: '/de/import-und-provider' },
               { text: 'Umzug von XUI.one (BETA)', link: '/de/umzug-von-xui' },
               { text: 'EPG & Logos', link: '/de/epg-und-logos' },

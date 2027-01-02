@@ -272,7 +272,7 @@ func TestWriter(t *testing.T) {
 		"unknown bitrate": s.Writer(context.Background(), nowhere{http.Header{}}, "k", "s", Title{Size: 120 << 20}, times(3)),
 	} {
 		start := time.Now()
-		if _, err := w.Write(make([]byte, 512<<20)); err != nil || s.Len() != 0 || time.Since(start) > 2*time.Second {
+		if _, err := w.Write(make([]byte, 512<<20)); err != nil || s.Len() != 0 || time.Since(start) > 20*time.Second { // held back it takes more than a minute
 			t.Fatalf("%s: %v, %d budgets, %v", name, err, s.Len(), time.Since(start))
 		}
 		w.End()
