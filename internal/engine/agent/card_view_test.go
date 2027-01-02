@@ -135,8 +135,8 @@ func cvChannel(g *tstest.Gen, swap func() (*tstest.Gen, bool)) *cvChan {
 			} else {
 				nz.Write(g.Next())
 			}
-			c.gate.Unlock()
 			c.buf.Flush()
+			c.gate.Unlock()
 			select {
 			case <-c.stop:
 				return
@@ -279,13 +279,21 @@ func cvStart(c *cvChan, m *cardMgr, seconds int, vpid uint16, delay int64) *cvSh
 	return &cvShow{j, mg, m, make(chan error, 1)}
 }
 
-// read reads the viewer's stream: behind: how far back he begins; nap is
-// called between reads.
-func cvView(ctx context.Context, c *cvChan, m *cardMgr, line uint64, behind time.Duration, size int, nap func()) []cvRec {
-	rd, ok := c.buf.NewReaderBehind(behind)
-	if !ok {
+// readers are two viewers' that begin behind the newest packets, at the same
+// keyframe: the channel stands still meanwhile.
+func (c *cvChan) readers(behind time.Duration) (a, b *buffer.Reader) {
+	c.gate.Lock()
+	defer c.gate.Unlock()
+	a, ok := c.buf.NewReaderBehind(behind)
+	b, ok2 := c.buf.NewReaderBehind(behind)
+	if !ok || !ok2 {
 		panic("no reader")
 	}
+	return a, b
+}
+
+// cvView reads the viewer's stream from rd; nap is called between reads.
+func cvView(ctx context.Context, rd *buffer.Reader, m *cardMgr, line uint64, size int, nap func()) []cvRec {
 	defer rd.Hold()()
 	v := m.view("x", "", line, rd)
 	v.since = time.Now().Add(-time.Hour)
@@ -354,8 +362,9 @@ func TestCardViewRandom(t *testing.T) {
 			var got, plain []cvRec
 			var wg sync.WaitGroup
 			wg.Add(2)
-			go func() { defer wg.Done(); got = cvView(ctx, c, m, 1, behind, size, slow) }()
-			go func() { defer wg.Done(); plain = cvView(ctx, c, m, 2, behind, 348, nil) }()
+			rd1, rd2 := c.readers(behind)
+			go func() { defer wg.Done(); got = cvView(ctx, rd1, m, 1, size, slow) }()
+			go func() { defer wg.Done(); plain = cvView(ctx, rd2, m, 2, 348, nil) }()
 			time.Sleep(300 * time.Millisecond)
 			r2 := rand.New(rand.NewSource(int64(i)))
 			sh := cvStart(c, m, 6, c.vpid, int64(g.PTSDelay)*3600)
@@ -529,8 +538,9 @@ func TestCardViewSecondCardOtherPID(t *testing.T) {
 	var got, plain []cvRec
 	var wg sync.WaitGroup
 	wg.Add(2)
-	go func() { defer wg.Done(); got = cvView(ctx, c, m, 1, 0, 348, nil) }()
-	go func() { defer wg.Done(); plain = cvView(ctx, c, m, 2, 0, 348, nil) }()
+	rd1, rd2 := c.readers(0)
+	go func() { defer wg.Done(); got = cvView(ctx, rd1, m, 1, 348, nil) }()
+	go func() { defer wg.Done(); plain = cvView(ctx, rd2, m, 2, 348, nil) }()
 	time.Sleep(200 * time.Millisecond)
 	sh := cvStart(c, m, 5, norm.OutFirstPID, 7200)
 	stop := cvRun(t, c, sh, 90*time.Millisecond)
@@ -697,7 +707,8 @@ func TestCardViewRareKeyframes(t *testing.T) {
 	m := newCardMgr(&Agent{})
 	ctx, end := context.WithCancel(context.Background())
 	over := make(chan struct{})
-	go func() { defer close(over); cvView(ctx, c, m, 1, 0, 348, nil) }()
+	rd1, _ := c.readers(0)
+	go func() { defer close(over); cvView(ctx, rd1, m, 1, 348, nil) }()
 	sh := cvStart(c, m, 5, c.vpid, 7200)
 	stop := cvRun(t, c, sh, 90*time.Millisecond)
 	select {
@@ -831,7 +842,8 @@ func TestCardViewKeepsNothing(t *testing.T) {
 	m := newCardMgr(&Agent{})
 	ctx, end := context.WithCancel(context.Background())
 	over := make(chan struct{})
-	go func() { defer close(over); cvView(ctx, c, m, 1, 0, 348, nil) }()
+	rd1, _ := c.readers(0)
+	go func() { defer close(over); cvView(ctx, rd1, m, 1, 348, nil) }()
 	freed := make(chan struct{})
 	func() {
 		sh := cvStart(c, m, 5, norm.OutFirstPID, 7200)
