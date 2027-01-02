@@ -203,11 +203,11 @@ func (s *Service) auditWrite(w http.ResponseWriter, r *http.Request, p *Principa
 		rec.status = http.StatusOK
 	}
 	resource, verb, id := actionOf(r)
-	if res, v, ok := strings.Cut(as, "."); ok { // the handler named it (AuditAs)
-		resource, verb = res, v
-	}
 	if auditSkip[resource+"."+verb] || rec.status == http.StatusUnauthorized {
 		return
+	}
+	if res, v, ok := strings.Cut(as, "."); ok { // the handler named it (AuditAs)
+		resource, verb = res, v
 	}
 	e := store.AuditEntry{Action: resource + "." + verb, TargetType: resource, TargetID: id, Status: rec.status, IP: httpx.ClientIP(r),
 		Method: r.Method, Path: r.URL.Path, UserAgent: r.UserAgent()}

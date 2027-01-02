@@ -183,8 +183,8 @@ type planInput struct {
 	End          time.Time `json:"ends_at"`
 	Pre          int       `json:"pre_min"`
 	Post         int       `json:"post_min"`
-	ViewersFirst bool      `json:"viewers_first"`
-	Version      int       `json:"version"` // as the editor read it (0: not checked)
+	ViewersFirst *bool     `json:"viewers_first"` // not said: a viewer's channel comes first
+	Version      int       `json:"version"`       // as the editor read it (0: not checked)
 }
 
 const (
@@ -227,7 +227,7 @@ func (in planInput) apply(p *plannedRec, lib vodLibrary, guide []store.EPGProgra
 	default:
 		p.GuideTitle, p.GuideStart, p.Fixed = title, nil, title != ""
 	}
-	p.Start, p.End, p.Pre, p.Post, p.ViewersFirst = in.Start, in.End, in.Pre, in.Post, in.ViewersFirst
+	p.Start, p.End, p.Pre, p.Post, p.ViewersFirst = in.Start, in.End, in.Pre, in.Post, in.ViewersFirst == nil || *in.ViewersFirst
 	return nil
 }
 
@@ -490,11 +490,16 @@ func (e *Engine) ruleOlder(ctx context.Context, r recRule, now time.Time) ([]pla
 // hand stays as it is. A changed "keep" deletes nothing that was recorded
 // before, unless the editor says so with the number it was shown.
 func (a api) ruleSave(w http.ResponseWriter, r *http.Request) {
-	var in recRule
-	if err := decode(r, &in); err != nil {
+	var body struct {
+		recRule
+		ViewersFirst *bool `json:"viewers_first"` // not said: a viewer's channel comes first
+	}
+	if err := decode(r, &body); err != nil {
 		a.fail(w, r, err)
 		return
 	}
+	in := body.recRule
+	in.ViewersFirst = body.ViewersFirst == nil || *body.ViewersFirst
 	ctx, now := r.Context(), time.Now()
 	preview := strings.HasSuffix(r.URL.Path, "/preview")
 	in.CreatedBy = actor(ctx)

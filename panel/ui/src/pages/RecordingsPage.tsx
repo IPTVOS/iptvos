@@ -21,10 +21,11 @@ interface Plan {
   id: number; stream_id: number | null; channel: string; rule_id: number | null; library_id: number | null; title: string; year: number; season: number;
   episode: number; sub_title: string; guide_title: string; starts_at: string; ends_at: string; pre_min: number; post_min: number; viewers_first: boolean;
   state: State; error: string; error_arg: string; server_name: string; missing_sec: number; item_id: number | null; removed_at: string | null; warnings: Warning[];
+  guide_start: string | null; fixed: boolean; version: number;
 }
 interface Rule {
   id: number; stream_id: number; channel: string; guide_title: string; weekdays: number[]; from_minute: number | null; to_minute: number | null; only_new: boolean;
-  library_id: number; title: string; season: number; pre_min: number; post_min: number; viewers_first: boolean; keep: 'all' | 'days' | 'last'; keep_n: number;
+  library_id: number; title: string; season: number; pre_min: number; post_min: number; viewers_first: boolean; keep: 'all' | 'days' | 'last'; keep_n: number; version: number;
 }
 interface Library { id: number; name: string; kind: 'movie' | 'series' }
 interface Listing { plans: Plan[]; rules: Rule[]; libraries: Library[]; max_per_server: number; days_ahead: number; history_days: number }
@@ -63,6 +64,7 @@ function whyText(t: T, code: string, arg: string): string {
     case 'nothing': return t('admin.rec_why_nothing');
     case 'import': return t('admin.rec_why_import', { error: arg });
     case 'file_gone': return t('admin.rec_why_file_gone');
+    case 'waiting': return t('admin.rec_why_waiting', { server: arg });
     default: return code;
   }
 }
@@ -78,13 +80,16 @@ function stateLabel(t: T, s: State): string {
   }
 }
 
+/** Whether the plan moves with its programme when the guide moves it. */
+const follows = (p: Plan) => !p.fixed && !!p.guide_title && !!p.guide_start;
+
 /** Two plans sharing one recording is no problem: everything else is said as a warning. */
 const worries = (p: Plan) => p.warnings.filter((w) => w.code !== 'overlap');
 
 function stateTone(p: Plan): Tone {
   switch (p.state) {
-    case 'planned': return worries(p).length ? 'warning' : 'info';
-    case 'recording': return p.error ? 'warning' : 'success';
+    case 'planned': return p.error || worries(p).length ? 'warning' : 'info';
+    case 'recording': return p.error === 'waiting' ? 'info' : p.error ? 'warning' : 'success';
     case 'saving': return 'info';
     case 'done': return p.missing_sec >= 60 ? 'warning' : 'success';
     case 'failed': return 'danger';
@@ -95,7 +100,8 @@ function stateTone(p: Plan): Tone {
 /** The line under a plan's state: what is wrong, or what the title lacks. */
 function stateNote(t: T, p: Plan): string {
   switch (p.state) {
-    case 'planned': return p.warnings.map((w) => whyText(t, w.code, w.arg)).join(' ');
+    // what keeps it from beginning now (it tries again until its end), then what may go wrong
+    case 'planned': return [...(p.error ? [whyText(t, p.error, p.error_arg)] : []), ...p.warnings.filter((w) => w.code !== p.error).map((w) => whyText(t, w.code, w.arg))].join(' ');
     case 'recording': return p.error ? whyText(t, p.error, p.error_arg) : '';
     case 'failed': return whyText(t, p.error, p.error_arg);
     case 'done': return p.removed_at ? t('admin.rec_removed_by_rule') : p.missing_sec >= 60 ? t('admin.rec_missing', { n: Math.round(p.missing_sec / 60) }) : '';
@@ -160,13 +166,13 @@ export function RecordingsPage() {
         {p.state === 'done' && p.item_id && !p.removed_at
           ? <Link to={`/${kind(p.library_id) === 'series' ? 'series' : 'movies'}/${p.item_id}`} className="block truncate font-medium text-text hover:text-primary">{p.title}{episodeOf(p)}</Link>
           : <span className="block truncate font-medium text-text">{p.title}{episodeOf(p)}</span>}
-        <span className="block truncate text-[11px] text-muted">{p.channel}{p.sub_title ? ` · ${p.sub_title}` : ''}{p.rule_id ? ` · ${t('admin.rec_by_rule')}` : ''}</span>
+        <span className="block truncate text-[11px] text-muted">{p.channel}{p.server_name ? ` · ${p.server_name}` : ''}{p.sub_title ? ` · ${p.sub_title}` : ''}{p.rule_id ? ` · ${t('admin.rec_by_rule')}` : ''}</span>
       </span>
     ) },
     { key: 'when', header: t('admin.rec_col_when'), width: 'w-56', sortValue: (p) => Date.parse(p.starts_at), cell: (p) => (
       <span className="block whitespace-nowrap tabular">
         <span className="block text-[13px] text-text">{when(p.starts_at, lang)} – {clock(p.ends_at, lang)}</span>
-        <span className="block text-[11px] text-muted">{t('admin.rec_margins', { pre: p.pre_min, post: p.post_min })}</span>
+        <span className="block text-[11px] text-muted">{t('admin.rec_margins', { pre: p.pre_min, post: p.post_min })}{p.state === 'planned' ? ` · ${t(follows(p) ? 'admin.rec_follows' : 'admin.rec_fixed')}` : ''}</span>
       </span>
     ) },
     { key: 'state', header: t('admin.status'), sortValue: (p) => ['recording', 'saving', 'planned', 'failed', 'done', 'cancelled'].indexOf(p.state), cell: (p) => {
@@ -178,7 +184,6 @@ export function RecordingsPage() {
         </span>
       );
     } },
-    { key: 'server', header: t('admin.col_server'), hideBelow: 'lg', cell: (p) => <span className="text-[13px] text-text-2">{p.server_name || '–'}</span> },
     { key: 'library', header: t('admin.evod_library'), hideBelow: 'xl', cell: (p) => <span className="text-[13px] text-text-2">{libraries.find((l) => l.id === p.library_id)?.name ?? '–'}</span> },
     { key: 'actions', header: '', align: 'right', cell: (p) => canWrite && (
       <span className="flex justify-end gap-0.5">
@@ -358,12 +363,15 @@ function PlanModal({ plan, preset, libraries, onClose }: { plan: Plan | null; pr
   const [episode, setEpisode] = useState(plan?.episode ? String(plan.episode) : '');
   const [subTitle, setSubTitle] = useState(plan?.sub_title ?? '');
   const [guideTitle, setGuideTitle] = useState(plan?.guide_title ?? '');
-  const [first, setFirst] = useState(plan?.viewers_first ?? false);
+  const [keeps, setKeeps] = useState(plan ? !plan.viewers_first : false);
+  // times that are the guide's programme follow it; times set by hand are fixed
+  const [fixed, setFixed] = useState(plan ? !follows(plan) : true);
   const series = libraries.find((l) => String(l.id) === library)?.kind === 'series';
   const choose = (v: string) => {
     setPick(v);
     const p = guide?.programmes.find((x) => x.start === v);
-    if (!p) { setGuideTitle(''); return; }
+    if (!p) { if (!plan?.rule_id) setGuideTitle(''); setFixed(true); return; }
+    setFixed(false);
     setFrom(toLocalInput(p.start)); setTo(toLocalInput(p.stop)); setTitle(p.title); setGuideTitle(p.title); setSubTitle(p.sub_title ?? '');
     if (p.episode) { setEpisode(String(p.episode)); if (p.season) setSeason(String(p.season)); }
   };
@@ -373,8 +381,9 @@ function PlanModal({ plan, preset, libraries, onClose }: { plan: Plan | null; pr
   const ready = !!chan && !!start && !!end && !wrong && !!title.trim() && !!library && whole(pre, 0, 60) && whole(post, 0, 180) && (year === '' || whole(year, 1900, 2100)) &&
     (!series || (whole(season, 0, 999) && whole(episode, 1, 9999)));
   const body = useMemo(() => ({ stream_id: chan?.id ?? 0, library_id: Number(library), title: title.trim(), year: Number(year || 0), season: series ? Number(season) : 0,
-    episode: series ? Number(episode) : 0, sub_title: subTitle, guide_title: guideTitle, starts_at: start, ends_at: end, pre_min: Number(pre), post_min: Number(post), viewers_first: first }),
-  [chan, library, title, year, series, season, episode, subTitle, guideTitle, start, end, pre, post, first]);
+    episode: series ? Number(episode) : 0, sub_title: subTitle, guide_title: guideTitle, starts_at: start, ends_at: end, pre_min: Number(pre), post_min: Number(post), viewers_first: !keeps,
+    version: plan?.version ?? 0 }),
+  [chan, library, title, year, series, season, episode, subTitle, guideTitle, start, end, pre, post, keeps, plan]);
   // what may go wrong, asked while the form is filled in
   const asked = useDebounced(ready && !running ? JSON.stringify(body) : '');
   const check = useQuery({ queryKey: ['recordings-check', asked], enabled: !!asked, retry: false, queryFn: () => api<Plan>('POST', `${BASE}/check`, JSON.parse(asked)) });
@@ -386,20 +395,21 @@ function PlanModal({ plan, preset, libraries, onClose }: { plan: Plan | null; pr
       <ChannelField value={chan} onChange={(c) => { setChan(c); setPick(''); }} fixed={!!plan} />
       {chan && guide && guide.why !== '' && <Alert tone="warning">{whyText(t, guide.why, '')}</Alert>}
       {chan && guide && !guide.has_guide && !running && <Alert tone="info">{t('admin.rec_no_guide')}</Alert>}
-      {chan && guide && coming.length > 0 && !running && <Field label={t('admin.keep_programme')} hint={t('admin.rec_follow_hint')}>
+      {chan && guide && coming.length > 0 && !running && <Field label={t('admin.keep_programme')}>
         {(id) => <Select id={id} value={pick} onChange={(e) => choose(e.target.value)}>
-          <option value="">{plan?.guide_title && guideTitle ? t('admin.rec_keep_programme', { title: plan.guide_title }) : t('admin.keep_own_time')}</option>
+          <option value="">{plan && !fixed ? t('admin.rec_keep_programme', { title: plan.guide_title }) : t('admin.keep_own_time')}</option>
           {coming.map((p) => <option key={p.start} value={p.start}>{when(p.start, lang)} · {p.title}{p.sub_title ? ` · ${p.sub_title}` : ''}</option>)}
         </Select>}
       </Field>}
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label={t('admin.keep_from')}>
-          {(id) => <Input id={id} type="datetime-local" value={from} disabled={running} onChange={(e) => { setFrom(e.target.value); setPick(''); }} />}
+          {(id) => <Input id={id} type="datetime-local" value={from} disabled={running} onChange={(e) => { setFrom(e.target.value); setPick(''); setFixed(true); }} />}
         </Field>
         <Field label={t('admin.keep_to')} error={wrong ? t('admin.keep_too_long', { n: MAX_HOURS }) : undefined}>
-          {(id) => <Input id={id} type="datetime-local" value={to} onChange={(e) => { setTo(e.target.value); setPick(''); }} />}
+          {(id) => <Input id={id} type="datetime-local" value={to} onChange={(e) => { setTo(e.target.value); setPick(''); setFixed(true); }} />}
         </Field>
       </div>
+      <p className="text-xs text-muted"><span className="font-semibold text-text-2">{t(fixed ? 'admin.rec_fixed' : 'admin.rec_follows')}.</span> {t(fixed ? 'admin.rec_fixed_hint' : 'admin.rec_follows_hint')}</p>
       <Margins pre={pre} post={post} setPre={setPre} setPost={setPost} lockPre={running} />
       {!running && <>
         <Field label={t('admin.evod_library')}>
@@ -415,7 +425,7 @@ function PlanModal({ plan, preset, libraries, onClose }: { plan: Plan | null; pr
           <Field label={t('admin.keep_season')}>{(id) => <Input id={id} value={season} inputMode="numeric" maxLength={3} onChange={(e) => setSeason(e.target.value)} />}</Field>
           <Field label={t('admin.keep_episode')}>{(id) => <Input id={id} value={episode} inputMode="numeric" maxLength={4} onChange={(e) => setEpisode(e.target.value)} />}</Field>
         </div>}
-        <Switch checked={first} onChange={setFirst} label={t('admin.rec_viewers_first')} description={t(first ? 'admin.rec_viewers_first_on' : 'admin.rec_viewers_first_off')} />
+        <Switch checked={keeps} onChange={setKeeps} label={t('admin.rec_keeps_conn')} description={t(keeps ? 'admin.rec_keeps_conn_on' : 'admin.rec_keeps_conn_off')} />
         {chan && guide && guide.why === '' && guide.catchup_days === 0 && <p className="text-xs text-muted">{t('admin.rec_no_catchup_hint')}</p>}
         <Warnings list={check.data?.warnings ?? []} />
       </>}
@@ -437,7 +447,8 @@ function RuleModal({ rule, libraries, daysAhead, onClose }: { rule: Rule | null;
   const [season, setSeason] = useState(String(rule?.season || 1));
   const [pre, setPre] = useState(String(rule?.pre_min ?? 2));
   const [post, setPost] = useState(String(rule?.post_min ?? 10));
-  const [first, setFirst] = useState(rule?.viewers_first ?? false);
+  const [keeps, setKeeps] = useState(rule ? !rule.viewers_first : false);
+  const [older, setOlder] = useState<'' | 'delete' | 'keep'>('');
   const [keep, setKeep] = useState<Rule['keep']>(rule?.keep ?? 'all');
   const [keepN, setKeepN] = useState(String(rule?.keep_n || 10));
   const series = libraries.find((l) => String(l.id) === library)?.kind === 'series';
@@ -446,15 +457,20 @@ function RuleModal({ rule, libraries, daysAhead, onClose }: { rule: Rule | null;
   const ready = !!chan && !!guideTitle.trim() && !!title.trim() && !!library && windowOk && whole(pre, 0, 60) && whole(post, 0, 180) && (!series || whole(season, 0, 999)) &&
     (keep === 'all' || whole(keepN, 1, 3650));
   const body = useMemo(() => ({ id: rule?.id ?? 0, stream_id: chan?.id ?? 0, guide_title: guideTitle.trim(), weekdays: days.length === 7 ? [] : days, from_minute: fromClock(from), to_minute: fromClock(to),
-    only_new: onlyNew, library_id: Number(library), title: title.trim(), season: series ? Number(season) : 0, pre_min: Number(pre), post_min: Number(post), viewers_first: first,
-    keep, keep_n: keep === 'all' ? 0 : Number(keepN) }), [rule, chan, guideTitle, days, from, to, onlyNew, library, title, series, season, pre, post, first, keep, keepN]);
+    only_new: onlyNew, library_id: Number(library), title: title.trim(), season: series ? Number(season) : 0, pre_min: Number(pre), post_min: Number(post), viewers_first: !keeps,
+    keep, keep_n: keep === 'all' ? 0 : Number(keepN), version: rule?.version ?? 0 }), [rule, chan, guideTitle, days, from, to, onlyNew, library, title, series, season, pre, post, keeps, keep, keepN]);
   const asked = useDebounced(ready ? JSON.stringify(body) : '');
-  const preview = useQuery({ queryKey: ['recordings-rule-preview', asked], enabled: !!asked, retry: false, queryFn: () => api<{ hits: Hit[] }>('POST', `${BASE}/rules/preview`, JSON.parse(asked)) });
+  const preview = useQuery({ queryKey: ['recordings-rule-preview', asked], enabled: !!asked, retry: false, queryFn: () => api<{ hits: Hit[]; keep_older: number }>('POST', `${BASE}/rules/preview`, JSON.parse(asked)) });
   const hits = preview.data?.hits ?? [];
+  // a changed "keep" deletes nothing recorded before by itself: the operator says what happens to those
+  const keepOlder = preview.data?.keep_older ?? 0;
+  const keepChanged = !!rule && (keep !== rule.keep || (keep !== 'all' && Number(keepN) !== rule.keep_n));
   const taken = hits.filter((h) => h.skip !== 'repeat' && h.skip !== 'recorded').length;
   return (
-    <FormModal onClose={onClose} width={640} title={t(rule ? 'admin.rec_rule_edit' : 'admin.rec_rule_new')} submitLabel={t('admin.save')} submitDisabled={!ready}
-      description={t('admin.rec_rule_desc')} onSubmit={async () => { await api(rule ? 'PUT' : 'POST', rule ? `${BASE}/rules/${rule.id}` : `${BASE}/rules`, body); onClose(); }}>
+    <FormModal onClose={onClose} width={640} title={t(rule ? 'admin.rec_rule_edit' : 'admin.rec_rule_new')} submitLabel={t('admin.save')}
+      submitDisabled={!ready || (keepChanged && (!preview.data || preview.isFetching || asked !== JSON.stringify(body) || (keepOlder > 0 && !older)))}
+      description={t('admin.rec_rule_desc')}
+      onSubmit={async () => { await api(rule ? 'PUT' : 'POST', rule ? `${BASE}/rules/${rule.id}` : `${BASE}/rules`, keepOlder > 0 ? { ...body, older, older_n: keepOlder } : body); onClose(); }}>
       <ChannelField value={chan} onChange={(c) => { setChan(c); if (!rule) setGuideTitle(''); }} fixed={!!rule} />
       {chan && guide && guide.why !== '' && <Alert tone="warning">{whyText(t, guide.why, '')}</Alert>}
       {chan && guide && !guide.has_guide && <Alert tone="warning">{t('admin.rec_rule_no_guide')}</Alert>}
@@ -502,7 +518,14 @@ function RuleModal({ rule, libraries, daysAhead, onClose }: { rule: Rule | null;
           {(id) => <Input id={id} value={keepN} inputMode="numeric" maxLength={4} onChange={(e) => setKeepN(e.target.value)} />}
         </Field>}
       </div>
-      <Switch checked={first} onChange={setFirst} label={t('admin.rec_viewers_first')} description={t(first ? 'admin.rec_viewers_first_on' : 'admin.rec_viewers_first_off')} />
+      {keepChanged && keepOlder > 0 && <Field label={t('admin.rec_older', { n: keepOlder })} hint={t('admin.rec_older_hint')} required>
+        {(id) => <Select id={id} value={older} onChange={(e) => setOlder(e.target.value as typeof older)}>
+          <option value="">–</option>
+          <option value="keep">{t('admin.rec_older_keep')}</option>
+          <option value="delete">{t('admin.rec_older_delete', { n: keepOlder })}</option>
+        </Select>}
+      </Field>}
+      <Switch checked={keeps} onChange={setKeeps} label={t('admin.rec_keeps_conn')} description={t(keeps ? 'admin.rec_keeps_conn_on' : 'admin.rec_keeps_conn_off')} />
       {ready && (
         <div className="rounded-lg border border-border p-4">
           <div className="text-[13px] font-medium text-text-2">{t('admin.rec_rule_preview', { n: daysAhead })}</div>
