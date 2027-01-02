@@ -2,8 +2,10 @@ package streamlink
 
 import (
 	"context"
+	"slices"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/card"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/panel/internal/cards"
 )
@@ -56,8 +58,20 @@ func (e *Engine) RunCards(ctx context.Context, svc *cards.Service) {
 
 // cardTick plans and sends the shows of one round.
 func (e *Engine) cardTick(ctx context.Context, svc *cards.Service, now time.Time) {
+	for lb, m := range e.planCards(ctx, svc, now) {
+		if e.hub.Send(lb, uplink.Message{Type: uplink.MsgCards, Cards: m}) {
+			continue
+		}
+		for _, s := range m.Shows { // not sent: as if the server had no room
+			e.cardAnswer(ctx, lb, uplink.CardResult{ID: s.ID, State: uplink.CardBusy}, now)
+		}
+	}
+}
+
+// planCards is what each server is to do in this round.
+func (e *Engine) planCards(ctx context.Context, svc *cards.Service, now time.Time) map[uint32]*uplink.Cards {
 	if !svc.Active(ctx, now) {
-		return
+		return nil
 	}
 	limit := svc.MaxVariants()
 	var viewers []cards.Viewer
@@ -95,27 +109,28 @@ func (e *Engine) cardTick(ctx context.Context, svc *cards.Service, now time.Time
 	}
 	e.mu.Unlock()
 	if len(viewers) == 0 {
-		return
+		return nil
 	}
 	if e.o.Country != nil && svc.NeedsCountry(now) { // only when an announcement asks for countries
 		for i := range viewers {
 			viewers[i].Country = e.o.Country(ips[i].ip)
 		}
 	}
-	shows := svc.Plan(ctx, now, viewers, free)
+	shows, clips := svc.Plan(ctx, now, viewers, free)
 	byServer := map[uint32]*uplink.Cards{}
-	var ids []uint64
+	to := func(lb uint32) *uplink.Cards {
+		if byServer[lb] == nil {
+			byServer[lb] = &uplink.Cards{Max: limit, Pictures: map[string][]byte{}}
+		}
+		return byServer[lb]
+	}
 	e.mu.Lock()
+	defer e.mu.Unlock()
 	for _, sh := range shows {
 		e.cardsM.seq++
 		id := e.cardsM.seq
 		e.cardsM.pending[id] = cardSent{show: sh, at: now}
-		ids = append(ids, id)
-		m := byServer[sh.Server]
-		if m == nil {
-			m = &uplink.Cards{Max: limit, Pictures: map[string][]byte{}}
-			byServer[sh.Server] = m
-		}
+		m := to(sh.Server)
 		lines := make([]uint64, len(sh.Lines))
 		for i, l := range sh.Lines {
 			lines[i] = uint64(l)
@@ -123,15 +138,15 @@ func (e *Engine) cardTick(ctx context.Context, svc *cards.Service, now time.Time
 		m.Pictures[sh.Picture] = sh.PNG
 		m.Shows = append(m.Shows, uplink.CardShow{ID: id, Channel: uint64(sh.Channel), Lines: lines, Picture: sh.Picture, Position: sh.Position, Seconds: sh.Seconds})
 	}
-	e.mu.Unlock()
-	for lb, m := range byServer {
-		if e.hub.Send(lb, uplink.Message{Type: uplink.MsgCards, Cards: m}) {
+	for _, c := range clips { // films the server does not have yet
+		if slices.Contains(e.cardClips(c.Server, c.Channel, now), c.Picture) {
 			continue
 		}
-		for _, s := range m.Shows { // not sent: as if the server had no room
-			e.cardAnswer(ctx, lb, uplink.CardResult{ID: s.ID, State: uplink.CardBusy}, now)
-		}
+		m := to(c.Server)
+		m.Pictures[c.Picture] = c.PNG
+		m.Clips = append(m.Clips, uplink.CardClip{Channel: uint64(c.Channel), Picture: c.Picture})
 	}
+	return byServer
 }
 
 // cardReport takes the answers in a server's report (each once: the server
@@ -170,7 +185,45 @@ func (e *Engine) cardAnswer(ctx context.Context, lb uint32, r uplink.CardResult,
 	for _, l := range r.Lines {
 		lines = append(lines, int64(l))
 	}
-	svc.Result(ctx, sent.show, r.State, lines, now)
+	// a picture in another format than the copies are made in, or one too heavy for the server
+	clip := r.State == uplink.CardUnfit && (r.Reason == card.UnfitCodec || r.Reason == card.UnfitWeak)
+	svc.Result(ctx, sent.show, r.State, clip, lines, now)
+}
+
+// cardClips are the clips of cards server lb has for a channel (e.mu held).
+func (e *Engine) cardClips(lb uint32, channel int64, now time.Time) (pictures []string) {
+	l := e.live[lb]
+	if l == nil || !l.connected || now.Sub(l.repAt) > reportFresh || l.rep.Cards == nil {
+		return nil
+	}
+	for _, c := range l.rep.Cards.Clips {
+		if c.Channel == uint64(channel) {
+			pictures = append(pictures, c.Picture)
+		}
+	}
+	return pictures
+}
+
+// cardBefore is what the address of a viewer that starts a channel on server
+// lb gets when a card is to be shown before it: "" nearly always, and at once
+// unless the server has such a clip for the channel.
+func (e *Engine) cardBefore(ctx context.Context, lb uint32, line int64, ip string, channel int64) string {
+	now := time.Now()
+	e.mu.Lock()
+	svc := e.cardsM.svc
+	have := e.cardClips(lb, channel, now)
+	e.mu.Unlock()
+	if svc == nil || len(have) == 0 {
+		return ""
+	}
+	w := cards.Where{Server: lb, Channel: channel}
+	if e.o.Country != nil && svc.NeedsCountry(now) {
+		w.Country = e.o.Country(ip)
+	}
+	if p := svc.ClipFor(ctx, line, w, func(p string) bool { return slices.Contains(have, p) }, now); p != "" {
+		return "&card=" + p
+	}
+	return ""
 }
 
 // CardServers tells how many connected stream servers can show cards and

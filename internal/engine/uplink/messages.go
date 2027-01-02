@@ -1115,6 +1115,16 @@ type Cards struct {
 	// Pictures: the PNGs the shows name, by name.
 	Pictures map[string][]byte `json:"pictures,omitempty"`
 	Shows    []CardShow        `json:"shows,omitempty"`
+	// Clips: cards to have ready as short films for channels no variant can be
+	// made of; the address of a viewer that starts the channel names the
+	// picture (card=<name>) and it is played before the channel.
+	Clips []CardClip `json:"clips,omitempty"`
+}
+
+// CardClip is a card as a film in a channel's format.
+type CardClip struct {
+	Channel uint64 `json:"channel"`
+	Picture string `json:"picture"` // a name in Cards.Pictures: lower-case letters and digits
 }
 
 // CardShow is one card on one channel for the lines named, all at the same
@@ -1142,6 +1152,7 @@ type CardReport struct {
 	Can     bool         `json:"can,omitempty"`     // its FFmpeg is there
 	Running int          `json:"running,omitempty"` // variants being encoded now
 	Results []CardResult `json:"results,omitempty"` // of the shows that ended in the last minute
+	Clips   []CardClip   `json:"clips,omitempty"`   // the films that are ready
 }
 
 // CardResult is what became of a show.

@@ -25,6 +25,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"image"
 	"image/png"
 	"io"
 	"os"
@@ -74,6 +75,9 @@ type cardMgr struct {
 	jobs    map[string]*cardJob // by channel id; one variant per channel
 	taken   map[uint64]time.Time
 	results []cardDone
+	clips   map[clipKey]*clipEntry // card_clips.go
+	making  bool                   // one of them is being made
+	wg      sync.WaitGroup
 	past    []*cardJob // ended shows whose HLS files still lie there
 	dir     string     // the cards' pictures ("" until the first)
 }
@@ -108,13 +112,13 @@ type cardJob struct {
 }
 
 func newCardMgr(a *Agent) *cardMgr {
-	return &cardMgr{a: a, max: cardVariants, jobs: map[string]*cardJob{}, taken: map[uint64]time.Time{},
+	return &cardMgr{a: a, max: cardVariants, jobs: map[string]*cardJob{}, clips: map[clipKey]*clipEntry{}, taken: map[uint64]time.Time{},
 		enterWait: cardEnterWait, leaveWait: cardLeaveWait, minWatch: cardMinWatch, readyWait: cardReadyWait, filesLinger: cardFilesLinger, cores: runtime.NumCPU(), busyCPU: cardBusyCPU}
 }
 
 // take starts the shows Main asks for, each once.
 func (m *cardMgr) take(c *uplink.Cards) {
-	if c == nil {
+	if c == nil || m.a.ctx.Err() != nil {
 		return
 	}
 	now := time.Now()
@@ -123,6 +127,7 @@ func (m *cardMgr) take(c *uplink.Cards) {
 	if c.Max > 0 {
 		m.max = min(c.Max, cardMost)
 	}
+	m.wantClips(c, now)
 	for id, at := range m.taken {
 		if now.Sub(at) > 10*time.Minute {
 			delete(m.taken, id)
@@ -144,7 +149,7 @@ func (m *cardMgr) start(s uplink.CardShow, pic []byte) (state, reason string) {
 	a := m.a
 	cfg, err := png.DecodeConfig(bytes.NewReader(pic))
 	switch {
-	case len(pic) == 0 || len(pic) > card.MaxPNG || err != nil || cfg.Width > card.MaxSide || cfg.Height > card.MaxSide || cfg.Width < 16 || cfg.Height < 16:
+	case err != nil || !fitsPicture(pic, cfg):
 		return uplink.CardFailed, "picture"
 	case s.Seconds < card.MinSeconds || s.Seconds > card.MaxSeconds || !slices.Contains(card.Positions, s.Position) || len(s.Lines) == 0 || len(s.Lines) > cardLines:
 		return uplink.CardFailed, "show"
@@ -201,6 +206,11 @@ func (m *cardMgr) start(s uplink.CardShow, pic []byte) (state, reason string) {
 	return "", ""
 }
 
+// fitsPicture checks the limits of a card's picture.
+func fitsPicture(pic []byte, cfg image.Config) bool {
+	return len(pic) <= card.MaxPNG && cfg.Width <= card.MaxSide && cfg.Height <= card.MaxSide && cfg.Width >= 16 && cfg.Height >= 16
+}
+
 // finish notes a show's result and gives its place back.
 func (m *cardMgr) finish(j *cardJob, r uplink.CardResult) {
 	r.ID = j.show.ID
@@ -225,6 +235,7 @@ func (m *cardMgr) report() *uplink.CardReport {
 			rep.Running++
 		}
 	}
+	rep.Clips = m.clipList()
 	for _, d := range m.results {
 		rep.Results = append(rep.Results, d.r)
 	}
@@ -243,6 +254,7 @@ func (m *cardMgr) stopAll() {
 	for _, j := range jobs {
 		<-j.done
 	}
+	m.wg.Wait()
 	m.mu.Lock()
 	if m.dir != "" {
 		_ = os.RemoveAll(m.dir)

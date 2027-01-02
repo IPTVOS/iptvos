@@ -159,7 +159,7 @@ func TestReminder(t *testing.T) {
 	viewers := watching(1, 10, now.Add(-time.Minute), all...)
 	free := map[uint32]int{1: 4}
 
-	if e.svc.Active(e.ctx, now) || len(e.svc.Plan(e.ctx, now, viewers, free)) != 0 {
+	if e.svc.Active(e.ctx, now) || len(plan(e.ctx, e.svc, now, viewers, free)) != 0 {
 		t.Fatal("cards are shown before anything is switched on")
 	}
 	if err := e.st.SetCardReminderOff(e.ctx, "line", []int64{offLine}); err != nil {
@@ -170,26 +170,26 @@ func TestReminder(t *testing.T) {
 	}
 	e.settings(func(s *Settings) { s.Reminder.Enabled, s.Reminder.URL = true, "example.com/renew" })
 
-	shows := e.svc.Plan(e.ctx, now, viewers, free)
+	shows := plan(e.ctx, e.svc, now, viewers, free)
 	// one picture per language: English for three and ofRes, German for three2
 	if len(shows) != 1 || !slices.Equal(shows[0].Lines, []int64{three, ofRes}) || shows[0].Card != ReminderCard || len(shows[0].PNG) == 0 || len(shows[0].PNG) > card.MaxPNG {
 		t.Fatalf("first round: %s", brief(shows))
 	}
 	// the server showed it to one of the two, and names a line the show was not for
-	e.svc.Result(e.ctx, shows[0], Shown, []int64{three, never}, now)
+	e.svc.Result(e.ctx, shows[0], Shown, false, []int64{three, never}, now)
 	if v, s := e.counts(ReminderCard); v != 1 || s != 1 {
 		t.Errorf("counted %d viewers, %d shows, want 1 and 1", v, s)
 	}
 	// the channel's next copy comes a while later, for the biggest group left
-	if again := e.svc.Plan(e.ctx, now.Add(time.Minute), viewers, free); len(again) != 0 {
+	if again := plan(e.ctx, e.svc, now.Add(time.Minute), viewers, free); len(again) != 0 {
 		t.Fatalf("a second copy of the channel a minute later: %s", brief(again))
 	}
 	later := now.Add(channelEvery + time.Second)
-	shows = e.svc.Plan(e.ctx, later, viewers, free)
+	shows = plan(e.ctx, e.svc, later, viewers, free)
 	if len(shows) != 1 || len(shows[0].Lines) != 1 {
 		t.Fatalf("second round: %s", brief(shows))
 	}
-	e.svc.Result(e.ctx, shows[0], Busy, nil, later) // no room: nothing counted, the line comes again
+	e.svc.Result(e.ctx, shows[0], Busy, false, nil, later) // no room: nothing counted, the line comes again
 	if v, _ := e.counts(ReminderCard); v != 1 {
 		t.Errorf("a show the server had no room for was counted: %d", v)
 	}
@@ -197,14 +197,14 @@ func TestReminder(t *testing.T) {
 	at := later
 	for range 6 {
 		at = at.Add(channelEvery + time.Second)
-		for _, sh := range e.svc.Plan(e.ctx, at, viewers, free) {
+		for _, sh := range plan(e.ctx, e.svc, at, viewers, free) {
 			for _, l := range sh.Lines {
 				if seenBy[l] {
 					t.Errorf("line %d gets the reminder twice on a day", l)
 				}
 				seenBy[l] = true
 			}
-			e.svc.Result(e.ctx, sh, Shown, sh.Lines, at)
+			e.svc.Result(e.ctx, sh, Shown, false, sh.Lines, at)
 		}
 	}
 	if len(seenBy) != 3 || !seenBy[three2] || !seenBy[ofRes] {
@@ -212,12 +212,12 @@ func TestReminder(t *testing.T) {
 	}
 	// a new run of the panel knows what was seen today
 	fresh := New(e.st, words5{}, nil, func() string { return "en" }, nil)
-	if shows := fresh.Plan(e.ctx, at.Add(time.Hour), viewers, free); len(shows) != 0 {
+	if shows := plan(e.ctx, fresh, at.Add(time.Hour), viewers, free); len(shows) != 0 {
 		t.Errorf("after a restart the reminder is shown again: %s", brief(shows))
 	}
 	// test lines when the operator wants them
 	e.settings(func(s *Settings) { s.Reminder.Enabled, s.Reminder.Trials = true, true })
-	shows = e.svc.Plan(e.ctx, at.Add(time.Hour), viewers, free)
+	shows = plan(e.ctx, e.svc, at.Add(time.Hour), viewers, free)
 	if len(shows) != 1 || !slices.Equal(shows[0].Lines, []int64{trial}) {
 		t.Errorf("with test lines on: %s", brief(shows))
 	}
@@ -237,14 +237,14 @@ func TestResellerReminder(t *testing.T) {
 	}
 	e.svc.Changed()
 	viewers := watching(1, 10, now.Add(-time.Minute), mine, other)
-	if shows := e.svc.Plan(e.ctx, now, viewers, map[uint32]int{1: 4}); len(shows) != 1 || len(shows[0].Lines) != 2 {
+	if shows := plan(e.ctx, e.svc, now, viewers, map[uint32]int{1: 4}); len(shows) != 1 || len(shows[0].Lines) != 2 {
 		t.Fatalf("without the right the reseller's lines get the operator's card: %s", brief(shows))
 	}
 	e.allowed[res] = true
 	e2 := New(e.st, words5{}, nil, func() string { return "en" }, func(_ context.Context, id int64) bool { return e.allowed[id] })
 	svc := e2
 	svc.reload(e.ctx, now)
-	svc.know(e.ctx, []int64{mine, other}, now)
+	svc.know(e.ctx, []int64{mine, other}, now, lineKeep)
 	svc.mu.Lock()
 	defer svc.mu.Unlock()
 	lm, lo := svc.lines[mine], svc.lines[other]
@@ -290,42 +290,42 @@ func TestAnnouncements(t *testing.T) {
 	if c := e.svc.ForPlayer(e.ctx, player, Where{Channel: 10}, now.Add(time.Minute)); c != nil {
 		t.Errorf("the same card a minute later: %+v", c)
 	}
-	shows := e.svc.Plan(e.ctx, now, viewers, free)
+	shows := plan(e.ctx, e.svc, now, viewers, free)
 	// server 1 has room for one copy: the English text (en and tr, who has no Turkish text) before the German
 	if len(shows) != 1 || !slices.Equal(shows[0].Lines, []int64{en, tr}) || shows[0].Server != 1 || shows[0].Channel != 10 {
 		t.Fatalf("shows: %s", brief(shows))
 	}
-	e.svc.Result(e.ctx, shows[0], Shown, shows[0].Lines, now)
+	e.svc.Result(e.ctx, shows[0], Shown, false, shows[0].Lines, now)
 	if v, s := e.counts(id); v != 3 || s != 3 {
 		t.Errorf("counted %d viewers and %d shows, want 3 and 3", v, s)
 	}
 	// the second time that day comes hours later, a third never
-	if shows := e.svc.Plan(e.ctx, now.Add(time.Hour), watching(1, 10, now, en), free); len(shows) != 0 {
+	if shows := plan(e.ctx, e.svc, now.Add(time.Hour), watching(1, 10, now, en), free); len(shows) != 0 {
 		t.Errorf("twice a day, an hour apart: %s", brief(shows))
 	}
 	at := now.Add(7 * time.Hour)
 	if at.Format(time.DateOnly) == now.Format(time.DateOnly) {
-		shows = e.svc.Plan(e.ctx, at, watching(1, 10, now, en), free)
+		shows = plan(e.ctx, e.svc, at, watching(1, 10, now, en), free)
 		if len(shows) != 1 {
 			t.Fatalf("the second time of the day: %s", brief(shows))
 		}
-		e.svc.Result(e.ctx, shows[0], Shown, shows[0].Lines, at)
-		if shows := e.svc.Plan(e.ctx, at.Add(7*time.Hour), watching(1, 10, now, en), free); len(shows) != 0 && at.Add(7*time.Hour).Format(time.DateOnly) == now.Format(time.DateOnly) {
+		e.svc.Result(e.ctx, shows[0], Shown, false, shows[0].Lines, at)
+		if shows := plan(e.ctx, e.svc, at.Add(7*time.Hour), watching(1, 10, now, en), free); len(shows) != 0 && at.Add(7*time.Hour).Format(time.DateOnly) == now.Format(time.DateOnly) {
 			t.Errorf("a third time: %s", brief(shows))
 		}
 	}
 	// "Show on a line now": at once, whatever was seen, not counted
 	before, _ := e.counts(id)
 	e.svc.Force(en, id, now)
-	shows = e.svc.Plan(e.ctx, now.Add(time.Second), watching(1, 12, now, en), free)
+	shows = plan(e.ctx, e.svc, now.Add(time.Second), watching(1, 12, now, en), free)
 	if len(shows) != 1 || !shows[0].Forced || shows[0].Channel != 12 {
 		t.Fatalf("forced: %s", brief(shows))
 	}
-	e.svc.Result(e.ctx, shows[0], Shown, shows[0].Lines, now.Add(time.Second))
+	e.svc.Result(e.ctx, shows[0], Shown, false, shows[0].Lines, now.Add(time.Second))
 	if after, _ := e.counts(id); after != before {
 		t.Errorf("a card the operator asked to see was counted: %d → %d", before, after)
 	}
-	if shows := e.svc.Plan(e.ctx, now.Add(2*time.Second), watching(1, 12, now, en), free); len(shows) != 0 {
+	if shows := plan(e.ctx, e.svc, now.Add(2*time.Second), watching(1, 12, now, en), free); len(shows) != 0 {
 		t.Errorf("forced twice: %s", brief(shows))
 	}
 	// a deleted card takes its counts along; restream lines never got one
@@ -344,4 +344,99 @@ func brief(shows []Show) string {
 		out += fmt.Sprintf("[server %d channel %d card %d lines %v forced %v] ", s.Server, s.Channel, s.Card, s.Lines, s.Forced)
 	}
 	return out
+}
+
+// plan is Plan without the clips.
+func plan(ctx context.Context, s *Service, now time.Time, viewers []Viewer, free map[uint32]int) []Show {
+	shows, _ := s.Plan(ctx, now, viewers, free)
+	return shows
+}
+
+// A channel a server cannot copy: where the operator allows it the server is
+// asked for a clip, and the line gets it at its next start of the channel,
+// counted once; a player that connects twice gets it again.
+func TestClipBeforeTheChannel(t *testing.T) {
+	e := newEnv(t)
+	now := time.Now()
+	line := e.line("one", 0, nil)
+	other := e.line("two", 0, nil)
+	restream := e.line("restream", 0, func(u *store.NewUser) { u.Kind = "restream" })
+	id := e.card(store.Card{Name: "x", Texts: map[string]string{"en": "Maintenance tonight"}})
+	free := map[uint32]int{1: 2}
+	viewers := watching(1, 10, now.Add(-time.Minute), line, restream)
+	have := func(names ...string) func(string) bool {
+		return func(p string) bool { return slices.Contains(names, p) }
+	}
+	at := Where{Server: 1, Channel: 10}
+	for _, on := range []bool{false, true} {
+		e.settings(func(s *Settings) { s.ClipAtStart = on })
+		e.svc.mu.Lock()
+		e.svc.slot, e.svc.unfit = map[place]time.Time{}, map[place]time.Time{}
+		e.svc.mu.Unlock()
+		shows, clips := e.svc.Plan(e.ctx, now, viewers, free)
+		if len(shows) != 1 || len(clips) != 0 {
+			t.Fatalf("before the server answered: %s, %d clips", brief(shows), len(clips))
+		}
+		e.svc.Result(e.ctx, shows[0], Unfit, true, nil, now)
+		shows, clips = e.svc.Plan(e.ctx, now.Add(5*time.Second), viewers, free)
+		if want := map[bool]int{true: 1}[on]; len(shows) != 0 || len(clips) != want {
+			t.Fatalf("clips allowed %v: %s, %d clips", on, brief(shows), len(clips))
+		}
+		if !on {
+			if p := e.svc.ClipFor(e.ctx, line, at, func(string) bool { return true }, now); p != "" {
+				t.Fatal("a clip although the operator did not allow it")
+			}
+			continue
+		}
+		pic := clips[0].Picture
+		if clips[0].Server != 1 || clips[0].Channel != 10 || len(clips[0].PNG) == 0 {
+			t.Fatalf("clip %+v", clips[0])
+		}
+		start := now.Add(time.Minute)
+		if p := e.svc.ClipFor(e.ctx, line, at, have(), start); p != "" {
+			t.Error("a clip the server does not have")
+		}
+		if p := e.svc.ClipFor(e.ctx, restream, at, have(pic), start); p != "" {
+			t.Error("a restream line got a card")
+		}
+		if p := e.svc.ClipFor(e.ctx, line, at, have(pic), start); p != pic {
+			t.Fatalf("at the start of the channel: %q", p)
+		}
+		if p := e.svc.ClipFor(e.ctx, line, at, have(pic), start.Add(2*time.Second)); p != pic {
+			t.Error("the player's second connection gets none")
+		}
+		if p := e.svc.ClipFor(e.ctx, line, at, have(pic), start.Add(time.Minute)); p != "" {
+			t.Error("the clip came twice")
+		}
+		if p := e.svc.ClipFor(e.ctx, other, Where{Server: 1, Channel: 11}, have(), start); p != "" {
+			t.Error("another channel")
+		}
+	}
+	for end := time.Now().Add(3 * time.Second); ; time.Sleep(20 * time.Millisecond) { // it is counted beside the start
+		if v, s := e.counts(id); v == 1 && s == 1 {
+			break
+		} else if time.Now().After(end) {
+			t.Fatalf("counted %d and %d, want 1 and 1", v, s)
+		}
+	}
+}
+
+// A line that was renewed meanwhile is not told that it ends.
+func TestRenewedLine(t *testing.T) {
+	e := newEnv(t)
+	now := time.Now()
+	line := e.line("one", 3*24*time.Hour-time.Hour, nil)
+	e.settings(func(s *Settings) { s.Reminder.Enabled = true })
+	e.svc.know(e.ctx, []int64{line}, now, lineKeep)
+	e.svc.mu.Lock()
+	l := e.svc.lines[line]
+	l.FetchedAt = now.Add(-2 * time.Minute)
+	e.svc.lines[line] = l
+	e.svc.mu.Unlock()
+	if _, err := e.pool.Exec(e.ctx, `UPDATE users SET exp_date = exp_date + interval '30 days' WHERE id = $1`, line); err != nil {
+		t.Fatal(err)
+	}
+	if shows := plan(e.ctx, e.svc, now, watching(1, 10, now.Add(-time.Minute), line), map[uint32]int{1: 2}); len(shows) != 0 {
+		t.Errorf("a renewed line: %s", brief(shows))
+	}
 }

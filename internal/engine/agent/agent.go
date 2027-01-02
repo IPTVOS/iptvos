@@ -607,6 +607,15 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 	}
 	bp := readBufs.Get().(*[]byte)
 	defer readBufs.Put(bp)
+	if clip := a.cards.clipFor(id, r.URL.Query().Get(cardParam)); clip != nil { // a card before the channel (card_clips.go)
+		n, _, err := rd.ReadMarked(ctx, *bp, a.GapClose)
+		if err != nil {
+			return
+		}
+		if film := clip.Before((*bp)[:n]); film != nil && write(film) != nil || write((*bp)[:n]) != nil {
+			return
+		}
+	}
 	skips := -1                               // none reported yet: a new connection counts from 0
 	cv := a.cards.view(ch, id, pass.line, rd) // a card over the picture, while one shows for its line (cards.go)
 	defer cv.close()

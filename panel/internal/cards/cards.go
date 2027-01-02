@@ -23,6 +23,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"slices"
@@ -58,8 +59,11 @@ const (
 	forcedFor    = 2 * time.Minute   // "Show on a line now" waits this long for the line
 	unfitFor     = 15 * time.Minute  // a channel a server cannot copy is not tried again for this long
 	failedFor    = 5 * time.Minute
+	lineFresh    = 20 * time.Second // what is known of a line may be this old when a card is shown (it may just have been renewed)
+	clipRetry    = 10 * time.Second // a player that connects twice gets the clip before its channel again
 	busyFor      = 30 * time.Second // a server without room is asked again after this
 	picsKept     = 128
+	clipsAtOnce  = 8 // clips asked for in one round
 )
 
 // Settings are the cards' settings (settings key "cards").
@@ -68,6 +72,9 @@ type Settings struct {
 	// MaxVariants: copies of channels with a card a stream server makes at
 	// the same time (1–8).
 	MaxVariants int `json:"max_variants"`
+	// ClipAtStart: on a channel no copy can be made of, the card is shown as a
+	// short film when the line next starts the channel.
+	ClipAtStart bool `json:"clip_at_start"`
 }
 
 // Reminder is the renewal reminder.
@@ -115,6 +122,8 @@ type Service struct {
 	lines     map[int64]store.CardLine
 	pending   map[int64]time.Time // line → a show was sent for it
 	slot      map[place]time.Time // server and channel → not before
+	unfit     map[place]time.Time // a server cannot copy the channel: a clip instead, until then
+	clipped   map[int64]clipped   // line → the clip it was last sent
 	serverAt  map[uint32]time.Time
 	pics      map[string][]byte
 }
@@ -129,6 +138,12 @@ type forced struct {
 	until time.Time
 }
 
+type clipped struct {
+	channel int64
+	picture string
+	at      time.Time
+}
+
 type place struct {
 	server  uint32
 	channel int64
@@ -139,7 +154,7 @@ type place struct {
 func New(st *store.Store, tr Translator, log *slog.Logger, lang func() string, may func(ctx context.Context, account int64) bool) *Service {
 	return &Service{st: st, tr: tr, log: log, lang: lang, may: may, set: DefaultSettings(),
 		seen: map[int64]map[int64]*seen{}, last: map[int64]time.Time{}, player: map[int64]time.Time{}, forced: map[int64]forced{},
-		lines: map[int64]store.CardLine{}, pending: map[int64]time.Time{}, slot: map[place]time.Time{}, serverAt: map[uint32]time.Time{},
+		lines: map[int64]store.CardLine{}, pending: map[int64]time.Time{}, slot: map[place]time.Time{}, unfit: map[place]time.Time{}, clipped: map[int64]clipped{}, serverAt: map[uint32]time.Time{},
 		pics: map[string][]byte{}}
 }
 
@@ -286,6 +301,16 @@ func (s *Service) reload(ctx context.Context, now time.Time) {
 	for k, t := range s.slot {
 		if now.After(t) {
 			delete(s.slot, k)
+		}
+	}
+	for k, t := range s.unfit {
+		if now.After(t) {
+			delete(s.unfit, k)
+		}
+	}
+	for k, c := range s.clipped {
+		if now.Sub(c.at) > clipRetry {
+			delete(s.clipped, k)
 		}
 	}
 	if len(s.lines) > linesKept {
@@ -532,13 +557,13 @@ func matches(a *store.CardAudience, l *store.CardLine, w Where) bool {
 	return true
 }
 
-// know returns what is known of the lines, reading those it does not know
-// (or knew too long ago) in one query.
-func (s *Service) know(ctx context.Context, ids []int64, now time.Time) {
+// know reads the lines it does not know, or read longer than keep ago, in
+// one query.
+func (s *Service) know(ctx context.Context, ids []int64, now time.Time, keep time.Duration) {
 	var need []int64
 	s.mu.Lock()
 	for _, id := range ids {
-		if l, ok := s.lines[id]; !ok || now.Sub(l.FetchedAt) > lineKeep {
+		if l, ok := s.lines[id]; !ok || now.Sub(l.FetchedAt) > keep {
 			need = append(need, id)
 		}
 	}
@@ -598,7 +623,7 @@ func (s *Service) ForPlayer(ctx context.Context, line int64, w Where, now time.T
 	if !s.Active(ctx, now) {
 		return nil
 	}
-	s.know(ctx, []int64{line}, now)
+	s.know(ctx, []int64{line}, now, lineFresh)
 	s.mu.Lock()
 	s.player[line] = now
 	l, ok := s.lines[line]
@@ -660,20 +685,57 @@ type Show struct {
 	Forced   bool // asked for by an operator: not counted
 }
 
-// Plan chooses the shows to start now. free is how many more copies each
+// Clip is a card's picture a server is to have ready as a film for a channel.
+type Clip struct {
+	Server  uint32
+	Channel int64
+	Picture string
+	PNG     []byte
+}
+
+// ClipFor returns the name of the picture whose clip the line is to see before
+// the channel it starts now ("": none), and counts it. ready tells which
+// clips the server has for the channel.
+func (s *Service) ClipFor(ctx context.Context, line int64, w Where, ready func(picture string) bool, now time.Time) string {
+	qctx, cancel := context.WithTimeout(ctx, 200*time.Millisecond) // the channel's start does not wait for it
+	defer cancel()
+	s.know(qctx, []int64{line}, now, lineFresh)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c, ok := s.clipped[line]; ok && c.channel == w.Channel && now.Sub(c.at) < clipRetry {
+		return c.picture
+	}
+	l, ok := s.lines[line]
+	if _, draws := s.player[line]; !ok || draws || !s.set.ClipAtStart {
+		return ""
+	}
+	it := s.dueFor(&l, w, now, false)
+	if it == nil || !ready(it.key()) {
+		return ""
+	}
+	s.noteSeen(line, it.card, now)
+	s.clipped[line] = clipped{channel: w.Channel, picture: it.key(), at: now}
+	if !it.forced {
+		go s.count(context.WithoutCancel(ctx), it.card, []int64{line}, now)
+	}
+	return it.key()
+}
+
+// Plan chooses the shows to start now, and the clips the servers should have
+// ready for the channels they cannot copy. free is how many more copies each
 // server may make. Per server and channel it takes the card most of the
 // channel's viewers are to see, and the channels with the most such viewers
 // first; a channel gets a copy at most every channelEvery, so that viewers
 // who became due meanwhile share the next one.
-func (s *Service) Plan(ctx context.Context, now time.Time, viewers []Viewer, free map[uint32]int) []Show {
+func (s *Service) Plan(ctx context.Context, now time.Time, viewers []Viewer, free map[uint32]int) ([]Show, []Clip) {
 	if !s.Active(ctx, now) || len(viewers) == 0 {
-		return nil
+		return nil, nil
 	}
 	ids := make([]int64, 0, len(viewers))
 	for _, v := range viewers {
 		ids = append(ids, v.Line)
 	}
-	s.know(ctx, ids, now)
+	s.know(ctx, ids, now, lineKeep)
 	type group struct {
 		at    place
 		it    item
@@ -682,6 +744,7 @@ func (s *Service) Plan(ctx context.Context, now time.Time, viewers []Viewer, fre
 	s.mu.Lock()
 	groups := map[string]*group{}
 	taken := map[int64]bool{}
+	films := map[string]Clip{}
 	for _, v := range viewers {
 		l, ok := s.lines[v.Line]
 		if !ok || taken[v.Line] || free[v.Server] <= 0 {
@@ -704,11 +767,20 @@ func (s *Service) Plan(ctx context.Context, now time.Time, viewers []Viewer, fre
 			}
 		}
 		at := place{v.Server, v.Channel}
-		if t, ok := s.slot[at]; ok && now.Before(t) && !isForced {
+		_, unfit := s.unfit[at]
+		if t, ok := s.slot[at]; ok && now.Before(t) && !isForced && !unfit {
 			continue
 		}
 		it := s.dueFor(&l, Where{Server: v.Server, Channel: v.Channel, Country: v.Country}, now, byServer)
 		if it == nil {
+			continue
+		}
+		if unfit { // the card waits for the line's next start of the channel
+			if s.set.ClipAtStart && !byServer && len(films) < clipsAtOnce {
+				if png := s.draw(*it); png != nil {
+					films[fmt.Sprint(at, it.key())] = Clip{Server: v.Server, Channel: v.Channel, Picture: it.key(), PNG: png}
+				}
+			}
 			continue
 		}
 		k := strconv.FormatUint(uint64(v.Server), 10) + "/" + strconv.FormatInt(v.Channel, 10) + "/" + strconv.FormatInt(it.card, 10) + "/" +
@@ -756,35 +828,58 @@ func (s *Service) Plan(ctx context.Context, now time.Time, viewers []Viewer, fre
 		}
 	}
 	s.mu.Unlock()
+	var clips []Clip
+	for _, c := range films {
+		clips = append(clips, c)
+	}
+	if len(chosen) == 0 {
+		return nil, clips
+	}
+	// a line that was renewed a minute ago is not told that it ends
+	ids = ids[:0]
+	for _, g := range chosen {
+		ids = append(ids, g.lines...)
+	}
+	s.know(ctx, ids, now, lineFresh)
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	var out []Show
 	for _, g := range chosen {
-		png := s.picture(g.it)
-		if png == nil {
+		png := s.draw(g.it)
+		g.lines = slices.DeleteFunc(g.lines, func(id int64) bool {
+			l, ok := s.lines[id]
+			if ok && png != nil && (g.it.card != ReminderCard || g.it.forced) {
+				return false
+			}
+			if ok && png != nil {
+				if it := s.reminderFor(&l, now); it != nil && it.key() == g.it.key() {
+					return false
+				}
+			}
+			delete(s.pending, id)
+			return true
+		})
+		if len(g.lines) == 0 {
 			continue
 		}
 		slices.Sort(g.lines)
 		out = append(out, Show{Server: g.at.server, Channel: g.at.channel, Lines: g.lines, Card: g.it.card, Picture: g.it.key(), PNG: png,
 			Position: g.it.position, Seconds: g.it.seconds, Forced: g.it.forced})
 	}
-	return out
+	return out, clips
 }
 
-// picture draws an item's picture once.
-func (s *Service) picture(it item) []byte {
+// draw makes an item's picture once (s.mu held).
+func (s *Service) draw(it item) []byte {
 	k := it.key()
-	s.mu.Lock()
-	png := s.pics[k]
-	s.mu.Unlock()
-	if png != nil {
+	if png, ok := s.pics[k]; ok {
 		return png
 	}
 	png, err := Draw(it.text, it.address)
 	if err != nil || len(png) > card.MaxPNG {
-		return nil // a text saved before a limit changed: not shown
+		png = nil // a text saved before a limit changed: not shown
 	}
-	s.mu.Lock()
 	s.pics[k] = png
-	s.mu.Unlock()
 	return png
 }
 
@@ -798,8 +893,9 @@ const (
 )
 
 // Result takes a server's answer for a show: the lines that saw the card are
-// counted; the others come again later.
-func (s *Service) Result(ctx context.Context, sh Show, state string, lines []int64, now time.Time) {
+// counted; the others come again later. clip: the server cannot copy the
+// channel but could show the card before it.
+func (s *Service) Result(ctx context.Context, sh Show, state string, clip bool, lines []int64, now time.Time) {
 	at := place{sh.Server, sh.Channel}
 	var saw []int64
 	s.mu.Lock()
@@ -819,6 +915,9 @@ func (s *Service) Result(ctx context.Context, sh Show, state string, lines []int
 		delete(s.slot, at)
 	case Unfit:
 		s.slot[at] = now.Add(unfitFor)
+		if clip {
+			s.unfit[at] = s.slot[at]
+		}
 	case Failed:
 		s.slot[at] = now.Add(failedFor)
 	}

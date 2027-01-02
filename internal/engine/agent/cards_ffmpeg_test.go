@@ -25,6 +25,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/source"
 	"github.com/IPTVOS/iptvos/internal/engine/ts"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
+	"github.com/IPTVOS/iptvos/internal/engine/vod/ffx"
 	"github.com/IPTVOS/iptvos/internal/engine/vod/ffx/ffxtest"
 )
 
@@ -206,19 +207,16 @@ func TestCardOverTheChannel(t *testing.T) {
 	t.Run("h264-1080p", func(t *testing.T) { cardOverTheChannel(t, 0, 0, "libx264", 1080, "-b:v", "5000k", "-bf", "2") })
 }
 
-// cardOverTheChannel: startBuffer is the channel's (channel.Options); lost is
-// how many pictures may be missing where the card begins.
-func cardOverTheChannel(t *testing.T, startBuffer, lost int, codec string, height int, enc ...string) {
-	ff := ffxtest.Runner(t)
-	work := t.TempDir()
-	srcFile := filepath.Join(work, "source.ts")
-	ffxtest.Source(t, ff, srcFile, 40, height*16/9, height, codec, "aac", enc...)
+// cardRig is an agent with one channel that plays srcFile, linked to a test
+// Main, on a server with that many cores.
+func cardRig(t *testing.T, ff *ffx.Runner, srcFile string, startBuffer, cores int) *lbRig {
+	t.Helper()
 	src, err := os.ReadFile(srcFile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(pacedFile(src, 40*time.Second))
-	defer srv.Close()
+	t.Cleanup(srv.Close)
 
 	ctx := context.Background()
 	m := newTestMain(t)
@@ -231,7 +229,7 @@ func cardOverTheChannel(t *testing.T, startBuffer, lost int, codec string, heigh
 		Channels: []channel.Config{{ID: "demo", Num: testNum, Sources: []source.Spec{{URL: srv.URL}}, Options: channel.Options{StartBuffer: startBuffer}}}}, channel.Timing{}, nil)
 	a.ff.FFmpeg, a.ff.Dir = ff.FFmpeg, t.TempDir()
 	a.cards.minWatch, a.cards.filesLinger = 2*time.Second, 9*time.Second
-	a.cards.cores, a.cards.busyCPU = 16, 1000 // H.265 is allowed here, and whatever else the computer does
+	a.cards.cores, a.cards.busyCPU = cores, 1000 // whatever else the computer does
 	lb, err := a.EnableLB(LBOptions{Identity: id, CertDir: state + "/play", PlayNames: []string{"play.test"},
 		ReportEvery: 100 * time.Millisecond, Tick: 20 * time.Millisecond, Version: "cards"})
 	if err != nil {
@@ -239,12 +237,23 @@ func cardOverTheChannel(t *testing.T, startBuffer, lost int, codec string, heigh
 	}
 	lctx, cancel := context.WithCancel(ctx)
 	hs := httptest.NewServer(a.Handler())
-	defer func() { cancel(); hs.Close(); a.Close() }()
+	t.Cleanup(func() { cancel(); hs.Close(); a.Close() })
 	go lb.Run(lctx)
 	r := &lbRig{m: m, a: a, lb: lb, srv: hs, id: 7}
 	waitUntil(t, "connected", 5*time.Second, connected(r))
 	waitUntil(t, "ffmpeg found", 5*time.Second, func() bool { return a.cards.report().Can })
+	return r
+}
 
+// cardOverTheChannel: startBuffer is the channel's (channel.Options); lost is
+// how many pictures may be missing where the card begins.
+func cardOverTheChannel(t *testing.T, startBuffer, lost int, codec string, height int, enc ...string) {
+	ff := ffxtest.Runner(t)
+	work := t.TempDir()
+	srcFile := filepath.Join(work, "source.ts")
+	ffxtest.Source(t, ff, srcFile, 40, height*16/9, height, codec, "aac", enc...)
+	r := cardRig(t, ff, srcFile, startBuffer, 16)
+	a, m, ctx := r.a, r.m, context.Background()
 	const carded, plain = 1001, 1002
 	wctx, stop := context.WithCancel(ctx)
 	defer stop()
@@ -529,5 +538,118 @@ func cardOverTheChannel(t *testing.T, startBuffer, lost int, codec string, heigh
 	}
 	if d := med(during) - med(before); d > 300*time.Millisecond {
 		t.Errorf("a channel start during a card took %v longer", d)
+	}
+}
+
+// TestCardBeforeTheChannel: a channel no variant can be made of is answered
+// "unfit"; with a clip ready a viewer whose address names it gets the card
+// first and the channel behind it as one stream: no continuity error, every
+// clock and timestamp after the one before, no decoding error.
+func TestCardBeforeTheChannel(t *testing.T) {
+	for _, tc := range []struct {
+		name, video, audio, reason string
+		cores                      int
+		enc                        []string
+	}{
+		{"mpeg2", "mpeg2video", "mp2", "codec", 16, []string{"-b:v", "4000k"}},
+		{"hevc on a small server", "libx265", "aac", "weak", 4, []string{"-x265-params", "log-level=error:repeat-headers=1"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ff := ffxtest.Runner(t)
+			srcFile := filepath.Join(t.TempDir(), "source.ts")
+			ffxtest.Source(t, ff, srcFile, 30, 1280, 720, tc.video, tc.audio, tc.enc...)
+			r := cardRig(t, ff, srcFile, 0, tc.cores)
+			ctx, stop := context.WithTimeout(context.Background(), 25*time.Second)
+			defer stop()
+			first := make(chan time.Time, 1)
+			go watchCard(ctx, t, r, 1001, first)
+			<-first
+			ask := func(shows ...uplink.CardShow) {
+				r.m.hub.Send(r.id, uplink.Message{Type: uplink.MsgCards, Cards: &uplink.Cards{Pictures: map[string][]byte{"ab12": cardPNG(t)},
+					Shows: shows, Clips: []uplink.CardClip{{Channel: testNum, Picture: "ab12"}, {Channel: testNum, Picture: "../x"}}}})
+			}
+			ask(uplink.CardShow{ID: 1, Channel: testNum, Lines: []uint64{1001}, Picture: "ab12", Position: "bottom", Seconds: 5})
+			waitUntil(t, "unfit", 10*time.Second, func() bool {
+				res := r.a.cards.report().Results
+				return len(res) == 1 && res[0].State == uplink.CardUnfit && res[0].Reason == tc.reason
+			})
+			t0 := time.Now()
+			waitUntil(t, "the clip", 20*time.Second, func() bool {
+				ask()
+				return slices.Equal(r.a.cards.report().Clips, []uplink.CardClip{{Channel: testNum, Picture: "ab12"}})
+			})
+			t.Logf("the clip was ready after %v, %d KB", time.Since(t0).Round(time.Millisecond), r.a.cards.clipFor("demo", "ab12").Size()>>10)
+			get := func(line uint64, more string, d time.Duration) (wait time.Duration, got []timedChunk) {
+				c, end := context.WithTimeout(ctx, d)
+				defer end()
+				t0 := time.Now()
+				req, _ := http.NewRequestWithContext(c, http.MethodGet, r.srv.URL+"/live/101.ts?t="+r.m.token(r.id, line, testNum, "127.0.0.1")+more, nil)
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer resp.Body.Close()
+				b := make([]byte, 256<<10)
+				for {
+					n, err := resp.Body.Read(b)
+					if n > 0 {
+						if got == nil {
+							wait = time.Since(t0)
+						}
+						got = append(got, timedChunk{time.Now(), bytes.Clone(b[:n])})
+					}
+					if err != nil {
+						return wait, got
+					}
+				}
+			}
+			plainWait, plain := get(1002, "&card=none", 2*time.Second)
+			wait, got := get(1003, "&card=ab12", 3*time.Second)
+			const video, audio = norm.OutFirstPID, norm.OutFirstPID + 1
+			pv, _, _ := unitsOf(plain, video)
+			cv, ccErr, all := unitsOf(got, video)
+			ca, _, _ := unitsOf(got, audio)
+			if ccErr != 0 {
+				t.Errorf("%d continuity errors", ccErr)
+			}
+			if extra := len(cv) - len(pv); extra < 7*25-5 {
+				t.Fatalf("%d pictures with the clip, %d without", len(cv), len(pv))
+			}
+			// from the clip into the channel: no step but that of a picture and of a frame of sound
+			step := func(u []unit) (worst int64) {
+				u = slices.Clone(u[:len(u)-1])
+				slices.SortStableFunc(u, func(a, b unit) int { return int(ts.Diff(a.pts, b.pts)) })
+				for i := 1; i < len(u); i++ {
+					worst = max(worst, ts.Diff(u[i].pts, u[i-1].pts))
+				}
+				return worst
+			}
+			if v, a := step(cv), step(ca); v > 3*3600 || a > ts.ClockHz {
+				t.Errorf("steps of %d ms in the picture and %d ms in the sound", v/90, a/90)
+			} else {
+				t.Logf("longest step between two pictures %d ms, between two packets of sound %d ms; first bytes after %v with the clip, %v without", v/90, a/90, wait.Round(time.Millisecond), plainWait.Round(time.Millisecond))
+			}
+			last := int64(-1)
+			for p := all; len(p) >= ts.PacketSize; p = p[ts.PacketSize:] {
+				if c, ok := ts.PCR(p[:ts.PacketSize]); ok {
+					if last >= 0 && (ts.Diff(c, last) < 0 || ts.Diff(c, last) > ts.ClockHz) {
+						t.Fatalf("the clock steps by %d ms", ts.Diff(c, last)/90)
+					}
+					last = c
+				}
+			}
+			rec := filepath.Join(t.TempDir(), "clip.ts")
+			if err := os.WriteFile(rec, all, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if dir := os.Getenv("IPTV_CARD_EVIDENCE"); dir != "" {
+				_ = os.WriteFile(filepath.Join(dir, "clip-"+tc.video+".ts"), all, 0o644)
+				_ = exec.Command(ff.FFmpeg, "-y", "-v", "error", "-i", rec, "-ss", "3", "-frames:v", "1", filepath.Join(dir, "clip-"+tc.video+".png")).Run()
+			}
+			out, _ := exec.Command(ff.FFmpeg, "-v", "error", "-t", "8.5", "-i", rec, "-f", "null", "-").CombinedOutput()
+			if s := strings.TrimSpace(string(out)); s != "" {
+				t.Errorf("decoding:\n%s", s)
+			}
+		})
 	}
 }

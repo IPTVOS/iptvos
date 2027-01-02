@@ -54,12 +54,17 @@ func autoStart(userAgent string) time.Duration {
 // channel's start buffer is (Main: a restreamer's line).
 const edgeParam = "edge"
 
-// edgeQuery carries the mark over the redirect to the LB session.
+// edgeQuery carries the mark, and the card before the channel
+// (card_clips.go), over the redirect to the LB session.
 func edgeQuery(r *http.Request) string {
-	if r.URL.Query().Get(edgeParam) == "" {
-		return ""
+	q, out := r.URL.Query(), ""
+	if q.Get(edgeParam) != "" {
+		out = "&" + edgeParam + "=1"
 	}
-	return "&" + edgeParam + "=1"
+	if c := q.Get(cardParam); pictureName(c) {
+		out += "&" + cardParam + "=" + c
+	}
+	return out
 }
 
 // startBehind is how much of channel id a new MPEG-TS viewer gets at once.
