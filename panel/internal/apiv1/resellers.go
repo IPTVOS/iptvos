@@ -23,7 +23,8 @@ import (
 //	PATCH  /api/v1/resellers/{id}             {disabled?, lines_paused?, group_id?, company?, notes?}
 //	POST   /api/v1/resellers/{id}/credits     {amount, note?}: give (> 0) or take back (< 0)
 //	GET    /api/v1/resellers/{id}/prices      its price per package
-//	PUT    /api/v1/resellers/{id}/prices      {prices: [{package_id, credits}]}: replaces them all
+//	PUT    /api/v1/resellers/{id}/prices      {prices: [{package_id, credits}]}: replaces them all;
+//	                                          {addon_prices: [{addon_id, credits}]}: the same for add-ons (left out: unchanged)
 //
 // The writes run through the panel's own account handlers
 // (adminauth.PanelAccounts): a reseller changes only the accounts directly
@@ -348,6 +349,16 @@ type priceView struct {
 	Credits *credit.Amount `json:"credits"`
 }
 
+// addonPriceView is an add-on the account may sell (GET /addons) and its
+// price for a month of it.
+type addonPriceView struct {
+	AddonID     int            `json:"addon_id"`
+	Name        string         `json:"name"`
+	ListCredits credit.Amount  `json:"list_credits"`
+	ParentPrice credit.Amount  `json:"parent_credits"`
+	Credits     *credit.Amount `json:"credits"`
+}
+
 func (a *API) resellerPrices(w http.ResponseWriter, r *http.Request) {
 	if _, x, ok := a.reseller(w, r); ok {
 		a.replyPrices(w, r, x.ID)
@@ -359,15 +370,17 @@ func (a *API) replyPrices(w http.ResponseWriter, r *http.Request, id int64) {
 	if !ok {
 		return
 	}
+	type row struct {
+		ID           int            `json:"id"`
+		Name         string         `json:"name"`
+		DurationDays int            `json:"duration_days"`
+		ListCredits  credit.Amount  `json:"list_credits"`
+		ParentPrice  credit.Amount  `json:"parent_credits"`
+		Credits      *credit.Amount `json:"credits"`
+	}
 	var got struct {
-		Packages []struct {
-			ID           int            `json:"id"`
-			Name         string         `json:"name"`
-			DurationDays int            `json:"duration_days"`
-			ListCredits  credit.Amount  `json:"list_credits"`
-			ParentPrice  credit.Amount  `json:"parent_credits"`
-			Credits      *credit.Amount `json:"credits"`
-		} `json:"packages"`
+		Packages []row `json:"packages"`
+		Addons   []row `json:"addons"`
 	}
 	if err := json.Unmarshal(answer, &got); err != nil {
 		a.internal(w, r, err)
@@ -377,18 +390,28 @@ func (a *API) replyPrices(w http.ResponseWriter, r *http.Request, id int64) {
 	for _, p := range got.Packages {
 		out = append(out, priceView{PackageID: p.ID, Name: p.Name, DurationDays: p.DurationDays, ListCredits: p.ListCredits, ParentPrice: p.ParentPrice, Credits: p.Credits})
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"reseller_id": id, "prices": out})
+	// add-ons on their own: a client that knows only packages does not take one for a package
+	addons := make([]addonPriceView, 0, len(got.Addons))
+	for _, p := range got.Addons {
+		addons = append(addons, addonPriceView{AddonID: p.ID, Name: p.Name, ListCredits: p.ListCredits, ParentPrice: p.ParentPrice, Credits: p.Credits})
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"reseller_id": id, "prices": out, "addon_prices": addons})
 }
 
 // setResellerPrices replaces the account's prices: a package left out costs
 // its own credits again. A price is at least 0.1 credit; one below what the
-// caller pays is allowed (K-248).
+// caller pays is allowed (K-248). addon_prices does the same for add-ons;
+// without it their prices stay as they are.
 func (a *API) setResellerPrices(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Prices *[]struct {
 			PackageID int           `json:"package_id"`
 			Credits   credit.Amount `json:"credits"`
 		} `json:"prices"`
+		AddonPrices *[]struct {
+			AddonID int           `json:"addon_id"`
+			Credits credit.Amount `json:"credits"`
+		} `json:"addon_prices"`
 	}
 	if !a.Decode(w, r, &in) {
 		return
@@ -409,7 +432,19 @@ func (a *API) setResellerPrices(w http.ResponseWriter, r *http.Request) {
 		}
 		prices[p.PackageID] = p.Credits
 	}
-	if _, ok := a.panel(w, r, a.guard.Accounts().SetPrices, http.MethodPut, x.ID, map[string]any{"prices": prices}); ok {
+	body := map[string]any{"prices": prices}
+	if in.AddonPrices != nil {
+		addons := map[int]credit.Amount{}
+		for _, p := range *in.AddonPrices {
+			if _, dup := addons[p.AddonID]; dup || p.AddonID <= 0 {
+				a.fail(w, r, http.StatusBadRequest, "error.bad_request", "detail", "each addon_id once, a positive number")
+				return
+			}
+			addons[p.AddonID] = p.Credits
+		}
+		body["addon_prices"] = addons
+	}
+	if _, ok := a.panel(w, r, a.guard.Accounts().SetPrices, http.MethodPut, x.ID, body); ok {
 		a.replyPrices(w, r, x.ID)
 	}
 }

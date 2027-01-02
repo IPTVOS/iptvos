@@ -141,7 +141,7 @@ func TestPackageChangeKeepsOwnRules(t *testing.T) {
 		t.Errorf("a renewal forgot the provider of the ISP lock")
 	}
 	// another package
-	if u, err = st.ChangeUserPackage(ctx, l.ID, world, nil); err != nil {
+	if u, _, err = st.ChangeUserPackage(ctx, l.ID, world, nil, 0, nil); err != nil {
 		t.Fatal(err)
 	}
 	wantRules(t, "moved to World", u, nil, hand, false, true, store.RuleCountries, store.RuleISPLock, store.RuleVPN)
@@ -300,7 +300,7 @@ func TestBoxesTakeNoApps(t *testing.T) {
 		t.Errorf("the apply did not move updated_at: %s, before %s", b.UpdatedAt, before)
 	}
 	// another package, by a change and by a renewal
-	if b, err = st.ChangeUserPackage(ctx, b.ID, world, nil); err != nil {
+	if b, _, err = st.ChangeUserPackage(ctx, b.ID, world, nil, 0, nil); err != nil {
 		t.Fatal(err)
 	}
 	wantRules(t, "the box in another package", b, []string{"FR"}, nil, false, false, all...)

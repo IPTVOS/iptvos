@@ -454,6 +454,19 @@ type offerRestream struct {
 	Custom         bool           `json:"custom"`
 }
 
+// offerAddon is an add-on (store/addonshop.go) as the storefront prices it:
+// a month in the storefront's currency.
+type offerAddon struct {
+	ID            int           `json:"id"`
+	Name          string        `json:"name"`
+	Credits       credit.Amount `json:"credits"`        // a reseller's storefront: what a month costs it
+	OperatorCents int           `json:"operator_cents"` // the panel's price (0 = none)
+	MinCents      int           `json:"min_cents"`      // the lowest price a reseller may ask (0 = none)
+	OwnCents      int           `json:"own_cents"`      // the storefront's own price (0 = none)
+	AutoCents     int           `json:"auto_cents"`     // what it costs here without one (0 = not sold then)
+	PriceCents    int           `json:"price_cents"`    // what a customer pays here for a month (0 = not sold here)
+}
+
 // offerPeriod is a period a package can be sold for in the storefront.
 type offerPeriod struct {
 	Months    int           `json:"months"`
@@ -623,6 +636,48 @@ func (s *Service) offer(w http.ResponseWriter, r *http.Request) {
 			restream = append(restream, row)
 		}
 	}
+	// the add-ons of lines: every enabled one, a reseller's those it may sell and that cost it credits
+	cat, err := s.catalog(ctx, f)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	base, err := s.st.ListAddons(ctx, true)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	addons := []offerAddon{}
+	onPlan := false // an unlimited plan: its sales cost it nothing
+	if f.OwnerID != nil {
+		plan, err := s.st.PlanFor(ctx, *f.OwnerID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		onPlan = plan != nil
+	}
+	for i := range base {
+		p := cat.addons[base[i].ID] // at what a month costs the reseller
+		if p == nil || f.OwnerID != nil && base[i].Credits <= 0 {
+			continue
+		}
+		op, ok := cur.Price(p.PriceCents, p.Prices, currency)
+		if !ok || op < 0 {
+			op = 0
+		}
+		row := offerAddon{ID: p.ID, Name: p.Name, OperatorCents: op, OwnCents: f.Periods.LineAddons[strconv.Itoa(p.ID)][currency]}
+		row.PriceCents, _ = store.StorefrontAddonPrice(f, p, cur)
+		plain := *f
+		plain.Periods.LineAddons = nil
+		row.AutoCents, _ = store.StorefrontAddonPrice(&plain, p, cur)
+		if f.OwnerID != nil {
+			if row.MinCents = store.MinPrice(p, cur, currency); !onPlan {
+				row.Credits = p.Credits
+			}
+		}
+		addons = append(addons, row)
+	}
 	cats, err := s.st.ListShopCategories(ctx, true)
 	if err != nil {
 		s.fail(w, r, err)
@@ -640,5 +695,5 @@ func (s *Service) offer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"currency": currency, "packages": packages, "restream": restream, "categories": categories, "trials": trials,
-		"open_orders": openOrders})
+		"line_addons": addons, "open_orders": openOrders})
 }

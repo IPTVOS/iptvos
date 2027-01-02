@@ -234,6 +234,16 @@ func (w *xuiWriter) syncLines(ctx context.Context, known []syncLine) error {
 				enc = &l.PasswordEnc
 			}
 		}
+		if ch.exp {
+			// An end that comes with an import was not paid for here:
+			// the line's add-ons keep the end they were paid to.
+			if _, err := w.tx.Exec(ctx, `
+				UPDATE line_addons la SET ends_at = u.exp_date FROM users u
+				 WHERE la.user_id = $1 AND u.id = la.user_id AND la.ends_at IS NULL AND u.exp_date IS NOT NULL
+				   AND u.exp_date IS DISTINCT FROM $2::timestamptz`, ch.k.id, l.ExpDate); err != nil {
+				return err
+			}
+		}
 		if _, err := w.tx.Exec(ctx, `
 			UPDATE users SET
 				password        = COALESCE($2, password),
