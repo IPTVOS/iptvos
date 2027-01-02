@@ -36,6 +36,13 @@ type Session struct {
 	why      string
 }
 
+// Judge says what the end of a request that went through p tells about p:
+// whose fault it was and why.
+func Judge(p Proxy, req *http.Request, resp *http.Response, err error) (Fault, string) {
+	f, why, _ := verdict(&p, req, resp, err)
+	return f, why
+}
+
 // verdict says what a request's end tells about the proxy it went through.
 func verdict(p *Proxy, req *http.Request, resp *http.Response, err error) (Fault, string, error) {
 	if p == nil {

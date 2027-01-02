@@ -79,6 +79,16 @@ func (p *Pool) SetTable(list []Proxy, limits map[int64]int) {
 	}
 }
 
+// SetLimits replaces this process's share of the connection limits alone.
+func (p *Pool) SetLimits(limits map[int64]int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.limits = make(map[int64]int, len(limits))
+	for id, n := range limits {
+		p.limits[id] = max(n, 0)
+	}
+}
+
 // Table is the proxies last set (the agent's handover).
 func (p *Pool) Table() ([]Proxy, map[int64]int) {
 	p.mu.Lock()
