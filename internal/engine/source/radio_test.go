@@ -230,3 +230,23 @@ func TestSniffAudio(t *testing.T) {
 		}
 	}
 }
+
+// MPEG-TS that a server calls audio/mpeg is read as the MPEG-TS it is.
+func TestMislabelledTSStaysTS(t *testing.T) {
+	t.Parallel()
+	packet := make([]byte, ts.PacketSize)
+	packet[0], packet[1], packet[2], packet[3] = ts.SyncByte, 0x1F, 0xFF, 0x10 // null packets
+	for i := 4; i < len(packet); i++ {
+		packet[i] = 0xFF
+	}
+	body := bytes.Repeat(packet, 100)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "audio/mpeg")
+		_, _ = w.Write(body)
+	}))
+	defer srv.Close()
+	got, err := collect(t, srv.URL, 2*time.Second, Spec{})
+	if KindOf(err) != KindTransient || !bytes.Equal(got, body) {
+		t.Fatalf("%d bytes of %d came through: %v", len(got), len(body), err)
+	}
+}

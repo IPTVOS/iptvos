@@ -185,6 +185,16 @@ func audioType(ct string) audioKind {
 // frames.
 const audioSniff = 3000
 
+// looksTS tells whether b is MPEG-TS, from any point in a packet.
+func looksTS(b []byte) bool {
+	for o := 0; o < ts.PacketSize && o+2*ts.PacketSize < len(b); o++ {
+		if b[o] == ts.SyncByte && b[o+ts.PacketSize] == ts.SyncByte && b[o+2*ts.PacketSize] == ts.SyncByte {
+			return true
+		}
+	}
+	return false
+}
+
 // sniffAudio reads what the first bytes of a stream are.
 func sniffAudio(b []byte) audioKind {
 	switch {
@@ -193,10 +203,8 @@ func sniffAudio(b []byte) audioKind {
 	case bytes.HasPrefix(b, []byte("ID3")):
 		return audioFrames
 	}
-	for o := 0; o < ts.PacketSize && o+2*ts.PacketSize < len(b); o++ { // MPEG-TS, from any point
-		if b[o] == ts.SyncByte && b[o+ts.PacketSize] == ts.SyncByte && b[o+2*ts.PacketSize] == ts.SyncByte {
-			return notAudio
-		}
+	if looksTS(b) {
+		return notAudio
 	}
 	for o := 0; o+audioHeader <= len(b) && o < 1500; o++ {
 		if f, ok := parseAudioFrame(b[o:]); ok && f.samples > 0 && o+f.size+audioHeader <= len(b) {

@@ -465,14 +465,16 @@ func (r *Reader) run(ctx context.Context, spec Spec, stall func() time.Duration,
 	if kind := audioType(ct); kind != notAudio || metaint > 0 {
 		br := audioBody(resp.Body, metaint)
 		body = br
-		if kind != audioFrames {
-			head, _ := br.Peek(audioSniff)
-			if len(head) > 0 {
-				last.Store(int64(time.Since(began)))
-			}
-			if sniffed := sniffAudio(head); kind != audioOther || sniffed == audioFrames {
-				kind = sniffed
-			}
+		head, _ := br.Peek(audioSniff)
+		if len(head) > 0 {
+			last.Store(int64(time.Since(began)))
+		}
+		switch sniffed := sniffAudio(head); {
+		case looksTS(head): // whatever the type says
+			kind = notAudio
+		case kind == audioFrames:
+		case kind != audioOther || sniffed == audioFrames:
+			kind = sniffed
 		}
 		switch kind {
 		case audioOther:
