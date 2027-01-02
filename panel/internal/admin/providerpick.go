@@ -203,11 +203,12 @@ type pickCached struct {
 // loaded), built once per download.
 func (h *Handler) pickIndexOf(id int64) (*pickIndex, *provider.Playlist) {
 	pl := h.prov.Cached(id)
-	if pl == nil {
-		return nil, nil
-	}
 	h.pick.mu.Lock()
 	defer h.pick.mu.Unlock()
+	if pl == nil {
+		delete(h.pick.index, id) // it holds the playlist the provider let go of
+		return nil, nil
+	}
 	if c, ok := h.pick.index[id]; ok && c.pl == pl {
 		return c.idx, pl
 	}
