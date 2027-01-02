@@ -54,6 +54,7 @@ type hlsSegment struct {
 	// shift is added to the times of the segment's samples (90 kHz): a DASH
 	// representation's own timeline against the presentation's (dash.go).
 	shift int64
+	name  dashID // what names a DASH segment in its manifest (dash.go)
 }
 
 // hlsInit is the media initialization section (EXT-X-MAP) of a segment.

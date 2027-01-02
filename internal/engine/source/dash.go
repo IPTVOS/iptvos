@@ -49,6 +49,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -69,17 +70,30 @@ const (
 
 	dashResumeFor = 10 * time.Minute // how long a retry goes on after the segment that played last, when the manifest still names it
 	dashLateFor   = 30 * time.Minute // how long the next session starts with the clock's distance this one learned
-	dashEndedFor  = 12 * time.Hour   // how long the recording of a live presentation that ended here is not played
+	dashEndedFor  = 12 * time.Hour   // how long after it was last asked for the recording of a live presentation that ended here is not played
 	dashMaxSync   = 3 * time.Second  // all of a session's UTCTiming requests
 	dashMaxWait   = 12 * time.Second // the most a session waits at its start for a stream that has just begun
+	dashMaxSeek   = 5 * time.Second  // all requests of a look for the segments that are there
+	dashSameEra   = 2 * time.Second  // two manifests whose availabilityStartTime is this close are of the same presentation
+	dashAgain     = 1 << 20          // a packager that began again: its segments' numbers are so far below the ones before
 )
 
 // dashMemory is what the sessions of a DASH source leave for the next one.
+// An agent hands it from one worker process to the next (Memory).
 type dashMemory struct {
-	late    time.Duration // the clock's distance (dashState.late)
-	lateAt  time.Time
-	endedAt time.Time // a live presentation ended (zero: none did)
-	era     time.Time // the availabilityStartTime of the last session's manifest
+	Late   time.Duration // the clock's distance (dashState.late)
+	LateAt time.Time
+	Ended  time.Time // a live presentation ended, and was asked for since (zero: none did)
+	Era    time.Time // the availabilityStartTime of the last session's manifest
+	// the segment that began to play last: its representation, its period
+	// and what names it there
+	Rep, Period string
+	ID          int64
+	Played      time.Time // and when, or when it was asked for since
+}
+
+func (m dashMemory) stale() bool {
+	return time.Since(m.LateAt) > dashLateFor && time.Since(m.Played) > dashResumeFor && time.Since(m.Ended) > dashEndedFor
 }
 
 func (r *Reader) dashRecall(url string) dashMemory {
@@ -94,15 +108,11 @@ func (r *Reader) dashNote(url string, change func(*dashMemory)) {
 	if r.dashMem == nil {
 		r.dashMem = map[string]dashMemory{}
 	}
-	m := r.dashMem[url]
+	m, known := r.dashMem[url]
 	change(&m)
-	if m == (dashMemory{}) {
-		delete(r.dashMem, url)
-		return
-	}
-	if _, known := r.dashMem[url]; !known && len(r.dashMem) >= 4096 {
+	if !known && len(r.dashMem) >= 4096 {
 		for k, v := range r.dashMem { // full: the ones that say nothing any more go
-			if time.Since(v.lateAt) > dashResumeFor && time.Since(v.endedAt) > dashEndedFor {
+			if v.stale() {
 				delete(r.dashMem, k)
 			}
 		}
@@ -111,6 +121,33 @@ func (r *Reader) dashNote(url string, change func(*dashMemory)) {
 		}
 	}
 	r.dashMem[url] = m
+}
+
+// Memory is what this reader remembers of a source for its next session
+// (nil: nothing): which segment played last, that a live presentation ended.
+// Another reader goes on with it (Remember): a worker process that stops
+// takes its own with it.
+func (r *Reader) Memory(url string) []byte {
+	m := r.dashRecall(url)
+	if m.stale() {
+		return nil
+	}
+	b, _ := json.Marshal(m)
+	return b
+}
+
+// Remember takes another reader's Memory of a source, unless this one
+// knows something newer.
+func (r *Reader) Remember(url string, b []byte) {
+	var in dashMemory
+	if len(b) == 0 || json.Unmarshal(b, &in) != nil {
+		return
+	}
+	r.dashNote(url, func(m *dashMemory) {
+		if in.Played.After(m.Played) || in.Ended.After(m.Ended) || in.LateAt.After(m.LateAt) {
+			*m = in
+		}
+	})
 }
 
 // IsDASH reports whether a source URL names a DASH manifest: http(s) with a
@@ -148,17 +185,19 @@ type dashState struct {
 	anchors map[string]time.Duration
 
 	hmu   sync.Mutex
-	hosts []string // the channel's own hosts: its address's, and what redirects from there lead to
+	hosts []string          // the channel's own hosts: its address's, and what redirects from there lead to
+	reps  map[string]string // the main track's representation per period of its last list
 
-	live    atomic.Bool // the session began with a live manifest
+	after int64 // the number of the segment an earlier session played last (0: none that counts): this one starts behind it
+
+	live    atomic.Bool // the session began with a live manifest, or with what is left of one
 	missing atomic.Bool // a segment the clock counted was not there: the manifest is read again
 
 	// read without mu, which is held while a manifest is asked for: nothing
 	// that plays may wait for that
-	clock atomic.Bool                      // the main track's segments are counted by the clock
-	late  atomic.Int64                     // how much later than the clock says they were there
-	going atomic.Bool                      // the manifest is a live one
-	ids   atomic.Pointer[map[int64]dashID] // the main track's last list: number → what names the segment
+	clock atomic.Bool  // the main track's segments are counted by the clock
+	late  atomic.Int64 // how much later than the clock says they were there
+	going atomic.Bool  // the manifest is a live one
 }
 
 type dashTrack struct {
@@ -195,7 +234,7 @@ func (d *dashState) trust(u *url.URL) {
 // ended is how a session ends whose presentation is over.
 func (d *dashState) ended() *Error {
 	if d.live.Load() {
-		d.s.r.dashNote(d.s.spec.URL, func(m *dashMemory) { m.endedAt = time.Now() })
+		d.s.r.dashNote(d.s.spec.URL, func(m *dashMemory) { m.Ended = time.Now() })
 	}
 	return &Error{Kind: KindEnded, Err: errors.New("the presentation ended (a static manifest)")}
 }
@@ -206,21 +245,34 @@ type dashID struct {
 }
 
 // dashNumbers gives segments their media sequence numbers: the one a segment
-// had in the last list, else on from it.
+// had in the last list, else counted from that list's last one.
 type dashNumbers struct {
 	known           map[dashID]int64
-	have, older     bool
+	have            bool
 	first, last     int64
+	tail            dashID // the segment with the number last
 	lastAt, lastDur time.Duration
 }
 
+// from starts the numbers at the segment an earlier session played last.
+func (n *dashNumbers) from(id dashID, seq int64) {
+	*n = dashNumbers{known: map[dashID]int64{id: seq}, first: seq, last: seq, tail: id}
+}
+
+// again: the packager began again. What names its segments now may have
+// named others before.
+func (n *dashNumbers) again() {
+	n.known, n.tail, n.lastAt = nil, dashID{}, 1<<62
+}
+
 // number sets the segments' numbers; fresh is where a first list starts.
-// A list that comes after the last one without sharing a segment goes on
-// behind it (past one number when time is missing between them, which the
-// reader joins); one that lies before it gets numbers below, which the
-// reader takes for a packager that started again. A list that ends before
-// the last one but shares segments with it is an older copy: the state stays
-// as it is, once, as the reader leaves such a list out once.
+// The segments of a list that lies a little before the last one of the same
+// period (an older copy of the manifest, a clock that was put back) get the
+// numbers they had or would have had, and the state stays as it is. A list
+// that goes on behind the last one without sharing a segment gets the next
+// numbers (past one when time is missing between them, which the reader
+// joins). Any other one is a packager that began again: numbers far below
+// (dashAgain).
 func (n *dashNumbers) number(segs []dashSeg, fresh int64) {
 	if len(segs) == 0 {
 		return
@@ -232,49 +284,44 @@ func (n *dashNumbers) number(segs []dashSeg, fresh int64) {
 			break
 		}
 	}
+	tail := segs[len(segs)-1]
+	apart := int64(0) // how many segments the list ends before the last one (same period only)
+	if !found && len(n.known) > 0 && tail.period == n.tail.period && tail.id < n.tail.id {
+		step := int64(1)
+		if len(segs) > 1 && segs[len(segs)-2].period == tail.period {
+			step = max(1, tail.id-segs[len(segs)-2].id)
+		}
+		apart = max(1, (n.tail.id-tail.id+step/2)/step)
+	}
 	switch {
 	case found:
+	case apart > 0 && apart <= dashWindow:
+		start = n.last - apart - int64(len(segs)-1)
 	case !n.have:
-		// a session that takes the source up again, and the segment that
-		// played last is not in the list: a list of the same period that
-		// lies before it gets the numbers before its, so nothing of it is
-		// played again; one after it goes on behind it
-		for id, seq := range n.known {
-			tail := segs[len(segs)-1]
-			switch {
-			case tail.period == id.period && tail.id < id.id:
-				step, apart := int64(1), int64(1)
-				if len(segs) > 1 && segs[len(segs)-2].period == id.period {
-					step = max(1, tail.id-segs[len(segs)-2].id)
-				}
-				apart = max(1, (id.id-tail.id+step/2)/step)
-				start = seq - apart - int64(len(segs)-1)
-			case segs[0].period == id.period && segs[0].id > id.id:
-				start = seq + 2
-			}
+		if len(n.known) > 0 && segs[0].period == n.tail.period && segs[0].id > n.tail.id {
+			start = n.last + 2
 		}
-	case segs[0].at > n.lastAt:
+	case apart == 0 && segs[0].at > n.lastAt:
 		start = n.last + 2
 		if gap := segs[0].at - n.lastAt - n.lastDur; gap < n.lastDur/2 && gap > -n.lastDur/2 {
 			start = n.last + 1
 		}
 	default:
-		start = n.first - int64(len(segs)) - 1
+		start = n.first - int64(len(segs)) - dashAgain
 	}
 	for i := range segs {
 		segs[i].seq = start + int64(i)
 	}
 	end := start + int64(len(segs)) - 1
-	if found && n.have && end <= n.last && (start < n.first || end < n.last) && !n.older {
-		n.older, n.first = true, min(n.first, start)
+	if n.have && end <= n.last && end > n.last-dashAgain/2 && (end < n.last || start < n.first) {
 		return
 	}
 	n.known = make(map[dashID]int64, len(segs))
-	for _, s := range segs {
-		n.known[dashID{s.period, s.id}] = s.seq
+	for i := range segs {
+		n.known[dashID{segs[i].period, segs[i].id}] = segs[i].seq
 	}
-	tail := segs[len(segs)-1]
-	n.have, n.older, n.first, n.last, n.lastAt, n.lastDur = true, false, start, end, tail.at, tail.dur
+	n.have, n.first, n.last = true, start, end
+	n.tail, n.lastAt, n.lastDur = dashID{tail.period, tail.id}, tail.at, tail.dur
 }
 
 // runDASH reads a DASH source; first is the manifest when the TS reader
@@ -299,13 +346,10 @@ func (r *Reader) runDASH(ctx context.Context, spec Spec, stall func() time.Durat
 		d.trust(first.url) // (the TS reader was redirected there)
 	}
 	mem := r.dashRecall(spec.URL)
-	if time.Since(mem.lateAt) < dashLateFor {
-		d.late.Store(int64(mem.late))
-	}
 	s.dash = d
 	defer func() {
-		if late := time.Duration(d.late.Load()); late != mem.late && d.clock.Load() {
-			r.dashNote(spec.URL, func(m *dashMemory) { m.late, m.lateAt = late, time.Now() })
+		if late := time.Duration(d.late.Load()); d.clock.Load() && (late > 0 || mem.Late > 0) {
+			r.dashNote(spec.URL, func(m *dashMemory) { m.Late, m.LateAt = late, time.Now() })
 		}
 	}()
 	video, audio, err := s.dash.open(first, mem)
@@ -314,7 +358,7 @@ func (r *Reader) runDASH(ctx context.Context, spec Spec, stall func() time.Durat
 	}
 	err = s.play(video, audio, sink)
 	if KindOf(err) == KindEnded {
-		r.forgetResume(s.resume) // the next session starts at its beginning, not behind what played last
+		r.dashNote(spec.URL, func(m *dashMemory) { m.Played = time.Time{} }) // the next session starts at its beginning, not behind what played last
 	}
 	return err
 }
@@ -329,9 +373,7 @@ func (d *dashState) now() time.Time {
 func (d *dashState) waited(was, w time.Duration) {
 	for d.clock.Load() {
 		now := d.late.Load()
-		// (by half of what it is already: a source that is far behind is
-		// found in a few steps)
-		if want := int64(min(was+max(w, was/2), dashMaxLate)); want <= now || d.late.CompareAndSwap(now, want) {
+		if want := int64(min(was+w, max(was, dashMaxLate))); want <= now || d.late.CompareAndSwap(now, want) {
 			return
 		}
 	}
@@ -342,6 +384,76 @@ func (d *dashState) onTime(target time.Duration) {
 	if now := d.late.Load(); now > 0 {
 		d.late.CompareAndSwap(now, max(0, now-int64(target/100)))
 	}
+}
+
+// seek looks for the segments of a source whose clock counts some that are
+// not there: it fell behind its clock for good (a packager that stood still),
+// or it caught up and has deleted what the distance learned points at. Asked
+// for are single segments back from the newest one the clock counts; the
+// newest that is there sets the distance. false: nothing was learned, the
+// segments are missing for another reason.
+func (d *dashState) seek() bool {
+	if !d.clock.Load() {
+		return false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	v := *d.view
+	v.depth = 0 // (what the manifest keeps is counted from the packager's own now)
+	now := time.Now().Add(d.offset)
+	var p *dashPeriod
+	for _, next := range v.periods {
+		if p == nil || now.Sub(v.start) >= next.start {
+			p = next
+		}
+	}
+	if p == nil || v.static {
+		return false
+	}
+	main, _, _ := d.layout(p)
+	if main == nil {
+		return false
+	}
+	list, clock, err := main.listed(&v, now, dashWindow, dashMaxStatic, -1)
+	if err != nil || !clock || len(list) == 0 {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(d.s.ctx, dashMaxSeek)
+	defer cancel()
+	there := func(i int) bool {
+		if i < 0 || i >= len(list) {
+			return false
+		}
+		resp, err := d.s.get(ctx, list[i].uri, "")
+		if err != nil {
+			return false
+		}
+		resp.Body.Close()
+		return true
+	}
+	at := len(list) - 1
+	for at >= 0 && !there(at) {
+		if at -= 4; ctx.Err() != nil {
+			return false
+		}
+	}
+	if at < 0 {
+		d.late.Store(0) // nothing at all: when it comes back, its clock is as good as any distance
+		return false
+	}
+	if there(at + 2) {
+		at += 2
+	}
+	if there(at + 1) {
+		at++
+	}
+	found := list[at]
+	late := max(0, now.Sub(v.start)-found.at-found.dur)
+	if off := late - time.Duration(d.late.Load()); off < found.dur && off > -found.dur {
+		return false // where it was looked for: this one segment is missing
+	}
+	d.late.Store(int64(late))
+	return true
 }
 
 // fetch reads the manifest: from where the last one asked to be read again
@@ -408,11 +520,30 @@ func (d *dashState) fetch(again bool, first *hlsFetched) error {
 			}()
 		}
 	}
+	if d.view != nil && !v.static && !sameEra(v.start, d.view.start) { // the packager began again
+		d.late.Store(0)
+		clear(d.anchors)
+		d.tracks[0].nums.again()
+		d.tracks[1].nums.again()
+	}
 	d.view, d.base, d.at, d.size = v, from, time.Now(), len(body)
 	d.reads++
 	d.missing.Store(false)
 	d.going.Store(!v.static)
 	return nil
+}
+
+// tail tells whether a static manifest names only the end of a presentation,
+// as a packager leaves it that kept a window of segments.
+func (v *dashView) tail(r *dashRep) bool {
+	list, _, err := r.segments(v, time.Time{}, dashWindow)
+	return err == nil && len(list) > 0 && list[0].at > list[0].dur*3/2
+}
+
+// sameEra tells whether two availabilityStartTimes are of one presentation.
+func sameEra(a, b time.Time) bool {
+	apart := a.Sub(b)
+	return a.Equal(b) || !a.IsZero() && !b.IsZero() && apart < dashSameEra && apart > -dashSameEra
 }
 
 // needsClock: which segments there are depends on the time (the ones a
@@ -551,14 +682,20 @@ func (d *dashState) open(first *hlsFetched, mem dashMemory) (video, audio *hlsOp
 	if err := d.fetch(true, first); err != nil {
 		return nil, nil, err
 	}
-	v, now := d.view, d.now()
+	v, note := d.view, func(change func(*dashMemory)) { d.s.r.dashNote(d.s.spec.URL, change) }
+	same := sameEra(mem.Era, v.start)
+	if same && time.Since(mem.LateAt) < dashLateFor {
+		d.late.Store(int64(mem.Late))
+	}
+	now := d.now()
 	d.live.Store(!v.static)
 	switch {
-	case !v.static && !mem.endedAt.IsZero():
-		d.s.r.dashNote(d.s.spec.URL, func(m *dashMemory) { m.endedAt = time.Time{} })
-	case v.static && time.Since(mem.endedAt) < dashEndedFor:
+	case !v.static:
+		note(func(m *dashMemory) { m.Ended, m.Era = time.Time{}, v.start })
+	case time.Since(mem.Ended) < dashEndedFor:
 		// what is there is the recording of the live presentation that
 		// ended here: playing it would show the viewers old pictures
+		note(func(m *dashMemory) { m.Ended = time.Now() })
 		return nil, nil, &Error{Kind: KindEnded, Err: errors.New("the live presentation has ended")}
 	}
 	// where the session starts: the last period that began, or the first
@@ -580,24 +717,14 @@ func (d *dashState) open(first *hlsFetched, mem dashMemory) (video, audio *hlsOp
 	}
 	d.sound, d.split = main.audio, sound != nil
 	d.tracks[0].choice = dashChoice{set: true, id: main.id, lang: main.lang, bandwidth: main.bandwidth}
-	at := *d.base
-	at.Fragment = main.id
-	key := d.s.spec.URL + "\n" + at.String()
-	// a retry goes on after the segment that played last, by the numbers of
-	// the session before: of the same presentation only (another start time
-	// is another one, whose segments may be named alike)
-	resumed := false
-	if seq, id, ok := d.s.r.resumeID(key, dashResumeFor); ok && id != (dashID{}) && mem.era.Equal(v.start) {
-		d.tracks[0].nums.known = map[dashID]int64{id: seq}
+	// a retry goes on after the segment that played last: of the same
+	// presentation only (the segments of another one may be named alike)
+	if same && !v.static && time.Since(mem.Played) < dashResumeFor && d.names(mem.Period, mem.Rep) {
+		d.after = time.Now().UnixMilli()
+		d.tracks[0].nums.from(dashID{mem.Period, mem.ID}, d.after)
 		// kept for as long as sessions ask: a source that stands still for
 		// longer is not played twice either when it goes on
-		d.s.r.setResume(key, seq, id)
-		resumed = true
-	} else if ok {
-		d.s.r.forgetResume(key)
-	}
-	if !mem.era.Equal(v.start) {
-		d.s.r.dashNote(d.s.spec.URL, func(m *dashMemory) { m.era = v.start })
+		note(func(m *dashMemory) { m.Played = time.Now() })
 	}
 	m, err := d.build(0, now)
 	if err == nil && len(m.segs) == 0 {
@@ -606,13 +733,18 @@ func (d *dashState) open(first *hlsFetched, mem dashMemory) (video, audio *hlsOp
 	if err != nil {
 		return nil, nil, err
 	}
+	if v.static && v.tail(main) {
+		// what is left of a live presentation that ended before this session
+		// (the agent was started anew): played once, not again and again
+		d.live.Store(true)
+	}
 	// A stream that has just begun has fewer segments than a session starts
 	// behind the newest one. Playing them at once would leave it at the
 	// edge for good, every segment late by what its download takes: it
 	// waits until there are as many, or the window moves on without growing
 	// (a short window), for at most dashMaxWait
 	want, began, old := d.s.firstSegments(m), time.Now(), m.seq
-	for limit := min(time.Duration(want)*m.target, dashMaxWait); !v.static && !resumed && len(m.segs) < want && m.seq == old && time.Since(began) < limit; {
+	for limit := min(time.Duration(want)*m.target, dashMaxWait); !v.static && d.after == 0 && len(m.segs) < want && m.seq == old && time.Since(began) < limit; {
 		if sleepCtx(d.s.ctx, min(max(m.target/4, 250*time.Millisecond), time.Second)); d.s.ctx.Err() != nil {
 			return nil, nil, d.s.ctx.Err()
 		}
@@ -628,7 +760,7 @@ func (d *dashState) open(first *hlsFetched, mem dashMemory) (video, audio *hlsOp
 		}
 		m, v, now = next, d.view, d.now()
 	}
-	video = &hlsOpened{media: m, url: &at}
+	video = &hlsOpened{media: m, url: d.base}
 	if sound == nil {
 		return video, nil, nil
 	}
@@ -663,6 +795,7 @@ func (d *dashState) build(track int, now time.Time) (*hlsMedia, error) {
 	v := d.view
 	var parts [][]dashSeg
 	clock, newest, total := false, true, 0
+	reps := map[string]string{}
 	for i := len(v.periods) - 1; i >= 0 && (v.static || total < dashWindow); i-- {
 		p := v.periods[i]
 		last := i == len(v.periods)-1
@@ -684,6 +817,7 @@ func (d *dashState) build(track int, now time.Time) (*hlsMedia, error) {
 				rep = audio
 			}
 			var counted bool
+			reps[p.key] = rep.id
 			list, counted, err = rep.listed(v, now, dashWindow, dashMaxStatic-total, d.anchor(p))
 			if newest {
 				clock, newest = counted, false
@@ -712,6 +846,7 @@ func (d *dashState) build(track int, now time.Time) (*hlsMedia, error) {
 	d.tracks[track].nums.number(segs, time.Now().UnixMilli())
 	m := &hlsMedia{ended: v.static}
 	for _, s := range segs {
+		s.name = dashID{s.period, s.id}
 		m.segs = append(m.segs, s.hlsSegment)
 		m.target = max(m.target, s.dur)
 	}
@@ -731,11 +866,9 @@ func (d *dashState) build(track int, now time.Time) (*hlsMedia, error) {
 	if track == 0 {
 		d.target = m.target
 		d.clock.Store(clock)
-		ids := make(map[int64]dashID, len(segs))
-		for _, s := range segs {
-			ids[s.seq] = dashID{s.period, s.id}
-		}
-		d.ids.Store(&ids)
+		d.hmu.Lock()
+		d.reps = reps
+		d.hmu.Unlock()
 	}
 	// a list from a manifest the track saw already says nothing either
 	m.clock = clock || !v.static && d.tracks[track].saw == d.reads
@@ -786,13 +919,27 @@ func (d *dashState) media(audio, again bool) (*hlsMedia, error) {
 	return d.build(track, d.now())
 }
 
-// startID names the segment with a number of the main track (zero: not
-// known any more), for the retry key.
-func (d *dashState) startID(seq int64) dashID {
-	if ids := d.ids.Load(); ids != nil {
-		return (*ids)[seq]
+// played notes the main track's segment that begins to play, for the next
+// session.
+func (d *dashState) played(name dashID) {
+	d.hmu.Lock()
+	rep := d.reps[name.period]
+	d.hmu.Unlock()
+	d.s.r.dashNote(d.s.spec.URL, func(m *dashMemory) {
+		m.Rep, m.Period, m.ID, m.Played = rep, name.period, name.id, time.Now()
+	})
+}
+
+// names tells whether the manifest still has the period, and plays its
+// representation rep there: only then the names of segments mean the same.
+func (d *dashState) names(period, rep string) bool {
+	for _, p := range d.view.periods {
+		if p.key == period {
+			main, _, _ := d.layout(p)
+			return main != nil && main.id == rep
+		}
 	}
-	return dashID{}
+	return false
 }
 
 var errStuck = errors.New("the download stopped")

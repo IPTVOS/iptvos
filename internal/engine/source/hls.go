@@ -89,33 +89,20 @@ const (
 // again without repeating its last segments.
 type hlsResume struct {
 	seq int64
-	id  dashID // what names the segment in a DASH manifest (dash.go)
 	at  time.Time
 }
 
 func (r *Reader) resumeAt(key string, maxAge time.Duration) (int64, bool) {
-	seq, _, ok := r.resumeID(key, maxAge)
-	return seq, ok
-}
-
-func (r *Reader) resumeID(key string, maxAge time.Duration) (int64, dashID, bool) {
 	r.hlsMu.Lock()
 	defer r.hlsMu.Unlock()
 	v, ok := r.hlsLast[key]
 	if !ok || time.Since(v.at) > maxAge {
-		return 0, dashID{}, false
+		return 0, false
 	}
-	return v.seq, v.id, true
+	return v.seq, true
 }
 
-// forgetResume: the next session of the playlist starts as a first one.
-func (r *Reader) forgetResume(key string) {
-	r.hlsMu.Lock()
-	defer r.hlsMu.Unlock()
-	delete(r.hlsLast, key)
-}
-
-func (r *Reader) setResume(key string, seq int64, id dashID) {
+func (r *Reader) setResume(key string, seq int64) {
 	r.hlsMu.Lock()
 	defer r.hlsMu.Unlock()
 	if r.hlsLast == nil {
@@ -129,7 +116,7 @@ func (r *Reader) setResume(key string, seq int64, id dashID) {
 			}
 		}
 	}
-	r.hlsLast[key] = hlsResume{seq: seq, id: id, at: now}
+	r.hlsLast[key] = hlsResume{seq: seq, at: now}
 }
 
 // markNeedsWorker remembers that an HLS source over HTTP leads to HTTPS
@@ -544,6 +531,9 @@ func (s *hlsSession) do(ctx context.Context, method string, u *url.URL, rng stri
 	}
 	switch {
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
+		if s.dash != nil && resp.ContentLength >= 0 && resp.ContentLength <= 4<<10 {
+			_, _ = io.Copy(io.Discard, resp.Body) // asked for again in a moment: on the same connection
+		}
 		resp.Body.Close()
 		return nil, &Error{Kind: KindDead, Status: resp.StatusCode, Err: fmt.Errorf("%s: status %d", redact(u), resp.StatusCode)}
 	case resp.StatusCode < 200 || resp.StatusCode > 299:
@@ -691,15 +681,18 @@ func (t *hlsTrack) start(m *hlsMedia) time.Duration {
 	if !m.ended {
 		from = max(0, len(m.segs)-t.s.firstSegments(m))
 	}
-	keep := hlsResumeFor * m.target
-	if t.s.dash != nil {
-		keep = dashResumeFor // (a segment is found again by what names it, not by a number that may mean another)
+	d := t.s.dash
+	var seq int64
+	var resumed bool
+	if d != nil {
+		seq, resumed = d.after, d.after != 0
+	} else {
+		seq, resumed = t.s.r.resumeAt(t.s.resume, hlsResumeFor*m.target)
 	}
-	seq, resumed := t.s.r.resumeAt(t.s.resume, keep)
 	if resumed && len(m.segs) > 0 && seq >= m.segs[0].seq-1 && seq <= m.segs[len(m.segs)-1].seq {
 		from = max(from, int(seq+1-m.segs[0].seq)) // a retry: after what was played already
 	}
-	held := resumed && t.s.dash != nil && !m.ended && len(m.segs) > 0 && seq > m.segs[len(m.segs)-1].seq
+	held := resumed && d != nil && !m.ended && len(m.segs) > 0 && seq > m.segs[len(m.segs)-1].seq
 	if held {
 		from = len(m.segs) // DASH: all of the list was played before (its clock fell back): on when it has passed that point
 	}
@@ -710,11 +703,11 @@ func (t *hlsTrack) start(m *hlsMedia) time.Duration {
 	if held {
 		t.lastSeq = seq
 	}
-	var d time.Duration
+	var queued time.Duration
 	for _, seg := range m.segs[from:] {
-		d += seg.dur
+		queued += seg.dur
 	}
-	return d
+	return queued
 }
 
 // startAt queues an audio rendition's first segments: from the segment
@@ -793,9 +786,14 @@ func (t *hlsTrack) add(m *hlsMedia) int {
 		return 0
 	}
 	first, last := m.segs[0].seq, m.segs[len(m.segs)-1].seq
+	// DASH: the packager began again (dashNumbers)
+	again := t.s.dash != nil && last < t.lastSeq-dashAgain/2
 	if m.ended && t.s.dash != nil {
-		// a DASH presentation that ended: what the clock had counted
-		// beyond its real end was never written
+		if again {
+			return 0 // the recording of another presentation
+		}
+		// a presentation that ended: what the clock had counted beyond its
+		// real end was never written
 		for len(t.queue) > 0 && t.queue[len(t.queue)-1].seq > last {
 			t.queue = t.queue[:len(t.queue)-1]
 		}
@@ -804,6 +802,15 @@ func (t *hlsTrack) add(m *hlsMedia) int {
 	prev := t.last
 	// went back: it starts before the last one, or ends before it
 	back := prev != nil && len(prev.segs) > 0 && (first < prev.seq || last < prev.segs[len(prev.segs)-1].seq)
+	if t.s.dash != nil {
+		// numbers go with what names the segments (dashNumbers): a list that
+		// ends before the last one is an older copy, or its clock was put
+		// back, and nothing of it is played again
+		if back && !again && last <= prev.segs[len(prev.segs)-1].seq {
+			return 0
+		}
+		back = false
+	}
 	if back && sameWindow(prev, m) && last > prev.segs[len(prev.segs)-1].seq {
 		back = false // a longer window that also moved on (another edge with more DVR): new segments only
 	} else if back && !t.older && sameWindow(prev, m) {
@@ -811,7 +818,7 @@ func (t *hlsTrack) add(m *hlsMedia) int {
 		return 0 // an older copy of the playlist: nothing new
 	}
 	t.last, t.older = m, false
-	if back || last < t.lastSeq-int64(len(m.segs))-hlsLiveSegments {
+	if back || again || t.s.dash == nil && last < t.lastSeq-int64(len(m.segs))-hlsLiveSegments {
 		// the media sequence went back: a restarted packager. Start again
 		// before its live edge, as a joint.
 		from := max(0, len(m.segs)-hlsLiveSegments)
@@ -1148,6 +1155,7 @@ type hlsChunk struct {
 	joint bool
 	start bool
 	seq   int64
+	name  dashID // of the segment that starts (DASH)
 }
 
 // produce downloads the queued segments into out (packet-aligned batches;
@@ -1181,7 +1189,7 @@ func (t *hlsTrack) produce(out chan<- hlsChunk) error {
 			t.joints++
 			t.wantStart = t.starts != nil && !t.audio
 		}
-		if !t.audio && !s.send(out, hlsChunk{start: true, seq: seg.seq}) {
+		if !t.audio && !s.send(out, hlsChunk{start: true, seq: seg.seq, name: seg.name}) {
 			return nil
 		}
 		_, seen := t.addr()
@@ -1205,7 +1213,12 @@ func (t *hlsTrack) produce(out chan<- hlsChunk) error {
 			}
 		}
 		if absent && err != nil && !started && notThere(err) && s.ctx.Err() == nil {
-			if t.missed++; t.missed < dashMisses { // left out: the next one is a joint
+			t.missed++
+			if (t.missed >= dashMisses || !sent && !t.audio) && s.dash.seek() {
+				s.fail(&Error{Kind: KindStall, Err: errors.New("the DASH stream's segments are not there when its manifest's clock says: starting again")})
+				return nil
+			}
+			if t.missed < dashMisses { // left out: the next one is a joint
 				t.skipped()
 				continue
 			}
@@ -1678,11 +1691,11 @@ func (s *hlsSession) deliver(in <-chan hlsChunk, sink func([]byte)) {
 		s.busy.Store(time.Now().UnixNano())
 		switch {
 		case c.start: // segment c.seq starts playing: a retry continues after it
-			var id dashID
 			if s.dash != nil {
-				id = s.dash.startID(c.seq)
+				s.dash.played(c.name)
+			} else {
+				s.r.setResume(s.resume, c.seq)
 			}
-			s.r.setResume(s.resume, c.seq, id)
 			continue
 		case c.joint:
 			p = hlsPacer{}

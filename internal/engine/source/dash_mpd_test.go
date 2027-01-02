@@ -221,7 +221,7 @@ func TestDASHNumbers(t *testing.T) {
 		{list("a", 30, 32), []int64{108, 109}},                              // time is missing: one number left out
 		{append(list("a", 32), list("b", 0, 2)...), []int64{109, 110, 111}}, // another period
 		{list("b", 50, 52), []int64{113, 114}},
-		{list("c", 4, 6, 8), []int64{109, 110, 111}}, // before all of it: numbers below the last list's
+		{list("c", 4, 6, 8), []int64{110 - dashAgain, 111 - dashAgain, 112 - dashAgain}}, // before all of it: a packager that began again
 	} {
 		n.number(c.segs, 100)
 		if got := numbers(c.segs); fmt.Sprint(got) != fmt.Sprint(c.want) {
