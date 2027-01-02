@@ -170,7 +170,7 @@ export function PlayoutPage() {
               <span className="flex flex-col items-end gap-1">{badge(c)}<CheckBadge c={c} /></span>
             </div>
             <div className="flex-1 px-4 py-3"><NowPlaying c={c} /></div>
-            <div className="flex gap-1 border-t border-border px-3 py-2">
+            <div className="flex flex-wrap gap-1 border-t border-border px-3 py-2">
               {c.now && <Button size="sm" variant="ghost" icon={<Play />} onClick={() => setPreview(c)}>{t('admin.preview')}</Button>}
               {c.now && c.enabled && <Button size="sm" variant="ghost" icon={<Fingerprint />} onClick={() => setFpOf(c)}>{t('admin.fp_short')}</Button>}
               <span className="flex-1" />
