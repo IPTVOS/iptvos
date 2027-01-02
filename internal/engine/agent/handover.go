@@ -43,6 +43,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/hls"
 	"github.com/IPTVOS/iptvos/internal/engine/norm"
 	"github.com/IPTVOS/iptvos/internal/engine/srcproxy"
+	"github.com/IPTVOS/iptvos/internal/engine/ts"
 	"github.com/IPTVOS/iptvos/internal/engine/upgrade"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/internal/engine/worker"
@@ -142,10 +143,10 @@ const drainWait = 2 * time.Second
 // drainOut sends a TS viewer what its halted channel still holds for it, so
 // the new process continues right after the channel's last packet. false:
 // the viewer went away.
-func drainOut(ctx context.Context, rd *buffer.Reader, buf []byte, write func([]byte) error) bool {
+func drainOut(ctx context.Context, read func(context.Context, []byte, time.Duration) (int, error), buf []byte, write func([]byte) error) bool {
 	deadline := time.Now().Add(drainWait)
 	for time.Now().Before(deadline) {
-		n, err := rd.Read(ctx, buf, 20*time.Millisecond)
+		n, err := read(ctx, buf, 20*time.Millisecond)
 		if err != nil {
 			return ctx.Err() == nil
 		}
@@ -209,11 +210,12 @@ type viewerMeta struct {
 	SID     string `json:"sid,omitempty"`
 	Num     uint64 `json:"num,omitempty"`
 	IP      string `json:"ip,omitempty"`
+	CC      ccOff  `json:"cc,omitempty"` // added to the channel's continuity counters, after a card (card_view.go)
 }
 
 // handOffTS takes a TS viewer's connection out of the HTTP server for the
 // new process. Over TLS it cannot: the viewer reconnects.
-func (a *Agent) handOffTS(w http.ResponseWriter, r *http.Request, id string, p playPass) {
+func (a *Agent) handOffTS(w http.ResponseWriter, r *http.Request, id string, p playPass, cc ccOff) {
 	if a.ho.late() {
 		return
 	}
@@ -233,7 +235,7 @@ func (a *Agent) handOffTS(w http.ResponseWriter, r *http.Request, id string, p p
 			return
 		}
 	}
-	a.handOffConn(conn, viewerMeta{Channel: id, Chunked: r.ProtoAtLeast(1, 1), SID: p.sid, Num: p.num, IP: ipString(p.ip)})
+	a.handOffConn(conn, viewerMeta{Channel: id, Chunked: r.ProtoAtLeast(1, 1), SID: p.sid, Num: p.num, IP: ipString(p.ip), CC: cc})
 }
 
 func ipString(ip netip.Addr) string {
@@ -327,6 +329,15 @@ func (a *Agent) serveHanded(conn net.Conn, m viewerMeta) {
 		}
 		return err
 	}
+	if len(m.CC) > 0 {
+		raw := write
+		write = func(b []byte) error {
+			for p := b; len(p) >= ts.PacketSize; p = p[ts.PacketSize:] {
+				m.CC.add(p[:ts.PacketSize])
+			}
+			return raw(b)
+		}
+	}
 	if v := a.viewerMark(m.Channel, line); v != nil { // the fingerprint (its continuity counters start over here)
 		raw := write
 		write = func(b []byte) error { return raw(v.apply(b)) }
@@ -338,7 +349,7 @@ func (a *Agent) serveHanded(conn net.Conn, m viewerMeta) {
 	for {
 		n, err := rd.Read(vctx, *bp, a.GapClose)
 		if err != nil {
-			if !errors.Is(err, buffer.ErrIdle) && a.ho.frozen() && ctx.Err() == nil && drainOut(ctx, rd, *bp, write) && !a.ho.late() {
+			if !errors.Is(err, buffer.ErrIdle) && a.ho.frozen() && ctx.Err() == nil && drainOut(ctx, rd.Read, *bp, write) && !a.ho.late() {
 				a.handOffConn(conn, m)
 				handed = true
 			}

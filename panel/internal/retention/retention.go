@@ -84,6 +84,10 @@ func (s *Service) Prune(ctx context.Context) (map[string]int64, error) {
 	if err := s.st.PruneBoxMessages(ctx, v.BroadcastMessage); err != nil && firstErr == nil {
 		firstErr = err
 	}
+	// Cards over the picture: what "times a day" needed on earlier days, old counts.
+	if err := s.st.PruneCards(ctx); err != nil && firstErr == nil {
+		firstErr = err
+	}
 	// So do the commands sent to them.
 	if err := s.st.PruneBoxCommands(ctx); err != nil && firstErr == nil {
 		firstErr = err

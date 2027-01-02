@@ -33,6 +33,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/billing"
 	"github.com/IPTVOS/iptvos/panel/internal/branding"
 	"github.com/IPTVOS/iptvos/panel/internal/cache"
+	"github.com/IPTVOS/iptvos/panel/internal/cards"
 	"github.com/IPTVOS/iptvos/panel/internal/config"
 	"github.com/IPTVOS/iptvos/panel/internal/ctl"
 	"github.com/IPTVOS/iptvos/panel/internal/db"
@@ -714,6 +715,22 @@ func run() error {
 		adm.SetMainMove(moveSvc, engine2)
 	} else {
 		adm.SetMainMove(moveSvc, nil)
+	}
+	// Cards over the picture: announcements and the renewal reminder on top of a live channel.
+	cardSvc := cards.New(st, bundle, base, func() string { return set.Get().DefaultLang }, func(ctx context.Context, account int64) bool {
+		a, err := st.AdminByID(ctx, account)
+		if err != nil {
+			return false
+		}
+		r, err := st.EffectiveRights(ctx, a, adminAuth.TrialDefaults())
+		return err == nil && r.Cards
+	})
+	xc.SetCards(cardSvc, geo.Country)
+	if engine2 != nil {
+		adm.SetCards(cardSvc, engine2)
+		workers.Go("cards", func(ctx context.Context) { engine2.RunCards(ctx, cardSvc) })
+	} else {
+		adm.SetCards(cardSvc, nil)
 	}
 	workers.Go("status watch", adm.RunStatusWatch) // incidents when channels freeze (status page, customer area; #131)
 	workers.Go("status page", adm.RunStatusPage)   // the status page's checks and maintenance windows (#187)

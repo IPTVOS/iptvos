@@ -108,6 +108,11 @@ const (
 	// only to agents whose report says Pictures, and an agent sends pictures
 	// only once it was asked.
 	MsgPictures = "pictures"
+	// MsgCards carries Cards: cards (an announcement, a renewal reminder) to
+	// draw over the picture of a channel for lines that watch it on this
+	// server now. Additive, no protocol version: Main sends it only to agents
+	// whose report has Cards, and an agent reports only shows it was asked for.
+	MsgCards = "cards"
 	// MsgReachCheck carries ReachCheck: Main asks this server to look at play
 	// addresses of the other servers from where it stands (does the name
 	// resolve, is the port open, is the certificate valid, does it answer);
@@ -246,6 +251,7 @@ type Message struct {
 	Proxy *ProxyConfig `json:"proxy,omitempty"` // MsgProxy
 
 	Pictures *Pictures `json:"pictures,omitempty"` // MsgPictures
+	Cards    *Cards    `json:"cards,omitempty"`    // MsgCards
 
 	ReachCheck *ReachCheckRequest `json:"reach_check,omitempty"` // MsgReachCheck
 	Logs       *LogsRequest       `json:"logs,omitempty"`        // MsgLogs
@@ -1383,6 +1389,9 @@ type Report struct {
 	// Pictures: the agent can make live pictures (MsgPictures): it knows the
 	// message and its FFmpeg is there. Additive.
 	Pictures bool `json:"pictures,omitempty"`
+	// Cards: the agent knows MsgCards; what it made of the shows it was asked
+	// for (nil: an agent before it). Additive.
+	Cards *CardReport `json:"cards,omitempty"`
 	// SourceProxies (protocol 28): the agent reads sources through the
 	// operator's proxies (MsgSourceProxies, Source.Via), and what it knows
 	// about them. nil: it does not, and gets neither.
@@ -1403,6 +1412,67 @@ type Report struct {
 	// Transcode (protocol 28): what the server can convert with and what its
 	// conversions take (nil: an agent before it).
 	Transcode *TranscodeReport `json:"transcode,omitempty"`
+}
+
+// Cards is what Main asks of one server now (MsgCards): each show once. The
+// card is a picture Main drew; no text of it reaches the server.
+type Cards struct {
+	// Max: variants of channels that may be encoded at once on this server
+	// (0: the agent's own 2).
+	Max int `json:"max,omitempty"`
+	// Pictures: the PNGs the shows name, by name.
+	Pictures map[string][]byte `json:"pictures,omitempty"`
+	Shows    []CardShow        `json:"shows,omitempty"`
+	// Clips: cards to have ready as short films for channels no variant can be
+	// made of; the address of a viewer that starts the channel names the
+	// picture (card=<name>) and it is played before the channel.
+	Clips []CardClip `json:"clips,omitempty"`
+	// Stop: shows to end now (their ids); their viewers go back to the channel.
+	Stop []uint64 `json:"stop,omitempty"`
+}
+
+// CardClip is a card as a film in a channel's format.
+type CardClip struct {
+	Channel uint64 `json:"channel"`
+	Picture string `json:"picture"` // a name in Cards.Pictures: lower-case letters and digits
+}
+
+// CardShow is one card on one channel for the lines named, all at the same
+// time: one variant of the channel serves them all.
+type CardShow struct {
+	ID       uint64   `json:"id"`      // Main's number of the show: its result names it
+	Channel  uint64   `json:"channel"` // the channel's number
+	Lines    []uint64 `json:"lines"`
+	Picture  string   `json:"picture"`  // a name in Cards.Pictures
+	Position string   `json:"position"` // card.Positions
+	Seconds  int      `json:"seconds"`  // 5–30
+}
+
+// States of a show (CardResult.State).
+const (
+	CardShown  = "shown"  // Lines saw it
+	CardBusy   = "busy"   // the server has no room for a variant now: try later
+	CardUnfit  = "unfit"  // the channel cannot have a variant here (Reason: card.Unfit…)
+	CardFailed = "failed" // the variant failed (Reason: FFmpeg's last line)
+	CardNobody = "nobody" // none of the lines watched the channel when it was ready
+)
+
+// CardReport is a server's cards (Report.Cards).
+type CardReport struct {
+	Can     bool         `json:"can,omitempty"`     // its FFmpeg is there
+	Running int          `json:"running,omitempty"` // variants being encoded now
+	Results []CardResult `json:"results,omitempty"` // of the shows that ended in the last minute
+	Clips   []CardClip   `json:"clips,omitempty"`   // the films that are ready
+}
+
+// CardResult is what became of a show.
+type CardResult struct {
+	ID     uint64   `json:"id"`
+	State  string   `json:"state"`
+	Reason string   `json:"reason,omitempty"`
+	Lines  []uint64 `json:"lines,omitempty"`   // those that saw the card
+	CPUMs  int64    `json:"cpu_ms,omitempty"`  // processor time of the variant
+	LateMs int64    `json:"late_ms,omitempty"` // how far the variant was behind the channel
 }
 
 // TranscodeReport is a server's conversion of channels (protocol 28).

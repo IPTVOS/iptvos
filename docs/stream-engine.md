@@ -1662,6 +1662,85 @@ without the text. A failed encode is not started again for a minute. The encodes
 end, so its players reconnect to the right picture. The servers report what runs, waits at the limit or
 failed (`Report.Overlays`); the panel's fingerprint dialog shows it.
 
+## Cards: messages over the picture (`internal/engine/card`, `agent/cards.go`, `hls_cards.go`, `card_clips.go`, `panel/internal/cards`, `streamlink/cards.go`)
+
+A card is a text a viewer sees for 5 to 30 seconds over a live channel: an
+announcement, or the reminder that the line ends (Customers & sales › On-screen messages,
+everything off). The panel decides who sees which card (`panel/internal/cards`)
+and makes a PNG of the text itself; what an operator writes never reaches an
+FFmpeg argument, only the number of the file the agent wrote. Nothing in a card
+is personal, so one picture serves everybody.
+
+- **Players that draw it themselves** (web player, box portal, apps) ask
+  `GET /api/line/cards`; the line is then left alone by the stream servers.
+- **All others.** Every five seconds Main looks at who watches what
+  (`Report.Sessions`) and sends each server the shows that are due (`cards`:
+  picture, channel, lines, position, seconds). The agent runs one FFmpeg per
+  show, reading the channel's own buffer, so no connection to the source is
+  opened. It encodes the picture with the PNG drawn in, with the channel's
+  codec, size and keyframe distance; the sound is not touched. `card.Merger`
+  puts these pictures into the channel's packets in place of its own. Only the
+  picture waits for FFmpeg: sound, subtitles, teletext, tables and clock pass on
+  the moment the channel has them, before, during and after the card. A viewer
+  changes from the channel's buffer to that one at a keyframe both have
+  (`agent/card_view.go`), and back at the next keyframe after the card's seconds;
+  a count of the packets that are not the picture tells which of them he has, so
+  each comes once. His own reader keeps its place in the channel, so a viewer
+  behind live (the start buffer) sees the whole card and stays as far behind.
+  HLS: the segments of a viewer's playlist that lie in the card are served from
+  the copy; a file needs the sound beside its pictures, so the merger writes the
+  parts of the files from a second reader at the picture's pace.
+  A lower quality (`ladder`) has no copy: its viewers are not asked for, and keep it.
+- **Never more than the card.** The merger measures how late the copy's pictures
+  are, against the channel's own worst delay of the last seconds (`card/pace.go`).
+  Viewers are let in only after the copy was less than 0.35 s behind for 0.6 s. If
+  it falls 0.45 s behind, makes no picture for 0.32 s while the channel goes on,
+  ends, or the channel's source changes (the next pictures may have another codec
+  or size), the card is over: everybody reads the channel again. The next
+  keyframe can be two seconds away, so a viewer gets the channel from the last one
+  on; the pictures he has seen come again, which his decoder needs, with their
+  timestamps pressed into the time between two pictures. Nothing is missing, no
+  timestamp goes back. A line that carries 1.3
+  times the channel's rate needs up to 1.4 s for them (twice: 0.9 s, four times:
+  0.5 s; `TestCardViewSlowLine`), and the sound behind them waits with the new
+  pictures. That is why a channel with keyframes more than 2.1 s apart gets no
+  card (`keys`). A server that was too slow
+  (`slow`) is not asked for this channel again for 15 minutes. An agent that is
+  replaced (upgrade) takes its viewers back to the channel first.
+  Measured with FFmpeg 7.1 (`TestCardFaults`, `TestCardTracks`, `TestCardsAtTheLimit`;
+  the source sends every 0.11 s): the picture pauses for 0.23 to 0.31 s where a
+  card begins (H.265 with 25 pictures a second 0.38 s), for up to 0.39 s with a fault on a busy computer, and the sound never
+  longer than without a card. Most of it is the decoder: with B-frames a
+  keyframe comes out when the fourth picture after it begins (`TestVariantDelay`).
+- **Who goes first.** A copy is no channel: it needs a free place among
+  `max` copies and room in the limits of transcoding (`hardware.admitVariant`),
+  and it is the first to stop when the processor has more to do. A show that is
+  not possible now is answered `busy` and comes later; one that is not possible
+  at all `unfit` with a reason (`radio`, `codec`, `weak`, `size`, `ffmpeg`, `direct`, `keys`),
+  and that channel is left alone for 15 minutes.
+- **Before the channel.** For `codec` and `weak` Main asks for a clip if the
+  operator allows it (`Cards.Clips`): seven seconds of the card on a dark
+  picture with silence, in the channel's format, made once with the lowest
+  priority while the channel runs. When a line starts that channel again and
+  the server has reported the clip, its address gets `card=<picture>`, and the
+  agent sends the clip in front of the channel's first keyframe with timestamps
+  that lead into it. A name the agent has no clip for, a channel whose format
+  has changed, or HLS: the channel starts as always.
+- **Counting.** The result of a show names the lines that saw three seconds of it,
+  or half (`CardReport.Results`); Main counts them once per show and keeps which line
+  saw which card for two days ("once per day"), and sums per day for 90 days. An announcement that is deleted or switched off ends
+  where it shows (`Cards.Stop`).
+
+An agent without `Report.Cards` is never sent a show. Measured with FFmpeg's
+test picture (720p25, a keyframe every 2 s, the computer busy with other work;
+`TestCardOverTheChannel`): a pause without a picture of 0.3 to 0.5 s where the
+card begins (0.7 s with HEVC on a very busy computer) and below 0.1 s where it ends,
+no gap in the sound beyond the usual distance between its packets but for HEVC
+(0.6 to 0.8 s where 0.4 s is usual), 2.5 to 3.5 s (H.264), 6 to 7 s (H.264 1080p)
+and 8 to 10 s (HEVC) of processor time for a card of 5 s, and a channel start
+during a card as fast as without one. With open GOPs one or two pictures are missing where
+the card begins.
+
 ## Live pictures (`internal/engine/picture`, `agent/pictures.go`, `panel/internal/streamlink/pictures.go`)
 
 A small still picture of every running live channel for the panel's channel list and editor. It is made from the

@@ -3,6 +3,7 @@ package xtream
 import (
 	"encoding/json"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -53,6 +54,7 @@ const reply = (url, body) => {
     form.delete('username'); form.delete('password'); log.sent.push('settings ' + form.toString());
     return [200, {}];
   }
+  if (url.includes('/api/line/cards')) { if (sc.cards) log.sent.push('card ' + q.get('channel')); return [200, { card: (sc.cards || []).shift() || null }]; }
   if (url.includes('/api/line/search')) { log.sent.push('search ' + q.get('q')); return [200, sc.found || {}]; }
   if (url.includes('adult/pin')) { log.sent.push('pin ' + form.get('pin') + '>' + form.get('new_pin')); return [200, { ok: true }]; }
   if (url.includes('/api/line/progress')) return [200, sc.progress || {}];
@@ -104,6 +106,7 @@ for (const s of sc.steps) {
   else if (s === 'expire') session = 'new'; // the panel ended the session
   else if (s === 'look') out.push(el('app').innerHTML + ' ' + ['grid', 'chans', 'arch', 'query', 'found', 'set'].map((i) => el(i).innerHTML).join(' '));
   else if (s === 'message') out.push(el('message').innerHTML);
+  else if (s === 'card') out.push(el('card').innerHTML);
   else for (const c of s.split(' ')) key({ keyCode: K[c] || c.charCodeAt(0), preventDefault() {} });
 }
 console.log(JSON.stringify({ played: log.played, sent: log.sent, looks: out }));
@@ -129,6 +132,34 @@ func runPlayer(t *testing.T, sc map[string]any) playerRun {
 		t.Fatalf("%v: %s", err, out)
 	}
 	return r
+}
+
+// A card lies over the live picture for its seconds: asked for a moment after
+// a channel starts (not while zapping through) and then once a minute, as
+// text, without touching what plays; leaving the channel takes it away.
+func TestPortalCard(t *testing.T) {
+	card := func(text string) map[string]any {
+		return map[string]any{"id": 1, "text": text, "address": "example.com/renew", "seconds": 10, "position": "top"}
+	}
+	r := runPlayer(t, map[string]any{"box": true, "cards": []any{card("<b>Soon</b>"), nil, card("Again")},
+		"steps": []any{"ok", "ok", "ok", 3000, "up", 7000, "card", 2000, "card", 11000, "card", 60000, "card", 50000, "card", "back", "card", 200000}})
+	if want := []string{"card 8", "card 8", "card 8"}; !slices.Equal(r.Sent, want) {
+		t.Errorf("asked %q, want %q", r.Sent, want)
+	}
+	if len(r.Played) != 4 { // the list, full screen, the next channel, the list again
+		t.Errorf("played %q: a card starts nothing", r.Played)
+	}
+	if len(r.Looks) != 6 {
+		t.Fatalf("looks %q", r.Looks)
+	}
+	for i, has := range []bool{false, true, false, false, true, false} {
+		if got := r.Looks[i] != ""; got != has {
+			t.Errorf("look %d: %q", i, r.Looks[i])
+		}
+	}
+	if l := r.Looks[1]; !strings.Contains(l, "at-top") || !strings.Contains(l, "&lt;b&gt;Soon") || !strings.Contains(l, "example.com/renew") {
+		t.Errorf("the card: %q", l)
+	}
 }
 
 // A channel whose stream ends or does not open is asked for again as long as

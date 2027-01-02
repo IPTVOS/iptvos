@@ -38,6 +38,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/backup"
 	"github.com/IPTVOS/iptvos/panel/internal/branding"
 	"github.com/IPTVOS/iptvos/panel/internal/cache"
+	"github.com/IPTVOS/iptvos/panel/internal/cards"
 	"github.com/IPTVOS/iptvos/panel/internal/config"
 	"github.com/IPTVOS/iptvos/panel/internal/domains"
 	"github.com/IPTVOS/iptvos/panel/internal/domains/dns"
@@ -82,6 +83,8 @@ type Handler struct {
 	toolCounts     toolCounts          // the counts of the tools that delete lines (tools.go)
 	brands         *branding.Service   // the panel's logo upload
 	clips          *statusclip.Service // videos instead of playback errors
+	cards          *cards.Service      // cards over the picture (cards.go)
+	cardEngine     CardEngine
 	cfg            *config.Config
 	b              *i18n.Bundle
 	log            *i18n.Logger
@@ -197,6 +200,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	h.registerRestreamPackages(mux)
 	h.registerShop(mux)
 	h.registerStatusClips(mux)
+	h.registerCards(mux)
 	h.registerMaintenance(mux)
 	h.registerMainMove(mux)
 	h.registerEmailGuard(mux)

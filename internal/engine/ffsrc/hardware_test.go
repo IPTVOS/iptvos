@@ -2,6 +2,7 @@ package ffsrc
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -915,6 +916,69 @@ func TestOverTheLimitOneIsPassedOn(t *testing.T) {
 	r.State(time.Now())
 	keepRunning(t, r, "fourth", p)
 	jobIs(t, r, "fourth", 2*time.Second, limit)
+}
+
+// A card's variant starts only where the limits leave room for it, says
+// nothing about its channel, keeps no channel from being converted, and is
+// the first to go when the conversions take too much.
+func TestVariantGivesWay(t *testing.T) {
+	r := testRunner(t)
+	r.FFmpeg, _ = standIn(t, "libx264", "", "")
+	r.Grace = 200 * time.Millisecond
+	r.cores = 4
+	r.overFor = 500 * time.Millisecond
+	devices(t, r)
+	r.Detected(t.Context())
+	args := []string{"-c:v", "libx264", "pipe:1"}
+	ended := func(f *Filter, d time.Duration) bool {
+		select {
+		case <-f.Done():
+			return true
+		case <-time.After(d):
+		}
+		select { // both at once
+		case <-f.Done():
+			return true
+		default:
+			return false
+		}
+	}
+	count := func() int { r.hw.mu.Lock(); defer r.hw.mu.Unlock(); return len(r.hw.jobs) }
+
+	r.SetLimits(Limits{CPU: 30})
+	if _, err := r.StartVariant("one", "h264", 1080, 25, args); !errors.Is(err, ErrVariantLimit) || count() != 0 {
+		t.Fatalf("an estimate above the limit: %v, %d jobs", err, count())
+	}
+	r.SetLimits(Limits{CPU: 50, Channels: 1})
+	ticksOf(r, 0.1)
+	f, err := r.StartVariant("one", "h264", 720, 25, args) // 17 % of four cores
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Stop()
+	if _, err := r.StartVariant("two", "h264", 480, 25, args); !errors.Is(err, ErrVariantLimit) {
+		t.Fatalf("one conversion at most: %v", err)
+	}
+	if s := r.State(time.Now()); len(s.Jobs) != 0 || s.Running != 0 {
+		t.Errorf("the variant is reported as its channel's conversion: %+v", s)
+	}
+	// the one conversion allowed is the channel's: the variant does not take its place
+	p := Profile{Height: 1080, MaxKbps: 6000, Hardware: HardwareCPU}
+	keepRunning(t, r, "one", p)
+	jobIs(t, r, "one", 2*time.Second, func(js JobState) bool { return js.Encoder == EncCPU })
+	if ended(f, 700*time.Millisecond) {
+		t.Fatal("the variant ended although there is room")
+	}
+	ticksOf(r, 0.3) // both together take 60 %
+	for end := time.Now().Add(8 * time.Second); time.Now().Before(end) && !ended(f, 100*time.Millisecond); {
+		r.State(time.Now())
+	}
+	if !ended(f, 0) {
+		t.Fatal("above the limit the variant goes on")
+	}
+	if js := r.State(time.Now()).Jobs["one"]; js.Encoder != EncCPU {
+		t.Errorf("the channel's conversion went for the variant: %+v", js)
+	}
 }
 
 // One channel that fails on the card does not take the card from the
