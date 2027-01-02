@@ -245,3 +245,38 @@ func TestBounded(t *testing.T) {
 		t.Fatalf("tracked %d dropped %d", r.tracked(), r.dropped)
 	}
 }
+
+// Begin and Note are called with the stream engine's lock held: they keep the
+// detail as it is, and only Flush scrubs it, with no lock held.
+func TestDetailIsScrubbedByFlush(t *testing.T) {
+	was, calls := clean, 0
+	defer func() { clean = was }()
+	r, fs, _ := newTest()
+	clean = func(s string) string {
+		calls++
+		if !r.mu.TryLock() {
+			t.Error("scrubbed with the lock held")
+		} else {
+			r.mu.Unlock()
+		}
+		return was(s)
+	}
+	r.Begin(Event{Key: Key{Kind: Down, Stream: 1}, Detail: "open http://u:secret7@feed.example/live/u/secret7/1.ts from 192.0.2.7"})
+	r.Note(Event{Key: Key{Kind: Restart, Stream: 1}, Detail: "password=secret7"}, 1)
+	r.Note(Event{Key: Key{Kind: Restart, Stream: 1}, Detail: "password=secret7"}, 1)
+	if calls != 0 {
+		t.Fatalf("scrubbed %d times before the flush", calls)
+	}
+	r.Flush(context.Background())
+	if calls != 2 {
+		t.Errorf("scrubbed %d times, want once per row", calls)
+	}
+	if len(fs.rows) != 2 {
+		t.Fatalf("%d rows", len(fs.rows))
+	}
+	for _, row := range fs.rows {
+		if strings.Contains(row.Detail, "secret7") || strings.Contains(row.Detail, "192.0.2.7") || row.Detail == "" {
+			t.Errorf("written: %q", row.Detail)
+		}
+	}
+}

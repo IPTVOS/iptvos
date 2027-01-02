@@ -67,7 +67,7 @@ type Key struct {
 type Event struct {
 	Key
 	Provider int64  // the provider of the source concerned (0: none)
-	Detail   string // a few words of the server; scrubbed here
+	Detail   string // a few words of the server; scrubbed before it is written
 	At       time.Time
 }
 
@@ -119,6 +119,16 @@ type Recorder struct {
 	swept   bool
 }
 
+// clean takes out of a detail what must not be kept: logins, keys,
+// addresses. It costs more than everything else here, so Flush does it
+// outside the lock: an outage of a thousand channels in one report holds
+// nobody up (the stream engine waits for Begin). A variable for the test.
+var clean = func(detail string) string { return logsafe.Hidden(logsafe.Scrub(detail)) }
+
+// rawDetail is a detail until it is written: bounded, not scrubbed yet
+// (longer than what Scrub takes, which cuts between two words).
+func rawDetail(s string) string { return store.CutUTF8(s, 8*logsafe.MaxLine) }
+
 // New returns a recorder; it writes once Run has started.
 func New(st Store, log *i18n.Logger) *Recorder {
 	return &Recorder{st: st, log: log, now: time.Now, m: map[Key]*entry{}}
@@ -141,7 +151,7 @@ func (r *Recorder) get(ev Event, at time.Time) (e *entry, fresh bool) {
 		return nil, false
 	}
 	e = &entry{row: store.StreamEvent{Kind: ev.Kind, Severity: SeverityOf(ev.Kind), Stream: ev.Stream, Server: int64(ev.Server),
-		Provider: ev.Provider, Detail: logsafe.Hidden(logsafe.Scrub(ev.Detail)), Hits: 0, First: at, Last: at}, dirty: true}
+		Provider: ev.Provider, Detail: rawDetail(ev.Detail), Hits: 0, First: at, Last: at}, dirty: true}
 	r.m[ev.Key] = e
 	return e, true
 }
@@ -170,7 +180,7 @@ func (r *Recorder) Begin(ev Event) {
 			e.row.Provider = ev.Provider
 		}
 		if ev.Detail != "" {
-			e.row.Detail = logsafe.Hidden(logsafe.Scrub(ev.Detail))
+			e.row.Detail = rawDetail(ev.Detail)
 		}
 	}
 }
@@ -223,7 +233,7 @@ func (r *Recorder) Note(ev Event, n int) {
 	e.row.Hits += n
 	e.row.Last, e.dirty = at, true
 	if !fresh && ev.Detail != "" {
-		e.row.Detail = logsafe.Hidden(logsafe.Scrub(ev.Detail))
+		e.row.Detail = rawDetail(ev.Detail)
 	}
 }
 
@@ -331,6 +341,13 @@ func (r *Recorder) Flush(ctx context.Context) {
 		dropped, r.dropped, r.warned = r.dropped, 0, now
 	}
 	r.mu.Unlock()
+	for _, list := range [][]*store.StreamEvent{add, upd} {
+		for _, row := range list {
+			if row.Detail != "" {
+				row.Detail = clean(row.Detail)
+			}
+		}
+	}
 	if dropped > 0 && r.log != nil {
 		r.log.Warn("log.events_dropped", "count", strconv.FormatInt(dropped, 10))
 	}
