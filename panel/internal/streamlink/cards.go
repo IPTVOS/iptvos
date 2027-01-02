@@ -1,0 +1,212 @@
+package streamlink
+
+import (
+	"context"
+	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/uplink"
+	"github.com/IPTVOS/iptvos/panel/internal/cards"
+)
+
+// Cards over the picture for viewers whose app cannot draw them: the panel
+// looks every few seconds at who watches what (the servers' reports), asks
+// package cards what to show, and tells each server which viewers of which
+// channel get which picture for how long. The server makes one copy of the
+// channel with the picture in it for all of them
+// (internal/engine/agent/cards.go) and answers in its next reports who saw
+// it; only then is it counted. A server that has no room, a channel that
+// cannot be copied, a viewer who left: nothing is shown and nothing counted,
+// and the line comes again later.
+
+const (
+	cardEvery    = 5 * time.Second
+	cardAnswerIn = 2 * time.Minute // a show nobody answered is forgotten (the viewers come again)
+)
+
+// cardMain is the panel's side of the cards (Engine.mu).
+type cardMain struct {
+	svc     *cards.Service
+	seq     uint64
+	pending map[uint64]cardSent
+}
+
+type cardSent struct {
+	show cards.Show
+	at   time.Time
+}
+
+// RunCards shows the cards of svc until ctx ends.
+func (e *Engine) RunCards(ctx context.Context, svc *cards.Service) {
+	e.mu.Lock()
+	// ids that do not meet those of an earlier run of the panel, which a
+	// server may still report
+	e.cardsM = cardMain{svc: svc, seq: uint64(time.Now().UnixMilli()) << 12, pending: map[uint64]cardSent{}}
+	e.mu.Unlock()
+	t := time.NewTicker(cardEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-t.C:
+			e.cardTick(ctx, svc, now)
+		}
+	}
+}
+
+// cardTick plans and sends the shows of one round.
+func (e *Engine) cardTick(ctx context.Context, svc *cards.Service, now time.Time) {
+	if !svc.Active(ctx, now) {
+		return
+	}
+	limit := svc.MaxVariants()
+	var viewers []cards.Viewer
+	free := map[uint32]int{}
+	type seenAt struct {
+		lb uint32
+		ip string
+	}
+	var ips []seenAt
+	e.mu.Lock()
+	for id, sent := range e.cardsM.pending {
+		if now.Sub(sent.at) > cardAnswerIn {
+			delete(e.cardsM.pending, id)
+		}
+	}
+	waiting := map[uint32]int{}
+	for _, sent := range e.cardsM.pending {
+		waiting[sent.show.Server]++
+	}
+	for id, l := range e.live {
+		if s, ok := e.servers[id]; !ok || s.Status != StatusActive || !l.connected || l.repAt.IsZero() || now.Sub(l.repAt) > reportFresh {
+			continue
+		}
+		if l.rep.Cards == nil || !l.rep.Cards.Can {
+			continue // an older server, or one without FFmpeg
+		}
+		free[id] = limit - max(l.rep.Cards.Running, waiting[id])
+		for _, s := range l.rep.Sessions {
+			if s.Archive || isTitle(s.Channel) || s.Line == 0 || s.Idle {
+				continue
+			}
+			viewers = append(viewers, cards.Viewer{Server: id, Line: int64(s.Line), Channel: int64(s.Channel), Started: s.Started})
+			ips = append(ips, seenAt{id, s.IP})
+		}
+	}
+	e.mu.Unlock()
+	if len(viewers) == 0 {
+		return
+	}
+	if e.o.Country != nil && svc.NeedsCountry(now) { // only when an announcement asks for countries
+		for i := range viewers {
+			viewers[i].Country = e.o.Country(ips[i].ip)
+		}
+	}
+	shows := svc.Plan(ctx, now, viewers, free)
+	byServer := map[uint32]*uplink.Cards{}
+	var ids []uint64
+	e.mu.Lock()
+	for _, sh := range shows {
+		e.cardsM.seq++
+		id := e.cardsM.seq
+		e.cardsM.pending[id] = cardSent{show: sh, at: now}
+		ids = append(ids, id)
+		m := byServer[sh.Server]
+		if m == nil {
+			m = &uplink.Cards{Max: limit, Pictures: map[string][]byte{}}
+			byServer[sh.Server] = m
+		}
+		lines := make([]uint64, len(sh.Lines))
+		for i, l := range sh.Lines {
+			lines[i] = uint64(l)
+		}
+		m.Pictures[sh.Picture] = sh.PNG
+		m.Shows = append(m.Shows, uplink.CardShow{ID: id, Channel: uint64(sh.Channel), Lines: lines, Picture: sh.Picture, Position: sh.Position, Seconds: sh.Seconds})
+	}
+	e.mu.Unlock()
+	for lb, m := range byServer {
+		if e.hub.Send(lb, uplink.Message{Type: uplink.MsgCards, Cards: m}) {
+			continue
+		}
+		for _, s := range m.Shows { // not sent: as if the server had no room
+			e.cardAnswer(ctx, lb, uplink.CardResult{ID: s.ID, State: uplink.CardBusy}, now)
+		}
+	}
+}
+
+// cardReport takes the answers in a server's report (each once: the server
+// repeats them for a while). e.mu held.
+func (e *Engine) cardReport(rep uplink.Report, now time.Time) {
+	if rep.Cards == nil || len(rep.Cards.Results) == 0 || len(rep.Cards.Results) > 256 {
+		return
+	}
+	if len(e.cardsM.pending) == 0 {
+		return
+	}
+	results := rep.Cards.Results
+	go func() { // it writes to the database
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		for _, r := range results {
+			e.cardAnswer(ctx, rep.LB, r, now)
+		}
+	}()
+}
+
+// cardAnswer hands one answer to the cards, when the show was sent to that
+// server and is not answered yet.
+func (e *Engine) cardAnswer(ctx context.Context, lb uint32, r uplink.CardResult, now time.Time) {
+	e.mu.Lock()
+	sent, ok := e.cardsM.pending[r.ID]
+	svc := e.cardsM.svc
+	if ok && sent.show.Server == lb {
+		delete(e.cardsM.pending, r.ID)
+	}
+	e.mu.Unlock()
+	if !ok || sent.show.Server != lb || svc == nil {
+		return
+	}
+	lines := make([]int64, 0, len(r.Lines))
+	for _, l := range r.Lines {
+		lines = append(lines, int64(l))
+	}
+	svc.Result(ctx, sent.show, r.State, lines, now)
+}
+
+// CardServers tells how many connected stream servers can show cards and
+// how many cannot (an older version, or no FFmpeg).
+func (e *Engine) CardServers() (can, cannot int) {
+	now := time.Now()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for id, l := range e.live {
+		if s, ok := e.servers[id]; !ok || s.Status != StatusActive || !l.connected || l.repAt.IsZero() || now.Sub(l.repAt) > reportFresh {
+			continue
+		}
+		if l.rep.Cards != nil && l.rep.Cards.Can {
+			can++
+		} else {
+			cannot++
+		}
+	}
+	return can, cannot
+}
+
+// CardWatching tells whether the line watches a live channel on a server
+// that can show cards right now.
+func (e *Engine) CardWatching(line int64) bool {
+	now := time.Now()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, l := range e.live {
+		if !l.connected || now.Sub(l.repAt) > reportFresh || l.rep.Cards == nil || !l.rep.Cards.Can {
+			continue
+		}
+		for _, s := range l.rep.Sessions {
+			if int64(s.Line) == line && !s.Archive && !isTitle(s.Channel) {
+				return true
+			}
+		}
+	}
+	return false
+}

@@ -235,6 +235,7 @@ type Engine struct {
 	noRace      bool                 // settingRace is off
 	noPoor      bool                 // settingPoor is off
 	pics        picMain              // live pictures (pictures.go)
+	cardsM      cardMain             // cards over the picture (cards.go)
 	vodPace     atomic.Int32         // settingPace
 	vodFree     []uint64             // the lines that are never paced, sorted (vodpace.go)
 	vodFetch    VODFetch             // what the lines fetch of the titles (vodfetch.go)
@@ -965,6 +966,7 @@ func (e *Engine) onReport(rep uplink.Report) {
 	e.hopReport(rep.LB, rep.Relays)
 	e.trackReport(rep.LB, l, rep, now)
 	e.fetchReport(rep.LB, rep.Sessions)
+	e.cardReport(rep, now)
 	for _, o := range rep.Overshares { // an agent before protocol 21 (K-251) that admitted by share
 		key := strconv.FormatUint(o.Outage, 10) + "/" + o.Session
 		if _, seen := l.overshares[key]; seen {
