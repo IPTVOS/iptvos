@@ -71,6 +71,7 @@
 - **Answers are not for shared caches:** every answer of the panel that sets no caching rule of its own now carries `Cache-Control: no-store`, so a proxy or CDN in front of it keeps no answer with a line's data or a sign-in.
 
 ### Fixed
+- **HLS sources that end:** when a source's playlist says that the stream has ended, the channel always goes on to its next source. Connections to an HLS source close as soon as the channel stops reading it. **Update your stream servers** for this.
 - **MAG lines and extra connections:** the shop no longer offers extra connections for a MAG line, which is one box with one connection.
 - **Logo library:** logos with a percent sign in their name can be used.
 - **Channel offline video:** it was offered in the settings but never played. It now plays when a channel's sources fail or no stream server can take the viewer.
