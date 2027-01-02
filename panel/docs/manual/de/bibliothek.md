@@ -513,13 +513,18 @@ der Server selbst, was er annimmt, egal was das Panel schickt:
   Ohne `watch_roots` ist nur das Verzeichnis `watch` neben der Bibliothek
   erlaubt, die die Installation angelegt hat
   (`/var/lib/iptvos/agent/vod/watch` oder `<Disk>/iptvos-vod/watch`).
-  `"watch_roots": []` erlaubt keines.
+  `"watch_roots": []` erlaubt keines, und ein Server, dessen Konfiguration
+  `"watch_folders": []` sagt, hat von sich aus auch keines. Für einen Pfad
+  außerhalb der erlaubten Verzeichnisse gibt der Server immer dieselbe
+  Antwort, ob dort etwas liegt oder nicht.
 - kein `..` im Pfad und kein Link, der aus einem erlaubten Verzeichnis
   hinausführt. Auch ein Scan folgt in einem Ordner keinen Links.
 - nichts in den Verzeichnissen des Systems (`/etc`, `/usr`, `/root`, `/boot`,
-  `/var/log` und ähnliche) und nicht die eigene Bibliothek, der Cache oder die
-  Aufnahmen des Servers.
-- kein Ordner in einem anderen Watch Folder.
+  `/var/log` und ähnliche) und nicht die eigene Bibliothek, der Cache, die
+  Aufnahmen des Servers oder die eigenen Daten des Agents
+  (`/var/lib/iptvos/agent`; das Verzeichnis `watch` darin ist erlaubt).
+- kein Ordner in einem anderen Watch Folder, auch nicht unter einer anderen
+  Schreibweise desselben Verzeichnisses.
 - Groß- und Kleinschreibung zählen: `/srv/Media` ist nicht `/srv/media`.
 
 Ein Ordner, den der Server nicht annimmt, steht als **Vom Server abgelehnt**
@@ -572,10 +577,11 @@ Das Menü **Ordneraktionen** eines Ordners:
 | **Wird noch geschrieben** | Die Datei hat sich geändert, seit der Server zuletzt hingesehen hat, oder ist ein unfertiger Download (`.part`, `.tmp`, `.crdownload`, `.!qb`). Sie wird genommen, sobald sie gleich bleibt. |
 | **Nicht lesbar** | Der Server darf die Datei nicht lesen. Prüfe ihre Berechtigungen. |
 | **Keine Videodatei** | Andere Dateien. Untertitel, Bilder und Info-Dateien neben einem Video werden nicht gezählt. |
-| **Früher im Panel gelöscht** | Du hast den Titel dieser Datei gelöscht. Das Panel nimmt eine gelöschte Datei nie wieder auf. |
+| **Früher im Panel gelöscht** | Du hast diese Datei aus der Bibliothek gelöscht. Ein Watch Folder bringt sie nicht zurück, auch nicht unter einem anderen Namen: Der Server erkennt die Datei an ihrem Inhalt. Eine geänderte Datei gilt als neue. Willst du sie wieder haben, importiere sie selbst: **Datei importieren**, **Eine Datei auf dem Server (Watch Folder)**, Abschnitt 4.6. |
 | **Duplikat einer Bibliotheksdatei** | Derselbe Inhalt ist schon in der Bibliothek. |
 | **Import früher fehlgeschlagen** | Der Import dieser Datei ist gescheitert; **Erneut importieren** steht in der Karte **Dateien auf den Stream-Servern**. |
 | **Ein Link, wird nicht verfolgt** | Ein Link auf eine Datei oder ein Verzeichnis. |
+| **Vollständig, kommt im nächsten Durchgang** | Ein Scan nimmt höchstens 500 neue Dateien auf einmal. Der Rest folgt von selbst, jeweils zwei Sekunden später, und die Zahl sinkt. |
 
 Unter den Zahlen führt das Ergebnis bis zu 200 Dateien mit Namen auf und was
 aus jeder wurde: „Nur die ersten Dateien sind aufgeführt.“
@@ -584,10 +590,16 @@ aus jeder wurde: „Nur die ersten Dateien sind aufgeführt.“
 
 - Eine Datei wird erst genommen, wenn Größe und Zeit zwischen zweimal Hinsehen
   gleich geblieben sind. Ein regelmäßiger Scan vergleicht mit dem Scan davor;
-  **Jetzt scannen** sieht neue Dateien nach zehn Sekunden ein zweites Mal an.
+  **Jetzt scannen** und der erste Scan eines Ordners, den du gerade
+  hinzugefügt hast, sehen neue Dateien nach zehn Sekunden ein zweites Mal an.
+  Eine Datei, in die so lange niemand geschrieben hat, wie die beiden Blicke
+  auseinanderliegen, ist vollständig und wird beim ersten Hinsehen genommen.
   Eine Kopie, die länger stockt und dann weiterläuft, kann trotzdem zu früh
   genommen werden: Kopiere unter einem Namen, der auf `.part` endet, und
   benenne am Ende um, wie es die meisten Download-Programme tun.
+- Der Import nimmt nur gewöhnliche Dateien. Einem Link oder einer Pipe, die
+  nach dem Scan an die Stelle einer Datei gesetzt wird, folgt er nicht und
+  liest sie nicht.
 - Der Server wartet nicht auf Änderungsmeldungen des Dateisystems. Er sieht
   jeden Ordner alle fünf Minuten durch (`watch_interval` in der Konfiguration
   des Agents); Ordner auf NFS- oder SMB-Laufwerken funktionieren deshalb wie
@@ -595,7 +607,9 @@ aus jeder wurde: „Nur die ersten Dateien sind aufgeführt.“
 - Ein Scan liest nur Namen, Größen und Zeiten. Eine Datei, die der Server
   kennt, wird nicht noch einmal geöffnet. Nach je 256 Einträgen ruht der Scan
   so lange, wie sie gedauert haben; er nutzt damit höchstens etwa die halbe
-  Zeit einer Disk. Die Importe selbst laufen nacheinander in der
+  Zeit einer Disk. Das Einreihen der neuen Dateien ruht genauso nach jeder
+  Datei, und ein Durchgang reiht höchstens 500 ein; ein Ordner mit mehr läuft
+  von selbst weiter. Die Importe selbst laufen nacheinander in der
   Import-Warteschlange des Servers, hinter den Zuschauern.
 
 #### Wenn ein Laufwerk nicht eingehängt ist

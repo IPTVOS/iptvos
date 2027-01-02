@@ -482,13 +482,18 @@ what it accepts, whatever the panel sends:
   After a change restart the agent: `systemctl restart iptvos-agent`. Without
   `watch_roots` the only allowed directory is `watch` next to the library the
   install made (`/var/lib/iptvos/agent/vod/watch`, or
-  `<disk>/iptvos-vod/watch`). `"watch_roots": []` allows none.
+  `<disk>/iptvos-vod/watch`). `"watch_roots": []` allows none, and a server
+  whose config says `"watch_folders": []` has none by itself either. For a
+  path outside the allowed directories the server always gives the same
+  answer, whether something is there or not.
 - no `..` in the path, and no link that leads out of an allowed directory. A
   scan does not follow links inside a folder either.
 - nothing in the system's directories (`/etc`, `/usr`, `/root`, `/boot`,
-  `/var/log` and the like), and not the server's own library, cache or
-  recordings.
-- no folder inside another Watch Folder.
+  `/var/log` and the like), and not the server's own library, cache,
+  recordings or the agent's own data (`/var/lib/iptvos/agent`; the `watch`
+  directory in it is allowed).
+- no folder inside another Watch Folder, also not under another spelling of
+  the same directory.
 - upper and lower case count: `/srv/Media` is not `/srv/media`.
 
 A folder the server does not accept is shown as **Refused by the server**, with
@@ -538,10 +543,11 @@ The **Folder actions** menu of a folder:
 | **Still being written** | The file changed since the server last looked, or is a partial download (`.part`, `.tmp`, `.crdownload`, `.!qb`). It is taken once it stays the same. |
 | **Not readable** | The server may not read the file. Check its permissions. |
 | **Not a video file** | Other files. Subtitles, pictures and info files next to a video are not counted. |
-| **Deleted in the panel before** | You deleted this file's title. The panel never takes a deleted file in again. |
+| **Deleted in the panel before** | You deleted this file from the library. A Watch Folder does not bring it back, under another name either: the server knows the file by its content. A file that was changed counts as a new one. To have it again, import it yourself: **Import file**, **A file on the server (Watch Folder)**, section 4.6. |
 | **Duplicate of a library file** | The same content is in the library already. |
 | **Import failed before** | The import of this file failed; **Import again** is in the card **Files on the stream servers**. |
 | **A link, not followed** | A link to a file or directory. |
+| **Complete, taken in the next pass** | A scan takes at most 500 new files at a time. The rest follows by itself, two seconds later each time, and the number goes down. |
 
 Below the numbers the result lists up to 200 files by name with what became
 of each: "Only the first files are listed."
@@ -549,18 +555,24 @@ of each: "Only the first files are listed."
 #### Files that are still being copied, network drives, large folders
 
 - A file is taken only when its size and time have stayed the same between two
-  looks. A periodic scan compares with the scan before; **Scan now** looks at
-  new files a second time after ten seconds. A copy that stalls for longer
-  than that and then goes on can still be taken too early: copy under a
-  name ending in `.part` and rename at the end, as most download tools do.
+  looks. A periodic scan compares with the scan before; **Scan now**, and the
+  first scan of a folder you just added, look at new files a second time after
+  ten seconds. A file nobody has written to for as long as the two looks are
+  apart is complete and is taken at the first look. A copy that stalls for
+  longer than that and then goes on can still be taken too early: copy under
+  a name ending in `.part` and rename at the end, as most download tools do.
+- The import takes regular files only. A link or a pipe that is put in a
+  file's place after the scan is not followed and not read.
 - The server does not wait for change events of the file system. It looks
   through each folder every five minutes (`watch_interval` in the agent's
   config), so folders on NFS or SMB drives work the same as local ones.
 - A scan reads names, sizes and times only. A file the server knows is not
   opened again. After every 256 entries the scan rests for as long as they
-  took, so that it uses at most about half of one disk's time. The imports
-  themselves run one after another in the server's import queue, below the
-  priority of viewers.
+  took, so that it uses at most about half of one disk's time. Queuing the
+  new files rests in the same way after every file, and one pass queues at
+  most 500; a folder with more goes on by itself. The imports themselves run
+  one after another in the server's import queue, below the priority of
+  viewers.
 
 #### When a drive is not mounted
 
