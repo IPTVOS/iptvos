@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Cloud, CloudCog, Globe2, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Cloud, CloudCog, Globe2, Pencil, Plus, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { fmtDate, fmtRelative } from '../lib/format';
+import { CloudflareCheckModal, useCloudflareCheck } from './CloudflareCheck';
 import {
   Alert, Badge, Button, Card, CardHeader, Checkbox, DataTable, actionsColumn, Modal, EmptyState, Field, Input, Menu, Switch, useDeleteAction, useToast, type Column } from '../components/ui';
 
@@ -39,6 +40,9 @@ export function DomainsSettings() {
   const [editing, setEditing] = useState<Domain | 'new' | null>(null);
   const [left, setLeft] = useState<{ host: string; error: string } | null>(null); // a deleted domain's record that is still at Cloudflare
   const d = q.data;
+  const [cfFor, setCfFor] = useState<Domain | null>(null); // the domain whose Cloudflare check is open
+  const cf = useCloudflareCheck();
+  const checkCf = (x: Domain) => { setCfFor(x); cf.reset(); cf.mutate(x.id); };
   const check = useMutation({
     mutationFn: (id: number) => api<{ status: Domain['status'] }>('POST', `/api/admin/domains/${id}/check`),
     onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['domains'] }); toast(t(`admin.dom_status_${r.status || 'none'}`), r.status === 'ok' ? 'success' : 'error'); },
@@ -101,6 +105,8 @@ export function DomainsSettings() {
     },
     actionsColumn(t('admin.actions'), (x) => <Menu label={t('admin.actions')} items={[
         { label: t('admin.dom_check'), icon: <RefreshCw />, onSelect: () => check.mutate(x.id) },
+        // the full check only where it can work: a name the panel answers on
+        { label: t(x.node_id != null || !x.enabled ? 'admin.cfc_run_proxied' : 'admin.cfc_run'), icon: <ShieldCheck />, onSelect: () => checkCf(x) },
         ...(isOwner && x.dns_managed ? [{ label: t('admin.dns_sync'), icon: <CloudCog />, onSelect: () => syncDNS.mutate(x.id) }] : []),
         ...(isOwner ? [
           { label: t('admin.edit'), icon: <Pencil />, onSelect: () => setEditing(x) },
@@ -134,6 +140,7 @@ export function DomainsSettings() {
       </Card>
       <p className="px-1 text-[13px] text-muted">{t('admin.dom_dns_help')}</p>
       <CloudflareCard />
+      {cfFor && <CloudflareCheckModal domain={cfFor} result={cf.data} loading={cf.isPending} onAgain={() => cf.mutate(cfFor.id)} onClose={() => setCfFor(null)} />}
       {editing && d && <DomainDrawer domain={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
     </div>
   );

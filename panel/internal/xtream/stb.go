@@ -429,11 +429,13 @@ func (h *Handler) stbCountFail(r *http.Request, mac, logKey string) bool {
 			if mins <= 0 {
 				mins = 60
 			}
-			_ = h.c.BanIP(ctx, ip, "bruteforce", time.Duration(mins)*time.Minute)
-			h.log.Warn("log.ip_banned", "ip", ip, "user", "mac:"+mac, "count", strconv.FormatInt(n, 10))
-			alert.Send(h.notify, alert.Event{Type: alert.TypeSecurity, Level: alert.LevelWarning, Key: "notify.ip_banned", Link: "/settings#bans",
-				Args:   map[string]string{"ip": ip, "user": "mac:" + mac, "count": strconv.FormatInt(n, 10), "minutes": strconv.Itoa(mins)},
-				Dedupe: "ip_banned:" + ip})
+			if !h.holdEdge(ctx, ip) {
+				_ = h.c.BanIP(ctx, ip, "bruteforce", time.Duration(mins)*time.Minute)
+				h.log.Warn("log.ip_banned", "ip", ip, "user", "mac:"+mac, "count", strconv.FormatInt(n, 10))
+				alert.Send(h.notify, alert.Event{Type: alert.TypeSecurity, Level: alert.LevelWarning, Key: "notify.ip_banned", Link: "/settings#bans",
+					Args:   map[string]string{"ip": ip, "user": "mac:" + mac, "count": strconv.FormatInt(n, 10), "minutes": strconv.Itoa(mins)},
+					Dedupe: "ip_banned:" + ip})
+			}
 		}
 	}
 	delay := time.Second
